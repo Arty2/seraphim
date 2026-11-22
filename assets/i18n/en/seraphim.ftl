@@ -431,3 +431,17 @@ tray-exit = Exit
 
 unsupported-windows-title = Seraphim
 unsupported-windows = Seraphim needs Windows 11 24H2 or later. This PC is running build { $build }.
+
+## Messages for errors and file dialogs (app/src/messages.rs)
+filter-pictures = Pictures
+filter-profiles = Seraphim profiles
+err-profile-json = This isn't a Seraphim profile ({ $detail }).
+err-profile-newer = A newer Seraphim made this profile. Update Seraphim to open it.
+err-profile-in-the-way = A file for this profile name is already there and can't be read (perhaps a newer Seraphim's). Move it away or pick another name.
+err-apply-query = Couldn't read the display setup ({ $detail }).
+err-apply-invalid = Windows can't use this setup (error { $code }).
+err-apply-failed = Windows couldn't apply the setup (error { $code }).
+err-apply-missing = A display is no longer connected.
+err-apply-topology = This mirroring setup isn't possible (a mirror of a mirror, or no free source).
+err-apply-cross-adapter = Windows can't mirror across two graphics cards.
+bits-value = { $n }-bit

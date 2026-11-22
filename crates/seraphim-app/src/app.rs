@@ -1003,7 +1003,10 @@ impl SeraphimApp {
 
     fn choose_pattern_image(&mut self, ctx: &Context) {
         let Some(src) = rfd::FileDialog::new()
-            .add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "webp"])
+            .add_filter(
+                self.i18n.t("filter-pictures"),
+                &["png", "jpg", "jpeg", "bmp", "webp"],
+            )
             .pick_file()
         else {
             return;
@@ -1155,7 +1158,7 @@ impl SeraphimApp {
                 self.i18n
                     .t_args("profile-save-failed", &[("name", name.to_owned().into())]),
             )
-            .set_description(e.to_string())
+            .set_description(crate::messages::profile_save_error(&self.i18n, e))
             .show();
     }
 
@@ -1207,7 +1210,7 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
-                self.apply_error = Some(e.to_string());
+                self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
             }
         }
     }
@@ -1219,7 +1222,7 @@ impl SeraphimApp {
                 Ok(()) => tracing::info!("reverted"),
                 Err(e) => {
                     tracing::error!("revert: {e}");
-                    self.apply_error = Some(e.to_string());
+                    self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
                 }
             }
         }
@@ -1278,7 +1281,7 @@ impl SeraphimApp {
 
     fn import_profiles(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Seraphim profiles", &["json"])
+            .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .pick_file()
         else {
             return;
@@ -1300,7 +1303,7 @@ impl SeraphimApp {
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title(self.i18n.t("import"))
-                    .set_description(e.to_string())
+                    .set_description(crate::messages::profile_error(&self.i18n, &e))
                     .show();
             }
         }
@@ -1311,7 +1314,7 @@ impl SeraphimApp {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Seraphim profiles", &["json"])
+            .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .set_file_name("seraphim-profiles.json")
             .save_file()
         else {

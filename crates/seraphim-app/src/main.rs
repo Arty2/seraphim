@@ -14,6 +14,7 @@ mod fonts;
 mod hotkeys;
 mod i18n;
 mod icons;
+mod messages;
 mod previews;
 mod specs;
 mod theme;

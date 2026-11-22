@@ -397,7 +397,10 @@ fn cells(
     row.col(|ui| {
         text(
             ui,
-            &bits.map_or_else(|| dash.into(), |b| format!("{b}-bit")),
+            &bits.map_or_else(
+                || dash.into(),
+                |b| i18n.t_args("bits-value", &[("n", b.into())]),
+            ),
             normal,
         )
     });
