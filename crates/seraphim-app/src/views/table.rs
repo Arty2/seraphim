@@ -1,5 +1,7 @@
 //! The Tabular view (mockups 03, 13e, 13h): one row per monitor, one column per spec,
-//! with the Audio bar above the bottom bar. Thumbnails are live at 1 fps; brightness and
+//! with the Audio bar above the bottom bar. Rows show the staged setup; resolution,
+//! refresh, orientation, HDR, mirror and primary cells stage edits. Thumbnails are live at
+//! 1 fps; brightness and
 //! contrast fill in with DDC/CI in M4; the blackout column arrives with blackout in M6.
 
 use egui::{
@@ -62,6 +64,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| Head::Text(app.i18n.t(id));
     let monitors = app.monitors();
+    // Rows show the staged setup; edits stage more.
+    let staged = app.staging.overlay(monitors);
     let time = ui.input(|i| i.time);
     ui.style_mut().visuals.selection.bg_fill = SELECTED_ROW;
     ui.style_mut().visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x24, 0x24, 0x24);
@@ -108,9 +112,10 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         })
         .body(|body| {
             body.rows(ROW_H, monitors.len(), |mut row| {
-                let m = &monitors[row.index()];
+                let now = &monitors[row.index()];
+                let m = &staged[row.index()];
                 row.set_selected(app.selected.as_ref() == Some(&m.key));
-                cells(&mut row, app, m, time, out);
+                cells(&mut row, app, now, m, time, out);
                 if row.response().clicked() {
                     out.push(Command::Select(m.key.clone()));
                 }
@@ -168,13 +173,18 @@ fn all_specs(app: &SeraphimApp, markdown: bool) -> String {
         .join("\n\n")
 }
 
+/// `now` is the monitor as connected; `m` as staged.
 fn cells(
     row: &mut TableRow<'_, '_>,
     app: &SeraphimApp,
+    now: &Monitor,
     m: &Monitor,
     time: f64,
     out: &mut Vec<Command>,
 ) {
+    use crate::widgets::cell_dropdown;
+    let target = app.staging.target(&m.key);
+    let fields = target.map(|t| views::edit::fields(app, now, t));
     let i18n = &app.i18n;
     let selected = app.selected.as_ref() == Some(&m.key);
     let text = |ui: &mut Ui, s: &str, color: Color32| {
@@ -202,27 +212,60 @@ fn cells(
         )
     });
     row.col(|ui| {
-        let (r, resp) = ui.allocate_exact_size(vec2(30.0, ROW_H), Sense::hover());
+        // ☐ stages "make primary" (not on a mirroring monitor).
+        let can_stage = !m.primary && m.mirror_of.is_none();
+        let sense = if can_stage {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (r, resp) = ui.allocate_exact_size(vec2(30.0, ROW_H), sense);
         let ir = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
+        let changed = m.primary != now.primary;
         if m.primary {
-            Icon::StarFilled.paint(ui, ir, normal);
+            let c = if changed { theme::ACCENT } else { normal };
+            Icon::StarFilled.paint(ui, ir, c);
             resp.on_hover_text(i18n.t("primary-tip"));
         } else {
-            Icon::Checkbox.paint(ui, ir, dim);
+            Icon::Checkbox.paint(
+                ui,
+                ir,
+                if resp.hovered() && can_stage {
+                    normal
+                } else {
+                    dim
+                },
+            );
+            if can_stage && resp.on_hover_text(i18n.t("make-primary-tip")).clicked() {
+                out.push(Command::StagePrimary(m.key.clone()));
+            }
         }
     });
     // Name: nickname (M5b), else model.
     row.col(|ui| text(ui, &specs::title(m), normal));
-    row.col(|ui| {
-        text(
+    let mirror_text = m.mirror_of.map_or_else(|| dash.into(), |n| n.to_string());
+    row.col(|ui| match (&fields, target) {
+        (Some(f), Some(_)) => {
+            ui.add_space(2.0);
+            if let Some(pick) = cell_dropdown(
+                ui,
+                &mirror_text,
+                f.mirror.value,
+                &f.mirror.options,
+                f.mirror.changed,
+            ) {
+                out.push(views::edit::stage_mirror(f, now, pick));
+            }
+        }
+        _ => text(
             ui,
-            &m.mirror_of.map_or_else(|| dash.into(), |n| n.to_string()),
+            &mirror_text,
             if m.mirror_of.is_some() {
                 theme::ACCENT
             } else {
                 dim
             },
-        )
+        ),
     });
     row.col(|ui| {
         ui.add_space(7.0);
@@ -241,8 +284,37 @@ fn cells(
     });
     row.col(|ui| text(ui, &m.brand(), dim));
     row.col(|ui| text(ui, &specs::inches(m).unwrap_or_else(|| dash.into()), dim));
-    row.col(|ui| text(ui, &format!("{} × {}", m.mode.width, m.mode.height), normal));
-    row.col(|ui| text(ui, &format_hz(m.mode.refresh_mhz), normal));
+    let res_text = format!("{} × {}", m.mode.width, m.mode.height);
+    row.col(|ui| match (&fields, target) {
+        (Some(f), Some(t)) => {
+            ui.add_space(2.0);
+            if let Some(r) = cell_dropdown(
+                ui,
+                &res_text,
+                f.resolution.value,
+                &f.resolution.options,
+                f.resolution.changed,
+            ) {
+                out.push(views::edit::stage_resolution(now, t, r));
+            }
+        }
+        _ => text(ui, &res_text, normal),
+    });
+    row.col(|ui| match (&fields, target) {
+        (Some(f), Some(t)) => {
+            ui.add_space(2.0);
+            if let Some(r) = cell_dropdown(
+                ui,
+                f.refresh.label(),
+                f.refresh.value,
+                &f.refresh.options,
+                f.refresh.changed,
+            ) {
+                out.push(views::edit::stage_refresh(now, t, r));
+            }
+        }
+        _ => text(ui, &format_hz(m.mode.refresh_mhz), normal),
+    });
     row.col(|ui| {
         text(
             ui,
@@ -250,7 +322,21 @@ fn cells(
             normal,
         )
     });
-    row.col(|ui| text(ui, &specs::orientation_label(i18n, m.rotation), normal));
+    row.col(|ui| match &fields {
+        Some(f) => {
+            ui.add_space(2.0);
+            if let Some(r) = cell_dropdown(
+                ui,
+                f.rotation.label(),
+                f.rotation.value,
+                &f.rotation.options,
+                f.rotation.changed,
+            ) {
+                out.push(Command::StageRotation(m.key.clone(), r));
+            }
+        }
+        None => text(ui, &specs::orientation_label(i18n, m.rotation), normal),
+    });
     let hdr = if !m.color.hdr_supported {
         dash.to_owned()
     } else if m.color.hdr_enabled {
@@ -258,7 +344,16 @@ fn cells(
     } else {
         i18n.t("off")
     };
-    row.col(|ui| text(ui, &hdr, normal));
+    row.col(|ui| match target.and_then(|t| t.hdr) {
+        Some(on) => {
+            ui.add_space(2.0);
+            let opts = [(true, i18n.t("on")), (false, i18n.t("off"))];
+            if let Some(v) = cell_dropdown(ui, &hdr, on, &opts, on != now.color.hdr_enabled) {
+                out.push(Command::StageHdr(m.key.clone(), v));
+            }
+        }
+        None => text(ui, &hdr, normal),
+    });
     let bits = m
         .color
         .link_bpc

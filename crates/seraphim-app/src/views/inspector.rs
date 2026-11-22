@@ -476,51 +476,18 @@ fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
 /// Mode section with dropdowns that stage changes (PLAN.md §1 Editing). Scale is shown
 /// but not editable yet.
 fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    use seraphim_core::model::{Mode, Rotation, format_hz};
+    use crate::views::edit;
+    use seraphim_core::model::format_hz;
     let i18n = &app.i18n;
     let Some(t) = app.staging.target(&m.key) else {
         return;
     };
     const W: f32 = 170.0;
-    let key = &m.key;
+    let f = edit::fields(app, m, t);
 
-    let res = (t.mode.width, t.mode.height);
-    let opts: Vec<((u32, u32), String)> = m
-        .resolutions(t.rotation)
-        .into_iter()
-        .map(|(w, h)| {
-            let mut label = format!("{w} × {h}");
-            if m.is_native(t.rotation, w, h) {
-                label.push_str(&format!(" · {}", i18n.t("native")));
-            }
-            ((w, h), label)
-        })
-        .collect();
-    let now = |r: Rotation| -> (u32, u32) {
-        if r.is_portrait() == m.rotation.is_portrait() {
-            (m.mode.width, m.mode.height)
-        } else {
-            (m.mode.height, m.mode.width)
-        }
-    };
-    edit_row(ui, &i18n.t("k-resolution"), res != now(t.rotation), |ui| {
-        if let Some((w, h)) = dropdown(ui, res, &opts, W) {
-            let rates = m.refresh_rates(t.rotation, w, h);
-            // Keep the rate if the new resolution offers it, else the highest.
-            let rate = rates
-                .iter()
-                .copied()
-                .find(|&r| seraphim_core::model::same_rate(r, t.mode.refresh_mhz))
-                .or(rates.first().copied())
-                .unwrap_or(t.mode.refresh_mhz);
-            out.push(Command::StageMode(
-                key.clone(),
-                Mode {
-                    width: w,
-                    height: h,
-                    refresh_mhz: rate,
-                },
-            ));
+    edit_row(ui, &i18n.t("k-resolution"), f.resolution.changed, |ui| {
+        if let Some(r) = dropdown(ui, f.resolution.value, &f.resolution.options, W) {
+            out.push(edit::stage_resolution(m, t, r));
         }
     });
     if let Some(n) = m.native_mode() {
@@ -530,49 +497,16 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
             &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
         );
     }
-
-    let rate_opts: Vec<(u32, String)> = m
-        .refresh_rates(t.rotation, res.0, res.1)
-        .into_iter()
-        .map(|r| (r, format_hz(r)))
-        .collect();
-    edit_row(
-        ui,
-        &i18n.t("k-refresh-rate"),
-        t.mode.refresh_mhz != m.mode.refresh_mhz,
-        |ui| {
-            if let Some(r) = dropdown(ui, t.mode.refresh_mhz, &rate_opts, W) {
-                out.push(Command::StageMode(
-                    key.clone(),
-                    Mode {
-                        refresh_mhz: r,
-                        ..t.mode
-                    },
-                ));
-            }
-        },
-    );
-
-    let rot_opts: Vec<(Rotation, String)> = [
-        Rotation::Landscape,
-        Rotation::Portrait,
-        Rotation::LandscapeFlipped,
-        Rotation::PortraitFlipped,
-    ]
-    .into_iter()
-    .map(|r| (r, specs::orientation_label(i18n, r)))
-    .collect();
-    edit_row(
-        ui,
-        &i18n.t("k-orientation"),
-        t.rotation != m.rotation,
-        |ui| {
-            if let Some(r) = dropdown(ui, t.rotation, &rot_opts, W) {
-                out.push(Command::StageRotation(key.clone(), r));
-            }
-        },
-    );
-
+    edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {
+        if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
+            out.push(edit::stage_refresh(m, t, r));
+        }
+    });
+    edit_row(ui, &i18n.t("k-orientation"), f.rotation.changed, |ui| {
+        if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
+            out.push(Command::StageRotation(m.key.clone(), r));
+        }
+    });
     kv_row(
         ui,
         &i18n.t("k-scale"),
@@ -580,44 +514,9 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
             .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
     )
     .on_hover_text(i18n.t("scale-later-tip"));
-
-    // Mirror: none, or any other monitor that isn't itself mirroring.
-    let sources: Vec<&Monitor> = app
-        .monitors()
-        .iter()
-        .filter(|o| {
-            o.key != m.key
-                && app
-                    .staging
-                    .target(&o.key)
-                    .is_some_and(|ot| ot.mirror_of.is_none())
-        })
-        .collect();
-    let current_ix = t
-        .mirror_of
-        .as_ref()
-        .and_then(|k| sources.iter().position(|o| &o.key == k));
-    let mut mirror_opts: Vec<(Option<usize>, String)> = vec![(None, i18n.t("mirror-none"))];
-    mirror_opts.extend(
-        sources
-            .iter()
-            .enumerate()
-            .map(|(i, o)| (Some(i), format!("{} · {}", o.number, specs::title(o)))),
-    );
-    let now_mirror = m
-        .mirror_of
-        .and_then(|n| {
-            app.monitors()
-                .iter()
-                .find(|o| o.number == n && o.mirror_of.is_none())
-        })
-        .map(|o| o.key.clone());
-    edit_row(ui, &i18n.t("k-mirror"), t.mirror_of != now_mirror, |ui| {
-        if let Some(pick) = dropdown(ui, current_ix, &mirror_opts, W) {
-            out.push(Command::StageMirror(
-                key.clone(),
-                pick.map(|i| sources[i].key.clone()),
-            ));
+    edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
+        if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
+            out.push(edit::stage_mirror(&f, m, pick));
         }
     });
 }

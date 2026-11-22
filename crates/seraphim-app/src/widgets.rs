@@ -455,6 +455,59 @@ pub fn dropdown<T: PartialEq + Copy>(
     picked.filter(|v| *v != current)
 }
 
+/// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a
+/// chevron on hover; a click opens a menu of `options`. Returns the newly picked value.
+pub fn cell_dropdown<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    label: &str,
+    current: T,
+    options: &[(T, String)],
+    changed: bool,
+) -> Option<T> {
+    let font = FontId::proportional(12.5);
+    let color = if changed { theme::ACCENT } else { theme::TEXT };
+    let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = vec2(g.size().x + 30.0, 28.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    if resp.hovered() || open {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::HOVER);
+    }
+    ui.painter().galley(
+        pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0),
+        g,
+        color,
+    );
+    let chev = Rect::from_center_size(
+        pos2(rect.right() - 11.0, rect.center().y),
+        Vec2::splat(12.0),
+    );
+    Icon::ChevronDown.paint(
+        ui,
+        chev,
+        if resp.hovered() || open {
+            theme::TEXT2
+        } else {
+            theme::TEXT3
+        },
+    );
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(rect.width().max(160.0));
+            for (value, label) in options {
+                if menu_item(ui, label, *value == current).clicked() {
+                    picked = Some(*value);
+                    ui.close();
+                }
+            }
+        });
+    picked.filter(|v| *v != current)
+}
+
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
 pub fn caps_heading(ui: &mut Ui, text: &str) {
     let mut job = LayoutJob::default();
