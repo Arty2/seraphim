@@ -267,3 +267,13 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 .pti{position:relative;height:44px;border:1px solid var(--ln2);overflow:hidden;background:#1a1a1a}
 .pt.on .pti{border:2px solid var(--acc)}
 .imgrow{display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--ln)}
+/* count badge: exact centring */
+.btn .cnt,.lab .cnt{display:inline-grid !important;place-items:center;height:18px;min-width:18px;padding:0 5px;line-height:18px;font-size:10.5px}
+/* tabs row: more left room, Copy aligned */
+.tabs{padding:0 14px 0 14px !important;align-items:center}
+.tabs .tab{padding:7px 10px 7px 0;margin-right:16px}
+.tabs .tcopy{height:26px;padding:0 10px;font-size:12px;margin-bottom:4px}
+/* spec-search link on the subtitle baseline */
+.ph .hd .h .ext{display:inline;vertical-align:baseline;margin-left:5px}
+.ph .hd .h .ext svg{display:inline;vertical-align:-1px}
+.tabs .tab{padding:7px 0 !important;margin-right:22px}

@@ -20,7 +20,7 @@ This document covers how to build it.
   hidden from Seraphim's own capture, and HDR screens are tone-mapped so they display correctly.
 - **Inspector sidebar:**
   - *Settings tab:* connection, mode, colour and monitor hardware.
-  - *Info tab:* identity, panel, colour capability, connection and raw EDID.
+  - *Specs tab:* identity, panel, colour capability, connection and raw EDID.
 - **Editing:**
   - *Staged, then Apply with a 15 s keep-or-revert countdown:* layout, primary display,
     resolution, refresh rate, orientation, scale and HDR.
@@ -34,7 +34,7 @@ This document covers how to build it.
   width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
   Defaults and placeholders come from the EDID estimate. Overrides are stored per
   `MonitorKey` in settings and only affect how Seraphim draws monitors (Physical canvas,
-  pixel density shown in the Info tab). They never change the monitor's resolution or any
+  pixel density shown in the Specs tab). They never change the monitor's resolution or any
   Windows setting. The section sits right after Mode and is shown in both Pixels and
   Physical views.
 - **Shape preview:** any staged change that alters a monitor's shape (orientation,
@@ -76,10 +76,10 @@ This document covers how to build it.
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
 - **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
   around the pointer on its screen for ~1 s and highlights that monitor's tile.
-- **Copy specs:** the sidebar's Tools section, the top of the Info tab and an icon at the top
-  right of the Tabular view copy all monitor details as plain text or
+- **Copy specs:** a Copy button on the sidebar's tab row (shown while the Specs tab is open)
+  and an icon at the top right of the Tabular view copy all monitor details as plain text or
   Markdown (one monitor or all).
-- **Link details** (Info tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
+- **Link details** (Specs tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
   bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
   `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
 - **Monitor nicknames:** set a monitor's nickname with the label button (Carbon `tag`) in the sidebar header (e.g. "Left Dell"). Stored per
@@ -348,7 +348,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | # | Milestone | Done when |
 |---|---|---|
 | M0 | **Scaffold** | Workspace, CI, chromeless window with toolbar and bottom bar, theme, Carbon icons, settings persistence, tray icon, logging |
-| M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Info tab, Identify. Hot-plug refresh. |
+| M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Specs tab, Identify. Hot-plug refresh. |
 | M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, HDR tone-map, Preview toggle |
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
 | M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |

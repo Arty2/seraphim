@@ -17,7 +17,7 @@ reference for the egui implementation. They are not shipped code.
 | PNG | Query |
 |---|---|
 | 01 Graphical view, Interactive on, display 2 blacked out | `?v=j&bo=2` |
-| 02 Previews off (specs inside boxes), Info tab, no profiles saved | `?v=k&bo=2` |
+| 02 Previews off (specs inside boxes), Specs tab, no profiles saved | `?v=k&bo=2` |
 | 03 Tabular view | `?v=u` |
 | 04 Dragging with alignment guides, Pixels/Physical switch, shortcut tooltip | `?v=r` |
 | 05 Physical scale, before → after preview on Apply | `?v=s` |
@@ -27,7 +27,7 @@ reference for the egui implementation. They are not shipped code.
 | 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Mirror dropdown) | `?v=y` |
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
 | 06g Test pattern, full screen on one monitor (no on-screen text) | `?v=tp` |
-| 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |
+| 06h Specs tab: Connection + Link details, Copy Specs | `?v=ii` |
 | 06i Sidebar header with a test pattern running (swatch shows the pattern) | `?v=w&pat=1` |
 | 06j Test-pattern picker: pattern grid, Image with Choose… and Tile / Fit / Cover | `?v=ps&pat=img` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
@@ -70,8 +70,11 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   both diagonals when no pattern is shown, a miniature of the pattern (blue outline) while one
   is running.
 - **Native mode** is shown under the Resolution dropdown as plain "3840 × 2160 @ 60 Hz".
-- **Tools section** (sidebar Settings): Copy Specs. Copy Specs also sits at the
-  top of the Info tab and as an icon at the top-right of the table.
+- **Sidebar tabs:** Settings · Specs. While Specs is open, a **Copy** button sits at the right
+  end of the tab row. The table has a copy icon at its top right.
+- **Profiles in the bottom bar:** with no saved profiles there is only a greyed "Profile"
+  placeholder and **Save** (no + and no dropdown arrow). The + (Save As) appears once a
+  profile exists, and the dropdown arrow only when there is more than one.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.
