@@ -605,7 +605,11 @@ mod tests {
             for m in &monitors {
                 if let Some(f) = capture.take(&m.gdi_name) {
                     assert_eq!(f.rgba.len(), (f.width * f.height * 4) as usize);
-                    assert!(f.width >= 480 && f.width < 960 || f.width == m.rect.w as u32, "{}", f.width);
+                    assert!(
+                        f.width >= 480 && f.width < 960 || f.width == m.rect.w as u32,
+                        "{}",
+                        f.width
+                    );
                     seen.insert(m.gdi_name.clone());
                 }
             }

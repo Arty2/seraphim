@@ -1,0 +1,178 @@
+//! Audio output state (design/audio.md): the default playback device, its volume and mute,
+//! whether anything is playing, and which outputs belong to which monitor.
+//!
+//! Windows stays the source of truth: nothing here is stored in settings or profiles.
+
+use crate::model::Monitor;
+
+/// What kind of device an output is; picks its icon and group in the output menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputKind {
+    /// HDMI / DisplayPort audio (a monitor's speakers).
+    Display,
+    Speakers,
+    Headphones,
+    Bluetooth,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioOutput {
+    /// Endpoint id (`{0.0.0.00000000}.{guid}`), for setting it as default.
+    pub id: String,
+    /// Full friendly name, e.g. "Speakers (Realtek(R) Audio)".
+    pub friendly: String,
+    /// Endpoint description, e.g. "Speakers", "Headset".
+    pub name: String,
+    /// The audio device it belongs to, e.g. "Realtek(R) Audio".
+    pub adapter: String,
+    pub kind: OutputKind,
+    /// Device container: shared by a monitor and its HDMI/DP audio endpoint.
+    pub container_id: Option<u128>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AudioState {
+    pub outputs: Vec<AudioOutput>,
+    /// Endpoint id of the default (multimedia) output.
+    pub default_id: Option<String>,
+    /// Master volume, 0.0–1.0.
+    pub volume: f32,
+    pub muted: bool,
+    /// Any session on the default output is active (playing). On/off only, no levels.
+    pub playing: bool,
+}
+
+impl AudioState {
+    pub fn default_output(&self) -> Option<&AudioOutput> {
+        let id = self.default_id.as_ref()?;
+        self.outputs.iter().find(|o| &o.id == id)
+    }
+
+    /// Volume as a whole percentage.
+    pub fn percent(&self) -> u8 {
+        (self.volume.clamp(0.0, 1.0) * 100.0).round() as u8
+    }
+}
+
+/// The monitor an output plays through, if it's a monitor's speakers.
+///
+/// Matched by device container (Windows groups a monitor and its display-audio endpoint
+/// in one container); failing that, a display-audio endpoint whose name contains the
+/// monitor's EDID name.
+pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
+    if let Some(c) = output.container_id {
+        if let Some(m) = monitors.iter().find(|m| m.container_id == Some(c)) {
+            return Some(m);
+        }
+    }
+    if output.kind != OutputKind::Display {
+        return None;
+    }
+    let haystack = format!("{} {}", output.friendly, output.name).to_lowercase();
+    monitors.iter().find(|m| {
+        let name = m.full_model().to_lowercase();
+        let model = m.model().to_lowercase();
+        (!name.is_empty() && haystack.contains(&name))
+            || (model.len() >= 4 && haystack.contains(&model))
+    })
+}
+
+/// Whether a monitor has an audio output of its own (its speakers).
+pub fn monitor_has_output(m: &Monitor, outputs: &[AudioOutput]) -> bool {
+    outputs
+        .iter()
+        .any(|o| monitor_for(o, std::slice::from_ref(m)).is_some())
+}
+
+/// Volume steps for keyboard control: 1 %, or 10 % with Shift.
+pub fn step(volume: f32, up: bool, big: bool) -> f32 {
+    let pct = (volume * 100.0).round() as i32;
+    let d = if big { 10 } else { 1 };
+    let next = if up { pct + d } else { pct - d };
+    (next.clamp(0, 100) as f32) / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edid::{self, test_edid::Builder};
+    use crate::model::{IRect, Mode, MonitorKey, OutputTech, Rotation, TargetRef};
+
+    fn monitor(container: Option<u128>) -> Monitor {
+        let raw = Builder::dell().build();
+        let e = edid::parse(&raw).unwrap();
+        Monitor {
+            key: MonitorKey::new("DEL", 0xA1D2, Some(1), None, "p"),
+            number: 1,
+            gdi_name: r"\\.\DISPLAY1".into(),
+            target: TargetRef::default(),
+            friendly_name: "DELL U2723QE".into(),
+            device_path: "p".into(),
+            container_id: container,
+            adapter_name: None,
+            output: OutputTech::DisplayPort,
+            rect: IRect::new(0, 0, 3840, 2160),
+            primary: true,
+            rotation: Rotation::Landscape,
+            mode: Mode {
+                width: 3840,
+                height: 2160,
+                refresh_mhz: 60_000,
+            },
+            scale_pct: Some(150),
+            mirror_of: None,
+            color: Default::default(),
+            edid_raw: Some(raw),
+            edid: Some(e),
+        }
+    }
+
+    fn output(kind: OutputKind, friendly: &str, container: Option<u128>) -> AudioOutput {
+        AudioOutput {
+            id: friendly.into(),
+            friendly: friendly.into(),
+            name: friendly.into(),
+            adapter: String::new(),
+            kind,
+            container_id: container,
+        }
+    }
+
+    #[test]
+    fn matches_by_container_then_name() {
+        let ms = [monitor(Some(7))];
+        assert!(monitor_for(&output(OutputKind::Speakers, "Anything", Some(7)), &ms).is_some());
+        let by_name = output(
+            OutputKind::Display,
+            "DELL U2723QE (NVIDIA High Definition Audio)",
+            None,
+        );
+        assert!(monitor_for(&by_name, &ms).is_some());
+        // Only display-audio endpoints are matched by name.
+        let speakers = output(OutputKind::Speakers, "DELL U2723QE speakers", None);
+        assert!(monitor_for(&speakers, &ms).is_none());
+        assert!(monitor_for(&output(OutputKind::Display, "LG HDR 4K", Some(9)), &ms).is_none());
+        assert!(monitor_has_output(&ms[0], &[by_name]));
+    }
+
+    #[test]
+    fn steps() {
+        assert_eq!(step(0.65, true, false), 0.66);
+        assert_eq!(step(0.65, false, true), 0.55);
+        assert_eq!(step(0.99, true, true), 1.0);
+        assert_eq!(step(0.03, false, true), 0.0);
+    }
+
+    #[test]
+    fn default_and_percent() {
+        let s = AudioState {
+            outputs: vec![output(OutputKind::Headphones, "Headset", None)],
+            default_id: Some("Headset".into()),
+            volume: 0.654,
+            ..Default::default()
+        };
+        assert_eq!(s.default_output().unwrap().kind, OutputKind::Headphones);
+        assert_eq!(s.percent(), 65);
+    }
+}

@@ -3,6 +3,7 @@
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
 //! See `PLAN.md` §3 for how the modules fit together.
 
+pub mod audio;
 pub mod edid;
 pub mod gamut;
 pub mod layout;

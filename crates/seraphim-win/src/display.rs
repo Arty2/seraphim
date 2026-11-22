@@ -45,6 +45,7 @@ pub fn enumerate() -> Result<Vec<Monitor>, DisplayError> {
         }
     }
     out.sort_by_key(|m| (m.number, m.target.target_id));
+    seraphim_core::model::assign_mirrors(&mut out);
     Ok(out)
 }
 
@@ -192,6 +193,7 @@ fn read_path(
             source_id: src.id,
         },
         friendly_name,
+        container_id: container_id(&device_path),
         device_path,
         adapter_name: dxgi.adapter_name(tgt.adapterId),
         output: output_tech(tgt.outputTechnology),
@@ -204,6 +206,7 @@ fn read_path(
             refresh_mhz,
         },
         scale_pct: scale_pct(hmonitor),
+        mirror_of: None,
         color,
         edid_raw,
         edid,
@@ -387,13 +390,59 @@ fn apply_dxgi_color(o: &DXGI_OUTPUT_DESC1, c: &mut ColorState) {
 /// Reads `Device Parameters\EDID` for a monitor interface path like
 /// `\\?\DISPLAY#DEL41B5#5&2d5c1f2&0&UID4353#{e6f07b5f-…}` →
 /// `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\DEL41B5\5&2d5c1f2&0&UID4353`.
-fn read_edid(device_path: &str) -> Option<Vec<u8>> {
+/// `\\?\DISPLAY#DEL41B5#5&2d5c1f2&0&UID4353#{…}` → `DISPLAY\DEL41B5\5&2d5c1f2&0&UID4353`.
+fn instance_id(device_path: &str) -> Option<String> {
     let parts: Vec<&str> = device_path.trim_start_matches(r"\\?\").split('#').collect();
     let [class, hardware, instance, ..] = parts.as_slice() else {
         return None;
     };
+    Some(format!(r"{class}\{hardware}\{instance}"))
+}
+
+/// The monitor device's PnP container. Windows puts the monitor's HDMI/DisplayPort audio
+/// endpoint in the same container, which is how audio outputs are matched to monitors.
+pub(crate) fn container_id(device_path: &str) -> Option<u128> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_DevNode_PropertyW, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+    };
+    use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE};
+    let id = HSTRING::from(instance_id(device_path)?);
+    let mut devinst = 0u32;
+    // SAFETY: out-pointer to a u32 and a valid NUL-terminated id.
+    if unsafe { CM_Locate_DevNodeW(&mut devinst, &id, CM_LOCATE_DEVNODE_NORMAL) } != CR_SUCCESS {
+        return None;
+    }
+    let mut kind = DEVPROPTYPE::default();
+    let mut buf = [0u8; 16];
+    let mut size = buf.len() as u32;
+    // SAFETY: `buf` holds `size` bytes; a container id is a 16-byte GUID.
+    let r = unsafe {
+        CM_Get_DevNode_PropertyW(
+            devinst,
+            &DEVPKEY_Device_ContainerId,
+            &mut kind,
+            Some(buf.as_mut_ptr()),
+            &mut size,
+            0,
+        )
+    };
+    (r == CR_SUCCESS && size == 16).then(|| guid_bytes_to_u128(&buf))
+}
+
+/// GUID in memory layout (little-endian first three fields) → its u128 value.
+pub(crate) fn guid_bytes_to_u128(b: &[u8; 16]) -> u128 {
+    let d1 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    let d2 = u16::from_le_bytes([b[4], b[5]]);
+    let d3 = u16::from_le_bytes([b[6], b[7]]);
+    let mut d4 = [0u8; 8];
+    d4.copy_from_slice(&b[8..16]);
+    windows::core::GUID::from_values(d1, d2, d3, d4).to_u128()
+}
+
+fn read_edid(device_path: &str) -> Option<Vec<u8>> {
+    let id = instance_id(device_path)?;
     let subkey = HSTRING::from(format!(
-        r"SYSTEM\CurrentControlSet\Enum\{class}\{hardware}\{instance}\Device Parameters"
+        r"SYSTEM\CurrentControlSet\Enum\{id}\Device Parameters"
     ));
     let value = HSTRING::from("EDID");
     let mut size = 0u32;
@@ -553,6 +602,26 @@ impl Dxgi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_ids_and_guids() {
+        let p = r"\\?\DISPLAY#DEL41B5#5&2d5c1f2&0&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+        assert_eq!(
+            instance_id(p).as_deref(),
+            Some(r"DISPLAY\DEL41B5\5&2d5c1f2&0&UID4353")
+        );
+        assert_eq!(instance_id("nonsense"), None);
+        let g = windows::core::GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c);
+        let mut bytes = [0u8; 16];
+        bytes[..4].copy_from_slice(&g.data1.to_le_bytes());
+        bytes[4..6].copy_from_slice(&g.data2.to_le_bytes());
+        bytes[6..8].copy_from_slice(&g.data3.to_le_bytes());
+        bytes[8..].copy_from_slice(&g.data4);
+        assert_eq!(
+            guid_bytes_to_u128(&bytes),
+            0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c
+        );
+    }
 
     #[test]
     fn ccd_pnp_ids() {

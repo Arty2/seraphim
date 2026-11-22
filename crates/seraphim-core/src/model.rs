@@ -234,6 +234,8 @@ pub struct Monitor {
     pub friendly_name: String,
     /// `\\?\DISPLAY#…` interface path of the monitor device.
     pub device_path: String,
+    /// Device container (PnP), shared with the monitor's display-audio endpoint.
+    pub container_id: Option<u128>,
     /// "NVIDIA GeForce RTX 4070".
     pub adapter_name: Option<String>,
     pub output: OutputTech,
@@ -245,6 +247,8 @@ pub struct Monitor {
     pub mode: Mode,
     /// Effective scale in percent (100, 125, 150 …).
     pub scale_pct: Option<u16>,
+    /// Display number of the monitor this one mirrors (clone paths sharing a source).
+    pub mirror_of: Option<u32>,
     pub color: ColorState,
     /// Raw EDID as read from the registry.
     pub edid_raw: Option<Vec<u8>>,
@@ -349,6 +353,39 @@ impl Monitor {
     }
 }
 
+/// Marks clone groups (paths that share one source). The first target of a group is the
+/// source; the others get `mirror_of` = its number. Cloned targets share the source's GDI
+/// name and so its number; each mirror gets the next unused number instead, so every
+/// badge is distinct (Windows' own Settings numbering isn't available through CCD).
+/// Expects `monitors` sorted by number, then target id.
+pub fn assign_mirrors(monitors: &mut [Monitor]) {
+    let mut used: Vec<u32> = Vec::new();
+    let mut sources: Vec<((i64, u32), u32)> = Vec::new();
+    let mut pending = Vec::new();
+    for (i, m) in monitors.iter_mut().enumerate() {
+        let group = (m.target.adapter_luid, m.target.source_id);
+        match sources.iter().find(|(g, _)| *g == group) {
+            Some(&(_, source_number)) => {
+                m.mirror_of = Some(source_number);
+                pending.push(i);
+            }
+            None => {
+                m.mirror_of = None;
+                sources.push((group, m.number));
+                used.push(m.number);
+            }
+        }
+    }
+    for i in pending {
+        let mut n = monitors[i].number;
+        while used.contains(&n) {
+            n += 1;
+        }
+        used.push(n);
+        monitors[i].number = n;
+    }
+}
+
 /// Reduces `w:h` to a common aspect ratio label: 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, 3:2.
 pub fn aspect_label(w: u32, h: u32) -> String {
     if w == 0 || h == 0 {
@@ -411,6 +448,44 @@ mod tests {
         assert_eq!(aspect_label(1080, 1920), "9:16");
         assert_eq!(aspect_label(1280, 1024), "5:4");
         assert_eq!(aspect_label(2256, 1504), "3:2");
+    }
+
+    fn bare(number: u32, source_id: u32, target_id: u32) -> Monitor {
+        Monitor {
+            key: MonitorKey::new("DEL", 1, Some(target_id), None, ""),
+            number,
+            gdi_name: String::new(),
+            target: TargetRef {
+                adapter_luid: 5,
+                target_id,
+                source_id,
+            },
+            friendly_name: String::new(),
+            device_path: String::new(),
+            container_id: None,
+            adapter_name: None,
+            output: OutputTech::Hdmi,
+            rect: IRect::default(),
+            primary: false,
+            rotation: Rotation::Landscape,
+            mode: Mode::default(),
+            scale_pct: None,
+            mirror_of: None,
+            color: ColorState::default(),
+            edid_raw: None,
+            edid: None,
+        }
+    }
+
+    #[test]
+    fn mirrors_get_their_own_numbers() {
+        // Displays 1 and 2 extended; a third target clones source 0 (display 1).
+        let mut ms = vec![bare(1, 0, 10), bare(1, 0, 12), bare(2, 1, 11)];
+        assign_mirrors(&mut ms);
+        assert_eq!(ms[0].mirror_of, None);
+        assert_eq!((ms[1].number, ms[1].mirror_of), (3, Some(1)));
+        assert_eq!(ms[2].mirror_of, None);
+        assert_eq!(ms[2].number, 2);
     }
 
     #[test]
