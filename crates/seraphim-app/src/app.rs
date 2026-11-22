@@ -40,7 +40,8 @@ pub enum Command {
     BeginResize(egui::ResizeDirection),
     Minimize,
     ToggleMaximize,
-    /// The widget button. Widget mode arrives in M6; until then this hides to the tray.
+    /// The widget button, its global shortcut, and the widget's own exit button: into
+    /// widget mode, or back to the full window.
     WidgetMode,
     ShowWindow,
     Quit,
@@ -158,6 +159,10 @@ pub struct SeraphimApp {
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
     hidden: bool,
+    /// In widget mode: the full window's place to go back to.
+    pub widget: Option<WidgetRestore>,
+    /// The widget's last size (points), for next time in this session.
+    widget_size: egui::Vec2,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
     /// When `seraphim.conf` was last written.
@@ -282,6 +287,8 @@ impl SeraphimApp {
             live_geometry,
             maximized: false,
             hidden: false,
+            widget: None,
+            widget_size: egui::vec2(420.0, 200.0),
             displays: if watcher.is_some() {
                 Displays::Reading
             } else {
@@ -386,15 +393,17 @@ impl SeraphimApp {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
             }
             Command::WidgetMode => {
-                if self.tray.is_some() {
-                    self.hidden = true;
-                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                if self.widget.is_some() {
+                    self.exit_widget(ctx);
                 } else {
-                    // Without a tray there'd be no way back.
-                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                    self.enter_widget(ctx);
                 }
             }
             Command::ShowWindow => {
+                // The tray icon restores the full window (mockup 11).
+                if self.widget.is_some() {
+                    self.exit_widget(ctx);
+                }
                 self.hidden = false;
                 ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -1048,7 +1057,8 @@ impl SeraphimApp {
     /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
     fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
         use egui::{Key, KeyboardShortcut, Modifiers};
-        if self.settings_open || self.profiles_open || self.save_as_open {
+        // In widget mode the full window's shortcuts would act on things out of sight.
+        if self.settings_open || self.profiles_open || self.save_as_open || self.widget.is_some() {
             return;
         }
         let ctrl = Modifiers::COMMAND;
@@ -1112,6 +1122,52 @@ impl SeraphimApp {
         if self.changelog_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             out.push(Command::ToggleChangelog(false));
         }
+    }
+
+    /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; the window keeps
+    /// its bottom-right corner where it was.
+    fn enter_widget(&mut self, ctx: &Context) {
+        let outer = ctx.input(|i| i.viewport().outer_rect);
+        let Some(outer) = outer else {
+            return;
+        };
+        self.widget = Some(WidgetRestore {
+            rect: outer,
+            maximized: self.maximized,
+        });
+        self.changelog_open = false;
+        self.staged_open = false;
+        self.history_open = false;
+        if self.maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+        }
+        let size = self.widget_size;
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WIDGET_MIN));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(outer.max - size));
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_taskbar_button(h, false);
+        }
+        tracing::info!("widget mode");
+    }
+
+    fn exit_widget(&mut self, ctx: &Context) {
+        let Some(w) = self.widget.take() else {
+            return;
+        };
+        if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
+            self.widget_size = r.size();
+        }
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(w.rect.min));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(w.rect.size()));
+        if w.maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        }
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_taskbar_button(h, true);
+        }
+        tracing::info!("full window");
     }
 
     /// Tells the DDC/CI reader which monitors to read. Mirrors share an `HMONITOR`; their
@@ -1217,7 +1273,8 @@ impl SeraphimApp {
             )
         });
         self.maximized = maximized.unwrap_or(false);
-        if self.hidden || minimized == Some(true) {
+        // The widget's size and place aren't the window's to remember.
+        if self.hidden || minimized == Some(true) || self.widget.is_some() {
             return;
         }
         if let Some(r) = outer {
@@ -1266,7 +1323,8 @@ impl SeraphimApp {
     /// the tiles' size, slowed down in the background as Settings → Preview says.
     fn preview_targets(&self, ctx: &Context) -> Vec<Target> {
         let s = &self.settings;
-        if !s.ui.preview {
+        // The widget is nothing but previews: they run even with Preview off.
+        if !s.ui.preview && self.widget.is_none() {
             return Vec::new();
         }
         let (minimized, focused, occluded) = ctx.input(|i| {
@@ -1282,6 +1340,7 @@ impl SeraphimApp {
         }
         let background = !focused || occluded || self.hidden || minimized;
         let mut interval_ms = match s.ui.view {
+            _ if self.widget.is_some() => 1000 / s.preview.widget_fps.max(1),
             View::Tabular => 1000,
             View::Graphical => 1000 / s.ui.fps.max(1),
         };
@@ -1307,9 +1366,9 @@ impl SeraphimApp {
             .filter(|m| seen.insert(m.gdi_name.clone()))
             .map(|m| {
                 let width = match s.ui.view {
-                    View::Tabular => previews::THUMB_PX,
+                    View::Tabular if self.widget.is_none() => previews::THUMB_PX,
                     // Rounded so resizing the window doesn't resend targets every frame.
-                    View::Graphical => {
+                    _ => {
                         let px = tile_px.get(&m.gdi_name).copied().unwrap_or(640) as f32 * quality;
                         ((px / 64.0).ceil() as u32).max(1) * 64
                     }
@@ -1397,6 +1456,13 @@ impl eframe::App for SeraphimApp {
                 match action {
                     crate::hotkeys::HotkeyAction::LocateCursor => self.locate_cursor(),
                     crate::hotkeys::HotkeyAction::Identify => self.dispatch(ctx, Command::Identify),
+                    crate::hotkeys::HotkeyAction::ToggleWidget => {
+                        // From the tray or hidden, the shortcut brings the widget up.
+                        if self.hidden {
+                            self.dispatch(ctx, Command::ShowWindow);
+                        }
+                        self.dispatch(ctx, Command::WidgetMode);
+                    }
                 }
             }
         }
@@ -1441,6 +1507,15 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
 
+        if self.widget.is_some() {
+            views::widget::show(ui, self, &mut cmds);
+            chrome::resize_edges(ui, &mut cmds);
+            for cmd in cmds {
+                self.dispatch(&ctx, cmd);
+            }
+            self.persist(Some(&ctx));
+            return;
+        }
         chrome::toolbar(ui, self, &mut cmds);
         views::bottom_bar::show(ui, self, &mut cmds);
         match self.settings.ui.view {
@@ -1500,6 +1575,15 @@ impl eframe::App for SeraphimApp {
         false
     }
 }
+
+/// Where the full window was before widget mode.
+pub struct WidgetRestore {
+    rect: egui::Rect,
+    maximized: bool,
+}
+
+/// The smallest widget, in points.
+const WIDGET_MIN: egui::Vec2 = egui::vec2(220.0, 120.0);
 
 /// The decoded picture for the Image pattern.
 pub struct PatternImage {

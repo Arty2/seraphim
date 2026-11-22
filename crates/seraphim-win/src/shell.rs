@@ -190,3 +190,34 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     unsafe { GetCursorPos(&mut p) }.ok()?;
     Some((p.x, p.y))
 }
+
+/// Shows or removes the window's taskbar button (widget mode has none; the tray icon
+/// stays).
+pub fn set_taskbar_button(h: Hwnd, shown: bool) {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
+    let hwnd = HWND(h.0 as *mut _);
+    // SAFETY: COM on the UI thread, where it's normally initialised already (then this
+    // returns S_FALSE and changes nothing); the window is ours.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let list: windows::core::Result<ITaskbarList> =
+            CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
+        let result = list.and_then(|l| {
+            l.HrInit()?;
+            if shown {
+                l.AddTab(hwnd)
+            } else {
+                l.DeleteTab(hwnd)
+            }
+        });
+        if let Err(e) = result {
+            tracing::warn!(
+                "taskbar button {}: {e}",
+                if shown { "add" } else { "remove" }
+            );
+        }
+    }
+}

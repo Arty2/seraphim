@@ -24,6 +24,8 @@ maximize = Maximize
 restore = Restore
 widget-mode = Widget mode
 widget-mode-close-tip = Widget mode (close button)
+widget-tip = Drag to move · double-click for the full window
+widget-exit-tip = Back to the full window
 quit = Quit
 
 ## Bottom bar

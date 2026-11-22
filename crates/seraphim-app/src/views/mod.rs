@@ -9,3 +9,4 @@ pub mod edit;
 pub mod inspector;
 pub mod patterns;
 pub mod table;
+pub mod widget;

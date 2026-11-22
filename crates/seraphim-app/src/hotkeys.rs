@@ -1,5 +1,5 @@
 //! Global shortcuts (Settings → Shortcuts → Global): they work while another app has
-//! focus. Cursor locator and Identify for now; widget mode joins in M6.
+//! focus: widget mode, Identify and the cursor locator.
 //!
 //! Key presses arrive on another thread; they're queued here and the UI is woken.
 
@@ -15,6 +15,7 @@ use seraphim_core::shortcut::{Key, Shortcut};
 pub enum HotkeyAction {
     LocateCursor,
     Identify,
+    ToggleWidget,
 }
 
 pub struct Hotkeys {
@@ -67,6 +68,7 @@ impl Hotkeys {
         for (shortcut, action) in [
             (s.cursor_locator, HotkeyAction::LocateCursor),
             (s.identify, HotkeyAction::Identify),
+            (s.toggle_widget, HotkeyAction::ToggleWidget),
         ] {
             let Some(hk) = to_hotkey(shortcut) else {
                 tracing::warn!("global shortcut {shortcut} can't be registered");

@@ -33,7 +33,7 @@ pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/seraphim-25
 
 /// Default window size: the mockups' frame.
 const DEFAULT_SIZE: [f32; 2] = [1176.0, 716.0];
-const MIN_SIZE: [f32; 2] = [640.0, 420.0];
+pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 fn main() {
     let dirs = data_dirs();
