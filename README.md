@@ -3,8 +3,8 @@
 See every connected monitor live, with what each one reports about itself.
 Arrange, tune and save display setups — a small Rust app for Windows 11.
 
-Status: milestone M2 — live previews of every monitor with their layout and specs
-(read-only). Editing comes next. See [PLAN.md §8](PLAN.md#8-milestones).
+Status: live previews, specs, audio, profiles and staged editing are built; applying
+display changes is switched off until it has been tested on Windows. See [PLAN.md §8](PLAN.md#8-milestones).
 
 - [Technical plan](PLAN.md)
 - [UI mockups](design/mockups/README.md)
@@ -20,8 +20,9 @@ cargo test --workspace
 
 Seraphim is Windows-only: build and run it on Windows 11 24H2 or later. GitHub Actions
 builds it on request (Actions → CI → Run workflow, or a PR labelled `build`): download
-`seraphim.exe` (x64) from the run's **Artifacts**, or from Releases for tagged
-versions.
+the zip (x64) from the run's **Artifacts**, or from Releases for tagged versions. Each
+zip has a README.txt and is published with its SHA-256 (see
+[TESTING.md](TESTING.md#verifying-a-download)).
 
 Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence
 

@@ -30,7 +30,7 @@ without installing anything. Builds don't run on every push, only when asked for
 ### Verifying a download
 
 Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
-page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256`.
+page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256` and a README.txt (about, credits, how to verify).
 A release also lists them in its notes and as `SHA256SUMS.txt`. In PowerShell:
 
 ```powershell
