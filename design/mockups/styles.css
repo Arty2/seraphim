@@ -227,3 +227,13 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 .psz .u{color:var(--tx3);font-size:12px;width:16px}
 .psz .lk{display:inline-flex;color:var(--tx3)}
 .sec .hint{font-size:11.5px;color:var(--tx3);margin:2px 0 4px}
+.si{display:inline-flex;align-items:center;gap:3px;vertical-align:-2px}
+.si svg{width:12px;height:12px}
+.hd .eye.rot{margin-left:0 !important}
+.hd .eye.rot.on{color:var(--acc)}
+.self{position:absolute;left:58%;top:52%;width:34%;height:38%;border:1px solid rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.8);z-index:1}
+.self svg{width:28%;max-width:28px;min-width:8px;height:auto;fill:currentColor}
+.nat{text-align:right;font-size:11.5px;color:var(--tx3);margin:-2px 0 4px}
+.was,.was-hd{z-index:0 !important}
+.mon{z-index:2}
+.was .bf{top:22px;transform:none}

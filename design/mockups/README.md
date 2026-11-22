@@ -22,6 +22,7 @@ reference for the egui implementation. They are not shipped code.
 | 04 Dragging with alignment guides, Pixels/Physical switch, shortcut tooltip | `?v=r` |
 | 05 Physical scale, before → after preview on Apply | `?v=s` |
 | 06 Keep-or-revert countdown | `?v=h` |
+| 06c Staged rotation: tile reshaped and rotated, BEFORE outline, rotate button | `?v=x` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
@@ -47,6 +48,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Labels:** field labels, table headers and checkbox labels use Title Case
   (e.g. "SDR Brightness", "Width × Height", "Bit Depth"). Short prepositions and
   articles stay lowercase unless first. Section headings stay uppercase.
+- **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical
+  Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
+- **Self in previews:** Seraphim's own window appears as a thin white outline with ꙮ centred.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.
@@ -65,7 +69,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   number box, and a dashed outline with "BEFORE" centred inside.
 - **Spec search:** a borderless launch icon after the model name (sidebar header, table)
   opens a DuckDuckGo search for brand + model specifications in the browser.
-- **Specs line 2:** bit depth · HDR/SDR · brightness %. Spec lines cut off with "…".
+- **Specs line 2:** bit depth · HDR/SDR · Carbon `light` (sun) + brightness % · Carbon
+  `contrast` (half-filled disc) + contrast %. Spec lines cut off with "…".
 - **Pixels / Physical:** one button in the canvas corner whose label and icon alternate
   (Carbon `screen` for Pixels, `ruler` for Physical), like Graphical / Tabular.
 - **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,

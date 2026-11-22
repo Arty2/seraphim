@@ -37,6 +37,14 @@ This document covers how to build it.
   pixel density shown in the Info tab). They never change the monitor's resolution or any
   Windows setting. The section sits right after Mode and is shown in both Pixels and
   Physical views.
+- **Shape preview:** any staged change that alters a monitor's shape (orientation,
+  resolution, aspect) reshapes its tile at once: the current capture is shown rotated or
+  scaled into the new shape, the old shape stays as a dashed BEFORE outline, and the new
+  values show in the accent colour. A rotate button (Carbon `rotate--clockwise`) appears in
+  the header on hover and stays visible while a rotation is staged; the sidebar's
+  Orientation dropdown does the same.
+- **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
+  (no setting). Where they are, the preview draws a thin outline with the ꙮ icon centred.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
@@ -202,7 +210,7 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
 | Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
 | Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
-| Hide Seraphim from its own previews | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs |
+| Hide Seraphim from its own previews (always on) | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs. The tile draws an outline + ꙮ at the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`). |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
 | Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Seraphim re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
 | Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
