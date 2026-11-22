@@ -58,7 +58,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
-  starts with the model. Rename via the pencil (Carbon `edit`) in the sidebar header.
+  starts with the model. Set it with the label button (Carbon `tag`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
   · blackout eye · test-pattern swatch. The swatch is a sharp-cornered square: crossed by
   both diagonals when no pattern is shown, a miniature of the pattern (blue outline) while one

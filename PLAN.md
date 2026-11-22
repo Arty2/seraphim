@@ -77,7 +77,7 @@ This document covers how to build it.
 - **Link details** (Info tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
   bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
   `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
-- **Monitor nicknames:** rename a monitor with the pencil in the sidebar header (e.g. "Left Dell"). Stored per
+- **Monitor nicknames:** set a monitor's nickname with the label button (Carbon `tag`) in the sidebar header (e.g. "Left Dell"). Stored per
   `MonitorKey` in `seraphim.conf`; shown as the title everywhere, with the model moving into
   the subtitle.
 - **Localisation-ready:** all UI text goes through Fluent (`fluent-bundle`) message files in
