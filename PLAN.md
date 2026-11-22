@@ -56,6 +56,29 @@ This document covers how to build it.
 - **Always a way out:** if a blackout covers the monitor Seraphim's window is on, minimizing
   is disabled. While Task Manager (`taskmgr.exe`) is open, all blackout overlays are hidden
   and new ones can't be turned on.
+- **Supported modes only:** the Resolution dropdown lists only resolutions the monitor and
+  driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
+  Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
+- **Mirror / duplicate:** drag one tile onto another (or a sidebar "Duplicate Of" dropdown)
+  to stage a clone group; the tiles stack with a shared outline. Applied with the normal
+  validate → apply → countdown flow (CCD clone paths share a source).
+- **Test patterns:** from the sidebar, open a full-screen pattern on one monitor: solid
+  colours (dead pixels), greyscale and colour gradients (banding), grid (geometry),
+  uniformity. Arrow keys cycle, Esc closes. Topmost borderless window, excluded from capture.
+- **Move windows on apply:** after a layout or topology change, windows keep their monitor
+  and relative position; any window left off-screen is moved onto the nearest visible monitor.
+- **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
+  around the pointer on its screen for ~1 s and highlights that monitor's tile.
+- **Copy specs:** Info tab and Tabular view can copy all monitor details as plain text or
+  Markdown (one monitor or all).
+- **Link details** (Info tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
+  bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
+  `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
+- **Monitor nicknames:** rename a monitor in the sidebar header (e.g. "Left Dell"). Stored per
+  `MonitorKey` in `seraphim.conf`; shown as the title everywhere, with the model moving into
+  the subtitle.
+- **Localisation-ready:** all UI text goes through Fluent (`fluent-bundle`) message files in
+  `assets/i18n/<lang>/seraphim.ftl`. v1 ships English; other languages are drop-in files.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
@@ -100,6 +123,7 @@ This document covers how to build it.
 | Windows APIs | `windows` (Win32 Devices.Display, Graphics.Dxgi/Direct3D11/Dwm/Gdi, UI.WindowsAndMessaging, UI.HiDpi, Graphics.Capture WinRT) |
 | Tray / global shortcuts | `tray-icon`, `global-hotkey` |
 | Persistence | `serde`, `serde_json`, `directories` |
+| Localisation | `fluent-bundle`, `unic-langid` |
 | Markdown (changelog) | `egui_commonmark` |
 | Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Seraphim\logs`) |
 | Build resources | `winresource` (embeds `assets/icon/seraphim.ico`, version info, manifest) |
@@ -320,6 +344,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
 | M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
+| M5b | **Extras** | Supported-mode filtering, mirror/duplicate, test patterns, move-windows-on-apply, cursor locator, copy specs, link details, nicknames |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
