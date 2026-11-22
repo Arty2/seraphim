@@ -6,18 +6,89 @@ the compiler and clippy for Windows, and the logic in `seraphim-core` is unit-te
 your display configuration; the only things it changes live are **audio volume, mute and
 the default sound output**, and **Start with Windows** (a registry entry) if you switch it on.
 
-## 1. Set up (once)
+## 1. Set up the environment (once)
 
-1. Windows 11 **24H2 or later** (`winver` shows build 26100 or higher).
-2. **Visual Studio Build Tools** (or Visual Studio) with the *Desktop development with C++*
-   workload — it provides the MSVC linker and `rc.exe`, which embeds the icon and manifest.
-3. **Rust** via <https://rustup.rs>, default toolchain `stable-x86_64-pc-windows-msvc`.
-4. Get the code:
-   ```
-   git clone https://github.com/Arty2/oculi
-   cd oculi
-   git checkout ccr-3af769a3-lrj76c
-   ```
+You need a Windows 11 PC, about 10 GB of free disk space and roughly 30 minutes, most
+of it downloads. Run the commands in **PowerShell** (normal, not administrator, unless
+noted).
+
+### 1.1 Check Windows
+
+Press Win+R, type `winver`, Enter. It must say **version 24H2** (OS build **26100** or
+higher) or 25H2. Older builds aren't supported; Seraphim says so and exits.
+
+### 1.2 Install the tools
+
+`winget` comes with Windows 11. Install these three:
+
+```powershell
+# Git
+winget install --id Git.Git -e
+
+# Visual Studio 2022 Build Tools with the C++ workload: the MSVC linker, the
+# Windows 11 SDK and rc.exe (embeds Seraphim's icon and manifest). ~6 GB; takes a while.
+# The installer asks for administrator rights.
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+# Rust (rustup)
+winget install --id Rustlang.Rustup -e
+```
+
+If you already have Visual Studio 2022 (Community/Professional), add the
+**Desktop development with C++** workload in the Visual Studio Installer instead of the
+Build Tools.
+
+**Close PowerShell and open a new one** so the new tools are on `PATH`.
+
+### 1.3 Set up Rust
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+rustup component add clippy rustfmt
+rustc --version      # 1.85 or newer
+cargo --version
+```
+
+On an ARM64 PC (Snapdragon), use `stable-aarch64-pc-windows-msvc` instead, and in the
+Visual Studio Installer also tick **MSVC ARM64 build tools** under Individual components.
+
+Optional, to run the same dependency check as CI:
+
+```powershell
+cargo install cargo-deny --locked
+```
+
+### 1.4 Get the code
+
+```powershell
+cd $HOME
+git clone https://github.com/Arty2/oculi
+cd oculi
+git checkout ccr-3af769a3-lrj76c
+```
+
+(Later, to pick up new changes: `git pull`.)
+
+### 1.5 First build
+
+```powershell
+cargo build -p seraphim-app
+```
+
+The first build downloads and compiles all dependencies: about 3–10 minutes. Later
+builds take seconds. It should end with `Finished`. The program is at
+`target\debug\seraphim.exe`.
+
+### 1.6 If something goes wrong
+
+| Message | Fix |
+|---|---|
+| `link.exe` not found / `linker 'link.exe' not found` | The C++ workload is missing, or PowerShell was opened before it was installed. Re-run the Build Tools command, then open a new PowerShell. |
+| `rc.exe` not found, or `embedding Windows resources` panics | The Windows 11 SDK is missing: in the Visual Studio Installer → Modify → Individual components, tick the newest **Windows 11 SDK**. |
+| `cargo` / `rustup` not recognised | Open a new PowerShell; if still missing, sign out and back in. |
+| Builds are very slow | Antivirus scanning `target\`: add the `oculi` folder to Windows Security → Virus & threat protection → Exclusions. |
+| `error: failed to run custom build command` mentioning paths | Clone into a short path without special characters, such as `C:\src\oculi`. |
+| Seraphim exits with "needs Windows 11 24H2" | Update Windows (Settings → Windows Update). |
 
 ## 2. Automated checks
 
