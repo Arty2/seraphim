@@ -30,28 +30,28 @@ const dd=(t)=>`<div class="dd">${t}${I('chevron--down','i s')}</div>`;
 const tabs=(on)=>`<div class="tabs"><div class="tab ${on=='s'?'on':''}">Settings</div><div class="tab ${on=='i'?'on':''}">Info</div></div>`;
 const phead=`<div class="ph"><div class="hd" style="margin:0"><div class="n" style="background:var(--acc);border-color:var(--acc)">1</div><div style="min-width:0"><div class="m" style="font-size:15px"><span class="star">${I('star--filled','i s')}</span>U2723QE<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></div><div class="h">Dell U2723QE · 27″</div></div></div></div>`;
 const settings=`<div class="sec"><h3>Connection</h3>
- <div class="row"><span class="k">Graphics card</span><span class="v">NVIDIA GeForce RTX 4070</span></div>
+ <div class="row"><span class="k">Graphics Card</span><span class="v">NVIDIA GeForce RTX 4070</span></div>
  <div class="row"><span class="k">Output</span><span class="v">DisplayPort 1.4 · port 2</span></div></div>
  <div class="sec"><h3>Mode</h3>
  <div class="row"><span class="k">Resolution</span>${dd('3840 × 2160')}</div>
- <div class="row"><span class="k">Refresh rate</span>${dd('60 Hz')}</div>
+ <div class="row"><span class="k">Refresh Rate</span>${dd('60 Hz')}</div>
  <div class="row"><span class="k">Orientation</span>${dd('Landscape')}</div>
  <div class="row"><span class="k">Scale</span>${dd('150 %')}</div></div>
  <div class="sec"><h3>Physical size</h3>
  <div class="row"><span class="k">Diagonal</span><span class="psz"><span class="nin ph">27.0</span><span class="u">in</span></span></div>
- <div class="row"><span class="k">Width × height</span><span class="psz"><span class="nin ph">59.7</span><span class="lk" title="Linked to the diagonal (aspect ratio kept)">${I('link','i xs')}</span><span class="nin ph">33.6</span><span class="u">cm</span></span></div></div>
+ <div class="row"><span class="k">Width × Height</span><span class="psz"><span class="nin ph">59.7</span><span class="lk" title="Linked to the diagonal (aspect ratio kept)">${I('link','i xs')}</span><span class="nin ph">33.6</span><span class="u">cm</span></span></div></div>
  <div class="sec"><h3>Color</h3>
  <div class="row"><span class="k">HDR</span><div class="tog on"></div></div>
- <div class="row"><span class="k">SDR brightness<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:40%"></i><b style="left:40%"></b></div></div></div>
+ <div class="row"><span class="k">SDR Brightness<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:40%"></i><b style="left:40%"></b></div></div></div>
  <div class="sec"><h3>Monitor hardware</h3>
  <div class="row"><span class="k">Brightness<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:65%"></i><b style="left:65%"></b></div></div>
  <div class="row"><span class="k">Contrast<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:75%"></i><b style="left:75%"></b></div></div>
  <div class="row"><span class="k">Input</span>${dd('DisplayPort 1')}</div></div>`;
 const r=(k,v)=>`<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
 const info=`<div style="overflow:hidden">
- <div class="sec"><h3>Identity</h3>${r('Manufacturer','Dell Inc. (DEL)')}${r('Model','DELL U2723QE')}${r('Product code','0xA1D2')}${r('Serial','7F2K3J3')}${r('Manufactured','2023, week 14')}</div>
- <div class="sec"><h3>Panel</h3>${r('Size','27.0″ · 597 × 336 mm')}${r('Pixel density','163 ppi · 16:9')}${r('Native mode','3840 × 2160 @ 60 Hz')}${r('Refresh range','24 – 60 Hz · no VRR')}</div>
- <div class="sec"><h3>Color capability</h3>${r('Bit depth','10 bpc · RGB')}${r('Color space','BT.2020 · PQ')}${r('Luminance','0.05 – 600 nits')}${r('Gamut','≈ 98% DCI-P3')}</div>
+ <div class="sec"><h3>Identity</h3>${r('Manufacturer','Dell Inc. (DEL)')}${r('Model','DELL U2723QE')}${r('Product Code','0xA1D2')}${r('Serial','7F2K3J3')}${r('Manufactured','2023, week 14')}</div>
+ <div class="sec"><h3>Panel</h3>${r('Size','27.0″ · 597 × 336 mm')}${r('Pixel Density','163 ppi · 16:9')}${r('Native Mode','3840 × 2160 @ 60 Hz')}${r('Refresh Range','24 – 60 Hz · no VRR')}</div>
+ <div class="sec"><h3>Color capability</h3>${r('Bit Depth','10 bpc · RGB')}${r('Color Space','BT.2020 · PQ')}${r('Luminance','0.05 – 600 nits')}${r('Gamut','≈ 98% DCI-P3')}</div>
  <div class="sec"><h3>Connection</h3>${r('Output','DisplayPort')}${r('Adapter','NVIDIA RTX 4070')}${r('DDC/CI','MCCS 2.2')}${r('Device','\\\\.\\DISPLAY1')}</div>
  <div class="sec"><div class="coll">${I('chevron--down','i s')}<span style="flex:1">Raw EDID · 256 bytes · v1.4 + CTA-861</span><span class="btn ico q" style="height:26px;width:28px">${I('copy','i s')}</span></div>
  <div class="hex">00 FF FF FF FF FF FF 00 10 AC D2 A1<br>4C 33 32 37 0E 21 01 04 B5 3C 22 78<br>3A 1E 95 AF 4F 46 AE 26 0F 50 54 A5</div></div></div>`;
@@ -98,18 +98,18 @@ if(V=='n'){
   const T=(on)=>`<div class="tog ${on?'on':''}"></div>`;
   const K=(k)=>`<span style="font:12px 'Cascadia Mono',Consolas,monospace;background:#2e2e2e;border:1px solid var(--ln);padding:3px 8px;color:var(--tx)">${k}</span>`;
   const body={
-   preview:`<h3>Capture</h3>${R('Default frame rate','Used when Seraphim starts',dd('30 fps'))}${R('When Seraphim is in the background','Not focused or covered by other windows',dd('Drop to 1 fps'))}${R('Pause when minimized or in tray','',T(1))}${R('Preview quality','Higher costs more GPU',dd('Balanced'))}
-    <h3>Display</h3>${R('Hide Seraphim from its own previews','Avoids a mirror-in-mirror effect',T(1))}${R('Show mouse cursor in previews','',T(0))}${R('Widget mode frame rate','',dd('10 fps'))}`,
-   canvas:`<h3>Layout</h3>${R('Default scale','How monitors are sized on the canvas',dd('Pixels'))}${R('Snap to edges and centres','Monitors always touch; this aligns them',T(1))}${R('Show alignment guides while dragging','',T(1))}${R('Nudge step with Shift','Arrow keys move 1 px',dd('10 px'))}
-    <h3>Labels</h3>${R('Show graphics card in headers','',T(1))}${R('Show primary star','',T(1))}`,
-   safety:`<h3>Applying changes</h3>${R('Keep-or-revert countdown','Reverts automatically if not confirmed',dd('15 s'))}${R('Confirm before changing scale','Uses an undocumented Windows API',T(1))}${R('Confirm before disabling a display','',T(1))}
-    <h3>History</h3>${R('Keep applied changes for undo','',dd('Last 50'))}${R('Clear history on exit','',T(0))}`,
-   window:`<h3>Startup</h3>${R('Start with Windows','',T(0))}${R('Start in widget mode','',T(0))}${R('Remember size and position','',T(1))}
-    <h3>Window</h3>${R('Pinned on top by default','',T(1))}${R('Show tray icon','Always visible; widget mode uses tray only',T(1))}${R('Close button','',dd('Quit Seraphim'))}`,
-   profiles:`<h3>Storage</h3>${R('Profiles folder','',`<div class="inp" style="min-width:260px;font-size:12px;color:var(--tx2)">%APPDATA%\\Seraphim\\profiles</div>`)}${R('','',`<div style="display:flex;gap:8px"><div class="btn">${I('document--import')}Import…</div><div class="btn">${I('document--export')}Export all…</div></div>`)}
-    <h3>Defaults for new profiles</h3>${R('Store monitor brightness & contrast','',T(1))}${R('Store monitor input','',T(0))}${R('Match monitors by','',dd('Model + serial'))}`,
-   shortcuts:`<h3>Global</h3>${R('Toggle widget mode','',K('Ctrl+Shift+W'))}${R('Identify displays','',K('Ctrl+Shift+I'))}
-    <h3>In Seraphim</h3>${R('Graphical / Tabular','',K('Ctrl+T'))}${R('Toggle previews','',K('Ctrl+P'))}${R('Toggle inspector','',K('Ctrl+B'))}${R('Pin on top','',K('Ctrl+Shift+P'))}${R('Apply staged changes','',K('Ctrl+Enter'))}${R('Undo last applied change','',K('Ctrl+Z'))}`,
+   preview:`<h3>Capture</h3>${R('Default Frame Rate','Used when Seraphim starts',dd('30 fps'))}${R('When Seraphim Is in the Background','Not focused or covered by other windows',dd('Drop to 1 fps'))}${R('Pause When Minimized or in Tray','',T(1))}${R('Preview Quality','Higher costs more GPU',dd('Balanced'))}
+    <h3>Display</h3>${R('Hide Seraphim from Its Own Previews','Avoids a mirror-in-mirror effect',T(1))}${R('Show Mouse Cursor in Previews','',T(0))}${R('Widget Mode Frame Rate','',dd('10 fps'))}`,
+   canvas:`<h3>Layout</h3>${R('Default Scale','How monitors are sized on the canvas',dd('Pixels'))}${R('Snap to Edges and Centres','Monitors always touch; this aligns them',T(1))}${R('Show Alignment Guides While Dragging','',T(1))}${R('Nudge Step with Shift','Arrow keys move 1 px',dd('10 px'))}
+    <h3>Labels</h3>${R('Show Graphics Card in Headers','',T(1))}${R('Show Primary Star','',T(1))}`,
+   safety:`<h3>Applying changes</h3>${R('Keep-or-Revert Countdown','Reverts automatically if not confirmed',dd('15 s'))}${R('Confirm Before Changing Scale','Uses an undocumented Windows API',T(1))}${R('Confirm Before Disabling a Display','',T(1))}
+    <h3>History</h3>${R('Keep Applied Changes for Undo','',dd('Last 50'))}${R('Clear History on Exit','',T(0))}`,
+   window:`<h3>Startup</h3>${R('Start with Windows','',T(0))}${R('Start in Widget Mode','',T(0))}${R('Remember Size and Position','',T(1))}
+    <h3>Window</h3>${R('Pinned on Top by Default','',T(1))}${R('Show Tray Icon','Always visible; widget mode uses tray only',T(1))}${R('Close Button','',dd('Quit Seraphim'))}`,
+   profiles:`<h3>Storage</h3>${R('Profiles Folder','',`<div class="inp" style="min-width:260px;font-size:12px;color:var(--tx2)">%APPDATA%\\Seraphim\\profiles</div>`)}${R('','',`<div style="display:flex;gap:8px"><div class="btn">${I('document--import')}Import…</div><div class="btn">${I('document--export')}Export all…</div></div>`)}
+    <h3>Defaults for new profiles</h3>${R('Store Monitor Brightness & Contrast','',T(1))}${R('Store Monitor Input','',T(0))}${R('Match Monitors By','',dd('Model + serial'))}`,
+   shortcuts:`<h3>Global</h3>${R('Toggle Widget Mode','',K('Ctrl+Shift+W'))}${R('Identify Displays','',K('Ctrl+Shift+I'))}
+    <h3>In Seraphim</h3>${R('Graphical / Tabular','',K('Ctrl+T'))}${R('Toggle Previews','',K('Ctrl+P'))}${R('Toggle Inspector','',K('Ctrl+B'))}${R('Pin on Top','',K('Ctrl+Shift+P'))}${R('Apply Staged Changes','',K('Ctrl+Enter'))}${R('Undo Last Applied Change','',K('Ctrl+Z'))}`,
    about:`<div style="display:flex;flex-direction:column;align-items:flex-start;padding-top:22px">
      <div style="display:flex;align-items:center;gap:14px"><span style="color:var(--tx)">${I('oculi').replace('class="i"','class="i" style="width:48px;height:48px"')}</span>
      <div><div style="font-size:22px;font-weight:600;line-height:1.1;letter-spacing:.14em;font-weight:300">SERAPHIM</div><div style="font:12px 'Cascadia Mono',Consolas,monospace;color:var(--tx3);margin-top:4px">v0.1.0 · 2026-11-22</div></div></div>
@@ -136,7 +136,7 @@ if(V=='n'){
    <div class="ok" style="margin-top:10px;font-size:12px">${I('checkmark','i s')}All 3 monitors in this profile are connected</div>
    <h3>Stored settings</h3>
    <div style="display:grid;grid-template-columns:1fr 1fr;column-gap:16px">
-   ${[['Layout & primary',1],['Resolution & refresh',1],['Orientation',1],['Scale',1],['HDR & SDR brightness',1],['Monitor brightness & contrast',1],['Monitor input',0]].map(([t,on])=>`<div class="cbr"><span class="cbx ${on?'on':''}">${on?I('checkmark','i xs'):''}</span>${t}</div>`).join('')}</div>
+   ${[['Layout & Primary',1],['Resolution & Refresh',1],['Orientation',1],['Scale',1],['HDR & SDR Brightness',1],['Monitor Brightness & Contrast',1],['Monitor Input',0]].map(([t,on])=>`<div class="cbr"><span class="cbx ${on?'on':''}">${on?I('checkmark','i xs'):''}</span>${t}</div>`).join('')}</div>
    <h3>Displays</h3>
    <table class="mt"><tr><th>#</th><th>Monitor</th><th>Mode</th><th>Scale</th><th>HDR</th><th>Bright / Contrast</th></tr>
    <tr><td>1</td><td style="display:flex;gap:5px;align-items:center">${I('star--filled','i xs')}Dell U2723QE</td><td>3840×2160 @ 60</td><td>150%</td><td>On</td><td>80 / 75</td></tr>
@@ -195,7 +195,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 
 
 } else if(V=='u'){
- const th=['','#','','Model','Brand','Size','','Resolution','Refresh','Scale','Orientation','HDR','Bit depth','Brightness','Contrast','Port','Graphics card'];
+ const th=['','#','','Model','Brand','Size','','Resolution','Refresh','Scale','Orientation','HDR','Bit Depth','Brightness','Contrast','Port','Graphics Card'];
  const tn=(n)=>`<span class="thumb" style="${n==3?'width:14px;height:24px;margin-left:13px':''}"><span style="position:absolute;inset:0;${scr[n]}">${wins(n)}</span>${n==2?'<span class="bo"></span>':''}</span>`;
  const ey=(n)=>`<td style="width:30px;padding:0 4px"><span class="eye ${n==2?'on':''}" style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:${n==2?'var(--acc)':'var(--tx3)'}" title="${n==2?'Show this monitor':'Black out this monitor'}">${I(n==2?'view--off':'view','i s')}</span></td>`;
  const pm=(n)=>`<td style="width:22px;padding:0 2px">${D[n].p?`<span style="display:inline-flex;color:var(--tx)" title="Primary display">${I('star--filled','i s')}</span>`:`<span style="display:inline-flex;color:var(--tx3)" title="Make primary display">${I('checkbox','i s')}</span>`}</td>`;

@@ -44,6 +44,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   Identify `workspace`, Blackout `view` / `view--off`, Widget mode `shrink-screen`,
   Pin `pin--filled`, Sidebar `right-panel--open`, History `recently-viewed`, and live
   (instant-apply) settings `flash`.
+- **Labels:** field labels, table headers and checkbox labels use Title Case
+  (e.g. "SDR Brightness", "Width × Height", "Bit Depth"). Short prepositions and
+  articles stay lowercase unless first. Section headings stay uppercase.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.
