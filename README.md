@@ -1,4 +1,4 @@
-# ꙮ Oculi
+# ꙮ SERAPHIM
 
 See every connected monitor live, with what each one reports about itself.
 Arrange, tune and save display setups — a small Rust app for Windows 11.

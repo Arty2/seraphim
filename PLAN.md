@@ -1,6 +1,6 @@
-# Oculi — technical plan
+# Seraphim — technical plan
 
-Oculi is a small, floating Rust app for Windows 11. It shows live previews of every
+Seraphim is a small, floating Rust app for Windows 11. It shows live previews of every
 connected monitor, shows what each monitor reports about itself, and lets you arrange,
 tune, black out and save display setups. Through the previews you can also focus, move
 and maximize windows.
@@ -17,7 +17,7 @@ This document covers how to build it.
   a Tabular view (no Interactive, thumbnails at a fixed 1 fps, one column per spec
   including model, brand, size, port and graphics card). Specs are always visible, and live previews can be toggled.
 - **Previews:** live per-monitor previews with an adjustable frame rate. They are
-  hidden from Oculi's own capture, and HDR screens are tone-mapped so they display correctly.
+  hidden from Seraphim's own capture, and HDR screens are tone-mapped so they display correctly.
 - **Inspector sidebar:**
   - *Settings tab:* connection, mode, colour and monitor hardware.
   - *Info tab:* identity, panel, colour capability, connection and raw EDID.
@@ -29,7 +29,11 @@ This document covers how to build it.
   can be removed individually. While it's open, Apply becomes Confirm.
 - **Spec search:** a link icon next to the model opens
   `https://duckduckgo.com/?q=<brand>+<model>+specifications` in the default browser
-  (`ShellExecuteW`). Oculi itself still makes no network requests.
+  (`ShellExecuteW`). Seraphim itself still makes no network requests.
+- **Physical size override:** in the sidebar's Settings tab, diagonal (inches) and
+  width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
+  Defaults and placeholders come from the EDID estimate. Overrides are stored per
+  `MonitorKey` in settings and feed the Physical canvas, pixel density and the Info tab.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
@@ -38,8 +42,8 @@ This document covers how to build it.
   include brightness and contrast, plus input if you opt in.
 - **Interactive mode:** hover highlights a window, click focuses it, drag moves it (also
   across monitors), and double-click maximizes or restores it.
-- **Blackout:** a per-monitor black overlay. Clicks pass through it, Oculi stays above it,
-  and it is hidden from Oculi's capture.
+- **Blackout:** a per-monitor black overlay. Clicks pass through it, Seraphim stays above it,
+  and it is hidden from Seraphim's capture.
 - **Identify:** shows a large number on each screen.
 - **Widget mode:** previews only, no taskbar button. Interactive, pin and per-monitor
   blackout controls appear on hover.
@@ -64,7 +68,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Latest stable (edition 2024) |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build. Plus `ubuntu-latest` for `oculi-core` tests. |
+| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build. Plus `ubuntu-latest` for `seraphim-core` tests. |
 
 ### Crates
 
@@ -75,8 +79,8 @@ This document covers how to build it.
 | Tray / global shortcuts | `tray-icon`, `global-hotkey` |
 | Persistence | `serde`, `serde_json`, `directories` |
 | Markdown (changelog) | `egui_commonmark` |
-| Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Oculi\logs`) |
-| Build resources | `winresource` (embeds `assets/icon/oculi.ico`, version info, manifest) |
+| Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Seraphim\logs`) |
+| Build resources | `winresource` (embeds `assets/icon/seraphim.ico`, version info, manifest) |
 | Tests | `insta` (snapshots for EDID decoding), `proptest` (layout maths) |
 
 EDID decoding is our own small module (base block, CTA-861 HDR static metadata, DisplayID
@@ -95,9 +99,9 @@ oculi/
 ├─ assets/
 │  ├─ icons/carbon/*.svg      # only the icons we use + Apache-2.0 licence
 │  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
-│  └─ icon/                  # ꙮ app icon: oculi.svg (glyph), oculi-app.svg (tile), oculi.ico (16–256 px)
+│  └─ icon/                  # ꙮ app icon: seraphim.svg (glyph), seraphim-app.svg (tile), seraphim.ico (16–256 px)
 ├─ crates/
-│  ├─ oculi-core/             # pure Rust, no Windows deps, builds and tests on any OS
+│  ├─ seraphim-core/             # pure Rust, no Windows deps, builds and tests on any OS
 │  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
 │  │  ├─ edid.rs              # EDID parser
 │  │  ├─ layout.rs            # snapping, touch constraint, normalisation, guides, physical scale
@@ -105,7 +109,7 @@ oculi/
 │  │  ├─ profiles.rs          # matching, partial matches, serialisation (versioned schema)
 │  │  ├─ history.rs           # undo snapshots
 │  │  └─ settings.rs
-│  ├─ oculi-win/              # every unsafe Windows call lives here
+│  ├─ seraphim-win/              # every unsafe Windows call lives here
 │  │  ├─ topology.rs          # CCD query/apply/validate, change notifications
 │  │  ├─ identity.rs          # target names, EDID from registry, DXGI adapter + output desc
 │  │  ├─ color.rs             # advanced colour / HDR get+set, SDR white level
@@ -115,7 +119,7 @@ oculi/
 │  │  ├─ windows_ops.rs       # window enumeration, hit-test, move, focus, maximize
 │  │  ├─ overlay.rs           # blackout + identify overlay windows
 │  │  └─ shell.rs             # taskbar visibility, topmost, DWM corners, affinity
-│  └─ oculi-app/              # egui UI + app state machine (binary "oculi")
+│  └─ seraphim-app/              # egui UI + app state machine (binary "seraphim")
 │     ├─ main.rs
 │     ├─ app.rs               # top-level state, command dispatch
 │     ├─ theme.rs             # tokens from design/mockups/styles.css
@@ -126,15 +130,15 @@ oculi/
 └─ .github/workflows/ci.yml
 ```
 
-All Windows FFI lives in `oculi-win`. This keeps `unsafe` code in one place, and
-`oculi-core` (the logic most worth unit-testing) builds and tests on Linux CI too.
+All Windows FFI lives in `seraphim-win`. This keeps `unsafe` code in one place, and
+`seraphim-core` (the logic most worth unit-testing) builds and tests on Linux CI too.
 
 ---
 
 ## 4. Architecture
 
 ```
-            ┌───────────────────────── oculi-app (UI thread, egui) ─────────────────────────┐
+            ┌───────────────────────── seraphim-app (UI thread, egui) ─────────────────────────┐
             │  AppState { topology, monitors, staged, history, profiles, settings, ui }     │
             │        ▲ events                                        │ commands             │
             └────────┼────────────────────────────────────────────────┼─────────────────────┘
@@ -186,7 +190,7 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
 | Feature | Implementation |
 |---|---|
 | Enumerate displays | `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for paths and modes. `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME` and `GET_TARGET_NAME` gives the friendly name, EDID manufacturer and product IDs, the monitor device path and `outputTechnology` (the port). |
-| EDID | Map the target's `monitorDevicePath` to its device instance (SetupAPI, `GUID_DEVINTERFACE_MONITOR`), then read `Device Parameters\EDID` from the registry. Parse in `oculi-core::edid`. |
+| EDID | Map the target's `monitorDevicePath` to its device instance (SetupAPI, `GUID_DEVINTERFACE_MONITOR`), then read `Device Parameters\EDID` from the registry. Parse in `seraphim-core::edid`. |
 | Graphics card | Adapter LUID → `IDXGIFactory6::EnumAdapterByLuid` → `DXGI_ADAPTER_DESC1.Description` |
 | Colour info | `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2`. `IDXGIOutput6::GetDesc1` gives bits per colour, colour space, primaries, and min/max/full-frame luminance. |
 | HDR on/off | `DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE` |
@@ -195,11 +199,11 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
 | Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
 | Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
-| Hide Oculi from its own previews | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs |
+| Hide Seraphim from its own previews | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
-| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Oculi re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
-| Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Oculi and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
-| Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Oculi received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target monitor). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
+| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Seraphim re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
+| Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
+| Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Seraphim received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target monitor). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
 | Pin on top | `SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)` |
 | Widget mode | Resize to widget layout. Remove the taskbar button with `ITaskbarList::DeleteTab` (or toggle `WS_EX_TOOLWINDOW` with a hide/show). Restore on exit. |
 | Tray | `tray-icon`, always visible. Left-click restores or focuses the full window. |
@@ -218,11 +222,11 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
    recreated automatically on the display-change event.
 4. Show the countdown bar (length set in Settings → Safety). **Keep** → save to the
    database and push the snapshot to history. **Revert** or timeout → reapply the snapshot.
-5. If Oculi crashes mid-countdown, Windows has not saved to its database, so the next
+5. If Seraphim crashes mid-countdown, Windows has not saved to its database, so the next
    reboot or display re-detection restores the previous config. The snapshot is also written
    to disk and offered for restore on next launch.
 
-### Layout maths (`oculi-core::layout`, fully unit-tested)
+### Layout maths (`seraphim-core::layout`, fully unit-tested)
 - **The desktop is continuous:** a dropped monitor snaps so it shares an edge segment with
   at least one other monitor. Overlaps are resolved by pushing along the drag axis.
 - **Alignment guides:** edges and centres within a snap threshold (in screen px, from
@@ -234,7 +238,7 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
   approximately to scale vertically.
 
 ### Profiles
-- JSON in `%APPDATA%\Oculi\profiles\*.json`, with `schema_version`.
+- JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.
 - **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
   (default) or "Model only".
 - **Missing monitors:** the profile is shown as "N missing". Loading applies what matches.
@@ -258,8 +262,8 @@ through the same Apply and countdown flow. The history size is set in Settings �
 - **Fonts:** Segoe UI Variable, loaded from `C:\Windows\Fonts` at startup, with bundled
   Inter as the fallback. Cascadia Mono / Consolas for the version label, EDID hex and
   shortcuts.
-- **App icon:** ꙮ from `assets/icon/oculi.svg` in the toolbar, About and tray (tinted like
-  the other icons). `oculi.ico` is the executable, taskbar and tray icon.
+- **App icon:** ꙮ from `assets/icon/seraphim.svg` in the toolbar, About and tray (tinted like
+  the other icons). `seraphim.ico` is the executable, taskbar and tray icon.
 - **Icons:** Carbon SVGs rasterised at the needed size for the display's scale, and
   tinted at draw time (grey, text colour or accent).
 - **Responsive rules:**
@@ -286,7 +290,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
-| M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `oculi.exe` + licences) published as a GitHub release, v0.1.0 tag |
+| M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
 
 M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
 can be tested on its own.
@@ -295,11 +299,11 @@ can be tested on its own.
 
 ## 9. Testing
 
-- **`oculi-core` unit tests** on every OS:
+- **`seraphim-core` unit tests** on every OS:
   - EDID fixtures: a corpus of real EDIDs, with snapshot tests of the decoded output.
   - Property tests for layout (always touching, never overlapping, primary at the origin).
   - Profile matching, staging diffs and history.
-- **`oculi-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
+- **`seraphim-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
   `--ignored`): enumerate, round-trip `SDC_VALIDATE`, start and stop capture, DDC read.
 - **Manual test matrix before each release:**
   - Single laptop screen; laptop and dock; 3 mixed-DPI monitors; portrait.
@@ -321,7 +325,7 @@ can be tested on its own.
 | **DDC/CI is slow or unreliable** (docks, MST, DisplayLink, some TVs) | Sliders lag or fail | Worker thread, debounced writes, timeouts. Hide the hardware section when unsupported, with a reason in a tooltip. |
 | **Admin (elevated) windows can't be moved or focused** (Windows security) | Interactive fails on those windows | Detect and show "Requires administrator" in the tooltip. No auto-elevation. |
 | **Protected content** (DRM video, some games) captures black | Preview looks broken | Expected behaviour. Show a subtle "protected content" label when the frame is all black and the window is known. |
-| **Other always-on-top apps** fight Oculi or the overlays | Overlay could cover Oculi | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
+| **Other always-on-top apps** fight Seraphim or the overlays | Overlay could cover Seraphim | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
 | **GPU / CPU cost of previews** | Battery drain | Frame-rate presets, background slowdown, pause when hidden, GPU downscale before readback |
 | **Hot-plug during the countdown** | Revert targets a missing monitor | Revert applies the snapshot with `SDC_ALLOW_CHANGES`. If it fails, fall back to `SDC_TOPOLOGY_EXTEND` and tell the user. |
 | **egui looks different from the mockups** (typography, AA) | Visual drift | Theme tokens in one module. Compare screenshots against `design/mockups/png/`. |
@@ -330,18 +334,18 @@ can be tested on its own.
 
 ## 11. Decisions
 
-1. **No network access.** Oculi makes no network requests: no update check, telemetry or
+1. **No network access.** Seraphim makes no network requests: no update check, telemetry or
    crash upload. Links on the About page open in the user's browser. CI checks that no
    HTTP client crate enters the dependency tree (`cargo deny` ban list).
 2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
-3. **Distribution: portable zip only.** One `oculi.exe` (icon, manifest and version info
+3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info
    embedded) plus `LICENSE` and third-party notices. No installer and no MSIX.
-   - Settings and profiles go in `%APPDATA%\Oculi`. If a file named `portable` sits next to
-     `oculi.exe`, they go in a `data\` folder beside it instead.
+   - Settings and profiles go in `%APPDATA%\Seraphim`. If a file named `portable` sits next to
+     `seraphim.exe`, they go in a `data\` folder beside it instead.
    - "Start with Windows" writes the exe's current path to
      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and refreshes it if the exe moved.
-   - Removing Oculi = delete the folder (and the Run entry, which Settings removes when
+   - Removing Seraphim = delete the folder (and the Run entry, which Settings removes when
      you switch it off).
 4. **Minimum Windows: 11 24H2.** Microsoft has ended home and Pro support for 22H2 and
    23H2, and 25H2 shares the 24H2 base. This removes the fallback code for the HDR toggle

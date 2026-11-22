@@ -1,10 +1,10 @@
-// Renders every Oculi mockup state to ./png at 2x.  Usage: node render.js
+// Renders every Seraphim mockup state to ./png at 2x.  Usage: node render.js
 const {chromium}=require('playwright');const path=require('path');const fs=require('fs');
 const out=path.join(__dirname,'png');fs.mkdirSync(out,{recursive:true});
-const W=1176,H=716,F='file://'+path.join(__dirname,'oculi.html');
+const W=1176,H=716,F='file://'+path.join(__dirname,'seraphim.html');
 const shots=[
  ['01-graphical-interactive','v=j&bo=2'],['02-specs-only-info','v=k&bo=2'],['03-tabular','v=u'],
- ['04-dragging-guides','v=r'],['05-physical-apply-preview','v=s'],['06-keep-or-revert','v=h'],
+ ['04-dragging-guides','v=r'],['05-physical-apply-preview','v=s'],['06-keep-or-revert','v=h'],['06b-physical-size-setting','v=w'],
  ['07-narrow-history','v=t',796,616],['08-changelog','v=n'],['09-manage-profiles','v=p'],
  ['10-widget-mode','v=m',930,290],['11-tray','v=q',900,360],
 ];
