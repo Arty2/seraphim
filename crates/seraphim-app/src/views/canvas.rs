@@ -127,7 +127,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
 
-    // Audio: the link goes behind the tiles, its dot and the controls on top.
+    // Audio: the link goes behind the tiles, its arrowhead and the controls on top.
     let audio = app
         .audio_state
         .as_ref()
@@ -180,7 +180,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     if let Some(s) = audio {
         if let Some((_, r)) = output_tile {
-            views::audio::link_dot(ui, r, highlight);
+            views::audio::link_arrow(ui, r, highlight);
         }
         let row = Rect::from_min_max(pos2(rect.center().x, mute.top()), mute.max);
         views::audio::controls(ui, app, s, row, highlight, out);

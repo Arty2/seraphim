@@ -62,7 +62,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
     `shrink-screen`, Pin `pin--filled`, Sidebar `right-panel--open`.
   - Bottom bar: Identify `data--reference`, Profile dropdown and Manage Profiles `template`,
     History `recently-viewed`, Discard `row--delete`, Staged `list--checked`.
-  - Monitor headers: Blackout `view` / `view--off`, nickname `tag`, spec search `launch`.
+  - Monitor headers: Blackout `view` / `view--off`, nickname `text--wrap`, spec search `launch`.
   - Test-pattern picker: Choose… `folder--add`, Folder (opens the saved patterns)
     `folder--move-to`, Tile `grid`, Fit `fit-to-screen`, Cover `fit-to-height`.
   - Live (instant-apply) settings `flash`; Pixels / Physical `thumbnail--2` / `ruler--alt`.
@@ -81,7 +81,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   straight across into the left middle of the source's badge. No stacked or ghost tile is
   drawn for the mirroring monitor; the source tile's specs say "Mirrored on N".
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
-  starts with the model. Set it with the label button (Carbon `tag`) next to the title in the sidebar header.
+  starts with the model. Set it with the nickname button (Carbon `text--wrap`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
   · blackout eye · test-pattern swatch. The swatch is a sharp-cornered square: crossed by
   both diagonals when no pattern is shown, a miniature of the pattern (blue outline) while one

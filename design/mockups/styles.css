@@ -356,3 +356,8 @@ table.sp td.ch{color:var(--acc)}
 .mhd{position:absolute;z-index:3}
 .mhd .hd{margin:0}
 .mcable path{stroke-width:2.5}
+/* the link meets the output monitor with a closed arrowhead pointing into the tile */
+.adot{width:12px;height:10px;border-radius:0;background:none;overflow:visible;fill:#6a6a6a;box-shadow:none}
+.adot.hl{background:none;fill:var(--acc);box-shadow:none;filter:drop-shadow(0 0 3px rgba(69,137,255,.8))}
+/* external-output badge: 1.5 px border */
+.extsrc{border-width:1.5px}

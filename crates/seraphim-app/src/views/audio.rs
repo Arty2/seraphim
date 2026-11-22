@@ -23,7 +23,7 @@ const SLIDER_W: f32 = 90.0;
 const OUTPUT_MAX_W: f32 = 190.0;
 /// Neutral grey of an unselected link (`.acurve path`).
 const LINK_GREY: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
-const DOT_GREY: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+const ARROW_GREY: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 const BADGE: f32 = 34.0;
 const BADGE_GAP: f32 = 22.0;
 
@@ -389,7 +389,7 @@ fn strip_bt(s: &str) -> String {
 
 /// The link from the output to the mute button: an S-curve from the output monitor's
 /// tile, or a round badge above the mute button for any other device. Drawn behind the
-/// tiles; [`link_dot`] adds the dot on top afterwards.
+/// tiles; [`link_arrow`] adds the arrowhead on top afterwards.
 pub fn link(
     ui: &Ui,
     state: &AudioState,
@@ -429,7 +429,7 @@ pub fn link(
                 state.muted,
             );
             p.circle_filled(center, BADGE / 2.0, theme::BG);
-            p.circle_stroke(center, BADGE / 2.0, Stroke::new(1.0, LINK_GREY));
+            p.circle_stroke(center, BADGE / 2.0, Stroke::new(1.5, LINK_GREY));
             equalizer(p, center, theme::TEXT2, state.playing, playing_time);
         }
     }
@@ -443,16 +443,41 @@ pub fn badge_rect(mute: Rect) -> Rect {
     )
 }
 
-/// The solid dot where the S-curve leaves the tile, drawn above the tiles.
-pub fn link_dot(ui: &Ui, tile: Rect, highlight: bool) {
-    let c = dot_pos(tile);
+/// The closed arrowhead where the S-curve meets the output monitor's tile, drawn above
+/// the tiles.
+pub fn link_arrow(ui: &Ui, tile: Rect, highlight: bool) {
+    let tip = dot_pos(tile);
     let p = ui.painter();
     if highlight {
-        p.circle_filled(c, 9.0, theme::ACCENT.gamma_multiply(0.3));
-        p.circle_filled(c, 5.0, theme::ACCENT);
+        p.add(Shape::convex_polygon(
+            arrowhead(tip, 4.0),
+            theme::ACCENT.gamma_multiply(0.3),
+            Stroke::NONE,
+        ));
+        p.add(Shape::convex_polygon(
+            arrowhead(tip, 0.0),
+            theme::ACCENT,
+            Stroke::NONE,
+        ));
     } else {
-        p.circle_filled(c, 5.0, DOT_GREY);
+        p.add(Shape::convex_polygon(
+            arrowhead(tip, 0.0),
+            ARROW_GREY,
+            Stroke::NONE,
+        ));
     }
+}
+
+/// A closed arrowhead pointing up into the tile, its tip on the tile's bottom edge;
+/// `grow` enlarges it evenly (for the halo).
+fn arrowhead(tip: Pos2, grow: f32) -> Vec<Pos2> {
+    const W: f32 = 12.0;
+    const H: f32 = 10.0;
+    vec![
+        pos2(tip.x, tip.y - grow),
+        pos2(tip.x + W / 2.0 + grow, tip.y + H + grow * 0.6),
+        pos2(tip.x - W / 2.0 - grow, tip.y + H + grow * 0.6),
+    ]
 }
 
 /// Just in from the tile's bottom-right corner.
