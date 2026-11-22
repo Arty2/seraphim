@@ -15,7 +15,7 @@ function mon(n,x,y,w,h,o={}){const d=D[n];
  <div class="spec"><div class="l">${d.l1}</div><div class="l">${d.l2}</div></div></div>`}
 const PW=310;
 // toolbar: o={pv,sp,panel,table}
-const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'ico':'';return `<div class="tb" style="padding:0"><div style="flex:1;display:flex;align-items:center;gap:8px;padding:0 0 0 14px;min-width:0"><div class="brand">${I('view')}Oculi</div><span class="ver ${o.clog?'open':''}" title="What's new">v0.1.0</span>
+const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'ico':'';return `<div class="tb" style="padding:0"><div style="flex:1;display:flex;align-items:center;gap:8px;padding:0 0 0 14px;min-width:0"><div class="brand">${I('oculi')}Oculi</div><span class="ver ${o.clog?'open':''}" title="What's new">v0.1.0</span>
  <div class="btn ${nar}" title="Switch view">${o.table?I('data-table'):I('screen-map')}${L(o.table?'Tabular':'Graphical')}</div>
  <div class="vd"></div>
  <div class="btn tbtog ${o.pv?'on':''} ${nar}" title="Show previews">${I('image')}${L('Preview')}</div>
@@ -108,7 +108,7 @@ if(V=='n'){
    shortcuts:`<h3>Global</h3>${R('Toggle widget mode','',K('Ctrl+Shift+W'))}${R('Identify displays','',K('Ctrl+Shift+I'))}
     <h3>In Oculi</h3>${R('Graphical / Tabular','',K('Ctrl+T'))}${R('Toggle previews','',K('Ctrl+P'))}${R('Toggle inspector','',K('Ctrl+B'))}${R('Pin on top','',K('Ctrl+Shift+P'))}${R('Apply staged changes','',K('Ctrl+Enter'))}${R('Undo last applied change','',K('Ctrl+Z'))}`,
    about:`<div style="display:flex;flex-direction:column;align-items:flex-start;padding-top:22px">
-     <div style="display:flex;align-items:center;gap:14px"><span style="color:var(--tx)">${I('view').replace('class="i"','class="i" style="width:44px;height:44px"')}</span>
+     <div style="display:flex;align-items:center;gap:14px"><span style="color:var(--tx)">${I('oculi').replace('class="i"','class="i" style="width:48px;height:48px"')}</span>
      <div><div style="font-size:22px;font-weight:600;line-height:1.1">Oculi</div><div style="font:12px 'Cascadia Mono',Consolas,monospace;color:var(--tx3);margin-top:4px">v0.1.0 · 2026-11-22</div></div></div>
      <p style="color:var(--tx2);line-height:1.6;margin-top:18px;max-width:460px">See every connected monitor live, with what each one reports about itself.<br>Arrange, tune and save display setups — a small Rust app for Windows 11.</p>
      <div style="margin-top:18px;display:flex;flex-direction:column;gap:10px">
@@ -156,7 +156,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
   <div class="sp"></div>
   ${[0,1,2,3,4].map(i=>`<div style="width:36px;height:36px;border-radius:5px;background:${i==0?'#3d6fd8':'#3a3a3a'};opacity:.85"></div>`).join('')}
   <div class="sp"></div>
-  <div style="color:#ccc;display:flex;align-items:center;gap:2px">${ti('#ccc')}${I('chevron--up','i s')}</div>${ti('#fff','background:#3a3a3a')}${I('view')}</div>${ti('#ccc')}${I('wifi','i s')}</div>${ti('#ccc')}${I('volume--up','i s')}</div></div>
+  <div style="color:#ccc;display:flex;align-items:center;gap:2px">${ti('#ccc')}${I('chevron--up','i s')}</div>${ti('#fff','background:#3a3a3a')}${I('oculi')}</div>${ti('#ccc')}${I('wifi','i s')}</div>${ti('#ccc')}${I('volume--up','i s')}</div></div>
   <div style="color:#ddd;font-size:11.5px;text-align:right;line-height:1.3;margin:0 6px">14:32<br>22/11/2026</div></div>
  <div style="position:absolute;right:122px;bottom:56px;background:#2b2b2b;border:1px solid #444;border-radius:0;padding:6px 10px;font-size:12px;color:#eee;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:translateX(50%)">Oculi · widget mode — click to restore</div>
  <div style="position:absolute;left:24px;top:24px;width:460px;color:#eee;font-size:12.5px;line-height:1.6"><b>Widget mode</b><br>No taskbar button in widget mode; the tray icon is always there.<br>Left-click the tray icon to restore the full window.</div>

@@ -36,6 +36,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Theme:** dark neutral greys (`#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636`). The
   only colour is the accent `#4589ff`, used for selection, active toggles, staged values,
   the primary button and focus outlines.
+- **App icon:** ꙮ (multiocular O), drawn as seven eyes in a 2–3–2 cluster. Source in
+  [`assets/icon/`](../../assets/icon/). It replaces the eye in the toolbar, About page and tray.
 - **Icons:** IBM Carbon throughout. The view button uses `screen-map` (Graphical) and
   `data-table` (Tabular). Preview uses `image`, Interactive `cursor--1`, frame rate `video`,
   Identify `workspace`, Blackout `view` / `view--off`, Widget mode `shrink-screen`,

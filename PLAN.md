@@ -68,7 +68,7 @@ This document covers how to build it.
 | Persistence | `serde`, `serde_json`, `directories` |
 | Markdown (changelog) | `egui_commonmark` |
 | Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Oculi\logs`) |
-| Build resources | `winresource` (icon, version info, manifest) |
+| Build resources | `winresource` (embeds `assets/icon/oculi.ico`, version info, manifest) |
 | Tests | `insta` (snapshots for EDID decoding), `proptest` (layout maths) |
 
 EDID decoding is our own small module (base block, CTA-861 HDR static metadata, DisplayID
@@ -87,7 +87,7 @@ oculi/
 ├─ assets/
 │  ├─ icons/carbon/*.svg      # only the icons we use + Apache-2.0 licence
 │  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
-│  └─ oculi.ico
+│  └─ icon/                  # ꙮ app icon: oculi.svg (glyph), oculi-app.svg (tile), oculi.ico (16–256 px)
 ├─ crates/
 │  ├─ oculi-core/             # pure Rust, no Windows deps, builds and tests on any OS
 │  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
@@ -250,6 +250,8 @@ through the same Apply and countdown flow. The history size is set in Settings �
 - **Fonts:** Segoe UI Variable, loaded from `C:\Windows\Fonts` at startup, with bundled
   Inter as the fallback. Cascadia Mono / Consolas for the version label, EDID hex and
   shortcuts.
+- **App icon:** ꙮ from `assets/icon/oculi.svg` in the toolbar, About and tray (tinted like
+  the other icons). `oculi.ico` is the executable, taskbar and tray icon.
 - **Icons:** Carbon SVGs rasterised at the needed size for the display's scale, and
   tinted at draw time (grey, text colour or accent).
 - **Responsive rules:**
