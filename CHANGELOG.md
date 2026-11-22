@@ -4,7 +4,7 @@
 
 ### Added
 - Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click or any key hides it, and once you move it fades shortly after you stop. Shake has a distance setting for sensitivity. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
-- Seraphim's own CPU and memory use, top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
+- Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
 - Only one Seraphim runs at a time: starting it again brings the running one forward
 - Settings, history and profiles are never overwritten when Seraphim can't read them: a newer version's `seraphim.conf` is copied to `seraphim.conf.v<N>` first; a broken `seraphim.conf` or `history.json` is moved to `.bad` (`.bad.2`, … if one is already there); a profile file that can't be read blocks saving over it; if a file can't be moved aside, changes last for the session only
 - Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → Window & Tray turns the check off; it's the only network request)

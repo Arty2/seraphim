@@ -12,10 +12,10 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    FindWindowExW, GetMessageW, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WNDCLASSEXW,
-    WS_OVERLAPPED,
+    AllowSetForegroundWindow, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW,
+    DestroyWindow, DispatchMessageW, FindWindowExW, GetMessageW, GetWindowThreadProcessId,
+    HWND_MESSAGE, MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WNDCLASSEXW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -103,13 +103,24 @@ impl Drop for SingleInstance {
     }
 }
 
-/// Asks the running copy to come forward, and lets it take the foreground.
+/// Asks the running copy to come forward, and lets it take the foreground. Its window
+/// appears a moment after it starts, so a quick second launch waits for it (up to 5 s).
 fn notify_running() {
-    // SAFETY: looks up a message-only window by class and posts to it.
+    let mut found = None;
+    for _ in 0..50 {
+        // SAFETY: looks up a message-only window by class.
+        if let Ok(h) = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, CLASS, PCWSTR::null()) } {
+            found = Some(h);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let Some(hwnd) = found else {
+        tracing::warn!("the running Seraphim didn't answer");
+        return;
+    };
+    // SAFETY: posts to the window just found.
     unsafe {
-        let Ok(hwnd) = FindWindowExW(Some(HWND_MESSAGE), None, CLASS, PCWSTR::null()) else {
-            return;
-        };
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         // We were just launched by the user, so we may hand the foreground on.
@@ -132,7 +143,7 @@ fn create_window() -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassExW(&class);
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
             w!("Seraphim single instance"),
@@ -146,7 +157,10 @@ fn create_window() -> Option<HWND> {
             Some(instance.into()),
             None,
         )
-        .ok()
+        .ok()?;
+        // If this copy runs as administrator, a normal launch may still ask it to show.
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_SHOW, MSGFLT_ALLOW, None);
+        Some(hwnd)
     }
 }
 

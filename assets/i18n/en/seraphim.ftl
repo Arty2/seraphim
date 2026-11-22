@@ -316,8 +316,11 @@ about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
 debug-copy-tip = Copy debug information
 debug-show-usage = Show Seraphim's CPU and Memory Use
-debug-show-usage-sub = Top right of the canvas, or left of the Tabular audio bar.
+debug-show-usage-sub = Top right of the canvas, or at the left of the Tabular audio bar.
 usage-tip = Seraphim's own use: CPU (share of all cores) and memory (share of this PC's RAM)
+usage-cpu = CPU { $pct }%
+usage-ram = RAM { $pct }%
+usage-mb = { $mb } MB in use
 
 ## Profiles
 

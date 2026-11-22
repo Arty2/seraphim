@@ -430,7 +430,7 @@ extern "system" fn locator_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
 
 /// Find My Mouse on the real screen: a ring around the pointer that follows it, on its own
 /// thread. It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved,
-/// then stopped), like the ring on the previews. Dropping it dismisses it.
+/// then stopped), like the ring on the previews. Dropping it dismisses it without waiting.
 pub struct ScreenRing {
     dismissed: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
@@ -470,11 +470,10 @@ impl ScreenRing {
 }
 
 impl Drop for ScreenRing {
+    /// Asks the ring to fade (about 150 ms) and doesn't wait: its thread ends on its own.
     fn drop(&mut self) {
         self.dismiss();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        drop(self.thread.take());
     }
 }
 

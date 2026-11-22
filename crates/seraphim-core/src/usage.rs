@@ -46,23 +46,26 @@ impl Usage {
         })
     }
 
-    /// The readout: "CPU 0.4% · RAM 1.2%". One decimal under 10 %, none above.
+    /// For the Debug report and log: "CPU 0.4% · RAM 1.2%".
     pub fn label(&self) -> String {
-        format!("CPU {} · RAM {}", pct(self.cpu_pct), pct(self.ram_pct))
+        format!("CPU {:.1}% · RAM {:.1}%", self.cpu_pct, self.ram_pct)
     }
 
-    /// Whether `other` would read differently, so the UI only repaints for a change.
+    /// The on-screen readout's numbers: always two digits ("03", "12"), so it never
+    /// changes width. Rounded, and 99 at most.
+    pub fn digits(&self) -> (String, String) {
+        (two_digits(self.cpu_pct), two_digits(self.ram_pct))
+    }
+
+    /// Whether `other` would read differently on screen, so the UI only repaints for a
+    /// change.
     pub fn reads_differently(&self, other: &Self) -> bool {
-        self.label() != other.label()
+        self.digits() != other.digits()
     }
 }
 
-fn pct(v: f32) -> String {
-    if v < 10.0 {
-        format!("{v:.1}%")
-    } else {
-        format!("{v:.0}%")
-    }
+fn two_digits(v: f32) -> String {
+    format!("{:02}", v.round().clamp(0.0, 99.0) as u32)
 }
 
 #[cfg(test)]
@@ -92,6 +95,7 @@ mod tests {
         let u = Usage::between(&s(0, 0), &s(0, 160 << 20), Duration::from_secs(1), 4).unwrap();
         assert!((u.ram_pct - 0.9765625).abs() < 1e-4);
         assert_eq!(u.label(), "CPU 0.0% · RAM 1.0%");
+        assert_eq!(u.digits(), ("00".into(), "01".into()));
     }
 
     #[test]
@@ -107,7 +111,8 @@ mod tests {
             ram_pct: r,
             working_set: 0,
         };
-        assert_eq!(u(0.43, 12.6).label(), "CPU 0.4% · RAM 13%");
+        assert_eq!(u(0.43, 12.6).digits(), ("00".into(), "13".into()));
+        assert_eq!(u(7.5, 100.0).digits(), ("08".into(), "99".into()));
         assert!(!u(0.41, 1.0).reads_differently(&u(0.44, 1.0)));
         assert!(u(0.4, 1.0).reads_differently(&u(0.6, 1.0)));
     }

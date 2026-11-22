@@ -451,11 +451,14 @@ fn tile(
     let p = ui.painter();
     p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
     let inner = r.shrink(2.0);
+    // A staged rotation or resize reshapes the tile: then points on the screen don't map
+    // straight onto it (the self marker and Find My Mouse ring skip it).
+    let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
+    let same_shape = turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
     if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
         // A staged rotation turns the current picture into the new shape.
-        let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
         rotated_image(p, tex.id(), inner, turns as usize);
-        if turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h {
+        if same_shape {
             self_marker(ui, app, now, inner);
         }
     }
@@ -473,7 +476,9 @@ fn tile(
     );
 
     locate_flash(ui, app, now, r);
-    super::find_mouse::paint(ui, app, now, inner);
+    if same_shape {
+        super::find_mouse::paint(ui, app, now, inner);
+    }
 
     let sense = if app.settings.ui.canvas_units == CanvasUnits::Pixels {
         Sense::click_and_drag()

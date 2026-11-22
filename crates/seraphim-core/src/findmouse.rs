@@ -79,6 +79,16 @@ impl Detector {
         self.trigger == FindMouseTrigger::Shake
     }
 
+    /// Whether a Ctrl tap is under way at `now` (held, or a first tap waiting for its
+    /// second): clicks and wheel turns must be seen then, so Ctrl+click and Ctrl+wheel
+    /// don't count as taps.
+    pub fn tap_pending(&self, now: u32) -> bool {
+        self.ctrl_down.is_some()
+            || self
+                .last_tap
+                .is_some_and(|t| now.wrapping_sub(t) <= DOUBLE_GAP_MS)
+    }
+
     /// One event. `showing` is whether the ring is up now: then any key or click
     /// dismisses it, and nothing shows it again.
     pub fn feed(&mut self, input: Input, showing: bool) -> Option<Output> {
@@ -276,6 +286,12 @@ impl Ring {
             .min(1.0);
         let ease = 1.0 - (1.0 - t).powi(3);
         2.5 - 1.5 * ease
+    }
+
+    /// Fading on its own (the pointer stopped), not dismissed: a new trigger may show a
+    /// fresh ring now.
+    pub fn fading(&self, now: Instant) -> bool {
+        self.dismissed.is_none() && self.alpha(now) < 1.0
     }
 
     /// Fully faded: the app drops it.
@@ -484,5 +500,40 @@ mod tests {
         r.track((60, 0), ms(1000));
         assert_eq!(r.alpha(ms(1000)), 1.0);
         assert!(r.done(ms(1000 + 700 + 400)));
+    }
+
+    #[test]
+    fn a_tap_is_pending_while_held_and_until_the_gap_ends() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        assert!(!d.tap_pending(0));
+        d.feed(key(Some(Ctrl::Left), true, 100), false);
+        assert!(d.tap_pending(150), "held");
+        d.feed(key(Some(Ctrl::Left), false, 180), false);
+        assert!(d.tap_pending(400), "waiting for the second tap");
+        assert!(!d.tap_pending(700), "gap over");
+        // Ctrl+click (the click seen because a tap was pending) is not a tap.
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let ctrl_click = [
+            key(Some(Ctrl::Left), true, 0),
+            Input::Button { at: 50 },
+            key(Some(Ctrl::Left), false, 120),
+            key(Some(Ctrl::Left), true, 250),
+            Input::Button { at: 300 },
+            key(Some(Ctrl::Left), false, 350),
+        ];
+        assert!(run(&mut d, &ctrl_click, false).is_empty());
+    }
+
+    #[test]
+    fn ring_fading_is_not_dismissed() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut r = Ring::new((0, 0), t0);
+        assert!(!r.fading(ms(5000)), "still, it stays");
+        r.track((9, 0), ms(100));
+        assert!(r.fading(ms(1000)));
+        let mut d = Ring::new((0, 0), t0);
+        d.dismiss(ms(10));
+        assert!(!d.fading(ms(50)), "dismissed isn't fading on its own");
     }
 }

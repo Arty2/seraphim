@@ -3,7 +3,8 @@
 //!
 //! Cost: the keyboard hook runs on every key press anywhere, and only does a few
 //! comparisons. The mouse hook (every pointer move anywhere) is installed only while it's
-//! needed: for the Shake trigger, or while the ring is up so a click can dismiss it.
+//! needed: for the Shake trigger, while the ring is up so a click can dismiss it, and
+//! while a Ctrl tap is under way so Ctrl+click and Ctrl+wheel aren't taken for taps.
 //! The thread otherwise sleeps in `GetMessageW`.
 
 use std::cell::RefCell;
@@ -17,23 +18,29 @@ use seraphim_core::settings::FindMouseTrigger;
 use crate::pattern::ScreenRing;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_RCONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
-    WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN,
+    WM_SYSKEYDOWN, WM_TIMER, WM_XBUTTONDOWN,
 };
 
-/// Posted to the hook thread when the ring shows or goes, to add or remove the mouse hook.
-const WM_SHOWING_CHANGED: u32 = WM_APP + 1;
+/// Posted to the hook thread when the ring shows or goes, or a Ctrl tap starts or ends:
+/// the mouse hook and the on-screen ring follow.
+const WM_UPDATE: u32 = WM_APP + 1;
+/// While a tap is pending, this often the thread checks whether it has lapsed.
+const TAP_CHECK_MS: u32 = 450;
 
 struct Shared {
     showing: AtomicBool,
     /// Seraphim's window is hidden or minimized: the ring goes on the real screen too.
     app_hidden: AtomicBool,
-    /// The latest decision not yet taken by the app.
+    /// The latest decision not yet taken by the app. Its lock also orders `showing`
+    /// changes between the hooks and the app (see `ring_ended`).
     pending: Mutex<Option<Output>>,
     wake: Box<dyn Fn() + Send + Sync>,
 }
@@ -49,6 +56,8 @@ struct HookState {
     detector: Detector,
     shared: Arc<Shared>,
     mouse: Option<HHOOK>,
+    /// Thread timer re-checking a pending tap, when set.
+    timer: usize,
     /// Ring the real pointer when Seraphim is hidden.
     on_screen: bool,
     screen: Option<ScreenRing>,
@@ -104,21 +113,23 @@ impl FindMouse {
         self.shared.app_hidden.store(hidden, Ordering::Relaxed);
     }
 
-    /// Tells the hooks the ring is up or gone. The hooks already know when they decided
-    /// it themselves; this is for the app ending it (it faded out).
-    pub fn set_showing(&self, on: bool) {
-        if self.shared.showing.swap(on, Ordering::Relaxed) != on {
+    /// The app's ring has ended or is fading on its own: keys and clicks stop dismissing,
+    /// and a new trigger shows a fresh ring. Ignored when the hooks have a newer decision
+    /// the app hasn't taken yet (a Show that raced the fade).
+    pub fn ring_ended(&self) {
+        let Ok(pending) = self.shared.pending.lock() else {
+            return;
+        };
+        if pending.is_none() && self.shared.showing.swap(false, Ordering::Relaxed) {
             // SAFETY: posting to a thread with a message queue; harmless if it's gone.
-            let _ = unsafe {
-                PostThreadMessageW(self.thread_id, WM_SHOWING_CHANGED, WPARAM(0), LPARAM(0))
-            };
+            let _ = unsafe { PostThreadMessageW(self.thread_id, WM_UPDATE, WPARAM(0), LPARAM(0)) };
         }
     }
 }
 
 impl Drop for FindMouse {
     fn drop(&mut self) {
-        // SAFETY: as in `set_showing`.
+        // SAFETY: as in `ring_ended`.
         let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -165,6 +176,7 @@ fn run(
                 detector,
                 shared,
                 mouse: None,
+                timer: 0,
                 on_screen,
                 screen: None,
             });
@@ -173,18 +185,27 @@ fn run(
         let _ = started.send(Ok(GetCurrentThreadId()));
 
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if msg.message == WM_SHOWING_CHANGED {
+            if msg.message == WM_UPDATE {
                 update_mouse_hook(instance.into());
                 update_screen_ring();
+            } else if msg.message == WM_TIMER {
+                update_mouse_hook(instance.into());
             }
         }
 
+        // Hooks out first, so input never waits on this thread while it tidies up.
         let _ = UnhookWindowsHookEx(keyboard);
-        STATE.with(|s| {
-            if let Some(m) = s.borrow_mut().take().and_then(|st| st.mouse) {
+        let state = STATE.with(|s| s.borrow_mut().take());
+        if let Some(st) = state {
+            if let Some(m) = st.mouse {
                 let _ = UnhookWindowsHookEx(m);
             }
-        });
+            if st.timer != 0 {
+                let _ = KillTimer(None, st.timer);
+            }
+            // Dropping the on-screen ring only asks it to fade; it doesn't wait.
+            drop(st);
+        }
     }
 }
 
@@ -198,7 +219,20 @@ unsafe fn update_mouse_hook(instance: windows::Win32::Foundation::HINSTANCE) {
         let Some(st) = s.as_mut() else {
             return;
         };
-        let wanted = st.detector.needs_moves() || st.shared.showing.load(Ordering::Relaxed);
+        // SAFETY: a plain query.
+        let tap = st.detector.tap_pending(unsafe { GetTickCount() });
+        let wanted = st.detector.needs_moves() || st.shared.showing.load(Ordering::Relaxed) || tap;
+        // While a tap is pending, check again shortly so the hook goes once it lapses.
+        match (tap, st.timer) {
+            // SAFETY: a thread timer; WM_TIMER arrives in this thread's queue.
+            (true, 0) => st.timer = unsafe { SetTimer(None, 0, TAP_CHECK_MS, None) },
+            (false, id) if id != 0 => {
+                // SAFETY: a timer this thread set.
+                let _ = unsafe { KillTimer(None, id) };
+                st.timer = 0;
+            }
+            _ => {}
+        }
         match (wanted, st.mouse) {
             (true, None) => {
                 // SAFETY: see `run`.
@@ -255,26 +289,33 @@ fn feed(input: Input) {
         let Some(st) = s.as_mut() else {
             return;
         };
+        let at = match input {
+            Input::Key { at, .. } | Input::Button { at } | Input::Move { at, .. } => at,
+        };
+        let tap_before = st.detector.tap_pending(at);
         let showing = st.shared.showing.load(Ordering::Relaxed);
-        if let Some(out) = st.detector.feed(input, showing) {
-            // Flip `showing` here rather than wait for the app, so a key pressed right
-            // after the ring shows still dismisses it; the mouse hook follows.
-            st.shared
-                .showing
-                .store(out == Output::Show, Ordering::Relaxed);
+        let decided = st.detector.feed(input, showing);
+        let post = || {
             // SAFETY: posting to this thread's own queue.
             let _ = unsafe {
-                PostThreadMessageW(
-                    GetCurrentThreadId(),
-                    WM_SHOWING_CHANGED,
-                    WPARAM(0),
-                    LPARAM(0),
-                )
+                PostThreadMessageW(GetCurrentThreadId(), WM_UPDATE, WPARAM(0), LPARAM(0))
             };
+        };
+        if let Some(out) = decided {
+            // Flip `showing` here rather than wait for the app, so a key pressed right
+            // after the ring shows still dismisses it. Under the `pending` lock, so the
+            // app's `ring_ended` can't undo a Show it hasn't taken.
             if let Ok(mut p) = st.shared.pending.lock() {
+                st.shared
+                    .showing
+                    .store(out == Output::Show, Ordering::Relaxed);
                 *p = Some(out);
             }
+            post();
             (st.shared.wake)();
+        } else if st.detector.tap_pending(at) != tap_before {
+            // A tap started or ended: the mouse hook comes or goes for Ctrl+click.
+            post();
         }
     });
 }
@@ -309,7 +350,10 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 y: m.pt.y,
                 at: m.time,
             }),
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
+            // A wheel turn counts like a click: Ctrl+wheel (zoom) isn't a tap, and it
+            // dismisses the ring.
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL => {
                 feed(Input::Button { at: m.time });
             }
             _ => {}

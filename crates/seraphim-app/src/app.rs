@@ -286,7 +286,9 @@ impl SeraphimApp {
                 repaint.request_repaint();
             });
             if let Err(e) = listening {
-                tracing::warn!("a second launch can't bring this one forward: {e}");
+                // Without a way to be asked forward, don't make later launches quit.
+                tracing::warn!("single instance off: can't listen for later launches: {e}");
+                startup.instance = None;
             }
         }
         egui_extras::install_image_loaders(ctx);
@@ -458,12 +460,12 @@ impl SeraphimApp {
         app
     }
 
-    /// Running with `--demo`.
     /// Seraphim's own CPU and memory use, latest reading.
     pub fn usage(&self) -> Option<seraphim_core::usage::Usage> {
         self.usage.as_ref()?.latest()
     }
 
+    /// Running with `--demo`.
     pub fn is_demo(&self) -> bool {
         self.startup.demo.is_some()
     }
@@ -1063,7 +1065,7 @@ impl SeraphimApp {
         match f.take() {
             Some(Output::Show) => match seraphim_win::shell::cursor_pos() {
                 Some(pos) => self.mouse_ring = Some(Ring::new(pos, now)),
-                None => f.set_showing(false),
+                None => f.ring_ended(),
             },
             Some(Output::Dismiss) => {
                 if let Some(r) = &mut self.mouse_ring {
@@ -1076,9 +1078,13 @@ impl SeraphimApp {
             if let Some(pos) = seraphim_win::shell::cursor_pos() {
                 r.track(pos, now);
             }
+            // Once it fades on its own, keys stop dismissing it and Ctrl twice shows a fresh
+            // one (`ring_ended` ignores this if a newer Show is waiting).
+            if r.fading(now) || r.done(now) {
+                f.ring_ended();
+            }
             if r.done(now) {
                 self.mouse_ring = None;
-                f.set_showing(false);
             } else {
                 // Follow the pointer at ~30 fps while the ring is up; nothing otherwise.
                 ctx.request_repaint_after(std::time::Duration::from_millis(33));

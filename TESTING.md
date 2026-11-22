@@ -343,7 +343,7 @@ Tick what works; note what doesn't.
 
 ### Usage readout and one instance
 - [ ] Settings → Debug → Show Seraphim's CPU and Memory Use (off by default). Top right of
-      the canvas: "CPU x% · RAM y%"; in Tabular, at the left of the audio bar
+      the canvas, two lines: "CPU 03%" over "RAM 12%" (always two digits); in Tabular, at the left of the audio bar
       (bottom left without one). Hover: tooltip with MB. Compare with Task Manager (CPU is a
       share of all cores, as in its Processes tab). The Debug report lists it under [Window]
       either way.

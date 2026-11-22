@@ -1132,6 +1132,13 @@ mod tests {
             maximized: false,
         });
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
+        s.find_mouse = FindMouseSettings {
+            enabled: false,
+            trigger: FindMouseTrigger::Shake,
+            shake_distance_px: 600,
+            on_screen: FindMouseScreen::Never,
+        };
+        s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {
             image: "sunset.png".into(),
