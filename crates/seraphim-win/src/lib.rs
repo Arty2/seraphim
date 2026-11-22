@@ -9,6 +9,7 @@ pub mod capture;
 pub mod display;
 pub mod os;
 pub mod overlay;
+pub mod pattern;
 pub mod shell;
 pub mod watcher;
 

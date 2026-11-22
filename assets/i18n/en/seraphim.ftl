@@ -285,6 +285,28 @@ nickname-tip = Set a nickname
 nickname-hint = Nickname (empty for the model name)
 size-reset-tip = Back to the size the monitor reports
 
+## Test patterns
+
+pattern-tip = Show a test pattern (← → to cycle, Esc to close)
+pattern-on-tip = Test pattern: { $name } (click to change or close)
+pattern-none = None
+pattern-bars = Colour Bars
+pattern-white = White
+pattern-red = Red
+pattern-green = Green
+pattern-blue = Blue
+pattern-grey = Grey 50%
+pattern-gradient = Gradient
+pattern-grid = Grid
+pattern-outline = Outline
+pattern-image = Image
+pattern-no-image = No picture chosen
+pattern-choose = Choose…
+pattern-folder = Open the saved pictures folder
+fit-tile = Tile
+fit-fit = Fit
+fit-cover = Cover
+
 ## Audio
 
 audio = Audio

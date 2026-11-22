@@ -82,6 +82,15 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
+    /// Shows a test pattern on a monitor, or closes it with `None`.
+    ShowPattern {
+        gdi_name: String,
+        pattern: Option<seraphim_core::patterns::Pattern>,
+    },
+    /// Picks a picture for the Image pattern and copies it into `images\`.
+    ChoosePatternImage,
+    OpenImagesFolder,
+    SetImageFit(seraphim_core::settings::ImageFit),
 }
 
 /// Facts from startup, shown in Settings → Debug.
@@ -119,6 +128,22 @@ pub struct SeraphimApp {
     profile_store: ProfileStore,
     /// When `seraphim.conf` was last written.
     last_save: Option<std::time::Instant>,
+    /// Open test-pattern windows, by monitor (GDI name), and what each shows.
+    patterns: std::collections::HashMap<
+        String,
+        (
+            seraphim_win::pattern::PatternWindow,
+            seraphim_core::patterns::Pattern,
+        ),
+    >,
+    pattern_tx: std::sync::mpsc::Sender<seraphim_win::pattern::PatternEvent>,
+    pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
+    /// The Image pattern's picture, decoded.
+    pub pattern_image: Option<PatternImage>,
+    pattern_image_tried: bool,
+    hotkeys: Option<crate::hotkeys::Hotkeys>,
+    /// Cursor locator flash: monitor, pointer position (desktop px), when.
+    pub locate_flash: Option<(String, (i32, i32), std::time::Instant)>,
     pub profiles_open: bool,
     pub save_as_open: bool,
     pub displays: Displays,
@@ -183,6 +208,8 @@ impl SeraphimApp {
         }
         tracing::info!("{} profile(s)", loaded_profiles.len());
 
+        let (pattern_tx, pattern_rx) = channel();
+
         let live_geometry = settings.window.geometry;
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
@@ -222,6 +249,15 @@ impl SeraphimApp {
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
+            patterns: std::collections::HashMap::new(),
+            pattern_tx,
+            pattern_rx,
+            pattern_image: None,
+            pattern_image_tried: false,
+            hotkeys: crate::hotkeys::Hotkeys::new(ctx)
+                .inspect_err(|e| tracing::warn!("no global shortcuts: {e}"))
+                .ok(),
+            locate_flash: None,
             profiles_open: false,
             save_as_open: false,
         }
@@ -445,6 +481,17 @@ impl SeraphimApp {
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
             }
+            Command::ShowPattern { gdi_name, pattern } => self.show_pattern(ctx, gdi_name, pattern),
+            Command::ChoosePatternImage => self.choose_pattern_image(ctx),
+            Command::OpenImagesFolder => {
+                let dir = self.startup.dirs.images();
+                let _ = std::fs::create_dir_all(&dir);
+                seraphim_win::shell::open(&dir.display().to_string());
+            }
+            Command::SetImageFit(fit) => {
+                self.settings.test_pattern.fit = fit;
+                self.reopen_image_patterns(ctx);
+            }
             Command::SetPhysicalSize(key, size) => {
                 let size = size.filter(|(w, h)| {
                     seraphim_core::settings::SIZE_MM.contains(w)
@@ -455,6 +502,155 @@ impl SeraphimApp {
                 self.reapply_prefs();
             }
         }
+    }
+
+    /// The test pattern showing on a monitor, if any.
+    pub fn pattern_on(&self, gdi_name: &str) -> Option<seraphim_core::patterns::Pattern> {
+        self.patterns.get(gdi_name).map(|(_, p)| *p)
+    }
+
+    fn show_pattern(
+        &mut self,
+        ctx: &Context,
+        gdi_name: String,
+        pattern: Option<seraphim_core::patterns::Pattern>,
+    ) {
+        let Some(pattern) = pattern else {
+            // Dropping the handle closes the window.
+            self.patterns.remove(&gdi_name);
+            return;
+        };
+        if let Some((win, current)) = self.patterns.get_mut(&gdi_name) {
+            win.set(pattern);
+            *current = pattern;
+            return;
+        }
+        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
+            return;
+        };
+        let image = self
+            .pattern_image
+            .as_ref()
+            .map(|i| (i.rgba.clone(), i.width, i.height));
+        let has_image = image.is_some();
+        let fit = self.settings.test_pattern.fit;
+        let render: seraphim_win::pattern::Render =
+            std::sync::Arc::new(move |p, w, h| match (&image, p) {
+                (Some((rgba, iw, ih)), seraphim_core::patterns::Pattern::Image) => {
+                    seraphim_core::patterns::compose_image(rgba, *iw, *ih, w, h, fit)
+                }
+                _ => seraphim_core::patterns::render(p, w, h),
+            });
+        let wake = ctx.clone();
+        match seraphim_win::pattern::PatternWindow::open(
+            gdi_name.clone(),
+            m.rect,
+            pattern,
+            has_image,
+            render,
+            self.pattern_tx.clone(),
+            std::sync::Arc::new(move || wake.request_repaint()),
+        ) {
+            Ok(win) => {
+                self.patterns.insert(gdi_name, (win, pattern));
+            }
+            Err(e) => tracing::error!("test pattern on {gdi_name}: {e}"),
+        }
+    }
+
+    /// Windows showing the Image pattern pick up a new picture or fit by reopening.
+    fn reopen_image_patterns(&mut self, ctx: &Context) {
+        let showing: Vec<String> = self
+            .patterns
+            .iter()
+            .filter(|(_, (_, p))| *p == seraphim_core::patterns::Pattern::Image)
+            .map(|(g, _)| g.clone())
+            .collect();
+        for g in showing {
+            self.patterns.remove(&g);
+            self.show_pattern(ctx, g, Some(seraphim_core::patterns::Pattern::Image));
+        }
+    }
+
+    /// Loads `images\<name>` from Settings, if set.
+    fn load_pattern_image(&mut self, ctx: &Context) {
+        let name = self.settings.test_pattern.image.clone();
+        self.pattern_image = None;
+        if name.is_empty() {
+            return;
+        }
+        let path = self.startup.dirs.images().join(&name);
+        match image::open(&path) {
+            Ok(img) => {
+                let rgba = img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                // A small copy for previews in the swatch and picker.
+                let thumb = image::imageops::thumbnail(
+                    &rgba,
+                    136.min(w),
+                    (136 * h / w.max(1)).clamp(1, 136),
+                );
+                let tex = ctx.load_texture(
+                    "pattern image",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [thumb.width() as usize, thumb.height() as usize],
+                        thumb.as_raw(),
+                    ),
+                    egui::TextureOptions::LINEAR,
+                );
+                self.pattern_image = Some(PatternImage {
+                    name,
+                    width: w,
+                    height: h,
+                    rgba: std::sync::Arc::new(rgba.into_raw()),
+                    texture: tex,
+                });
+            }
+            Err(e) => tracing::warn!("test pattern image {}: {e}", path.display()),
+        }
+    }
+
+    fn choose_pattern_image(&mut self, ctx: &Context) {
+        let Some(src) = rfd::FileDialog::new()
+            .add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "webp"])
+            .pick_file()
+        else {
+            return;
+        };
+        let dir = self.startup.dirs.images();
+        let Some(name) = src.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
+            if src.parent() != Some(dir.as_path()) {
+                std::fs::copy(&src, dir.join(&name))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = copied {
+            tracing::error!("copying {} into {}: {e}", src.display(), dir.display());
+            return;
+        }
+        self.settings.test_pattern.image = name;
+        self.load_pattern_image(ctx);
+        self.reopen_image_patterns(ctx);
+    }
+
+    /// The cursor locator: a ring around the pointer and a flash on its monitor's tile.
+    fn locate_cursor(&mut self) {
+        let Some(pos) = seraphim_win::shell::cursor_pos() else {
+            return;
+        };
+        let Some(m) = self
+            .monitors()
+            .iter()
+            .find(|m| m.rect.contains(pos.0, pos.1))
+        else {
+            return;
+        };
+        let size = 260 * u32::from(m.scale_pct.unwrap_or(100)) / 100;
+        seraphim_win::pattern::locate(pos, size, [0x45, 0x89, 0xff]);
+        self.locate_flash = Some((m.gdi_name.clone(), pos, std::time::Instant::now()));
     }
 
     /// The profile picked in the bottom bar, if it still exists.
@@ -787,6 +983,34 @@ impl eframe::App for SeraphimApp {
         }
         self.poll_displays();
         self.track_window(ctx);
+        for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
+            match e {
+                seraphim_win::pattern::PatternEvent::Changed(g, p) => {
+                    if let Some((_, current)) = self.patterns.get_mut(&g) {
+                        *current = p;
+                    }
+                }
+                seraphim_win::pattern::PatternEvent::Closed(g) => {
+                    self.patterns.remove(&g);
+                }
+            }
+        }
+        if let Some(h) = &mut self.hotkeys {
+            h.sync(&self.settings.shortcuts);
+            for action in h.poll() {
+                match action {
+                    crate::hotkeys::HotkeyAction::LocateCursor => self.locate_cursor(),
+                    crate::hotkeys::HotkeyAction::Identify => self.dispatch(ctx, Command::Identify),
+                }
+            }
+        }
+        if self.pattern_image.is_none()
+            && !self.settings.test_pattern.image.is_empty()
+            && !self.pattern_image_tried
+        {
+            self.pattern_image_tried = true;
+            self.load_pattern_image(ctx);
+        }
         if let Some(a) = &self.audio {
             let s = a.state();
             if s != self.audio_seen {
@@ -868,6 +1092,18 @@ impl eframe::App for SeraphimApp {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+/// The decoded picture for the Image pattern.
+pub struct PatternImage {
+    /// File name in `images\`.
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA pixels.
+    pub rgba: std::sync::Arc<Vec<u8>>,
+    /// Small preview for the swatch and picker.
+    pub texture: egui::TextureHandle,
 }
 
 /// Nicknames and physical sizes from `seraphim.conf`, per monitor.

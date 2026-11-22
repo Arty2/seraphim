@@ -6,4 +6,5 @@ pub mod audio;
 pub mod bottom_bar;
 pub mod canvas;
 pub mod inspector;
+pub mod patterns;
 pub mod table;

@@ -82,8 +82,21 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         egui::Color32::WHITE,
     );
 
+    // Test-pattern swatch at the right (mockups 06i, 06j).
+    let swatch = Rect::from_min_size(
+        pos2(
+            rect.right() - crate::views::patterns::SWATCH,
+            badge.top() + 1.0,
+        ),
+        vec2(
+            crate::views::patterns::SWATCH,
+            crate::views::patterns::SWATCH,
+        ),
+    );
+    crate::views::patterns::swatch(ui, app, m, swatch, out);
+
     let left = badge.right() + 10.0;
-    let width = rect.right() - left;
+    let width = swatch.left() - 8.0 - left;
     let marker = Rect::from_min_size(
         pos2(left, badge.top() + 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),

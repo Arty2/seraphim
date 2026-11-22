@@ -9,6 +9,7 @@ mod chrome;
 mod debug;
 mod dialogs;
 mod fonts;
+mod hotkeys;
 mod i18n;
 mod icons;
 mod previews;

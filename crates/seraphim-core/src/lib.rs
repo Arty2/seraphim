@@ -9,6 +9,7 @@ pub mod gamut;
 pub mod layout;
 pub mod model;
 pub mod paths;
+pub mod patterns;
 pub mod pixels;
 pub mod profiles;
 pub mod settings;
