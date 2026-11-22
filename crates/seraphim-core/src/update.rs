@@ -44,15 +44,17 @@ pub fn parse_latest(json: &str) -> Option<Release> {
     })
 }
 
-/// "v1.2.3" / "1.2" → (1, 2, 3); anything after the numbers (-beta) is ignored.
-fn version(s: &str) -> Option<(u64, u64, u64)> {
+/// "v1.2.3" / "1.2" → (1, 2, 3, true); a pre-release (-beta) ranks below its release, so
+/// the last field is false for it. Build metadata (+abc) is ignored.
+fn version(s: &str) -> Option<(u64, u64, u64, bool)> {
     let s = s.trim().trim_start_matches(['v', 'V']);
     let core = s.split(['-', '+', ' ']).next()?;
+    let release = !s[core.len()..].starts_with('-');
     let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
     let major = parts.next()??;
     let minor = parts.next().flatten().unwrap_or(0);
     let patch = parts.next().flatten().unwrap_or(0);
-    Some((major, minor, patch))
+    Some((major, minor, patch, release))
 }
 
 /// Whether `tag` is a newer version than `current`.
@@ -73,6 +75,8 @@ mod tests {
         assert!(!is_newer("v0.0.9", "0.1.0"));
         assert!(!is_newer("nightly", "0.1.0"));
         assert!(!is_newer("v0.2.0-beta", "0.2.0"));
+        assert!(is_newer("v0.2.0", "0.2.0-beta"));
+        assert!(!is_newer("v0.2.0+build", "0.2.0"));
     }
 
     #[test]

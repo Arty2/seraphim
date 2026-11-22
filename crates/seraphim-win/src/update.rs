@@ -3,7 +3,7 @@
 //! cookies, no identifiers: only the user agent "Seraphim/<version>" that GitHub's API
 //! requires. Runs on its own thread; the app turns it off in Settings → Window & Tray.
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use seraphim_core::update::{Release, parse_latest};
@@ -25,20 +25,40 @@ pub enum Checked {
     Failed(String),
 }
 
-/// Checks after `delay`, then every `every`, until the receiver is dropped. `wake` runs
-/// after each answer.
+/// A running update check. Dropping it stops the thread at once, before any further
+/// request (turning the check off must not let one more go out).
+pub struct UpdateCheck {
+    rx: Receiver<Checked>,
+    /// Never sent on: dropping it wakes the thread's wait with "disconnected".
+    _stop: Sender<()>,
+}
+
+impl UpdateCheck {
+    /// The answers that arrived since the last call.
+    pub fn try_iter(&self) -> std::sync::mpsc::TryIter<'_, Checked> {
+        self.rx.try_iter()
+    }
+}
+
+/// Checks after `delay`, then every `every`, until the [`UpdateCheck`] is dropped. `wake`
+/// runs after each answer.
 pub fn start(
     repo: &str,
     delay: Duration,
     every: Duration,
     wake: impl Fn() + Send + 'static,
-) -> std::io::Result<Receiver<Checked>> {
+) -> std::io::Result<UpdateCheck> {
     let (tx, rx) = channel();
+    let (stop_tx, stop_rx) = channel::<()>();
     let path = format!("/repos/{repo}/releases/latest");
+    // Waits `d`; false once the check was dropped (then no request is made).
+    let wait = move |d: Duration| matches!(stop_rx.recv_timeout(d), Err(RecvTimeoutError::Timeout));
     std::thread::Builder::new()
         .name("update-check".into())
         .spawn(move || {
-            std::thread::sleep(delay);
+            if !wait(delay) {
+                return;
+            }
             loop {
                 let result = match get(&path) {
                     Ok((200, body)) => parse_latest(&body).map_or(Checked::None, Checked::Latest),
@@ -50,10 +70,12 @@ pub fn start(
                     return;
                 }
                 wake();
-                std::thread::sleep(every);
+                if !wait(every) {
+                    return;
+                }
             }
         })?;
-    Ok(rx)
+    Ok(UpdateCheck { rx, _stop: stop_tx })
 }
 
 /// One HTTPS GET to api.github.com: (status, body). Bodies over 1 MB are refused.

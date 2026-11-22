@@ -347,8 +347,6 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The "what's new" popover under the version label (mockup `.clog`): the newest release
-/// from `CHANGELOG.md`.
 /// A newer release: its tag and notes, and a Download button to its GitHub page.
 fn update_notice(
     ui: &mut Ui,
@@ -390,6 +388,8 @@ fn update_notice(
     ui.add_space(6.0);
 }
 
+/// The "what's new" popover under the version label (mockup `.clog`): the newest release
+/// from `CHANGELOG.md`.
 pub fn changelog(ui: &Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx();
     let anchor: Option<Rect> = ctx.memory(|m| m.data.get_temp(Id::unique("version_rect")));

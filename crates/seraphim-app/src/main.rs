@@ -45,6 +45,8 @@ fn main() {
         .iter()
         .position(|a| a == "--screenshots")
         .and_then(|i| args.get(i + 1))
+        // `--screenshots --demo` names no folder: don't save into one called "--demo".
+        .filter(|a| !a.starts_with("--"))
         .map(PathBuf::from);
     let demo = (screenshots.is_some() || args.iter().any(|a| a == "--demo"))
         .then_some(demo::DemoRun { screenshots });

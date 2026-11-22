@@ -283,6 +283,8 @@ pub fn monitors() -> Vec<Monitor> {
     proj.target.source_id = 0;
     proj.target.target_id = 105;
     proj.key = MonitorKey::new("EPS", 0x0A11, Some(0x5005), None, "");
+    // A device of its own, not display 1's (audio is matched by container id).
+    proj.container_id = Some(0x5EA0_0000_0000_0000_0000_0000_0000_0005);
     list.push(proj);
     list.sort_by_key(|m| (m.number, m.target.target_id));
     assign_mirrors(&mut list);

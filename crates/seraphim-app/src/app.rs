@@ -210,7 +210,7 @@ pub struct SeraphimApp {
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
     /// Update check answers (`None` while it's off).
-    update_rx: Option<Receiver<seraphim_win::update::Checked>>,
+    update_rx: Option<seraphim_win::update::UpdateCheck>,
     /// A newer release than this build, if one was found.
     pub update: Option<seraphim_core::update::Release>,
     /// How the last check went, for Settings → Debug.
@@ -1353,7 +1353,7 @@ impl SeraphimApp {
             return;
         }
         if !wanted {
-            // Dropping the receiver ends the thread after its current wait.
+            // Dropping the check ends its thread at once, before any further request.
             self.update_rx = None;
             self.update = None;
             self.update_status = "off".to_owned();
@@ -1455,11 +1455,11 @@ impl SeraphimApp {
 
     /// Seraphim stays above its own overlays while any is up; otherwise back to Pin.
     fn keep_above_blackouts(&self, ctx: &Context) {
-        if self.blackouts.is_empty() {
-            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
-                self.settings.ui.pinned,
-            )));
-        } else if let Some(h) = self.hwnd {
+        // Always through egui too: winit only applies a level that differs from the one it
+        // last set, so a topmost set behind its back would never be undone.
+        let top = self.settings.ui.pinned || !self.blackouts.is_empty();
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
+        if let Some(h) = self.hwnd.filter(|_| !self.blackouts.is_empty()) {
             // Re-assert: the newest overlay went to the top of the topmost band.
             seraphim_win::shell::set_topmost(h, true);
         }
@@ -1538,7 +1538,7 @@ impl SeraphimApp {
     }
 
     /// Takes the newest display report and keeps the selection valid.
-    fn poll_displays(&mut self) {
+    fn poll_displays(&mut self, ctx: &Context) {
         let Some(report) = self.reports.try_iter().last() else {
             return;
         };
@@ -1599,16 +1599,25 @@ impl SeraphimApp {
                         (now != before).then(|| (g.clone(), now))
                     })
                     .collect();
+                let any_moved = !moved.is_empty();
                 for (g, rect) in moved {
                     self.blackouts.remove(&g);
                     if let Some(r) = rect.filter(|_| !self.is_demo()) {
                         match seraphim_win::overlay::Blackout::open(r) {
                             Ok(b) => {
+                                // Still out of the way while Task Manager is open.
+                                if self.task_manager {
+                                    b.set_visible(false);
+                                }
                                 self.blackouts.insert(g, Some(b));
                             }
                             Err(e) => tracing::error!("blackout on {g}: {e}"),
                         }
                     }
+                }
+                if any_moved {
+                    // A reopened overlay went above Seraphim; or the last one went away.
+                    self.keep_above_blackouts(ctx);
                 }
                 match &self.displays {
                     Displays::Ready(prev) => {
@@ -1792,7 +1801,7 @@ impl eframe::App for SeraphimApp {
             };
             self.dispatch(ctx, cmd);
         }
-        self.poll_displays();
+        self.poll_displays(ctx);
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
