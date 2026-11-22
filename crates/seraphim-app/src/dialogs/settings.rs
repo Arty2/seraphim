@@ -14,6 +14,8 @@ use seraphim_core::settings::{
     BackgroundPreview, CloseButton, MatchBy, NUDGE_STEPS, PreviewQuality, Settings, WIDGET_FPS,
 };
 
+use seraphim_core::shortcut::Shortcut;
+
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{Btn, Kind, caps_heading, dropdown, toggle};
@@ -69,6 +71,13 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
+    let recording_before: Vec<&str> = ["sc-toggle-widget", "sc-identify", "sc-cursor-locator"]
+        .into_iter()
+        .filter(|id| {
+            ctx.data(|d| d.get_temp::<bool>(Id::unique(("shortcut_recording", *id))))
+                .unwrap_or(false)
+        })
+        .collect();
     let modal = Modal::new(Id::unique("settings_modal"))
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
@@ -107,7 +116,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             dialog_footer(ui, app, footer, out);
         });
 
-    if modal.should_close() {
+    // Esc while recording a shortcut cancels the recording, not the window. (The flag is
+    // read before this frame's keys cleared it.)
+    if modal.should_close() && recording_before.is_empty() {
         out.push(Command::OpenSettings(false));
     }
     // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
@@ -452,27 +463,35 @@ fn page(
 
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps_heading(ui, &t("shortcuts-global"));
-                key_row(
-                    ui,
-                    &t("sc-toggle-widget"),
-                    &s.shortcuts.toggle_widget.to_string(),
-                );
-                key_row(ui, &t("sc-identify"), &s.shortcuts.identify.to_string());
-                key_row(
-                    ui,
-                    &t("sc-cursor-locator"),
-                    &s.shortcuts.cursor_locator.to_string(),
-                );
+                let defaults = seraphim_core::settings::ShortcutSettings::default();
+                let globals = [
+                    ("sc-toggle-widget", 0usize),
+                    ("sc-identify", 1),
+                    ("sc-cursor-locator", 2),
+                ];
+                for (id, i) in globals {
+                    let k = &mut s.shortcuts;
+                    let all = [k.toggle_widget, k.identify, k.cursor_locator];
+                    let others: Vec<Shortcut> = all
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != i)
+                        .map(|(_, s)| *s)
+                        .collect();
+                    let default = [
+                        defaults.toggle_widget,
+                        defaults.identify,
+                        defaults.cursor_locator,
+                    ][i];
+                    let slot = match i {
+                        0 => &mut k.toggle_widget,
+                        1 => &mut k.identify,
+                        _ => &mut k.cursor_locator,
+                    };
+                    shortcut_row(ui, app, &t(id), id, slot, default, &others);
+                }
                 caps_heading(ui, &t("shortcuts-app"));
-                for (id, keys) in [
-                    ("sc-view", "Ctrl+T"),
-                    ("sc-preview", "Ctrl+P"),
-                    ("sc-interactive", "Ctrl+I"),
-                    ("sc-inspector", "Ctrl+B"),
-                    ("sc-pin", "Ctrl+Shift+P"),
-                    ("sc-apply", "Ctrl+Enter"),
-                    ("sc-undo", "Ctrl+Z"),
-                ] {
+                for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);
                 }
 
@@ -564,7 +583,181 @@ fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     });
 }
 
-/// A shortcut shown as a key cap (shortcut editing is not built yet).
+/// In-app shortcuts, fixed; a global one can't take them.
+const APP_SHORTCUTS: &[(&str, &str)] = &[
+    ("sc-view", "Ctrl+T"),
+    ("sc-preview", "Ctrl+P"),
+    ("sc-interactive", "Ctrl+I"),
+    ("sc-inspector", "Ctrl+B"),
+    ("sc-pin", "Ctrl+Shift+P"),
+    ("sc-apply", "Ctrl+Enter"),
+    ("sc-undo", "Ctrl+Z"),
+];
+
+/// A global shortcut: click the key cap, then press the new keys (Esc cancels). Needs
+/// Ctrl, Alt or Win, and mustn't clash with another shortcut. ↺ puts the default back.
+fn shortcut_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    label: &str,
+    id: &str,
+    value: &mut Shortcut,
+    default: Shortcut,
+    others: &[Shortcut],
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let rec_id = Id::unique(("shortcut_recording", id));
+    let msg_id = Id::unique(("shortcut_message", id));
+    let recording: bool = ui.ctx().data(|d| d.get_temp(rec_id)).unwrap_or(false);
+    let message: Option<String> = ui.ctx().data(|d| d.get_temp(msg_id));
+    row(ui, label, message.as_deref(), |ui| {
+        if *value != default {
+            let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+            Icon::Reset.paint(
+                ui,
+                r.shrink(4.0),
+                if resp.hovered() {
+                    theme::TEXT
+                } else {
+                    theme::TEXT3
+                },
+            );
+            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() && !others.contains(&default) {
+                *value = default;
+                ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+            }
+            ui.add_space(6.0);
+        }
+        let text = if recording {
+            t("shortcut-press")
+        } else {
+            value.to_string()
+        };
+        let resp = key_cap(ui, &text, recording).on_hover_text(t("shortcut-edit-tip"));
+        if resp.clicked() {
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(rec_id, !recording);
+                d.remove::<String>(msg_id);
+            });
+        }
+        if !recording {
+            return;
+        }
+        // The next key with modifiers becomes the shortcut.
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, mods)) = pressed else {
+            return;
+        };
+        let done = |ui: &mut Ui, msg: Option<String>| {
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(rec_id, false);
+                match msg {
+                    Some(m) => {
+                        d.insert_temp(msg_id, m);
+                    }
+                    None => d.remove::<String>(msg_id),
+                }
+            });
+        };
+        if key == egui::Key::Escape && !mods.any() {
+            done(ui, None);
+            return;
+        }
+        let Some(k) = to_key(key) else {
+            done(ui, Some(t("shortcut-bad-key")));
+            return;
+        };
+        let new = Shortcut {
+            ctrl: mods.ctrl,
+            shift: mods.shift,
+            alt: mods.alt,
+            // egui doesn't report the Windows key; Win+… shortcuts can be set in
+            // seraphim.conf.
+            win: false,
+            key: k,
+        };
+        let in_app = APP_SHORTCUTS
+            .iter()
+            .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
+        let msg = if !(new.ctrl || new.alt || new.win) {
+            Some(t("shortcut-needs-modifier"))
+        } else if others.contains(&new) || in_app {
+            Some(
+                app.i18n
+                    .t_args("shortcut-taken", &[("keys", new.to_string().into())]),
+            )
+        } else {
+            *value = new;
+            None
+        };
+        done(ui, msg);
+    });
+}
+
+/// egui's key → a shortcut key (letters, digits, F-keys, Enter, Space, Tab, arrows).
+fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
+    use egui::Key as E;
+    use seraphim_core::shortcut::Key as K;
+    let name = k.name();
+    Some(match k {
+        E::Enter => K::Enter,
+        E::Space => K::Space,
+        E::Tab => K::Tab,
+        E::ArrowLeft => K::Left,
+        E::ArrowRight => K::Right,
+        E::ArrowUp => K::Up,
+        E::ArrowDown => K::Down,
+        _ if name.len() == 1 && name.as_bytes()[0].is_ascii_uppercase() => {
+            K::Letter(char::from(name.as_bytes()[0]))
+        }
+        _ if name.len() == 1 && name.as_bytes()[0].is_ascii_digit() => {
+            K::Digit(name.as_bytes()[0] - b'0')
+        }
+        _ => {
+            let n: u8 = name.strip_prefix('F')?.parse().ok()?;
+            if (1..=24).contains(&n) {
+                K::F(n)
+            } else {
+                return None;
+            }
+        }
+    })
+}
+
+/// A shortcut drawn as a key cap; accent while recording.
+fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
+    let color = if active { theme::ACCENT } else { theme::TEXT };
+    let g = ui
+        .painter()
+        .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
+    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0, 6.0), Sense::click());
+    let fill = if resp.hovered() {
+        Color32::from_rgb(0x38, 0x38, 0x38)
+    } else {
+        Color32::from_rgb(0x2e, 0x2e, 0x2e)
+    };
+    ui.painter().rect_filled(r, CornerRadius::ZERO, fill);
+    ui.painter().rect_stroke(
+        r,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, if active { theme::ACCENT } else { theme::LINE }),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
+    resp
+}
+
+/// A fixed shortcut shown as a key cap.
 fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     row(ui, label, None, |ui| {
         let g = ui.painter().layout_no_wrap(

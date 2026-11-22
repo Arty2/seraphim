@@ -249,6 +249,20 @@ fn staged_list(
                     );
                 });
             }
+            // Apply can't change mirroring (topology) yet: say so before it's tried.
+            if changes.iter().any(|c| matches!(c, Change::Mirror { .. })) {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(app.i18n.t("staged-mirror-note"))
+                                .font(theme::small())
+                                .color(theme::TEXT3),
+                        )
+                        .wrap(),
+                    );
+                });
+            }
             if changes.is_empty() {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);

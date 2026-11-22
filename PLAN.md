@@ -495,6 +495,8 @@ Seraphim is Windows-only: there is no Linux build or CI job.
 - Not yet: Apply switched on (M3), scale changes, table cell editing and the History
   list (M3), interactive (M7), DDC/CI (M4: brightness/contrast show "—"), blackout and
   widget mode (M6), shortcut editing, Inter fallback font.
+- Inter isn't bundled after all: Windows 11 24H2+ always ships Segoe UI Variable and Segoe
+  UI, and egui's own fonts cover the rare case where neither loads.
 - The app can only be run and its tests executed on Windows; this repo's development
   sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
   `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
