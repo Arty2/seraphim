@@ -703,16 +703,22 @@ impl SeraphimApp {
         if name.is_empty() {
             return;
         }
+        // Only a file inside `images\` (the setting comes from a hand-editable file).
+        if name.contains(['/', '\\', ':']) || name.starts_with('.') {
+            tracing::warn!("test pattern image {name:?} isn't a plain file name; ignored");
+            return;
+        }
         let path = self.startup.dirs.images().join(&name);
         match image::open(&path) {
             Ok(img) => {
                 let rgba = img.to_rgba8();
                 let (w, h) = rgba.dimensions();
                 // A small copy for previews in the swatch and picker.
+                let k = (136.0 / f64::from(w.max(h).max(1))).min(1.0);
                 let thumb = image::imageops::thumbnail(
                     &rgba,
-                    136.min(w),
-                    (136 * h / w.max(1)).clamp(1, 136),
+                    ((f64::from(w) * k).round() as u32).max(1),
+                    ((f64::from(h) * k).round() as u32).max(1),
                 );
                 let tex = ctx.load_texture(
                     "pattern image",
@@ -1032,6 +1038,21 @@ impl SeraphimApp {
                         .find(|m| m.primary)
                         .or(monitors.first())
                         .map(|m| m.key.clone());
+                }
+                // A test pattern covers its monitor's old area: close it when that moved,
+                // changed size or went away.
+                if let Displays::Ready(prev) = &self.displays {
+                    let rect_of = |list: &[Monitor], g: &str| {
+                        list.iter().find(|m| m.gdi_name == g).map(|m| m.rect)
+                    };
+                    self.patterns.retain(|g, _| {
+                        let keep =
+                            rect_of(prev, g).is_some() && rect_of(prev, g) == rect_of(&monitors, g);
+                        if !keep {
+                            tracing::info!("test pattern on {g} closed: its display changed");
+                        }
+                        keep
+                    });
                 }
                 match &self.displays {
                     Displays::Ready(prev) => {

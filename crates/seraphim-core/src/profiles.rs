@@ -258,10 +258,16 @@ pub fn unique_name(base: &str, existing: &[&str]) -> String {
         .expect("unbounded")
 }
 
-/// File name for a profile: its name in lowercase with anything unusual dropped.
+/// File name for a profile: its name in lowercase with anything unusual dropped, then a
+/// short hash of the exact name, so names that slug alike ("Work", "Work!") get their
+/// own files and reserved Windows names ("CON", "NUL") are never a whole file name.
 pub fn file_name(name: &str) -> String {
+    let name = name.trim();
     let mut slug = String::new();
-    for c in name.trim().chars() {
+    for c in name.chars() {
+        if slug.chars().count() >= 40 {
+            break;
+        }
         if c.is_alphanumeric() {
             slug.extend(c.to_lowercase());
         } else if (c == ' ' || c == '-' || c == '_') && !slug.ends_with('-') {
@@ -269,7 +275,12 @@ pub fn file_name(name: &str) -> String {
         }
     }
     let slug = slug.trim_matches('-');
-    format!("{}.json", if slug.is_empty() { "profile" } else { slug })
+    // FNV-1a: stable across builds and platforms (unlike `DefaultHasher`).
+    let hash = name.bytes().fold(0x811c_9dc5u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let slug = if slug.is_empty() { "profile" } else { slug };
+    format!("{slug}-{hash:08x}.json")
 }
 
 /// A bundle of profiles for Import / Export.
@@ -324,7 +335,17 @@ impl ProfileStore {
                 .map_err(ProfileError::from)
                 .and_then(|t| Profile::from_json(&t))
             {
-                Ok(p) => profiles.push(p),
+                Ok(p) => {
+                    // A file under another name (copied in by hand, older build) moves to
+                    // the one Save and Delete use, unless that's taken.
+                    let canonical = self.path_for(&p.name);
+                    if path != canonical && !canonical.exists() {
+                        if let Err(e) = fs::rename(&path, &canonical) {
+                            errors.push(format!("{}: not renamed: {e}", path.display()));
+                        }
+                    }
+                    profiles.push(p);
+                }
                 Err(e) => errors.push(format!("{}: {e}", path.display())),
             }
         }
@@ -440,9 +461,12 @@ mod tests {
     fn names_and_files() {
         assert_eq!(unique_name("Desk", &["desk", "Desk 2"]), "Desk 3");
         assert_eq!(unique_name("  ", &[]), "Profile");
-        assert_eq!(file_name("Desk — Docked"), "desk-docked.json");
-        assert_eq!(file_name("Gaming!!"), "gaming.json");
-        assert_eq!(file_name("***"), "profile.json");
+        assert!(file_name("Desk — Docked").starts_with("desk-docked-"));
+        assert!(file_name("***").starts_with("profile-"));
+        assert!(file_name("CON").starts_with("con-"));
+        // Names that slug alike still get their own files.
+        assert_ne!(file_name("Work"), file_name("Work!"));
+        assert_eq!(file_name("Work"), file_name(" Work "));
     }
 
     #[test]
@@ -474,10 +498,16 @@ mod tests {
         assert_eq!(errors.len(), 1);
         p.name = "Office".into();
         store.rename("Desk", &p).unwrap();
-        assert!(!dir.join("desk.json").exists());
-        assert!(dir.join("office.json").exists());
+        assert!(!store.path_for("Desk").exists());
+        assert!(store.path_for("Office").exists());
+        // A hand-copied file moves to its canonical name on load.
+        fs::rename(store.path_for("Office"), dir.join("copied.json")).unwrap();
+        let (all, _) = store.load_all();
+        assert_eq!(all.len(), 1);
+        assert!(store.path_for("Office").exists() && !dir.join("copied.json").exists());
         store.delete("Office").unwrap();
         store.delete("Office").unwrap();
+        assert!(!store.path_for("Office").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

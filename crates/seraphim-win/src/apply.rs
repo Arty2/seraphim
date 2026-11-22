@@ -101,17 +101,33 @@ fn build(
     targets: &[(TargetRef, MonitorSetup)],
 ) -> Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>), ApplyError> {
     let (mut paths, mut modes) = query_config()?;
-    let mut seen_sources: Vec<(i64, u32)> = Vec::new();
-    for path in &mut paths {
+    let source_of =
+        |p: &DISPLAYCONFIG_PATH_INFO| (luid_i64(p.sourceInfo.adapterId), p.sourceInfo.id);
+    // Clone groups as they are now must stay as staged: same members, one source each.
+    let mut setups: Vec<&MonitorSetup> = Vec::with_capacity(paths.len());
+    for path in &paths {
         let Some((_, setup)) = find(targets, &path.targetInfo) else {
             return Err(ApplyError::Missing);
         };
-        let source = (luid_i64(path.sourceInfo.adapterId), path.sourceInfo.id);
-        let mirroring_now = seen_sources.contains(&source);
-        seen_sources.push(source);
-        if mirroring_now != setup.mirror_of.is_some() {
+        setups.push(setup);
+    }
+    for (i, path) in paths.iter().enumerate() {
+        let group: Vec<usize> = (0..paths.len())
+            .filter(|&j| source_of(&paths[j]) == source_of(path))
+            .collect();
+        let sources = group
+            .iter()
+            .filter(|&&j| setups[j].mirror_of.is_none())
+            .count();
+        let inside = setups[i]
+            .mirror_of
+            .as_ref()
+            .is_none_or(|k| group.iter().any(|&j| &setups[j].key == k));
+        if sources != 1 || !inside {
             return Err(ApplyError::Topology);
         }
+    }
+    for (path, setup) in paths.iter_mut().zip(&setups) {
         path.targetInfo.rotation = rotation(setup.rotation);
         path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
             Numerator: setup.mode.refresh_mhz,
@@ -119,7 +135,8 @@ fn build(
         };
         // Let Windows pick the signal timing for the new refresh rate and size.
         path.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
-        if mirroring_now {
+        // The group's source sets the shared desktop size and position.
+        if setup.mirror_of.is_some() {
             continue;
         }
         // SAFETY: without QDC_VIRTUAL_MODE_AWARE the union holds a plain mode index.
