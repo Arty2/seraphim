@@ -186,3 +186,16 @@ table.sp .thumb{width:40px;height:24px;border:1px solid #3a3a3a;border-radius:2p
 .hints{position:absolute;left:14px;top:14px;z-index:6;color:var(--tx3);font-size:12px;line-height:1.7}
 .bo{background:rgba(0,0,0,.6) !important}
 .tip{border-radius:0 !important}
+/* brand: centred logo + light wordmark */
+.brand{gap:9px;font-weight:300;font-size:16px;letter-spacing:.02em;line-height:1}
+.brand .logo{display:flex;align-items:center}
+.brand .logo svg{width:22px;height:22px;display:block}
+.brand .wm{display:block;line-height:22px;height:22px}
+/* primary marker */
+.hd .m .star.mk{color:var(--tx3)}
+/* staged chips align with buttons */
+.chip{height:34px;border-radius:6px;padding:0 8px 0 10px}
+.lab .cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--acc);color:#fff;text-align:center;letter-spacing:0;font-size:10.5px;line-height:16px}
+.prof{min-width:190px !important}
+table.sp th,table.sp td{padding-left:10px;padding-right:10px}
+.ab .lab{white-space:nowrap;display:inline-flex;align-items:center}

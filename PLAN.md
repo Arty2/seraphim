@@ -14,7 +14,8 @@ This document covers how to build it.
 
 ### In v1
 - **Views:** a Graphical canvas (monitors drawn to scale in pixels or physical size) and
-  a Tabular view. Specs are always visible, and live previews can be toggled.
+  a Tabular view (no Interactive, thumbnails at a fixed 1 fps, one column per spec
+  including model, brand, size, port and graphics card). Specs are always visible, and live previews can be toggled.
 - **Previews:** live per-monitor previews with an adjustable frame rate. They are
   hidden from Oculi's own capture, and HDR screens are tone-mapped so they display correctly.
 - **Inspector sidebar:**
@@ -24,6 +25,8 @@ This document covers how to build it.
   - *Staged, then Apply with a 15 s keep-or-revert countdown:* layout, primary display,
     resolution, refresh rate, orientation, scale and HDR.
   - *Live:* monitor brightness, contrast and input via DDC/CI, and SDR brightness.
+- **Primary display:** a rounded-square marker before each monitor's title; clicking it
+  stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
   a before → after preview of Apply, and undo history.
 - **Profiles:** save, load and manage. Monitors are matched by EDID identity. Profiles

@@ -7,7 +7,7 @@ function wins(n){const a={1:[[6,8,55,62,'#1e1e1e','#2d2d2d'],[52,22,42,58,'#f3f3
  return a.map(([x,y,w,h,c,t])=>`<div style="position:absolute;left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${c};border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.5)"><div style="height:9%;min-height:3px;background:${t}"></div>${[0,1,2,3,4].map(i=>`<div style="margin:4% 6% 0;height:5%;width:${40+((i*37+n*13)%50)}%;background:${c[1]=='f'?'#cfcfcf':'#3b3b3b'};border-radius:2px"></div>`).join('')}</div>`).join('')+`<div style="position:absolute;left:0;right:0;bottom:0;height:5%;min-height:3px;background:rgba(20,20,20,.85)"></div>`;}
 const D={1:{model:'U2723QE',hw:'Dell · 27″ · DisplayPort · RTX 4070',l1:'3840 × 2160 · 60 Hz · 150%',l2:'10-bit · HDR',gpu:'NVIDIA RTX 4070',p:1},2:{model:'27GP850',hw:'LG · 27″ · HDMI · Intel UHD 770',l1:'2560 × 1440 · 165 Hz · 100%',l2:'8-bit · SDR',gpu:'Intel UHD 770'},3:{model:'VA24',hw:'ASUS · 24″ · DP · RTX 4070',l1:'1080 × 1920 · 60 Hz',l2:'Portrait · 8-bit',gpu:'NVIDIA RTX 4070'}};
 const BO=(Q.get('bo')||'').split(',');
-const hd=(n)=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.model}">${d.p?`<span class="star" title="Primary">${I('star--filled','i s')}</span>`:''}${d.model}</div><div class="h" title="${d.hw}">${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
+const hd=(n)=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.model}</div><div class="h" title="${d.hw}">${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
 function mon(n,x,y,w,h,o={}){const d=D[n];
  if(o.nopv) return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y}px;width:${w}px"><div class="tile" style="height:${h}px;${BO.includes(String(n))?'background:#0b0b0b':''}">${hd(n)}<div class="spec"><div class="l">${d.l1}</div><div class="l">${d.l2}</div></div></div></div>`;
  return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y+40}px;width:${w}px"><div class="hdw">${hd(n)}</div>
@@ -15,12 +15,12 @@ function mon(n,x,y,w,h,o={}){const d=D[n];
  <div class="spec"><div class="l">${d.l1}</div><div class="l">${d.l2}</div></div></div>`}
 const PW=310;
 // toolbar: o={pv,sp,panel,table}
-const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'ico':'';return `<div class="tb" style="padding:0"><div style="flex:1;display:flex;align-items:center;gap:8px;padding:0 0 0 14px;min-width:0"><div class="brand">${I('oculi')}Oculi</div><span class="ver ${o.clog?'open':''}" title="What's new">v0.1.0</span>
+const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'ico':'';return `<div class="tb" style="padding:0"><div style="flex:1;display:flex;align-items:center;gap:8px;padding:0 0 0 14px;min-width:0"><div class="brand"><span class="logo">${I('oculi')}</span><span class="wm">Oculi</span></div><span class="ver ${o.clog?'open':''}" title="What's new">v0.1.0</span>
  <div class="btn ${nar}" title="Switch view">${o.table?I('data-table'):I('screen-map')}${L(o.table?'Tabular':'Graphical')}</div>
  <div class="vd"></div>
  <div class="btn tbtog ${o.pv?'on':''} ${nar}" title="Show previews">${I('image')}${L('Preview')}</div>
- <div class="btn tbtog ${o.ia?'on':''} ${o.pv?'':'dis'} ${nar}" title="Interact through previews">${I('cursor--1')}${L('Interactive')}</div>
- <div class="btn ${o.pv?'':'dis'}" title="Preview frame rate">${I('video')}${L('30 fps')}<span class="cv">${I('chevron--down','i s')}</span></div>
+ <div class="btn tbtog ${o.ia&&!o.table?'on':''} ${o.pv&&!o.table?'':'dis'} ${nar}" title="Interact through previews">${I('cursor--1')}${L('Interactive')}</div>
+ <div class="btn ${o.pv&&!o.table?'':'dis'}" title="${o.table?'Thumbnails update at 1 fps':'Preview frame rate'}">${I('video')}${L(o.table?'1 fps':'30 fps')}<span class="cv">${I('chevron--down','i s')}</span></div>
  <div class="sp"></div>
  <div class="btn ico q" title="Settings">${I('settings')}</div></div>
  <div style="width:${pw+1}px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px">
@@ -36,8 +36,7 @@ const settings=`<div class="sec"><h3>Connection</h3>
  <div class="row"><span class="k">Resolution</span>${dd('3840 × 2160')}</div>
  <div class="row"><span class="k">Refresh rate</span>${dd('60 Hz')}</div>
  <div class="row"><span class="k">Orientation</span>${dd('Landscape')}</div>
- <div class="row"><span class="k">Scale</span>${dd('150 %')}</div>
- <div class="row"><span class="k">Primary display</span><div class="tog on"></div></div></div>
+ <div class="row"><span class="k">Scale</span>${dd('150 %')}</div></div>
  <div class="sec"><h3>Color</h3>
  <div class="row"><span class="k">HDR</span><div class="tog on"></div></div>
  <div class="row"><span class="k">SDR brightness<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:40%"></i><b style="left:40%"></b></div></div></div>
@@ -82,7 +81,7 @@ if(V=='n'){
  ${row(1,{sel:1,res:'3840 × 2160',hz:'120 Hz',hzch:1,sc:'150 %',or:'Landscape',hdr:1,bd:'10-bit',br:65,cn:'DisplayPort'})}
  ${row(2,{res:'2560 × 1440',hz:'165 Hz',sc:'100 %',or:'Landscape',hdr:0,bd:'8-bit',br:80,cn:'HDMI'})}
  ${row(3,{res:'1080 × 1920',hz:'60 Hz',sc:'100 %',or:'Portrait',hdr:0,bd:'8-bit',br:50,cn:'DisplayPort'})}</table></div>`;
- const ab=`${profile}<span class="lab" style="margin-left:4px">Staged</span><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn">${I('reset')}Discard</div><div class="btn pri">${I('checkmark')}Apply (1)</div>`;
+ const ab=`${profile}<span class="lab" style="margin-left:4px">Staged <span class="cnt">1</span></span><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn">${I('reset')}Discard</div><div class="btn pri">${I('checkmark')}Apply</div>`;
  html=win({pv:1,sp:1,panel:0,table:1},t,ab);
 
 } else if(V=='o' || V=='p'){
@@ -178,7 +177,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  <div class="li">${I('screen','i s')}Display 2 position<span class="sp"></span><span class="from">left of 1</span>${I('arrow--right','i xs')}<span>right of 3</span></div>
  <div class="li">${I('screen','i s')}Display 1 refresh<span class="sp"></span><span class="from">60 Hz</span>${I('arrow--right','i xs')}<span>120 Hz</span></div>
  <div style="color:var(--tx3);font-size:11.5px;margin-top:6px">Dashed outlines show the current layout. 15 s to confirm after applying.</div></div>`;
- const ab=`${profile}<div class="chip">${I('screen','i s')}Display 2 moved<span>${I('close','i s')}</span></div><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn">${I('reset')}Discard</div><div class="btn pri" style="box-shadow:0 0 0 3px rgba(69,137,255,.35)">${I('checkmark')}Apply (2)</div>`;
+ const ab=`${profile}<span class="lab" style="margin-left:4px">Staged <span class="cnt">2</span></span><div class="chip">${I('screen','i s')}Display 2 moved<span>${I('close','i s')}</span></div><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn">${I('reset')}Discard</div><div class="btn pri" style="box-shadow:0 0 0 3px rgba(69,137,255,.35)">${I('checkmark')}Apply</div>`;
  html=win({pv:1,sp:1,panel:0},`<div class="canvas">${was}${mon(1,300,110,251,141,{sel:1})}${mon(3,555,70,126,223)}${mon(2,685,110,251,141)}${cv}</div>`,ab,1120,660,pop);
 } else if(V=='t'){
  const hist=`<div class="pop hist" style="left:300px;bottom:66px;width:400px"><h5>History</h5>
@@ -191,16 +190,16 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 
 
 } else if(V=='u'){
- const th=['','#','Display','','Resolution','Refresh','Scale','Orientation','HDR','Bit depth','Brightness','Contrast','Connection'];
+ const th=['','#','','Model','Brand','Size','','Resolution','Refresh','Scale','Orientation','HDR','Bit depth','Brightness','Contrast','Port','Graphics card'];
  const tn=(n)=>`<span class="thumb" style="${n==3?'width:14px;height:24px;margin-left:13px':''}"><span style="position:absolute;inset:0;${scr[n]}">${wins(n)}</span>${n==2?'<span class="bo"></span>':''}</span>`;
  const ey=(n)=>`<td style="width:30px;padding:0 4px"><span class="eye ${n==2?'on':''}" style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:${n==2?'var(--acc)':'var(--tx3)'}" title="${n==2?'Show this monitor':'Black out this monitor'}">${I(n==2?'view--off':'view','i s')}</span></td>`;
- const R=(n,c,o={})=>`<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td><td><span style="display:inline-flex;align-items:center;gap:6px">${D[n].p?I('star--filled','i xs'):''}${D[n].hw.split(' · ')[0]} ${D[n].model}</span></td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}</tr>`;
+ const pm=(n)=>`<td style="width:22px;padding:0 2px">${D[n].p?`<span style="display:inline-flex;color:var(--tx)" title="Primary display">${I('star--filled','i s')}</span>`:`<span style="display:inline-flex;color:var(--tx3)" title="Make primary display">${I('checkbox','i s')}</span>`}</td>`;
+ const R=(n,c,o={})=>{const [brand,size,port,gpu]=D[n].hw.split(' · ');return `<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td>${pm(n)}<td>${D[n].model}</td><td class="m">${brand}</td><td class="m">${size}</td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}<td class="m">${port=='DP'?'DisplayPort':port}</td><td class="m">${gpu}</td></tr>`};
  const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c"><table class="sp"><tr>${th.map(x=>`<th>${x}</th>`).join('')}</tr>
- ${R(1,['3840 × 2160','<span class="ch">120 Hz</span>','150%','Landscape','On','10-bit','65','75','~DisplayPort · RTX 4070'],{sel:1})}
- ${R(2,['2560 × 1440',`<span class="ed">165 Hz${I('chevron--down','i xs')}</span>`,'100%','Landscape','Off','8-bit','80','70','~HDMI · Intel UHD 770'])}
- ${R(3,['1080 × 1920','60 Hz','100%','Portrait','Off','8-bit','50','50','~DisplayPort · RTX 4070'])}</table>
- <div style="padding:10px 14px;color:var(--tx3);font-size:11.5px">Click a value to edit it.</div></div>`;
- const ab=`${profile}<span class="lab" style="margin-left:4px">Staged</span><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn">${I('reset')}Discard</div><div class="btn pri">${I('checkmark')}Apply (1)</div>`;
+ ${R(1,['3840 × 2160','<span class="ch">120 Hz</span>','150%','Landscape','On','10-bit','65','75'],{sel:1})}
+ ${R(2,['2560 × 1440',`<span class="ed">165 Hz${I('chevron--down','i xs')}</span>`,'100%','Landscape','Off','8-bit','80','70'])}
+ ${R(3,['1080 × 1920','60 Hz','100%','Portrait','Off','8-bit','50','50'])}</table></div>`;
+ const ab=`${profile}<span class="lab" style="margin-left:4px">Staged <span class="cnt">1</span></span><div class="chip">${I('screen','i s')}Display 1 → 120 Hz<span>${I('close','i s')}</span></div><div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn">${I('reset')}Discard</div><div class="btn pri">${I('checkmark')}Apply</div>`;
  html=win({pv:1,sp:1,panel:0,table:1},t,ab);
 
 

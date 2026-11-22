@@ -48,11 +48,18 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   - Square (sharp corners): monitors, monitor number badges and tooltips.
   - Icon-only buttons are 34 × 34 px.
 - **Active toggle:** 1 px accent outline, a faint accent fill, and accent-coloured icon and text.
-- **Monitor header:** above the preview. Square number badge, ★ for the primary display
-  (in the title colour), the model as title, and a subtitle of
+- **Monitor header:** above the preview. Square number badge, then the primary marker:
+  ★ (title colour) on the primary display, a rounded square (Carbon `checkbox`, grey) on the
+  others. Clicking the square stages "make primary", and it turns into a ★. the model as title, and a subtitle of
   `brand · size · port · graphics card`. Title and subtitle cut off with "…" and show
   the full text in a tooltip. The blackout eye button sits at the right, centred on the badge.
 - **Specs:** always shown, below the preview (or inside the box when previews are off).
+- **Bottom bar:** "STAGED" shows a count badge. The Apply button has no count. Staged
+  chips are 34 px tall with 6 px radius, so they line up with the buttons.
+- **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
+  blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
+  Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.
+- **Wordmark:** "Oculi" in a light weight that matches the ꙮ line weight, centred on the logo.
 - **Staged vs live:** layout, mode, orientation, scale and HDR are staged, then go through
   Apply and a 15 s keep-or-revert countdown. Monitor brightness and contrast (DDC/CI)
   and SDR brightness apply live.
