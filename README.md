@@ -8,6 +8,7 @@ Status: milestone M2 — live previews of every monitor with their layout and sp
 
 - [Technical plan](PLAN.md)
 - [UI mockups](design/mockups/README.md)
+- [How to test it](TESTING.md)
 
 ## Building
 
