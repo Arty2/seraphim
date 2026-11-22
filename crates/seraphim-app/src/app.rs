@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
+use seraphim_core::profiles::{self, Profile, ProfileStore, Stored};
 use seraphim_core::settings::{
     BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, PreviewQuality, Settings, View,
     WindowGeometry,
@@ -58,6 +59,29 @@ pub enum Command {
     SetMute(bool),
     /// Makes this audio endpoint the default output.
     SetOutput(String),
+    /// Bottom bar Save: overwrite the active profile with the current setup, or ask for a
+    /// name when there's none.
+    SaveProfile,
+    /// Opens or closes the "Save Profile As" prompt.
+    OpenSaveAs(bool),
+    SaveProfileAs(String),
+    /// Picks a profile in the bottom bar and loads it.
+    SelectProfile(String),
+    OpenProfiles(bool),
+    RenameProfile {
+        from: String,
+        to: String,
+    },
+    DuplicateProfile(String),
+    DeleteProfile(String),
+    UpdateProfileFromCurrent(String),
+    SetProfileStored(String, Stored),
+    ImportProfiles,
+    ExportProfiles,
+    /// Empty clears the nickname.
+    SetNickname(MonitorKey, String),
+    /// Physical size override in mm (native orientation); `None` goes back to EDID.
+    SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
 }
 
 /// Facts from startup, shown in Settings → Debug.
@@ -91,6 +115,12 @@ pub struct SeraphimApp {
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
     hidden: bool,
+    pub profiles: Vec<Profile>,
+    profile_store: ProfileStore,
+    /// When `seraphim.conf` was last written.
+    last_save: Option<std::time::Instant>,
+    pub profiles_open: bool,
+    pub save_as_open: bool,
     pub displays: Displays,
     pub selected: Option<MonitorKey>,
     /// Kept alive for its thread; dropped on exit.
@@ -146,6 +176,13 @@ impl SeraphimApp {
             seraphim_win::shell::set_autostart(true);
         }
 
+        let profile_store = ProfileStore::new(startup.dirs.profiles());
+        let (loaded_profiles, profile_errors) = profile_store.load_all();
+        for e in &profile_errors {
+            tracing::warn!("profile not loaded: {e}");
+        }
+        tracing::info!("{} profile(s)", loaded_profiles.len());
+
         let live_geometry = settings.window.geometry;
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
@@ -182,6 +219,11 @@ impl SeraphimApp {
             },
             audio_state: None,
             audio_seen: None,
+            profiles: loaded_profiles,
+            profile_store,
+            last_save: None,
+            profiles_open: false,
+            save_as_open: false,
         }
     }
 
@@ -287,6 +329,7 @@ impl SeraphimApp {
                     seraphim_win::shell::set_autostart(new.window.start_with_windows);
                 }
                 self.settings = *new;
+                self.reapply_prefs();
             }
             Command::SetVolume(v) => {
                 if let Some(a) = &self.audio {
@@ -313,23 +356,209 @@ impl SeraphimApp {
             Command::ResetSettings => {
                 let keep_ui = self.settings.ui.clone();
                 let keep_version = self.settings.last_seen_version.clone();
+                // Nicknames and sizes belong to the monitors, not to the settings.
+                let keep_monitors = self.settings.monitors.clone();
                 if self.settings.window.start_with_windows {
                     seraphim_win::shell::set_autostart(false);
                 }
                 self.settings = Settings {
                     ui: keep_ui,
                     last_seen_version: keep_version,
+                    monitors: keep_monitors,
                     ..Settings::default()
                 };
                 tracing::info!("settings reset to defaults");
+                self.reapply_prefs();
             }
+            Command::SaveProfile => match self.active_profile().map(|p| p.name.clone()) {
+                Some(name) => self.save_profile(&name),
+                None => self.save_as_open = true,
+            },
+            Command::OpenSaveAs(open) => self.save_as_open = open,
+            Command::SaveProfileAs(name) => {
+                let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+                let name = profiles::unique_name(&name, &existing);
+                self.save_profile(&name);
+                self.save_as_open = false;
+            }
+            Command::SelectProfile(name) => {
+                self.settings.ui.profile.clone_from(&name);
+                self.load_profile(&name);
+            }
+            Command::OpenProfiles(open) => self.profiles_open = open,
+            Command::RenameProfile { from, to } => {
+                let to = to.trim().to_owned();
+                let taken = self
+                    .profiles
+                    .iter()
+                    .any(|p| p.name != from && p.name.eq_ignore_ascii_case(&to));
+                if to.is_empty() || taken || to == from {
+                    return;
+                }
+                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == from) {
+                    p.name.clone_from(&to);
+                    let p = p.clone();
+                    if let Err(e) = self.profile_store.rename(&from, &p) {
+                        tracing::error!("renaming profile {from}: {e}");
+                    }
+                    if self.settings.ui.profile == from {
+                        self.settings.ui.profile = to;
+                    }
+                    self.sort_profiles();
+                }
+            }
+            Command::DuplicateProfile(name) => {
+                let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+                    let mut copy = p.clone();
+                    copy.name = profiles::unique_name(&name, &existing);
+                    self.store_profile(copy);
+                }
+            }
+            Command::DeleteProfile(name) => {
+                if let Err(e) = self.profile_store.delete(&name) {
+                    tracing::error!("deleting profile {name}: {e}");
+                }
+                self.profiles.retain(|p| p.name != name);
+                if self.settings.ui.profile == name {
+                    self.settings.ui.profile.clear();
+                }
+            }
+            Command::UpdateProfileFromCurrent(name) => self.save_profile(&name),
+            Command::SetProfileStored(name, stored) => {
+                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == name) {
+                    p.stored = stored;
+                    let p = p.clone();
+                    self.store_profile(p);
+                }
+            }
+            Command::ImportProfiles => self.import_profiles(),
+            Command::ExportProfiles => self.export_profiles(),
+            Command::SetNickname(key, name) => {
+                let name: String = name
+                    .trim()
+                    .chars()
+                    .take(seraphim_core::settings::NICKNAME_MAX)
+                    .collect();
+                let prefs = self.settings.monitors.entry(key.id()).or_default();
+                prefs.nickname = Some(name).filter(|n| !n.is_empty());
+                self.settings.monitors.retain(|_, p| !p.is_empty());
+                self.reapply_prefs();
+            }
+            Command::SetPhysicalSize(key, size) => {
+                let size = size.filter(|(w, h)| {
+                    seraphim_core::settings::SIZE_MM.contains(w)
+                        && seraphim_core::settings::SIZE_MM.contains(h)
+                });
+                self.settings.monitors.entry(key.id()).or_default().size_mm = size;
+                self.settings.monitors.retain(|_, p| !p.is_empty());
+                self.reapply_prefs();
+            }
+        }
+    }
+
+    /// The profile picked in the bottom bar, if it still exists.
+    pub fn active_profile(&self) -> Option<&Profile> {
+        self.profiles
+            .iter()
+            .find(|p| p.name == self.settings.ui.profile)
+    }
+
+    /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
+    /// and makes it the active profile.
+    fn save_profile(&mut self, name: &str) {
+        let stored = self.profiles.iter().find(|p| p.name == name).map_or_else(
+            || {
+                Stored::new_profile(
+                    self.settings.profiles.store_ddc,
+                    self.settings.profiles.store_input,
+                )
+            },
+            |p| p.stored,
+        );
+        let p = Profile::from_current(name, self.monitors(), stored);
+        self.store_profile(p);
+        self.settings.ui.profile = name.to_owned();
+    }
+
+    /// Writes a profile and puts it in the list (replacing one of the same name).
+    fn store_profile(&mut self, p: Profile) {
+        if let Err(e) = self.profile_store.save(&p) {
+            tracing::error!("saving profile {}: {e}", p.name);
+        }
+        self.profiles.retain(|o| o.name != p.name);
+        self.profiles.push(p);
+        self.sort_profiles();
+    }
+
+    fn sort_profiles(&mut self) {
+        self.profiles.sort_by_key(|p| p.name.to_lowercase());
+    }
+
+    /// Loading stages the profile's display settings; staging and Apply arrive with
+    /// editing (M3).
+    fn load_profile(&mut self, name: &str) {
+        tracing::info!("profile {name} selected");
+    }
+
+    fn import_profiles(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Seraphim profiles", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let imported = std::fs::read_to_string(&path)
+            .map_err(profiles::ProfileError::from)
+            .and_then(|t| profiles::import(&t));
+        match imported {
+            Ok(list) => {
+                for mut p in list {
+                    let existing: Vec<&str> =
+                        self.profiles.iter().map(|p| p.name.as_str()).collect();
+                    p.name = profiles::unique_name(&p.name, &existing);
+                    self.store_profile(p);
+                }
+            }
+            Err(e) => {
+                tracing::error!("importing {}: {e}", path.display());
+                rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_title(self.i18n.t("import"))
+                    .set_description(e.to_string())
+                    .show();
+            }
+        }
+    }
+
+    fn export_profiles(&mut self) {
+        if self.profiles.is_empty() {
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Seraphim profiles", &["json"])
+            .set_file_name("seraphim-profiles.json")
+            .save_file()
+        else {
+            return;
+        };
+        let bundle = profiles::export_bundle(&self.profiles);
+        if let Err(e) = seraphim_core::settings::write_atomic(&path, bundle.as_bytes()) {
+            tracing::error!("exporting to {}: {e}", path.display());
+        }
+    }
+
+    /// Puts nicknames and size overrides from the settings onto the monitor list.
+    fn reapply_prefs(&mut self) {
+        if let Displays::Ready(monitors) = &mut self.displays {
+            apply_prefs(&self.settings, monitors);
         }
     }
 
     /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
     fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
         use egui::{Key, KeyboardShortcut, Modifiers};
-        if self.settings_open {
+        if self.settings_open || self.profiles_open || self.save_as_open {
             return;
         }
         let ctrl = Modifiers::COMMAND;
@@ -360,7 +589,8 @@ impl SeraphimApp {
             return;
         };
         match report {
-            Ok(monitors) => {
+            Ok(mut monitors) => {
+                apply_prefs(&self.settings, &mut monitors);
                 // Settings broadcasts arrive often and usually change nothing.
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
                     return;
@@ -425,11 +655,20 @@ impl SeraphimApp {
         }
     }
 
-    /// Writes `seraphim.conf` if anything changed this frame.
-    fn persist(&mut self) {
+    /// Writes `seraphim.conf` if anything changed, at most every 0.5 s (dragging a value
+    /// changes it every frame). Without a context (on exit) it writes at once.
+    fn persist(&mut self, ctx: Option<&Context>) {
+        const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
         if self.settings == self.saved {
             return;
         }
+        if let Some(ctx) = ctx {
+            if self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP) {
+                ctx.request_repaint_after(MIN_GAP);
+                return;
+            }
+        }
+        self.last_save = Some(std::time::Instant::now());
         match self.settings.save(&self.settings_path) {
             Ok(()) => tracing::debug!("saved {}", self.settings_path.display()),
             Err(e) => tracing::error!("couldn't save {}: {e}", self.settings_path.display()),
@@ -596,6 +835,12 @@ impl eframe::App for SeraphimApp {
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
         }
+        if self.profiles_open {
+            dialogs::profiles::show(ui, self, &mut cmds);
+        }
+        if self.save_as_open {
+            dialogs::profiles::save_as(ui, self, &mut cmds);
+        }
         if !self.maximized {
             chrome::resize_edges(ui, &mut cmds);
         }
@@ -603,7 +848,7 @@ impl eframe::App for SeraphimApp {
         for cmd in cmds {
             self.dispatch(&ctx, cmd);
         }
-        self.persist();
+        self.persist(Some(&ctx));
     }
 
     fn on_exit(&mut self) {
@@ -612,7 +857,7 @@ impl eframe::App for SeraphimApp {
         } else {
             None
         };
-        self.persist();
+        self.persist(None);
         tracing::info!("exit");
     }
 
@@ -622,6 +867,15 @@ impl eframe::App for SeraphimApp {
 
     fn persist_egui_memory(&self) -> bool {
         false
+    }
+}
+
+/// Nicknames and physical sizes from `seraphim.conf`, per monitor.
+fn apply_prefs(settings: &Settings, monitors: &mut [Monitor]) {
+    for m in monitors {
+        let p = settings.monitors.get(&m.key.id());
+        m.nickname = p.and_then(|p| p.nickname.clone());
+        m.size_override_mm = p.and_then(|p| p.size_mm);
     }
 }
 

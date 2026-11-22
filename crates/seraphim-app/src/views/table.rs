@@ -7,7 +7,6 @@ use egui::{
     StrokeKind, Ui, vec2,
 };
 use egui_extras::{Column, TableBuilder, TableRow};
-use seraphim_core::edid::hex_dump;
 use seraphim_core::model::{Monitor, format_hz};
 
 use crate::app::{Command, Displays, SeraphimApp};
@@ -146,8 +145,13 @@ fn header_cell(ui: &mut Ui, app: &SeraphimApp, h: &Head, out: &mut Vec<Command>)
                 Rect::from_center_size(r.center(), vec2(16.0, 16.0)),
                 color,
             );
-            if resp.on_hover_text(app.i18n.t("copy-all-tip")).clicked() {
-                out.push(Command::CopyText(all_specs(app)));
+            let resp = resp.on_hover_text(app.i18n.t("copy-all-tip"));
+            if let Some(markdown) = crate::widgets::copy_format_menu(
+                &resp,
+                &app.i18n.t("copy-as-text"),
+                &app.i18n.t("copy-as-markdown"),
+            ) {
+                out.push(Command::CopyText(all_specs(app, markdown)));
             }
         }
         Head::Blank => {}
@@ -155,22 +159,11 @@ fn header_cell(ui: &mut Ui, app: &SeraphimApp, h: &Head, out: &mut Vec<Command>)
     ui.add_space(7.0);
 }
 
-/// Every monitor's specs as plain text, for the copy-all button.
-fn all_specs(app: &SeraphimApp) -> String {
+/// Every monitor's specs, for the copy-all button.
+fn all_specs(app: &SeraphimApp, markdown: bool) -> String {
     app.monitors()
         .iter()
-        .map(|m| {
-            let heading = format!("{} {} — {}", m.number, specs::title(m), m.gdi_name);
-            let mut text = specs::to_text(&heading, &specs::spec_sections(&app.i18n, m));
-            if let Some(raw) = &m.edid_raw {
-                text.push_str(&format!(
-                    "\n{}\n{}\n",
-                    specs::edid_heading(&app.i18n, m),
-                    hex_dump(raw)
-                ));
-            }
-            text
-        })
+        .map(|m| specs::export(&app.i18n, m, markdown))
         .collect::<Vec<_>>()
         .join("\n\n")
 }

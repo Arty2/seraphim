@@ -207,6 +207,8 @@ fn read_path(
         },
         scale_pct: scale_pct(hmonitor),
         mirror_of: None,
+        nickname: None,
+        size_override_mm: None,
         color,
         edid_raw,
         edid,

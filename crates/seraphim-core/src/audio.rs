@@ -127,6 +127,8 @@ mod tests {
             },
             scale_pct: Some(150),
             mirror_of: None,
+            nickname: None,
+            size_override_mm: None,
             color: Default::default(),
             edid_raw: Some(raw),
             edid: Some(e),

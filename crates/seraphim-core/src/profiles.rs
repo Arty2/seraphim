@@ -1,0 +1,482 @@
+//! Display profiles (PLAN.md §6 "Profiles"): saved setups, matched to the connected
+//! monitors by EDID identity.
+//!
+//! - One JSON file per profile in `profiles\`, with a `schema_version`.
+//! - Matching by "Model + Serial" (default) or "Model Only" (Settings → Profiles).
+//! - Monitors in a profile that aren't connected show as "N missing"; loading applies
+//!   what matches.
+//! - Import / export: a single-file bundle of several profiles.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{Mode, Monitor, MonitorKey, Rotation};
+use crate::settings::{MatchBy, write_atomic};
+
+pub const PROFILE_SCHEMA: u32 = 1;
+
+/// Which settings a profile stores (Manage Profiles → Stored settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stored {
+    /// Layout and primary display.
+    pub layout: bool,
+    /// Resolution and refresh rate.
+    pub mode: bool,
+    pub orientation: bool,
+    pub scale: bool,
+    /// HDR and SDR brightness.
+    pub hdr: bool,
+    /// Monitor brightness and contrast (DDC/CI).
+    pub ddc: bool,
+    /// Monitor input (DDC/CI).
+    pub input: bool,
+}
+
+impl Default for Stored {
+    fn default() -> Self {
+        Self {
+            layout: true,
+            mode: true,
+            orientation: true,
+            scale: true,
+            hdr: true,
+            ddc: true,
+            input: false,
+        }
+    }
+}
+
+impl Stored {
+    /// Defaults for a new profile, from Settings → Profiles.
+    pub fn new_profile(store_ddc: bool, store_input: bool) -> Self {
+        Self {
+            ddc: store_ddc,
+            input: store_input,
+            ..Self::default()
+        }
+    }
+}
+
+/// One monitor as a profile remembers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileDisplay {
+    pub key: MonitorKey,
+    /// Name to show when the monitor isn't connected (nickname or model).
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    #[serde(default)]
+    pub primary: bool,
+    pub mode: Mode,
+    #[serde(default)]
+    pub rotation: Rotation,
+    #[serde(default)]
+    pub scale_pct: Option<u16>,
+    #[serde(default)]
+    pub hdr: Option<bool>,
+    #[serde(default)]
+    pub sdr_white_nits: Option<f32>,
+    #[serde(default)]
+    pub brightness: Option<u8>,
+    #[serde(default)]
+    pub contrast: Option<u8>,
+    #[serde(default)]
+    pub input: Option<u16>,
+    /// Key of the monitor this one mirrors, if it's in a clone group.
+    #[serde(default)]
+    pub mirror_of: Option<MonitorKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub schema_version: u32,
+    pub name: String,
+    #[serde(default)]
+    pub stored: Stored,
+    pub displays: Vec<ProfileDisplay>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("not a Seraphim profile: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("made by a newer Seraphim (schema {0}); update Seraphim to read it")]
+    Newer(u32),
+    #[error("{0}")]
+    Io(#[from] io::Error),
+}
+
+impl Profile {
+    /// A profile of the current setup.
+    pub fn from_current(name: &str, monitors: &[Monitor], stored: Stored) -> Self {
+        let displays = monitors
+            .iter()
+            .map(|m| ProfileDisplay {
+                key: m.key.clone(),
+                name: m.nickname.clone().unwrap_or_else(|| m.model()),
+                x: m.rect.x,
+                y: m.rect.y,
+                primary: m.primary,
+                mode: m.mode,
+                rotation: m.rotation,
+                scale_pct: m.scale_pct,
+                hdr: m.color.hdr_supported.then_some(m.color.hdr_enabled),
+                sdr_white_nits: m.color.sdr_white_nits,
+                // DDC/CI values arrive in M4.
+                brightness: None,
+                contrast: None,
+                input: None,
+                mirror_of: m
+                    .mirror_of
+                    .and_then(|n| {
+                        monitors
+                            .iter()
+                            .find(|o| o.number == n && o.mirror_of.is_none())
+                    })
+                    .map(|o| o.key.clone()),
+            })
+            .collect();
+        Self {
+            schema_version: PROFILE_SCHEMA,
+            name: name.to_owned(),
+            stored,
+            displays,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("profiles always serialise")
+    }
+
+    pub fn from_json(text: &str) -> Result<Self, ProfileError> {
+        let p: Profile = serde_json::from_str(text)?;
+        if p.schema_version > PROFILE_SCHEMA {
+            return Err(ProfileError::Newer(p.schema_version));
+        }
+        Ok(p)
+    }
+
+    /// Bounding box of the stored layout, for the mini layout thumbnail.
+    pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let rects: Vec<(i32, i32, i32, i32)> = self
+            .displays
+            .iter()
+            .filter(|d| d.mirror_of.is_none())
+            .map(|d| {
+                (
+                    d.x,
+                    d.y,
+                    d.x + d.mode.width as i32,
+                    d.y + d.mode.height as i32,
+                )
+            })
+            .collect();
+        let x0 = rects.iter().map(|r| r.0).min()?;
+        let y0 = rects.iter().map(|r| r.1).min()?;
+        let x1 = rects.iter().map(|r| r.2).max()?;
+        let y1 = rects.iter().map(|r| r.3).max()?;
+        Some((x0, y0, x1, y1))
+    }
+}
+
+/// How a profile's monitors pair up with the connected ones.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Match {
+    /// (index in `profile.displays`, index in the monitor list)
+    pub pairs: Vec<(usize, usize)>,
+    /// Profile displays with no connected monitor.
+    pub missing: Vec<usize>,
+    /// Connected monitors the profile doesn't mention.
+    pub extra: Vec<usize>,
+}
+
+fn same_monitor(a: &MonitorKey, b: &MonitorKey, by: MatchBy) -> bool {
+    match by {
+        MatchBy::ModelAndSerial => a == b,
+        MatchBy::ModelOnly => a.pnp_id == b.pnp_id && a.product == b.product,
+    }
+}
+
+/// Pairs profile displays with connected monitors. With "Model Only", identical models
+/// pair up in display-number order.
+pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> Match {
+    let mut used = vec![false; monitors.len()];
+    let mut m = Match::default();
+    for (pi, d) in profile.displays.iter().enumerate() {
+        let found = monitors
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !used[*i])
+            .find(|(_, mon)| same_monitor(&d.key, &mon.key, by))
+            .map(|(i, _)| i);
+        match found {
+            Some(i) => {
+                used[i] = true;
+                m.pairs.push((pi, i));
+            }
+            None => m.missing.push(pi),
+        }
+    }
+    m.extra = (0..monitors.len()).filter(|i| !used[*i]).collect();
+    m
+}
+
+/// Whether the connected setup already is this profile (for "Current layout matches
+/// profile"): every monitor matched, and every stored setting equal.
+pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> bool {
+    let m = match_monitors(profile, monitors, by);
+    if !m.missing.is_empty() || !m.extra.is_empty() {
+        return false;
+    }
+    let s = profile.stored;
+    m.pairs.iter().all(|&(pi, mi)| {
+        let d = &profile.displays[pi];
+        let mon = &monitors[mi];
+        (!s.layout || (d.x == mon.rect.x && d.y == mon.rect.y && d.primary == mon.primary))
+            && (!s.mode || d.mode == mon.mode)
+            && (!s.orientation || d.rotation == mon.rotation)
+            && (!s.scale || d.scale_pct.is_none() || d.scale_pct == mon.scale_pct)
+            && (!s.hdr || d.hdr.is_none() || d.hdr == Some(mon.color.hdr_enabled))
+    })
+}
+
+/// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
+pub fn unique_name(base: &str, existing: &[&str]) -> String {
+    let base = base.trim();
+    let base = if base.is_empty() { "Profile" } else { base };
+    let taken = |n: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(n));
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..)
+        .map(|i| format!("{base} {i}"))
+        .find(|n| !taken(n))
+        .expect("unbounded")
+}
+
+/// File name for a profile: its name in lowercase with anything unusual dropped.
+pub fn file_name(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.trim().chars() {
+        if c.is_alphanumeric() {
+            slug.extend(c.to_lowercase());
+        } else if (c == ' ' || c == '-' || c == '_') && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-');
+    format!("{}.json", if slug.is_empty() { "profile" } else { slug })
+}
+
+/// A bundle of profiles for Import / Export.
+#[derive(Debug, Serialize, Deserialize)]
+struct Bundle {
+    schema_version: u32,
+    profiles: Vec<Profile>,
+}
+
+pub fn export_bundle(profiles: &[Profile]) -> String {
+    serde_json::to_string_pretty(&Bundle {
+        schema_version: PROFILE_SCHEMA,
+        profiles: profiles.to_vec(),
+    })
+    .expect("profiles always serialise")
+}
+
+/// Reads a bundle, or a single profile file.
+pub fn import(text: &str) -> Result<Vec<Profile>, ProfileError> {
+    if let Ok(b) = serde_json::from_str::<Bundle>(text) {
+        if b.schema_version > PROFILE_SCHEMA {
+            return Err(ProfileError::Newer(b.schema_version));
+        }
+        return Ok(b.profiles);
+    }
+    Profile::from_json(text).map(|p| vec![p])
+}
+
+/// The `profiles\` folder.
+pub struct ProfileStore {
+    pub dir: PathBuf,
+}
+
+impl ProfileStore {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// Every readable profile, sorted by name, and a message per file that wasn't.
+    pub fn load_all(&self) -> (Vec<Profile>, Vec<String>) {
+        let mut profiles = Vec::new();
+        let mut errors = Vec::new();
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return (profiles, errors);
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            match fs::read_to_string(&path)
+                .map_err(ProfileError::from)
+                .and_then(|t| Profile::from_json(&t))
+            {
+                Ok(p) => profiles.push(p),
+                Err(e) => errors.push(format!("{}: {e}", path.display())),
+            }
+        }
+        profiles.sort_by_key(|p| p.name.to_lowercase());
+        (profiles, errors)
+    }
+
+    pub fn path_for(&self, name: &str) -> PathBuf {
+        self.dir.join(file_name(name))
+    }
+
+    /// Writes the profile atomically.
+    pub fn save(&self, p: &Profile) -> io::Result<()> {
+        write_atomic(&self.path_for(&p.name), p.to_json().as_bytes())
+    }
+
+    pub fn delete(&self, name: &str) -> io::Result<()> {
+        match fs::remove_file(self.path_for(name)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    }
+
+    /// Saves `p` under its (new) name and removes the file of `old_name`.
+    pub fn rename(&self, old_name: &str, p: &Profile) -> io::Result<()> {
+        self.save(p)?;
+        if file_name(old_name) != file_name(&p.name) {
+            self.delete(old_name)?;
+        }
+        Ok(())
+    }
+
+    pub fn exists(dir: &Path) -> bool {
+        dir.is_dir()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ColorState, IRect, OutputTech, TargetRef};
+
+    fn mon(number: u32, serial: u32, x: i32, primary: bool) -> Monitor {
+        Monitor {
+            key: MonitorKey::new("DEL", 0xA1D2, Some(serial), None, ""),
+            number,
+            gdi_name: format!(r"\\.\DISPLAY{number}"),
+            target: TargetRef::default(),
+            friendly_name: "DELL U2723QE".into(),
+            device_path: String::new(),
+            container_id: None,
+            adapter_name: None,
+            output: OutputTech::DisplayPort,
+            rect: IRect::new(x, 0, 3840, 2160),
+            primary,
+            rotation: Rotation::Landscape,
+            mode: Mode {
+                width: 3840,
+                height: 2160,
+                refresh_mhz: 60_000,
+            },
+            scale_pct: Some(150),
+            mirror_of: None,
+            nickname: None,
+            size_override_mm: None,
+            color: ColorState::default(),
+            edid_raw: None,
+            edid: None,
+        }
+    }
+
+    #[test]
+    fn round_trip_and_match_current() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("Desk — Docked", &ms, Stored::default());
+        let back = Profile::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p);
+        assert!(matches_current(&p, &ms, MatchBy::ModelAndSerial));
+
+        let mut moved = ms.clone();
+        moved[1].rect.x = -3840;
+        assert!(!matches_current(&p, &moved, MatchBy::ModelAndSerial));
+        // Not stored, so not compared.
+        let no_layout = Profile {
+            stored: Stored {
+                layout: false,
+                ..Stored::default()
+            },
+            ..p.clone()
+        };
+        assert!(matches_current(&no_layout, &moved, MatchBy::ModelAndSerial));
+    }
+
+    #[test]
+    fn matching_modes_and_missing() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("A", &ms, Stored::default());
+        // Different serials: same model.
+        let other = vec![mon(1, 11, 0, true)];
+        let strict = match_monitors(&p, &other, MatchBy::ModelAndSerial);
+        assert_eq!(
+            (strict.pairs.len(), strict.missing.len(), strict.extra.len()),
+            (0, 2, 1)
+        );
+        let loose = match_monitors(&p, &other, MatchBy::ModelOnly);
+        assert_eq!(loose.pairs, vec![(0, 0)]);
+        assert_eq!(loose.missing, vec![1]);
+        assert!(loose.extra.is_empty());
+    }
+
+    #[test]
+    fn names_and_files() {
+        assert_eq!(unique_name("Desk", &["desk", "Desk 2"]), "Desk 3");
+        assert_eq!(unique_name("  ", &[]), "Profile");
+        assert_eq!(file_name("Desk — Docked"), "desk-docked.json");
+        assert_eq!(file_name("Gaming!!"), "gaming.json");
+        assert_eq!(file_name("***"), "profile.json");
+    }
+
+    #[test]
+    fn bundles_and_newer_schema() {
+        let ms = vec![mon(1, 10, 0, true)];
+        let a = Profile::from_current("A", &ms, Stored::default());
+        let b = Profile::from_current("B", &ms, Stored::new_profile(false, true));
+        let bundle = export_bundle(&[a.clone(), b.clone()]);
+        assert_eq!(import(&bundle).unwrap(), vec![a.clone(), b]);
+        assert_eq!(import(&a.to_json()).unwrap(), vec![a.clone()]);
+        let newer = a
+            .to_json()
+            .replace("\"schema_version\": 1", "\"schema_version\": 9");
+        assert!(matches!(import(&newer), Err(ProfileError::Newer(9))));
+        assert!(import("not json").is_err());
+    }
+
+    #[test]
+    fn store_save_rename_delete() {
+        let dir = std::env::temp_dir().join(format!("seraphim-profiles-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = ProfileStore::new(&dir);
+        let ms = vec![mon(1, 10, 0, true)];
+        let mut p = Profile::from_current("Desk", &ms, Stored::default());
+        store.save(&p).unwrap();
+        fs::write(dir.join("broken.json"), "{").unwrap();
+        let (all, errors) = store.load_all();
+        assert_eq!(all.len(), 1);
+        assert_eq!(errors.len(), 1);
+        p.name = "Office".into();
+        store.rename("Desk", &p).unwrap();
+        assert!(!dir.join("desk.json").exists());
+        assert!(dir.join("office.json").exists());
+        store.delete("Office").unwrap();
+        store.delete("Office").unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

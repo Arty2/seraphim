@@ -342,6 +342,27 @@ pub fn popup_frame() -> Frame {
         })
 }
 
+/// The Copy menu under a copy button: "Copy as Text" / "Copy as Markdown".
+/// Returns `Some(markdown)` when one was picked.
+pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &str) -> Option<bool> {
+    let mut picked = None;
+    egui::Popup::menu(button)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(180.0);
+            if menu_item(ui, text_label, false).clicked() {
+                picked = Some(false);
+                ui.close();
+            }
+            if menu_item(ui, markdown_label, false).clicked() {
+                picked = Some(true);
+                ui.close();
+            }
+        });
+    picked
+}
+
 /// One line of text cut off with "…" to fit `max_width`.
 pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);

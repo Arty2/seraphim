@@ -50,8 +50,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         };
                         for s in &sections {
                             caps_heading(ui, &s.title);
-                            for (k, v) in &s.rows {
-                                kv_row(ui, k, v);
+                            if s.id == "sec-physical-size" {
+                                physical_size(ui, app, m, out);
+                            } else {
+                                for (k, v) in &s.rows {
+                                    kv_row(ui, k, v);
+                                }
                             }
                             ui.add_space(8.0);
                         }
@@ -90,19 +94,75 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         Icon::Checkbox.paint(ui, marker, theme::TEXT3);
     }
     let title = specs::title(m);
-    let tg = truncated(
-        ui,
-        &title,
-        egui::FontId::new(15.0, theme::semibold()),
-        theme::TEXT,
-        width - 20.0,
-    );
-    let title_bottom = badge.top() + tg.size().y;
-    ui.painter().galley(
-        pos2(marker.right() + 6.0, badge.top() - 1.0),
-        tg,
-        theme::TEXT,
-    );
+    let title_font = egui::FontId::new(15.0, theme::semibold());
+    let title_left = marker.right() + 6.0;
+    let edit_id = egui::Id::unique(("nickname_edit", &m.key));
+    let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
+    let title_bottom;
+    if let Some(mut buf) = editing {
+        // Inline nickname editor: Enter saves (empty goes back to the model), Esc cancels.
+        let r = Rect::from_min_size(
+            pos2(title_left, badge.top() - 3.0),
+            vec2(width - 30.0, 22.0),
+        );
+        let resp = ui.put(
+            r,
+            egui::TextEdit::singleline(&mut buf)
+                .font(title_font)
+                .hint_text(app.i18n.t("nickname-hint"))
+                .char_limit(seraphim_core::settings::NICKNAME_MAX),
+        );
+        if !resp.has_focus() && !resp.lost_focus() {
+            resp.request_focus();
+        }
+        title_bottom = r.bottom();
+        let (enter, esc) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if esc {
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else if enter || resp.lost_focus() {
+            out.push(Command::SetNickname(m.key.clone(), buf));
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, buf));
+        }
+    } else {
+        let tg = truncated(ui, &title, title_font, theme::TEXT, width - 40.0);
+        title_bottom = badge.top() + tg.size().y;
+        let title_rect = Rect::from_min_size(pos2(title_left, badge.top() - 1.0), tg.size());
+        ui.painter().galley(title_rect.min, tg, theme::TEXT);
+        // Nickname button (Carbon text--wrap) right after the title.
+        let nb = Rect::from_min_size(
+            pos2(title_rect.right() + 6.0, title_rect.center().y - 7.0),
+            vec2(14.0, 14.0),
+        );
+        let resp = ui.interact(
+            nb.expand(3.0),
+            egui::Id::unique(("nickname_btn", &m.key)),
+            Sense::click(),
+        );
+        Icon::TextWrap.paint(
+            ui,
+            nb,
+            if resp.hovered() {
+                theme::TEXT
+            } else {
+                theme::TEXT3
+            },
+        );
+        if resp
+            .on_hover_text(app.i18n.t("nickname-tip"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            let current = m.nickname.clone().unwrap_or_default();
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, current));
+        }
+    }
 
     let mut sub = vec![format!("{} {}", m.brand(), m.model())];
     sub.extend(specs::inches(m));
@@ -188,28 +248,23 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
         );
-        let clicked = ui
+        let resp = ui
             .scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(r)
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    Btn::new(Icon::Copy, &copy).tip(&tip).show(ui).clicked()
+                    Btn::new(Icon::Copy, &copy).tip(&tip).show(ui)
                 },
             )
             .inner;
-        if clicked {
-            let heading = format!("{} {} — {}", m.number, specs::title(m), m.gdi_name);
-            let mut text = specs::to_text(&heading, &specs::spec_sections(&app.i18n, m));
-            if let Some(raw) = &m.edid_raw {
-                text.push_str(&format!(
-                    "\n{}\n{}\n",
-                    specs::edid_heading(&app.i18n, m),
-                    hex_dump(raw)
-                ));
-            }
-            out.push(Command::CopyText(text));
+        if let Some(markdown) = crate::widgets::copy_format_menu(
+            &resp,
+            &app.i18n.t("copy-as-text"),
+            &app.i18n.t("copy-as-markdown"),
+        ) {
+            out.push(Command::CopyText(specs::export(&app.i18n, m, markdown)));
         }
     }
 }
@@ -279,5 +334,97 @@ fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
                         .color(theme::TEXT2),
                 );
             });
+    }
+}
+
+/// Physical Size (PLAN.md §1): diagonal in inches and width × height in cm, linked by
+/// the panel's aspect ratio. Grey values are the EDID estimate; editing stores an override
+/// that only changes how Seraphim draws the monitor. The reset icon goes back to EDID.
+fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let overridden = m.size_override_mm.is_some();
+    // Native orientation, so it doesn't swap when the monitor is rotated. With no size at
+    // all, assume 96 dpi from the native mode so there's something to edit.
+    let (w_mm, h_mm) = m.native_size_mm().unwrap_or_else(|| {
+        let n = m.native_mode().unwrap_or(m.mode);
+        let f = seraphim_core::layout::MM_PER_PX_96DPI;
+        (f64::from(n.width) * f, f64::from(n.height) * f)
+    });
+    let aspect = if h_mm > 0.0 { w_mm / h_mm } else { 16.0 / 9.0 };
+    let color = if overridden {
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    // Some(None) = back to EDID; Some(Some(size)) = new override.
+    let mut change: Option<Option<(f64, f64)>> = None;
+
+    let drag = |ui: &mut Ui, v: &mut f64| {
+        ui.visuals_mut().override_text_color = Some(color);
+        ui.add_sized(
+            vec2(58.0, 24.0),
+            egui::DragValue::new(v)
+                .speed(0.1)
+                .fixed_decimals(1)
+                .range(1.0..=300.0),
+        )
+        .changed()
+    };
+    let row = |ui: &mut Ui, label: &str| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        ui.painter().text(
+            pos2(r.left(), r.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            theme::body(),
+            theme::TEXT2,
+        );
+        r
+    };
+    let right = |r: Rect| {
+        egui::UiBuilder::new()
+            .max_rect(r)
+            .layout(egui::Layout::right_to_left(egui::Align::Center))
+    };
+
+    let r = row(ui, &t("k-diagonal-in"));
+    ui.scope_builder(right(r), |ui| {
+        if overridden {
+            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+            Icon::Reset.paint(
+                ui,
+                r.shrink(2.0),
+                if resp.hovered() {
+                    theme::TEXT
+                } else {
+                    theme::TEXT3
+                },
+            );
+            if resp.on_hover_text(t("size-reset-tip")).clicked() {
+                change = Some(None);
+            }
+            ui.add_space(4.0);
+        }
+        let mut diag = (w_mm * w_mm + h_mm * h_mm).sqrt() / 25.4;
+        if drag(ui, &mut diag) {
+            // Same aspect ratio: w = d / √(1 + 1/a²), h = w / a.
+            let w = diag * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
+            change = Some(Some((w, w / aspect)));
+        }
+    });
+    let r = row(ui, &t("k-width-height-cm"));
+    ui.scope_builder(right(r), |ui| {
+        let (mut w_cm, mut h_cm) = (w_mm / 10.0, h_mm / 10.0);
+        if drag(ui, &mut h_cm) {
+            change = Some(Some((h_cm * 10.0 * aspect, h_cm * 10.0)));
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        Icon::Link.paint(ui, r.shrink(2.0), theme::TEXT3);
+        if drag(ui, &mut w_cm) {
+            change = Some(Some((w_cm * 10.0, w_cm * 10.0 / aspect)));
+        }
+    });
+    if let Some(size) = change {
+        out.push(Command::SetPhysicalSize(m.key.clone(), size));
     }
 }

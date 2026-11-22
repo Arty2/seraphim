@@ -9,13 +9,16 @@ use crate::i18n::I18n;
 
 /// A titled group of key/value rows.
 pub struct Section {
+    /// The UI text id of the title, e.g. `sec-physical-size`.
+    pub id: &'static str,
     pub title: String,
     pub rows: Vec<(String, String)>,
 }
 
 impl Section {
-    fn new(i18n: &I18n, title_id: &str) -> Self {
+    fn new(i18n: &I18n, title_id: &'static str) -> Self {
         Self {
+            id: title_id,
             title: i18n.t(title_id),
             rows: Vec::new(),
         }
@@ -32,6 +35,40 @@ pub fn to_text(heading: &str, sections: &[Section]) -> String {
         out.push_str(&format!("\n{}\n", s.title.to_uppercase()));
         for (k, v) in &s.rows {
             out.push_str(&format!("{k}: {v}\n"));
+        }
+    }
+    out
+}
+
+/// One monitor's Specs tab (and raw EDID) as plain text or Markdown, for the Copy menus.
+pub fn export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
+    let heading = format!("{} {} — {}", m.number, title(m), m.gdi_name);
+    let sections = spec_sections(i18n, m);
+    let mut out = if markdown {
+        to_markdown(&heading, &sections)
+    } else {
+        to_text(&heading, &sections)
+    };
+    if let Some(raw) = &m.edid_raw {
+        let hex = seraphim_core::edid::hex_dump(raw);
+        let edid = edid_heading(i18n, m);
+        if markdown {
+            out.push_str(&format!("\n**{edid}**\n\n```\n{hex}\n```\n"));
+        } else {
+            out.push_str(&format!("\n{edid}\n{hex}\n"));
+        }
+    }
+    out
+}
+
+/// Markdown rendering: a heading, then a two-column table per section.
+pub fn to_markdown(heading: &str, sections: &[Section]) -> String {
+    let esc = |s: &str| s.replace('|', "\\|");
+    let mut out = format!("### {}\n", esc(heading));
+    for s in sections {
+        out.push_str(&format!("\n**{}**\n\n| | |\n|---|---|\n", esc(&s.title)));
+        for (k, v) in &s.rows {
+            out.push_str(&format!("| {} | {} |\n", esc(k), esc(v)));
         }
     }
     out
@@ -84,14 +121,19 @@ pub fn inches(m: &Monitor) -> Option<String> {
         .map(|d| format!("{}″", (d * 10.0).round() / 10.0).replace(".0″", "″"))
 }
 
-/// The title: nickname (M5b) or model.
+/// The title: nickname, else model.
 pub fn title(m: &Monitor) -> String {
-    m.model()
+    m.nickname.clone().unwrap_or_else(|| m.model())
 }
 
-/// Header subtitle: `brand · size · port · graphics card`.
+/// Header subtitle: `brand · size · port · graphics card`; with a nickname, the model
+/// comes first.
 pub fn subtitle(i18n: &I18n, m: &Monitor) -> String {
-    let mut parts = vec![m.brand()];
+    let mut parts = Vec::new();
+    if m.nickname.is_some() {
+        parts.push(m.model());
+    }
+    parts.push(m.brand());
     parts.extend(inches(m));
     parts.push(output_label(i18n, m.output));
     parts.extend(m.adapter_name.as_deref().map(short_adapter));
@@ -356,6 +398,20 @@ pub fn edid_heading(i18n: &I18n, m: &Monitor) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown() {
+        let s = Section {
+            id: "x",
+            title: "Panel".into(),
+            rows: vec![("Size".into(), "27″ | 597 mm".into())],
+        };
+        let md = to_markdown("1 Dell", &[s]);
+        assert_eq!(
+            md,
+            "### 1 Dell\n\n**Panel**\n\n| | |\n|---|---|\n| Size | 27″ \\| 597 mm |\n"
+        );
+    }
 
     #[test]
     fn adapter_names() {

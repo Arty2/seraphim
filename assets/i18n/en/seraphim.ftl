@@ -67,6 +67,8 @@ col-mirror = Mirror
 col-model = Model
 col-sound = Sound
 copy-all-tip = Copy all monitors' specs
+copy-as-text = Copy as Text
+copy-as-markdown = Copy as Markdown
 col-brand = Brand
 col-size = Size
 col-resolution = Resolution
@@ -230,6 +232,58 @@ about-offline = Seraphim never connects to the network.
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
 debug-copy-tip = Copy debug information
+
+## Profiles
+
+save-as-tip = Save as a new profile
+manage-profiles = Manage Profiles…
+status-matches-profile = Current layout matches profile
+status-differs-from-profile = Changed since “{ $name }” was saved
+status-profile-missing = { $count ->
+    [one] 1 monitor of “{ $name }” isn't connected
+   *[other] { $count } monitors of “{ $name }” aren't connected
+}
+save-profile-as = Save Profile As
+profile-name = Name
+cancel = Cancel
+manage-profiles-title = Manage Profiles
+duplicate = Duplicate
+delete = Delete
+update-from-current = Update from Current
+load-profile = Load Profile
+load-profile-later = Loading a profile arrives with editing
+profile-all-connected = { $count ->
+    [one] The monitor in this profile is connected
+   *[other] All { $count } monitors in this profile are connected
+}
+profile-n-missing = { $count ->
+    [one] 1 monitor in this profile isn't connected
+   *[other] { $count } monitors in this profile aren't connected
+}
+profile-desc = { $count ->
+    [one] 1 display
+   *[other] { $count } displays
+}
+profile-desc-current = current
+profile-desc-missing = { $count } missing
+stored-settings = Stored settings
+stored-layout = Layout & Primary
+stored-mode = Resolution & Refresh
+stored-orientation = Orientation
+stored-scale = Scale
+stored-hdr = HDR & SDR Brightness
+stored-ddc = Monitor Brightness & Contrast
+stored-input = Monitor Input
+displays = Displays
+col-bright-contrast = Bright / Contrast
+not-connected = not connected
+no-profiles-yet = No saved profiles yet. Save the current setup with Save in the bottom bar.
+
+## Nicknames and physical size
+
+nickname-tip = Set a nickname
+nickname-hint = Nickname (empty for the model name)
+size-reset-tip = Back to the size the monitor reports
 
 ## Audio
 

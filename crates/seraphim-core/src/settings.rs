@@ -9,7 +9,7 @@
 //! Every field is described once, in [`Settings::visit`]; the reader and the writer both
 //! walk that description, so they can't drift apart.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
 use std::ops::RangeInclusive;
@@ -96,6 +96,18 @@ choice!(
     InspectorTab { Settings = "settings", Specs = "specs" } default Settings
 );
 choice!(
+    /// How a test-pattern image fills the screen.
+    ImageFit {
+        /// Repeated at 1:1 pixels from the top-left.
+        Tile = "tile",
+        /// The whole image, letterboxed.
+        Fit = "fit",
+        /// Cropped to fill.
+        Cover = "cover",
+    }
+    default Fit
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -139,7 +151,37 @@ pub struct Settings {
     pub ui: UiState,
     /// Version of the last run, for the "what's new" dot on the version label.
     pub last_seen_version: String,
+    pub test_pattern: TestPatternSettings,
+    /// Per-monitor preferences, keyed by [`crate::model::MonitorKey::id`].
+    pub monitors: BTreeMap<String, MonitorPrefs>,
 }
+
+/// Test patterns' Image choice (app-wide, not in profiles).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TestPatternSettings {
+    /// File name of the chosen image inside the `images\` folder; empty when none.
+    pub image: String,
+    pub fit: ImageFit,
+}
+
+/// Nickname and physical size override for one monitor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MonitorPrefs {
+    pub nickname: Option<String>,
+    /// Width × height in mm, native orientation.
+    pub size_mm: Option<(f64, f64)>,
+}
+
+impl MonitorPrefs {
+    pub fn is_empty(&self) -> bool {
+        self.nickname.is_none() && self.size_mm.is_none()
+    }
+}
+
+/// Longest nickname kept.
+pub const NICKNAME_MAX: usize = 40;
+/// Accepted physical sizes, mm per side.
+pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
@@ -208,6 +250,8 @@ pub struct UiState {
     pub inspector: bool,
     pub inspector_tab: InspectorTab,
     pub settings_section: SettingsSection,
+    /// Name of the profile picked in the bottom bar; empty when none.
+    pub profile: String,
     pub pinned: bool,
     pub canvas_units: CanvasUnits,
 }
@@ -255,10 +299,13 @@ impl Default for Settings {
                 inspector: true,
                 inspector_tab: InspectorTab::default(),
                 settings_section: SettingsSection::default(),
+                profile: String::new(),
                 pinned: false,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
+            test_pattern: TestPatternSettings::default(),
+            monitors: BTreeMap::new(),
         }
     }
 }
@@ -339,10 +386,14 @@ impl Settings {
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
+        v.string("ui", "profile", &mut u.profile);
         v.bool("ui", "pinned", &mut u.pinned);
         v.choice("ui", "canvas_units", &mut u.canvas_units);
 
         v.string("app", "last_seen_version", &mut self.last_seen_version);
+
+        v.string("test_pattern", "image", &mut self.test_pattern.image);
+        v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
     }
 
     /// Checks rules that span several values. Called after reading.
@@ -388,8 +439,11 @@ impl Settings {
         let mut settings = Settings::default();
         settings.visit(&mut reader);
         let mut fixes = reader.fixes;
+        if let Some(v) = table.get("monitors") {
+            settings.monitors = read_monitors(v, &mut fixes);
+        }
         for (section, value) in &table {
-            if section == "schema_version" {
+            if section == "schema_version" || section == "monitors" {
                 continue;
             }
             match value {
@@ -418,6 +472,12 @@ impl Settings {
             .insert("schema_version".into(), Value::Integer(SCHEMA_VERSION));
         // `visit` takes `&mut self` so the reader can fill it in; the writer only reads.
         self.clone().visit(&mut writer);
+        let monitors = write_monitors(&self.monitors);
+        if !monitors.is_empty() {
+            writer
+                .table
+                .insert("monitors".into(), Value::Table(monitors));
+        }
         let body = toml::to_string(&writer.table).expect("settings table always serialises");
         format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
     }
@@ -468,6 +528,77 @@ impl Settings {
     pub fn save(&self, path: &Path) -> io::Result<()> {
         write_atomic(path, self.to_toml().as_bytes())
     }
+}
+
+/// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
+fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPrefs> {
+    let mut out = BTreeMap::new();
+    let Some(t) = v.as_table() else {
+        fixes.push(Fix::new("monitors", "expected a table; ignored"));
+        return out;
+    };
+    for (id, entry) in t {
+        let at = |k: &str| format!("monitors.{id}.{k}");
+        let Some(e) = entry.as_table() else {
+            fixes.push(Fix::new(
+                format!("monitors.{id}"),
+                "expected a table; ignored",
+            ));
+            continue;
+        };
+        let mut p = MonitorPrefs::default();
+        for (k, val) in e {
+            match (k.as_str(), val) {
+                ("nickname", Value::String(n)) => {
+                    let n = n.trim();
+                    if n.chars().count() > NICKNAME_MAX {
+                        fixes.push(Fix::new(
+                            at("nickname"),
+                            format!("longer than {NICKNAME_MAX} characters; cut"),
+                        ));
+                    }
+                    let n: String = n.chars().take(NICKNAME_MAX).collect();
+                    p.nickname = Some(n).filter(|n| !n.is_empty());
+                }
+                ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
+                _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
+            }
+        }
+        let num = |k: &str| {
+            e.get(k)
+                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+        };
+        match (num("width_mm"), num("height_mm")) {
+            (Some(w), Some(h)) if SIZE_MM.contains(&w) && SIZE_MM.contains(&h) => {
+                p.size_mm = Some((w, h))
+            }
+            (None, None) => {}
+            _ => fixes.push(Fix::new(
+                at("width_mm"),
+                "size missing or out of range; forgotten",
+            )),
+        }
+        if !p.is_empty() {
+            out.insert(id.clone(), p);
+        }
+    }
+    out
+}
+
+fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
+    let mut t = Table::new();
+    for (id, p) in monitors.iter().filter(|(_, p)| !p.is_empty()) {
+        let mut e = Table::new();
+        if let Some(n) = &p.nickname {
+            e.insert("nickname".into(), Value::String(n.clone()));
+        }
+        if let Some((w, h)) = p.size_mm {
+            e.insert("width_mm".into(), Value::Float((w * 10.0).round() / 10.0));
+            e.insert("height_mm".into(), Value::Float((h * 10.0).round() / 10.0));
+        }
+        t.insert(id.clone(), Value::Table(e));
+    }
+    t
 }
 
 /// Writes `bytes` to `path` through a temp file and a rename, so a crash never leaves a
@@ -858,6 +989,24 @@ mod tests {
         });
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
         s.last_seen_version = "0.1.0".into();
+        s.test_pattern = TestPatternSettings {
+            image: "sunset.png".into(),
+            fit: ImageFit::Cover,
+        };
+        s.monitors.insert(
+            "DEL-A1D2-7F2K3J3".into(),
+            MonitorPrefs {
+                nickname: Some("Left Dell".into()),
+                size_mm: Some((597.0, 336.5)),
+            },
+        );
+        s.monitors.insert(
+            "GSM-0001-00001234".into(),
+            MonitorPrefs {
+                nickname: None,
+                size_mm: Some((600.0, 340.0)),
+            },
+        );
 
         let text = s.to_toml();
         let (back, fixes) = read(&text);
@@ -907,6 +1056,23 @@ mod tests {
         assert_eq!(s, Settings::default());
         let keys: Vec<_> = fixes.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["future.x", "stray", "ui.wobble"]);
+    }
+
+    #[test]
+    fn monitor_prefs_are_checked() {
+        let long = "x".repeat(60);
+        let (s, fixes) = read(&format!(
+            "schema_version = 1\n[monitors.A]\nnickname = \"  {long}  \"\n[monitors.B]\nwidth_mm = 5\nheight_mm = 300\n\
+             [monitors.C]\nnickname = \"\"\ncolour = 3\n[monitors.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
+        ));
+        assert_eq!(
+            s.monitors["A"].nickname.as_deref().map(str::len),
+            Some(NICKNAME_MAX)
+        );
+        assert!(!s.monitors.contains_key("B"));
+        assert!(!s.monitors.contains_key("C"));
+        assert_eq!(s.monitors["D"].size_mm, Some((600.0, 340.5)));
+        assert_eq!(fixes.len(), 3, "{fixes:?}");
     }
 
     #[test]

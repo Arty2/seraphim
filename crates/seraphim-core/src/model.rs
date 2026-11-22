@@ -8,7 +8,9 @@ use crate::vendors;
 
 /// Stable identity of a physical monitor, from its EDID. Survives reboots and port
 /// changes. Two identical monitors without serial numbers fall back to the device path.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct MonitorKey {
     /// Three-letter PNP manufacturer id, e.g. `DEL`.
     pub pnp_id: String,
@@ -20,6 +22,22 @@ pub struct MonitorKey {
 }
 
 impl MonitorKey {
+    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`:
+    /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last resort.
+    pub fn id(&self) -> String {
+        let tail = self
+            .serial_str
+            .clone()
+            .or_else(|| self.serial.map(|s| format!("{s:08X}")))
+            .or_else(|| self.device_path.clone())
+            .unwrap_or_default();
+        let tail: String = tail
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        format!("{}-{:04X}-{tail}", self.pnp_id, self.product)
+    }
+
     /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
     pub fn new(
         pnp_id: &str,
@@ -67,7 +85,10 @@ impl IRect {
 }
 
 /// `DISPLAYCONFIG_ROTATION`, the four orientations Windows supports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Rotation {
     #[default]
     Landscape,
@@ -119,7 +140,9 @@ impl OutputTech {
 }
 
 /// A display mode as Windows reports it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub struct Mode {
     pub width: u32,
     pub height: u32,
@@ -249,6 +272,11 @@ pub struct Monitor {
     pub scale_pct: Option<u16>,
     /// Display number of the monitor this one mirrors (clone paths sharing a source).
     pub mirror_of: Option<u32>,
+    /// The user's name for it ("Left Dell"), from `seraphim.conf`; shown instead of the model.
+    pub nickname: Option<String>,
+    /// The user's physical size in mm (native orientation), overriding EDID. Only changes
+    /// how Seraphim draws it.
+    pub size_override_mm: Option<(f64, f64)>,
     pub color: ColorState,
     /// Raw EDID as read from the registry.
     pub edid_raw: Option<Vec<u8>>,
@@ -299,8 +327,14 @@ impl Monitor {
         full
     }
 
-    /// Panel size in mm, in the panel's native (unrotated) orientation.
+    /// Panel size in mm, in the panel's native (unrotated) orientation: the user's
+    /// override, else EDID.
     pub fn native_size_mm(&self) -> Option<(f64, f64)> {
+        self.size_override_mm.or_else(|| self.edid_size_mm())
+    }
+
+    /// The size EDID reports, ignoring any override (the placeholder in the inspector).
+    pub fn edid_size_mm(&self) -> Option<(f64, f64)> {
         self.edid.as_ref().and_then(Edid::size_mm)
     }
 
@@ -476,6 +510,8 @@ mod tests {
             mode: Mode::default(),
             scale_pct: None,
             mirror_of: None,
+            nickname: None,
+            size_override_mm: None,
             color: ColorState::default(),
             edid_raw: None,
             edid: None,
@@ -494,6 +530,22 @@ mod tests {
         assert_eq!((ms[1].number, ms[1].mirror_of), (3, Some(1)));
         assert_eq!(ms[2].mirror_of, None);
         assert_eq!(ms[2].number, 2);
+    }
+
+    #[test]
+    fn key_ids() {
+        assert_eq!(
+            MonitorKey::new("DEL", 0xA1D2, None, Some("7F2K3J3".into()), "").id(),
+            "DEL-A1D2-7F2K3J3"
+        );
+        assert_eq!(
+            MonitorKey::new("GSM", 1, Some(0x1234), None, "").id(),
+            "GSM-0001-00001234"
+        );
+        assert_eq!(
+            MonitorKey::new("AUS", 2, None, None, r"\\?\DISPLAY#X").id(),
+            "AUS-0002-____display_x"
+        );
     }
 
     #[test]
