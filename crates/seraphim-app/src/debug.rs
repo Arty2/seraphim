@@ -164,6 +164,15 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         u.canvas_units
     )?;
 
+    if let Some(u) = app.usage() {
+        writeln!(
+            s,
+            "Own use: {} ({} MB working set)",
+            u.label(),
+            u.working_set / (1 << 20)
+        )?;
+    }
+
     writeln!(s, "\n[Previews]")?;
     s.push_str(&app.previews.debug_summary());
 

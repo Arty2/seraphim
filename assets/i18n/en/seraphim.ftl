@@ -283,6 +283,15 @@ shortcuts-app = In Seraphim
 sc-toggle-widget = Toggle Widget Mode
 sc-identify = Identify Displays
 sc-cursor-locator = Cursor Locator
+find-mouse = Find My Mouse
+find-mouse-sub = A ring on the previews where the pointer is. A click or any key hides it.
+find-mouse-trigger = Show It With
+find-mouse-left-ctrl = Left Ctrl twice
+find-mouse-right-ctrl = Right Ctrl twice
+find-mouse-shake = Shaking the mouse
+find-mouse-distance = Shake Distance
+find-mouse-distance-sub = Lower is more sensitive; too low and quick moves show it.
+find-mouse-px = { $px } px
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
@@ -302,6 +311,9 @@ about-offline = Seraphim only connects to the network to check for new releases.
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
 debug-copy-tip = Copy debug information
+debug-show-usage = Show Seraphim's CPU and Memory Use
+debug-show-usage-sub = Top right of the canvas, or left of the Tabular audio bar.
+usage-tip = Seraphim's own use: CPU (share of all cores) and memory (share of this PC's RAM)
 
 ## Profiles
 

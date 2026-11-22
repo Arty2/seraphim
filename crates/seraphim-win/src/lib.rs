@@ -9,11 +9,14 @@ pub mod audio;
 pub mod capture;
 pub mod ddc;
 pub mod display;
+pub mod findmouse;
+pub mod instance;
 pub mod os;
 pub mod overlay;
 pub mod pattern;
 pub mod shell;
 pub mod update;
+pub mod usage;
 pub mod watcher;
 pub mod winlist;
 

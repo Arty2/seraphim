@@ -70,7 +70,25 @@ fn main() {
         std::process::exit(1);
     }
 
-    if let Err(e) = run(dirs, i18n, demo) {
+    // One Seraphim at a time: a second launch brings the first forward and quits. The
+    // demo runs on its own data, so it may run beside the real one.
+    let instance = if demo.is_some() {
+        None
+    } else {
+        match seraphim_win::instance::SingleInstance::acquire() {
+            Ok(Some(i)) => Some(i),
+            Ok(None) => {
+                tracing::info!("already running; asked it to come forward");
+                return;
+            }
+            Err(e) => {
+                tracing::warn!("single-instance check failed, carrying on: {e}");
+                None
+            }
+        }
+    };
+
+    if let Err(e) = run(dirs, i18n, demo, instance) {
         tracing::error!("{e:#}");
         seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
         std::process::exit(1);
@@ -81,6 +99,7 @@ fn run(
     dirs: Option<DataDirs>,
     i18n: i18n::I18n,
     demo: Option<demo::DemoRun>,
+    instance: Option<seraphim_win::instance::SingleInstance>,
 ) -> anyhow::Result<()> {
     let dirs = dirs.context("couldn't find the user's application data folder")?;
     tracing::info!(
@@ -97,6 +116,7 @@ fn run(
         settings_fixes,
         settings_writable,
         demo,
+        instance,
     };
 
     let mut viewport = egui::ViewportBuilder::default()

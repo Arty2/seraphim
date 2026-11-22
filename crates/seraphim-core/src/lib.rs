@@ -7,6 +7,7 @@ pub mod audio;
 pub mod ddc;
 pub mod demo;
 pub mod edid;
+pub mod findmouse;
 pub mod gamut;
 pub mod history;
 pub mod layout;
@@ -19,6 +20,7 @@ pub mod settings;
 pub mod shortcut;
 pub mod staging;
 pub mod update;
+pub mod usage;
 pub mod vendors;
 
 /// The app's version, shown in the toolbar and on the About page.

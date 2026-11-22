@@ -29,16 +29,20 @@ enum Head {
 }
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if let Some(state) = app
+    let audio = app
         .audio_state
         .as_ref()
-        .filter(|s| s.default_output().is_some())
-    {
+        .filter(|s| s.default_output().is_some());
+    if let Some(state) = audio {
         views::audio::bar(ui, app, state, out);
     }
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {
+            // Without an audio bar (no sound output), the usage readout sits bottom left.
+            let usage_at = audio
+                .is_none()
+                .then(|| ui.max_rect().left_bottom() + egui::vec2(12.0, -10.0));
             let message = match &app.displays {
                 Displays::Reading => Some(app.i18n.t("canvas-reading")),
                 Displays::Failed(e) => Some(
@@ -59,6 +63,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 return;
             }
             table(ui, app, out);
+            if let Some(at) = usage_at {
+                views::usage::readout(ui, app, at, Align2::LEFT_BOTTOM);
+            }
         });
 }
 
@@ -441,6 +448,7 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(tex.id(), r, uv, Color32::WHITE);
     }
+    super::find_mouse::paint(ui, app, m, r);
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,

@@ -323,6 +323,29 @@ Tick what works; note what doesn't.
       works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
       as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
 
+### Find My Mouse
+- [ ] Settings → Shortcuts → Find My Mouse is on, with Left Ctrl twice. Tap Left Ctrl twice
+      quickly (from any app): a ring appears on the preview where the pointer is
+      (canvas, widget and Tabular thumbnails). Click anywhere, or press any key: it goes.
+- [ ] Show it again and move the mouse: the ring follows; it fades about a second after you
+      stop. Moving again while it fades brings it back.
+- [ ] Ctrl+C / Ctrl+V, holding Ctrl, or two slow taps don't show it. Right Ctrl twice does
+      nothing until Right Ctrl is chosen; then only Right Ctrl works.
+- [ ] Choose Shaking the mouse: a quick left-right shake shows it; a fast straight move
+      doesn't. At 600 px it shows easily, at 3600 px only with a big shake.
+- [ ] Turn it off: nothing shows it.
+- [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
+      Seraphim's hooks, so they neither show nor dismiss the ring there.
+
+### Usage readout and one instance
+- [ ] Top right of the canvas: "CPU x% · RAM y%"; in Tabular, at the left of the audio bar
+      (bottom left without one). Hover: tooltip with MB. Compare with Task Manager (CPU is a
+      share of all cores, as in its Processes tab). Settings → Debug turns it off, and Debug
+      lists it under [Window].
+- [ ] Start `seraphim.exe` again while it runs (also from the tray-hidden and widget
+      states): no second copy; the running one comes to the front as the full window.
+      `seraphim.exe --demo` still opens beside it.
+
 ### Update check
 - [ ] Settings → Window & Tray → Check for Updates is on. Debug → [Update check] says what the
       last check found (with no public release yet: "no published release" or an HTTP

@@ -108,6 +108,18 @@ choice!(
     default Fit
 );
 choice!(
+    /// Settings → Shortcuts → Find My Mouse: what shows the ring.
+    FindMouseTrigger {
+        /// Left Ctrl pressed twice: fast, and unlikely by accident.
+        LeftCtrl = "double_left_ctrl",
+        /// Right Ctrl pressed twice: for heavy Left Ctrl shortcut users.
+        RightCtrl = "double_right_ctrl",
+        /// Shaking the mouse, past `shake_distance_px` of back-and-forth.
+        Shake = "shake",
+    }
+    default LeftCtrl
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -136,6 +148,9 @@ pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
 pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
+/// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
+/// second. Lower is more sensitive; too low and fast moves set it off.
+pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
@@ -147,6 +162,9 @@ pub struct Settings {
     pub window: WindowSettings,
     pub profiles: ProfileSettings,
     pub shortcuts: ShortcutSettings,
+    pub find_mouse: FindMouseSettings,
+    /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
+    pub show_usage: bool,
     /// Toolbar and layout state, remembered between runs instead of being settings.
     pub ui: UiState,
     /// Version of the last run, for the "what's new" dot on the version label.
@@ -243,6 +261,24 @@ pub struct ShortcutSettings {
     pub cursor_locator: Shortcut,
 }
 
+/// Find My Mouse: a ring on the tile previews where the pointer is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindMouseSettings {
+    pub enabled: bool,
+    pub trigger: FindMouseTrigger,
+    pub shake_distance_px: u32,
+}
+
+impl Default for FindMouseSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            trigger: FindMouseTrigger::default(),
+            shake_distance_px: 1200,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiState {
     pub view: View,
@@ -294,6 +330,8 @@ impl Default for Settings {
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),
+            find_mouse: FindMouseSettings::default(),
+            show_usage: true,
             ui: UiState {
                 view: View::default(),
                 preview: true,
@@ -381,6 +419,18 @@ impl Settings {
         v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
         v.shortcut("shortcuts", "identify", &mut k.identify);
         v.shortcut("shortcuts", "cursor_locator", &mut k.cursor_locator);
+
+        let f = &mut self.find_mouse;
+        v.bool("find_mouse", "enabled", &mut f.enabled);
+        v.choice("find_mouse", "trigger", &mut f.trigger);
+        v.one_of(
+            "find_mouse",
+            "shake_distance_px",
+            &mut f.shake_distance_px,
+            SHAKE_DISTANCES,
+        );
+
+        v.bool("debug", "show_usage", &mut self.show_usage);
 
         let u = &mut self.ui;
         v.choice("ui", "view", &mut u.view);

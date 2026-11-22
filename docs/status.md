@@ -19,7 +19,7 @@ lives in Git and `CHANGELOG.md`.
 | M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
 | M7 Interactive | Done in the Graphical view; not in the widget |
 | M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance. No code signing, no v0.1.0 tag yet. |
-| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`) |
+| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows |
 
 Saved files: settings, history and profiles are never overwritten when they came from a
 newer version, were unreadable, or couldn't be moved aside (docs/architecture.md,

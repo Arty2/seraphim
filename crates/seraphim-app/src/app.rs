@@ -142,6 +142,9 @@ pub struct Pending {
     pub description: String,
 }
 
+/// How often Seraphim samples its own CPU and memory use.
+const USAGE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Facts from startup, shown in Settings → Debug.
 pub struct Startup {
     pub dirs: DataDirs,
@@ -154,6 +157,8 @@ pub struct Startup {
     pub settings_writable: bool,
     /// `--demo`: made-up monitors, nothing read from or done to the system.
     pub demo: Option<crate::demo::DemoRun>,
+    /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
+    pub instance: Option<seraphim_win::instance::SingleInstance>,
 }
 
 /// What the display watcher last said.
@@ -202,6 +207,11 @@ pub struct SeraphimApp {
     hotkeys: Option<crate::hotkeys::Hotkeys>,
     /// Cursor locator flash: monitor, pointer position (desktop px), when.
     pub locate_flash: Option<(String, (i32, i32), std::time::Instant)>,
+    /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
+    find_mouse: Option<seraphim_win::findmouse::FindMouse>,
+    find_mouse_cfg: Option<seraphim_core::settings::FindMouseSettings>,
+    /// The Find My Mouse ring on the tile previews, while it's up.
+    pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
     pub save_as_open: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
@@ -249,6 +259,10 @@ pub struct SeraphimApp {
     pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
     pub audio_state: Option<seraphim_core::audio::AudioState>,
+    /// Seraphim's own CPU and memory use, sampled every few seconds.
+    usage: Option<seraphim_win::usage::UsageMonitor>,
+    /// Set when a second launch asked this one to come forward.
+    show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The last state taken from the audio thread, so optimistic local changes (a slider
     /// drag) aren't overwritten by the thread's previous report.
     audio_seen: Option<seraphim_core::audio::AudioState>,
@@ -259,10 +273,22 @@ impl SeraphimApp {
         cc: &eframe::CreationContext<'_>,
         settings: Settings,
         settings_path: PathBuf,
-        startup: Startup,
+        mut startup: Startup,
         i18n: I18n,
     ) -> Self {
         let ctx = &cc.egui_ctx;
+        let show_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(instance) = &mut startup.instance {
+            let flag = std::sync::Arc::clone(&show_requested);
+            let repaint = ctx.clone();
+            let listening = instance.listen(move || {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                repaint.request_repaint();
+            });
+            if let Err(e) = listening {
+                tracing::warn!("a second launch can't bring this one forward: {e}");
+            }
+        }
         egui_extras::install_image_loaders(ctx);
         crate::fonts::install(ctx);
         theme::apply(ctx);
@@ -365,6 +391,15 @@ impl SeraphimApp {
                 })
                 .flatten(),
             audio_state: None,
+            show_requested,
+            usage: {
+                let repaint = ctx.clone();
+                seraphim_win::usage::UsageMonitor::start(USAGE_INTERVAL, move || {
+                    repaint.request_repaint();
+                })
+                .inspect_err(|e| tracing::warn!("no usage readout: {e}"))
+                .ok()
+            },
             audio_seen: None,
             ddc: (!demo)
                 .then(|| {
@@ -391,6 +426,9 @@ impl SeraphimApp {
                 })
                 .flatten(),
             locate_flash: None,
+            find_mouse: None,
+            find_mouse_cfg: None,
+            mouse_ring: None,
             profiles_open: false,
             save_as_open: false,
             staging: seraphim_core::staging::Staging::default(),
@@ -421,6 +459,11 @@ impl SeraphimApp {
     }
 
     /// Running with `--demo`.
+    /// Seraphim's own CPU and memory use, latest reading.
+    pub fn usage(&self) -> Option<seraphim_core::usage::Usage> {
+        self.usage.as_ref()?.latest()
+    }
+
     pub fn is_demo(&self) -> bool {
         self.startup.demo.is_some()
     }
@@ -982,6 +1025,59 @@ impl SeraphimApp {
         self.settings.test_pattern.image = name;
         self.load_pattern_image(ctx);
         self.reopen_patterns(ctx);
+    }
+
+    /// Find My Mouse: (re)starts the hooks when the setting changes, takes their
+    /// decisions, and moves or fades the ring.
+    fn find_mouse(&mut self, ctx: &Context) {
+        use seraphim_core::findmouse::{Output, Ring};
+        let want = (self.settings.find_mouse.enabled && !self.is_demo())
+            .then(|| self.settings.find_mouse.clone());
+        if want != self.find_mouse_cfg {
+            // Old hooks out before new ones in.
+            self.find_mouse = None;
+            self.mouse_ring = None;
+            if let Some(cfg) = &want {
+                let repaint = ctx.clone();
+                match seraphim_win::findmouse::FindMouse::start(
+                    cfg.trigger,
+                    cfg.shake_distance_px,
+                    move || repaint.request_repaint(),
+                ) {
+                    Ok(f) => self.find_mouse = Some(f),
+                    Err(e) => tracing::error!("find my mouse: {e}"),
+                }
+            }
+            self.find_mouse_cfg = want;
+        }
+        let Some(f) = &self.find_mouse else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        match f.take() {
+            Some(Output::Show) => match seraphim_win::shell::cursor_pos() {
+                Some(pos) => self.mouse_ring = Some(Ring::new(pos, now)),
+                None => f.set_showing(false),
+            },
+            Some(Output::Dismiss) => {
+                if let Some(r) = &mut self.mouse_ring {
+                    r.dismiss(now);
+                }
+            }
+            None => {}
+        }
+        if let Some(r) = &mut self.mouse_ring {
+            if let Some(pos) = seraphim_win::shell::cursor_pos() {
+                r.track(pos, now);
+            }
+            if r.done(now) {
+                self.mouse_ring = None;
+                f.set_showing(false);
+            } else {
+                // Follow the pointer at ~30 fps while the ring is up; nothing otherwise.
+                ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            }
+        }
     }
 
     /// The cursor locator: a ring around the pointer and a flash on its monitor's tile.
@@ -1799,6 +1895,12 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self
+            .show_requested
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.dispatch(ctx, Command::ShowWindow);
+        }
         let actions = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for action in actions {
             let cmd = match action {
@@ -1821,6 +1923,10 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.track_window(ctx);
+        if let Some(u) = &self.usage {
+            u.set_notify(self.settings.show_usage);
+        }
+        self.find_mouse(ctx);
         self.pattern_events();
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);

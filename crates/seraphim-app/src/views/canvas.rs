@@ -61,6 +61,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 interactive_hints(ui, app, rect);
             }
             units_button(ui, app, rect, out);
+            super::usage::readout(
+                ui,
+                app,
+                pos2(rect.right() - 12.0, rect.top() + 10.0),
+                Align2::RIGHT_TOP,
+            );
         });
 }
 
@@ -467,6 +473,7 @@ fn tile(
     );
 
     locate_flash(ui, app, now, r);
+    super::find_mouse::paint(ui, app, now, inner);
 
     let sense = if app.settings.ui.canvas_units == CanvasUnits::Pixels {
         Sense::click_and_drag()

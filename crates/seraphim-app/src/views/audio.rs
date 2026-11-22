@@ -600,6 +600,12 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
             let x = placed.left - 12.0 - g.size().x;
             ui.painter()
                 .galley(pos2(x, rect.center().y - g.size().y / 2.0), g, theme::TEXT3);
+            super::usage::readout(
+                ui,
+                app,
+                pos2(rect.left(), rect.center().y),
+                egui::Align2::LEFT_CENTER,
+            );
         });
 }
 

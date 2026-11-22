@@ -94,6 +94,8 @@ fn tiles(
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
+        super::find_mouse::paint(ui, app, m, r);
+        let p = ui.painter();
         p.rect_stroke(
             r,
             CornerRadius::ZERO,

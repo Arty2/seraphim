@@ -39,6 +39,8 @@ crates/
 │  ├─ audio.rs      audio state, output↔monitor matching
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA/f16 conversion, tone-map
 │  ├─ update.rs     release JSON parsing, version comparison
+│  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
+│  ├─ usage.rs      own CPU % / RAM % from process samples
 │  └─ demo.rs       made-up monitors for --demo
 ├─ seraphim-win/src/
 │  ├─ display.rs    CCD enumerate, names, EDID from registry, DXGI colour, DPI
@@ -49,11 +51,15 @@ crates/
 │  ├─ overlay.rs    Identify and blackout windows   pattern.rs  test patterns, locator
 │  ├─ winlist.rs    window enumeration, focus, move, maximize (interactive mode)
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
-│  └─ update.rs     WinHTTP update check thread
+│  ├─ update.rs     WinHTTP update check thread
+│  ├─ findmouse.rs  low-level keyboard (+ mouse, only when needed) hooks for Find My Mouse
+│  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
+│  └─ instance.rs   single instance: named mutex + message-only window
 └─ seraphim-app/src/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
    ├─ app.rs        AppState: owns everything below, update loop, persistence
-   ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget
+   ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
+   │                find_mouse (the ring), usage (the readout)
    ├─ dialogs/      settings, profiles, keep (keep-or-revert)
    ├─ specs.rs      spec sections shared by the inspector and Copy
    ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
@@ -74,12 +80,17 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ ddc         serial I²C reads
    ├─ audio       COM MTA, polls every 200 ms
    ├─ overlays    Identify, blackout, test patterns, locator (own message loops)
-   └─ update      one request at start, then daily
+   ├─ update      one request at start, then daily
+   ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake or while the ring is up
+   ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
+   └─ single-instance  message-only window; a second launch posts "come forward"
 ```
 
 - The UI thread owns all authoritative state and never blocks on I/O. Workers get
   commands over `std::sync::mpsc`, publish results into a shared slot (or channel) and
   call a repaint callback; the UI reads them on its next frame.
+- One copy per Windows session: `main.rs` takes `Local\Seraphim.SingleInstance` before
+  anything else; a second launch posts to the first and exits. `--demo` is exempt.
 - A display change re-enumerates monitors; `Staging::reconcile` drops staged changes for
   monitors that left.
 - Staged edits never touch the system. Only `win/apply.rs` changes displays, and only in
@@ -136,4 +147,5 @@ backwards compatibility for older formats before v0.1.0 ships.
 | A Windows call | a module in `seraphim-win` behind a safe API | caller in `app.rs` or a view | `#[ignore]` hardware test in that module |
 | A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
 | A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
+| A global input gesture | `core/findmouse.rs` (`Detector`, pure, tested) | `win/findmouse.rs` hook procs stay trivial | `findmouse.rs` tests |
 | A string | `assets/i18n/en/seraphim.ftl` | `i18n.t("id")` | `i18n.rs` test checks the file parses |

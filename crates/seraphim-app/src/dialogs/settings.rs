@@ -11,7 +11,8 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, MatchBy, NUDGE_STEPS, PreviewQuality, Settings, WIDGET_FPS,
+    BackgroundPreview, CloseButton, FindMouseTrigger, MatchBy, NUDGE_STEPS, PreviewQuality,
+    SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
 use seraphim_core::shortcut::Shortcut;
@@ -496,6 +497,45 @@ fn page(
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }
+                caps_heading(ui, &t("find-mouse"));
+                toggle_row(
+                    ui,
+                    &t("find-mouse"),
+                    Some(&t("find-mouse-sub")),
+                    &mut s.find_mouse.enabled,
+                );
+                if s.find_mouse.enabled {
+                    row(ui, &t("find-mouse-trigger"), None, |ui| {
+                        let opts = [
+                            (FindMouseTrigger::LeftCtrl, t("find-mouse-left-ctrl")),
+                            (FindMouseTrigger::RightCtrl, t("find-mouse-right-ctrl")),
+                            (FindMouseTrigger::Shake, t("find-mouse-shake")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.find_mouse.trigger, &opts, CONTROL_W) {
+                            s.find_mouse.trigger = v;
+                        }
+                    });
+                    if s.find_mouse.trigger == FindMouseTrigger::Shake {
+                        row(
+                            ui,
+                            &t("find-mouse-distance"),
+                            Some(&t("find-mouse-distance-sub")),
+                            |ui| {
+                                let opts: Vec<(u32, String)> = SHAKE_DISTANCES
+                                    .iter()
+                                    .map(|&px| {
+                                        (px, app.i18n.t_args("find-mouse-px", &[("px", px.into())]))
+                                    })
+                                    .collect();
+                                if let Some(v) =
+                                    dropdown(ui, s.find_mouse.shake_distance_px, &opts, CONTROL_W)
+                                {
+                                    s.find_mouse.shake_distance_px = v;
+                                }
+                            },
+                        );
+                    }
+                }
                 caps_heading(ui, &t("shortcuts-app"));
                 for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);
@@ -505,6 +545,12 @@ fn page(
                 about(ui, app, out);
 
                 heading(ui, Section::Debug, "nav-debug");
+                toggle_row(
+                    ui,
+                    &t("debug-show-usage"),
+                    Some(&t("debug-show-usage-sub")),
+                    &mut s.show_usage,
+                );
                 debug_section(ui, app, out);
             });
     });
