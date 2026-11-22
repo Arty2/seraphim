@@ -24,7 +24,7 @@ reference for the egui implementation. They are not shipped code.
 | 06 Keep-or-revert countdown | `?v=h` |
 | 06c Staged rotation: tile reshaped, BEFORE outline, Orientation dropdown (0°/90°/180°/270°) | `?v=x` |
 | 06d Resolution dropdown: supported modes only, native marked | `?v=z` |
-| 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Duplicate Of dropdown) | `?v=y` |
+| 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Mirror dropdown) | `?v=y` |
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
 | 06g Test pattern, full screen on one monitor | `?v=tp` |
 | 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |

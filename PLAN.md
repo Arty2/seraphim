@@ -59,7 +59,7 @@ This document covers how to build it.
 - **Supported modes only:** the Resolution dropdown lists only resolutions the monitor and
   driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
   Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
-- **Mirror / duplicate:** drag one tile onto another (or a sidebar "Duplicate Of" dropdown)
+- **Mirror / duplicate:** drag one tile onto another (or a sidebar "Mirror" dropdown)
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
