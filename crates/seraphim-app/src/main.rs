@@ -11,6 +11,7 @@ mod dialogs;
 mod fonts;
 mod i18n;
 mod icons;
+mod previews;
 mod specs;
 mod theme;
 mod tray;

@@ -4,6 +4,7 @@
 #[cfg(not(windows))]
 compile_error!("seraphim-win only builds for Windows targets");
 
+pub mod capture;
 pub mod display;
 pub mod os;
 pub mod overlay;

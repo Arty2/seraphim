@@ -157,3 +157,26 @@ pub fn set_autostart(enabled: bool) {
         tracing::warn!("set_autostart({enabled}) failed: {r:?}");
     }
 }
+
+/// The window's visible bounds in desktop pixels (`DWMWA_EXTENDED_FRAME_BOUNDS`, without
+/// the invisible resize borders). Previews draw Seraphim's outline here.
+pub fn frame_bounds(h: Hwnd) -> Option<seraphim_core::model::IRect> {
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    let mut r = RECT::default();
+    // SAFETY: out-pointer to a RECT of the size passed.
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd(h),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut r).cast(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .ok()?;
+    Some(seraphim_core::model::IRect::new(
+        r.left,
+        r.top,
+        r.right - r.left,
+        r.bottom - r.top,
+    ))
+}

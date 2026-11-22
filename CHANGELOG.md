@@ -3,6 +3,10 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate; HDR screens are tone-mapped
+- Previews slow to 1 fps or pause in the background, and pause when minimized or in the tray (Settings → Preview)
+- Seraphim's own window shows in previews as an outline with ꙮ, since capture leaves it out
+- Tabular view thumbnails update at 1 fps
 - Every connected monitor, read from Windows: layout, mode, scale, orientation, HDR, port, graphics card and EDID
 - Graphical canvas drawn to scale in pixels or physical size; Tabular view
 - Inspector with Settings and Specs tabs: identity, panel, colour capability, link and raw EDID, with Copy
@@ -14,5 +18,6 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Known issues
-- Live previews, editing, profiles and DDC/CI aren't built yet; their controls are shown disabled
+- Editing, profiles and DDC/CI aren't built yet; their controls are shown disabled
+- Interactive mode isn't built yet
 - Widget mode isn't built yet: the widget button hides the window to the tray

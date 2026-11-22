@@ -89,6 +89,16 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         u.canvas_units
     )?;
 
+    writeln!(s, "\n[Previews]")?;
+    s.push_str(&app.previews.debug_summary());
+    if let Some(r) = app.self_rect {
+        writeln!(
+            s,
+            "Seraphim window (desktop px): {},{} {}×{}",
+            r.x, r.y, r.w, r.h
+        )?;
+    }
+
     writeln!(s, "\n[Displays]")?;
     match &app.displays {
         Displays::Reading => writeln!(s, "Still reading.")?,

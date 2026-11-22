@@ -15,7 +15,16 @@ tracing.workspace = true
 [dependencies.windows]
 version = "0.62"
 features = [
+    "Foundation",
+    "Graphics_Capture",
+    "Graphics_DirectX_Direct3D11",
+    "Security_Authorization_AppCapabilityAccess",
     "Wdk_System_SystemServices",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
     "Win32_Devices_Display",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",

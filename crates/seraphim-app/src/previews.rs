@@ -1,0 +1,147 @@
+//! Live previews on the UI side (PLAN.md §4 "Frames"): decides what each monitor should be
+//! captured at, uploads the newest frame per monitor to an egui texture once per UI frame,
+//! and remembers whether the area under Seraphim's own window is light or dark so its
+//! marker can be drawn in a contrasting colour.
+
+use std::collections::HashMap;
+
+use egui::{ColorImage, Context, TextureHandle, TextureOptions};
+use seraphim_core::model::{IRect, Monitor};
+use seraphim_core::pixels::mean_luminance;
+use seraphim_win::capture::{Capture, Target};
+
+/// Egui memory key where the canvas leaves each tile's width in physical pixels.
+pub const TILE_PX_KEY: &str = "preview_tile_px";
+/// Thumbnail width in the Tabular view, physical px.
+pub const THUMB_PX: u32 = 136;
+
+pub struct Previews {
+    capture: Option<Capture>,
+    textures: HashMap<String, TextureHandle>,
+    /// Per monitor: is the preview light where Seraphim's window is?
+    light_under_self: HashMap<String, bool>,
+    sent: Option<Vec<Target>>,
+}
+
+impl Previews {
+    pub fn new(ctx: &Context) -> Self {
+        let repaint = ctx.clone();
+        let capture = Capture::start(move || repaint.request_repaint())
+            .inspect_err(|e| tracing::error!("capture thread: {e}"))
+            .ok();
+        Self {
+            capture,
+            textures: HashMap::new(),
+            light_under_self: HashMap::new(),
+            sent: None,
+        }
+    }
+
+    /// Sends the wanted capture set if it changed.
+    pub fn sync(&mut self, targets: Vec<Target>) {
+        if self.sent.as_ref() == Some(&targets) {
+            return;
+        }
+        if targets.is_empty() {
+            self.textures.clear();
+            self.light_under_self.clear();
+        }
+        let live: Vec<&str> = targets.iter().map(|t| t.gdi_name.as_str()).collect();
+        self.textures.retain(|k, _| live.contains(&k.as_str()));
+        if let Some(c) = &self.capture {
+            c.set_targets(targets.clone());
+        }
+        self.sent = Some(targets);
+    }
+
+    /// Uploads any new frames.
+    pub fn upload(&mut self, ctx: &Context, monitors: &[Monitor], self_rect: Option<IRect>) {
+        let Some(capture) = &self.capture else { return };
+        for m in monitors {
+            let Some(frame) = capture.take(&m.gdi_name) else {
+                continue;
+            };
+            if let Some(w) = self_rect.and_then(|w| intersect(w, m.rect)) {
+                // Sample the middle third of Seraphim's window, in frame pixels.
+                let sx = |x: i32| {
+                    ((x - m.rect.x).max(0) as u64 * u64::from(frame.width) / m.rect.w.max(1) as u64)
+                        as u32
+                };
+                let sy = |y: i32| {
+                    ((y - m.rect.y).max(0) as u64 * u64::from(frame.height)
+                        / m.rect.h.max(1) as u64) as u32
+                };
+                let (x0, x1) = (sx(w.x + w.w / 3), sx(w.right() - w.w / 3));
+                let (y0, y1) = (sy(w.y + w.h / 3), sy(w.bottom() - w.h / 3));
+                let lum = mean_luminance(
+                    &frame.rgba,
+                    frame.width,
+                    frame.height,
+                    x0,
+                    y0,
+                    x1.max(x0 + 1),
+                    y1.max(y0 + 1),
+                );
+                self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
+            }
+            let image = ColorImage::from_rgba_unmultiplied(
+                [frame.width as usize, frame.height as usize],
+                &frame.rgba,
+            );
+            match self.textures.get_mut(&m.gdi_name) {
+                Some(t) => t.set(image, TextureOptions::LINEAR),
+                None => {
+                    let t = ctx.load_texture(
+                        format!("preview {}", m.gdi_name),
+                        image,
+                        TextureOptions::LINEAR,
+                    );
+                    self.textures.insert(m.gdi_name.clone(), t);
+                }
+            }
+        }
+    }
+
+    pub fn texture(&self, gdi_name: &str) -> Option<&TextureHandle> {
+        self.textures.get(gdi_name)
+    }
+
+    pub fn light_under_self(&self, gdi_name: &str) -> bool {
+        self.light_under_self
+            .get(gdi_name)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// For Settings → Debug.
+    pub fn debug_summary(&self) -> String {
+        let mut s = format!(
+            "capture thread: {}\n",
+            if self.capture.is_some() {
+                "running"
+            } else {
+                "not started"
+            }
+        );
+        match &self.sent {
+            Some(ts) if !ts.is_empty() => {
+                for t in ts {
+                    let tex = self.textures.get(&t.gdi_name).map(|t| t.size());
+                    s.push_str(&format!(
+                        "{}: width {} px, every {} ms, hdr {} (white {:.0} / peak {:.0} nits), cursor {}, texture {:?}\n",
+                        t.gdi_name, t.width, t.interval_ms, t.hdr, t.sdr_white_nits, t.peak_nits, t.cursor, tex
+                    ));
+                }
+            }
+            _ => s.push_str("no monitors being captured\n"),
+        }
+        s
+    }
+}
+
+/// Overlap of two rectangles, if any.
+pub fn intersect(a: IRect, b: IRect) -> Option<IRect> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
+    (x1 > x0 && y1 > y0).then(|| IRect::new(x0, y0, x1 - x0, y1 - y0))
+}

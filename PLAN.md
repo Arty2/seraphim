@@ -437,7 +437,7 @@ Everything needed is in this repository:
 
 ### Status
 
-**M0 and M1 done**, plus the Settings window (M8) early so Settings → Debug exists.
+**M0, M1 and M2 done**, plus the Settings window (M8) early so Settings → Debug exists.
 Seraphim is Windows-only: there is no Linux build or CI job.
 
 - `seraphim-core`: `settings.rs`, `paths.rs`, `shortcut.rs`; `model.rs` (Monitor, keys,
@@ -453,14 +453,27 @@ Seraphim is Windows-only: there is no Linux build or CI job.
 - `seraphim-app`: canvas tiles (header, spec lines, selection, compact header), Tabular
   view, inspector tabs from `specs.rs` (shared with Copy), Identify, spec search, Settings
   window with every section wired to `seraphim.conf`, Debug report (`debug.rs`).
-- Not yet: live previews (M2: boxes are plain), editing (M3: Settings tab is read-only),
+- Previews (M2): `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
+  monitor has a free-threaded WGC frame pool (BGRA8, or FP16 scRGB when HDR is on).
+  Frames are copied into a mip-mapped texture, downscaled with `GenerateMips` (no
+  shaders), read back from one small staging texture and converted on the CPU
+  (`seraphim-core/pixels.rs`: BGRA swizzle, f16 decode, LUT tone-map with a soft knee
+  above SDR white). Pacing uses `MinUpdateInterval` plus a per-session interval check;
+  borderless capture is requested once. The app picks rate and size per frame
+  (`previews.rs`): toolbar fps, Tabular 1 fps at 136 px, Settings → Preview background
+  rule and quality (tile width × 0.5 / 1 / 1.5). Upload is a CPU copy per new frame;
+  zero-copy into wgpu is still a later optimisation.
+- Self marker: egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
+  black or white depending on the preview's brightness under the window (a stand-in
+  for the inverted colours in §1).
+- Not yet: interactive (M7), editing (M3: Settings tab is read-only),
   DDC/CI (M4: brightness/contrast show "—"), profiles (M5), nicknames and extras (M5b),
   blackout and widget mode (M6), shortcut editing, Inter fallback font.
 - The app can only be run and its tests executed on Windows; this repo's development
   sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
   `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
 
-Next: milestone M2 (live previews).
+Next: milestone M3 (editing: staging, drag/snap, mode changes, apply with keep-or-revert).
 
 Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,

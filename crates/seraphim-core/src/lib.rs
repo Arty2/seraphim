@@ -8,6 +8,7 @@ pub mod gamut;
 pub mod layout;
 pub mod model;
 pub mod paths;
+pub mod pixels;
 pub mod settings;
 pub mod shortcut;
 pub mod vendors;

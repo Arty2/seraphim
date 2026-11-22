@@ -8,15 +8,18 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
-use seraphim_core::model::{Monitor, MonitorKey};
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
 use seraphim_core::settings::{
-    CanvasUnits, CloseButton, InspectorTab, Settings, View, WindowGeometry,
+    BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, PreviewQuality, Settings, View,
+    WindowGeometry,
 };
 use seraphim_win::Hwnd;
+use seraphim_win::capture::Target;
 use seraphim_win::watcher::{Report, Watcher};
 
 use crate::i18n::I18n;
+use crate::previews::{self, Previews};
 use crate::tray::{Tray, TrayAction};
 use crate::{chrome, dialogs, theme, views};
 
@@ -88,6 +91,10 @@ pub struct SeraphimApp {
     /// Kept alive for its thread; dropped on exit.
     _watcher: Option<Watcher>,
     reports: Receiver<Report>,
+    hwnd: Option<Hwnd>,
+    /// Seraphim's main window in desktop pixels, for the marker in previews.
+    pub self_rect: Option<IRect>,
+    pub previews: Previews,
 }
 
 impl SeraphimApp {
@@ -103,7 +110,8 @@ impl SeraphimApp {
         crate::fonts::install(ctx);
         theme::apply(ctx);
 
-        if let Some(hwnd) = hwnd_of(cc) {
+        let hwnd = hwnd_of(cc);
+        if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
             // Seraphim's windows are never in its own previews (PLAN.md §1).
             seraphim_win::shell::exclude_from_capture(hwnd);
@@ -152,6 +160,9 @@ impl SeraphimApp {
             selected: None,
             _watcher: watcher,
             reports,
+            hwnd,
+            self_rect: None,
+            previews: Previews::new(ctx),
         }
     }
 
@@ -375,6 +386,70 @@ impl SeraphimApp {
         self.saved = self.settings.clone();
     }
 
+    /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
+    /// or paused; 1 fps thumbnails in the Tabular view; otherwise the toolbar's rate at
+    /// the tiles' size, slowed down in the background as Settings → Preview says.
+    fn preview_targets(&self, ctx: &Context) -> Vec<Target> {
+        let s = &self.settings;
+        if !s.ui.preview {
+            return Vec::new();
+        }
+        let (minimized, focused, occluded) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.minimized.unwrap_or(false),
+                v.focused.unwrap_or(true),
+                v.occluded.unwrap_or(false),
+            )
+        });
+        if (self.hidden || minimized) && s.preview.pause_when_hidden {
+            return Vec::new();
+        }
+        let background = !focused || occluded || self.hidden || minimized;
+        let mut interval_ms = match s.ui.view {
+            View::Tabular => 1000,
+            View::Graphical => 1000 / s.ui.fps.max(1),
+        };
+        if background {
+            match s.preview.background {
+                BackgroundPreview::KeepRate => {}
+                BackgroundPreview::DropTo1Fps => interval_ms = interval_ms.max(1000),
+                BackgroundPreview::Pause => return Vec::new(),
+            }
+        }
+        let tile_px: std::collections::HashMap<String, u32> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(previews::TILE_PX_KEY)))
+            .unwrap_or_default();
+        let quality = match s.preview.quality {
+            PreviewQuality::Low => 0.5,
+            PreviewQuality::Balanced => 1.0,
+            PreviewQuality::High => 1.5,
+        };
+        self.monitors()
+            .iter()
+            .map(|m| {
+                let width = match s.ui.view {
+                    View::Tabular => previews::THUMB_PX,
+                    // Rounded so resizing the window doesn't resend targets every frame.
+                    View::Graphical => {
+                        let px = tile_px.get(&m.gdi_name).copied().unwrap_or(640) as f32 * quality;
+                        ((px / 64.0).ceil() as u32).max(1) * 64
+                    }
+                };
+                Target {
+                    gdi_name: m.gdi_name.clone(),
+                    rect: m.rect,
+                    hdr: m.color.hdr_enabled,
+                    sdr_white_nits: m.color.sdr_white_nits.unwrap_or(200.0),
+                    peak_nits: m.color.max_nits.unwrap_or(1000.0),
+                    width,
+                    interval_ms,
+                    cursor: s.preview.show_cursor,
+                }
+            })
+            .collect()
+    }
+
     pub fn settings_path(&self) -> &std::path::Path {
         &self.settings_path
     }
@@ -398,6 +473,19 @@ impl eframe::App for SeraphimApp {
         }
         self.poll_displays();
         self.track_window(ctx);
+        self.self_rect = if self.hidden {
+            None
+        } else {
+            self.hwnd.and_then(seraphim_win::shell::frame_bounds)
+        };
+        let targets = self.preview_targets(ctx);
+        self.previews.sync(targets);
+        // Field borrows (not `self.monitors()`), so `previews` can be borrowed mutably.
+        let monitors = match &self.displays {
+            Displays::Ready(m) => m.as_slice(),
+            _ => &[],
+        };
+        self.previews.upload(ctx, monitors, self.self_rect);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

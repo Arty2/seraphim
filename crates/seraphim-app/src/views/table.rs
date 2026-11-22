@@ -1,5 +1,5 @@
 //! The Tabular view (mockup `table.t`): one row per monitor, one column per spec.
-//! Thumbnails become live at 1 fps in M2; brightness and contrast fill in with DDC/CI in
+//! Thumbnails are live at 1 fps; brightness and contrast fill in with DDC/CI in
 //! M4; the blackout column arrives with blackout in M6.
 
 use egui::{
@@ -127,7 +127,7 @@ fn cells(
         );
         ui.add_space(10.0);
     };
-    row.col(|ui| thumbnail(ui, m));
+    row.col(|ui| thumbnail(ui, app, m));
     row.col(|ui| {
         text(
             ui,
@@ -217,8 +217,8 @@ fn cells(
     });
 }
 
-/// A box in the monitor's shape; live thumbnails come with previews in M2.
-fn thumbnail(ui: &mut Ui, m: &Monitor) {
+/// The monitor's live thumbnail (1 fps), or an empty box in its shape.
+fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
     let (cell, _) = ui.allocate_exact_size(vec2(86.0, ROW_H), Sense::hover());
     let max = vec2(68.0, 40.0);
     let aspect = m.mode.width.max(1) as f32 / m.mode.height.max(1) as f32;
@@ -230,6 +230,14 @@ fn thumbnail(ui: &mut Ui, m: &Monitor) {
     let r = Rect::from_center_size(cell.center(), size);
     ui.painter()
         .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
+    if let Some(tex) = app
+        .previews
+        .texture(&m.gdi_name)
+        .filter(|_| app.settings.ui.preview)
+    {
+        let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        ui.painter().image(tex.id(), r, uv, Color32::WHITE);
+    }
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,

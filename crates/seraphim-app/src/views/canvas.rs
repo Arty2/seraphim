@@ -1,11 +1,14 @@
 //! The Graphical canvas (mockup `.canvas`): monitors drawn to scale on a dot grid, each
 //! with a header above (number, primary marker, title, subtitle) and spec lines below,
 //! or everything inside the box when previews are off. Pixels / Physical sits in the
-//! bottom-left corner. Live previews arrive in M2; until then the box is plain.
+//! bottom-left corner. Each box shows the monitor's live preview while Preview is on.
+
+use std::collections::HashMap;
 
 use egui::emath::GuiRounding as _;
 use egui::{
-    Align2, CentralPanel, CornerRadius, Frame, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    Align2, CentralPanel, Color32, CornerRadius, Frame, Id, Rect, Sense, Stroke, StrokeKind, Ui,
+    pos2, vec2,
 };
 use seraphim_core::layout::{self, Bands, RectF};
 use seraphim_core::model::Monitor;
@@ -14,7 +17,7 @@ use seraphim_core::settings::CanvasUnits;
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{Btn, truncated};
-use crate::{specs, theme};
+use crate::{previews, specs, theme};
 
 const GRID: f32 = 16.0;
 const HEADER_H: f32 = 34.0;
@@ -97,6 +100,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         f64::from(rect.height() - theme::BUTTON_H - 12.0).max(1.0),
     );
     let fitted = layout::fit(&world, area, bands);
+    // Tell the capture side how big each tile is, in physical pixels.
+    let ppp = ui.pixels_per_point();
+    let tile_px: HashMap<String, u32> = monitors
+        .iter()
+        .zip(&fitted.rects)
+        .map(|(m, r)| (m.gdi_name.clone(), (r.w as f32 * ppp).round() as u32))
+        .collect();
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
     for (m, r) in monitors.iter().zip(&fitted.rects) {
         let r = Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32));
         tile(
@@ -145,6 +157,13 @@ fn tile(
 
     let p = ui.painter();
     p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+    let inner = r.shrink(2.0);
+    if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        p.image(tex.id(), inner, uv, Color32::WHITE);
+        self_marker(ui, app, m, inner);
+    }
+    let p = ui.painter();
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
@@ -298,4 +317,49 @@ fn dot_grid(ui: &Ui, rect: Rect) {
         }
         y += GRID;
     }
+}
+
+/// Seraphim's own window, which capture leaves out, drawn as an outline with ꙮ in its
+/// middle, in black or white depending on what's behind it.
+fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
+    let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
+        return;
+    };
+    let sx = r.width() / m.rect.w.max(1) as f32;
+    let sy = r.height() / m.rect.h.max(1) as f32;
+    let mapped = Rect::from_min_size(
+        pos2(
+            r.left() + (w.x - m.rect.x) as f32 * sx,
+            r.top() + (w.y - m.rect.y) as f32 * sy,
+        ),
+        vec2(w.w as f32 * sx, w.h as f32 * sy),
+    );
+    let (fg, shadow) = if app.previews.light_under_self(&m.gdi_name) {
+        (
+            Color32::from_black_alpha(220),
+            Color32::from_white_alpha(90),
+        )
+    } else {
+        (
+            Color32::from_white_alpha(230),
+            Color32::from_black_alpha(110),
+        )
+    };
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_stroke(
+        mapped,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, shadow),
+        StrokeKind::Outside,
+    );
+    p.rect_stroke(
+        mapped,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, fg),
+        StrokeKind::Inside,
+    );
+    let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
+    let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
+    Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
+    Icon::Seraphim.paint(ui, glyph, fg);
 }
