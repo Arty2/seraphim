@@ -108,9 +108,22 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         ),
     );
     crate::views::patterns::swatch(ui, app, m, swatch, out);
+    // Blackout eye, left of the swatch (mockup 06j).
+    let eye = Rect::from_center_size(
+        pos2(swatch.left() - 18.0, swatch.center().y),
+        vec2(26.0, 26.0),
+    );
+    crate::widgets::blackout_eye(
+        ui,
+        app,
+        &m.gdi_name,
+        eye,
+        Id::unique(("inspector_eye", &m.key)),
+        out,
+    );
 
     let left = badge.right() + 10.0;
-    let width = swatch.left() - 8.0 - left;
+    let width = eye.left() - 8.0 - left;
     let marker = Rect::from_min_size(
         pos2(left, badge.top() + 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),

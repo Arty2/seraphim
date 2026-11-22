@@ -51,6 +51,8 @@ pub enum Command {
     Open(String),
     CopyText(String),
     OpenSettings(bool),
+    /// Blacks out a monitor (by GDI name), or shows it again.
+    ToggleBlackout(String),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
     OpenSettingsAt(seraphim_core::settings::SettingsSection),
     /// The Settings window edits a copy; this replaces the live settings.
@@ -192,6 +194,11 @@ pub struct SeraphimApp {
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
     pub staged_open: bool,
+    /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
+    pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
+    /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
+    pub task_manager: bool,
+    task_manager_checked: Option<std::time::Instant>,
     /// `--demo --screenshots`: the walk through the views.
     pub shots: Option<crate::demo::Shots>,
     #[cfg(feature = "apply")]
@@ -362,6 +369,9 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
             shots: None,
+            blackouts: std::collections::HashMap::new(),
+            task_manager: false,
+            task_manager_checked: None,
             #[cfg(feature = "apply")]
             pending: None,
             history,
@@ -439,12 +449,17 @@ impl SeraphimApp {
             }
             Command::TogglePin => {
                 ui.pinned = !ui.pinned;
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(ui.pinned)));
+                // Blackouts keep Seraphim on top regardless.
+                let top = ui.pinned || !self.blackouts.is_empty();
+                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
             }
             Command::ToggleChangelog(open) => self.changelog_open = open,
             Command::StartWindowDrag => ctx.send_viewport_cmd(ViewportCommand::StartDrag),
             Command::BeginResize(dir) => ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir)),
+            // Always a way out: no minimizing onto a blacked-out screen.
+            Command::Minimize if self.minimize_blocked() => {}
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
+            Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
             Command::ToggleMaximize => {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
             }
@@ -1276,6 +1291,95 @@ impl SeraphimApp {
         tracing::info!("full window");
     }
 
+    /// Blackout on or off for one monitor (mirrors share their source's screen).
+    fn toggle_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.blackouts.remove(&gdi).is_some() {
+            tracing::info!("blackout off: {gdi}");
+        } else if self.task_manager {
+            tracing::info!("blackout refused while Task Manager is open");
+            return;
+        } else {
+            let Some(rect) = self
+                .monitors()
+                .iter()
+                .find(|m| m.gdi_name == gdi)
+                .map(|m| m.rect)
+            else {
+                return;
+            };
+            if self.is_demo() {
+                self.blackouts.insert(gdi, None);
+            } else {
+                match seraphim_win::overlay::Blackout::open(rect) {
+                    Ok(b) => {
+                        tracing::info!("blackout on: {gdi}");
+                        self.blackouts.insert(gdi, Some(b));
+                    }
+                    Err(e) => {
+                        tracing::error!("blackout on {gdi}: {e}");
+                        return;
+                    }
+                }
+            }
+        }
+        self.keep_above_blackouts(ctx);
+    }
+
+    /// Seraphim stays above its own overlays while any is up; otherwise back to Pin.
+    fn keep_above_blackouts(&self, ctx: &Context) {
+        if self.blackouts.is_empty() {
+            ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(
+                self.settings.ui.pinned,
+            )));
+        } else if let Some(h) = self.hwnd {
+            // Re-assert: the newest overlay went to the top of the topmost band.
+            seraphim_win::shell::set_topmost(h, true);
+        }
+    }
+
+    pub fn is_blacked_out(&self, gdi: &str) -> bool {
+        self.blackouts.contains_key(gdi)
+    }
+
+    /// Minimizing is off while the monitor Seraphim's window is on is blacked out.
+    pub fn minimize_blocked(&self) -> bool {
+        let Some(r) = self.self_rect else {
+            return false;
+        };
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.monitors().iter().any(|m| {
+            self.is_blacked_out(&m.gdi_name)
+                && (m.rect.x..m.rect.right()).contains(&cx)
+                && (m.rect.y..m.rect.bottom()).contains(&cy)
+        })
+    }
+
+    /// Once a second: is Task Manager open? Blackouts hide while it is.
+    fn watch_task_manager(&mut self) {
+        if self.blackouts.is_empty() && !self.task_manager {
+            return;
+        }
+        let due = self
+            .task_manager_checked
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1));
+        if !due {
+            return;
+        }
+        self.task_manager_checked = Some(std::time::Instant::now());
+        let open = !self.is_demo() && seraphim_win::overlay::task_manager_open();
+        if open != self.task_manager {
+            self.task_manager = open;
+            tracing::info!(
+                "Task Manager {}: blackouts {}",
+                if open { "open" } else { "closed" },
+                if open { "hidden" } else { "back" }
+            );
+            for b in self.blackouts.values().flatten() {
+                b.set_visible(!open);
+            }
+        }
+    }
+
     /// Tells the DDC/CI reader which monitors to read. Mirrors share an `HMONITOR`; their
     /// place in the clone group (by target id) picks the physical monitor.
     fn watch_ddc(&self, monitors: &[Monitor]) {
@@ -1351,6 +1455,32 @@ impl SeraphimApp {
                         }
                         keep
                     });
+                }
+                // A blackout follows its monitor: reopened at a new place or size, removed
+                // when the monitor goes.
+                let moved: Vec<(String, Option<IRect>)> = self
+                    .blackouts
+                    .keys()
+                    .filter_map(|g| {
+                        let now = monitors.iter().find(|m| &m.gdi_name == g).map(|m| m.rect);
+                        let before = self
+                            .monitors()
+                            .iter()
+                            .find(|m| &m.gdi_name == g)
+                            .map(|m| m.rect);
+                        (now != before).then(|| (g.clone(), now))
+                    })
+                    .collect();
+                for (g, rect) in moved {
+                    self.blackouts.remove(&g);
+                    if let Some(r) = rect.filter(|_| !self.is_demo()) {
+                        match seraphim_win::overlay::Blackout::open(r) {
+                            Ok(b) => {
+                                self.blackouts.insert(g, Some(b));
+                            }
+                            Err(e) => tracing::error!("blackout on {g}: {e}"),
+                        }
+                    }
                 }
                 match &self.displays {
                     Displays::Ready(prev) => {
@@ -1535,6 +1665,7 @@ impl eframe::App for SeraphimApp {
             self.dispatch(ctx, cmd);
         }
         self.poll_displays();
+        self.watch_task_manager();
         #[cfg(feature = "apply")]
         if let Some(p) = &self.pending {
             if std::time::Instant::now() >= p.deadline {
@@ -1664,6 +1795,8 @@ impl eframe::App for SeraphimApp {
         } else {
             None
         };
+        // Overlays never outlive Seraphim.
+        self.blackouts.clear();
         self.persist(None);
         if self.settings.safety.clear_history_on_exit {
             self.history.clear();

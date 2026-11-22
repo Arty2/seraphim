@@ -80,6 +80,7 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         t("col-model"),
         t("col-brand"),
         t("col-size"),
+        Head::Blank,
         t("col-resolution"),
         t("col-refresh"),
         t("col-scale"),
@@ -284,6 +285,19 @@ fn cells(
     });
     row.col(|ui| text(ui, &m.brand(), dim));
     row.col(|ui| text(ui, &specs::inches(m).unwrap_or_else(|| dash.into()), dim));
+    // Blackout eye (PLAN.md "Blackout in the Tabular view").
+    row.col(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(30.0, ROW_H), Sense::hover());
+        let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
+        crate::widgets::blackout_eye(
+            ui,
+            app,
+            &m.gdi_name,
+            eye,
+            egui::Id::unique(("table_eye", &m.key)),
+            out,
+        );
+    });
     let res_text = format!("{} × {}", m.mode.width, m.mode.height);
     row.col(|ui| match (&fields, target) {
         (Some(f), Some(t)) => {

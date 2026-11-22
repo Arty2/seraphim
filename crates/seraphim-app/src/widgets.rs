@@ -508,6 +508,46 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
     picked.filter(|v| *v != current)
 }
 
+/// The blackout eye (Carbon `view` / `view--off`): accent while the monitor is blacked
+/// out. Shows "paused" while Task Manager hides blackouts.
+pub fn blackout_eye(
+    ui: &mut Ui,
+    app: &crate::app::SeraphimApp,
+    gdi: &str,
+    rect: Rect,
+    id: egui::Id,
+    out: &mut Vec<crate::app::Command>,
+) {
+    let on = app.is_blacked_out(gdi);
+    let paused = app.task_manager;
+    let resp = ui.interact(rect, id, Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
+    }
+    let (icon, color) = if on {
+        (Icon::ViewOff, theme::ACCENT)
+    } else if resp.hovered() {
+        (Icon::View, theme::TEXT)
+    } else {
+        (Icon::View, theme::TEXT3)
+    };
+    let s = theme::ICON_SMALL.min(rect.width());
+    icon.paint(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(s)),
+        color,
+    );
+    let tip = match (on, paused) {
+        (_, true) => app.i18n.t("blackout-paused-tip"),
+        (true, false) => app.i18n.t("blackout-off-tip"),
+        (false, false) => app.i18n.t("blackout-on-tip"),
+    };
+    if resp.on_hover_text(tip).clicked() && !(paused && !on) {
+        out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+    }
+}
+
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
 pub fn caps_heading(ui: &mut Ui, text: &str) {
     let mut job = LayoutJob::default();

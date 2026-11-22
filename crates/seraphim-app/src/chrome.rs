@@ -260,7 +260,19 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if quiet(icon).tip(&tip).show(ui).clicked() {
         out.push(Command::ToggleMaximize);
     }
-    if quiet(Icon::Subtract).tip(&t("minimize")).show(ui).clicked() {
+    // Always a way out: no minimizing onto a blacked-out screen.
+    let blocked = app.minimize_blocked();
+    let min_tip = if blocked {
+        t("minimize-blocked-tip")
+    } else {
+        t("minimize")
+    };
+    if quiet(Icon::Subtract)
+        .tip(&min_tip)
+        .enabled(!blocked)
+        .show(ui)
+        .clicked()
+    {
         out.push(Command::Minimize);
     }
     if app.close_quits() {

@@ -435,6 +435,11 @@ fn tile(
             self_marker(ui, app, now, inner);
         }
     }
+    // Blacked out: the preview still shows what's under the overlay, dimmed.
+    if app.is_blacked_out(&m.gdi_name) {
+        ui.painter()
+            .rect_filled(inner, CornerRadius::ZERO, Color32::from_black_alpha(170));
+    }
     let p = ui.painter();
     p.rect_stroke(
         r,
@@ -516,6 +521,13 @@ fn header(
         egui::Color32::WHITE,
     );
 
+    // Blackout eye at the right, centred on the badge (kept in the compact header too).
+    let eye = Rect::from_center_size(
+        pos2(rect.right() - 12.0, badge.center().y),
+        vec2(24.0, 24.0),
+    );
+    crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
+
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::hover());
@@ -525,7 +537,7 @@ fn header(
     }
 
     let text_left = badge.right() + 9.0;
-    let text_w = rect.right() - text_left;
+    let text_w = eye.left() - 6.0 - text_left;
     let marker = Rect::from_min_size(
         pos2(text_left, rect.top() + 2.0),
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),

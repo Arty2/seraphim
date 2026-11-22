@@ -51,7 +51,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     theme::TEXT3,
                 );
             } else {
-                tiles(ui, app, &monitors, rect);
+                let hovered = ui.rect_contains_pointer(rect);
+                tiles(ui, app, &monitors, rect, hovered, out);
             }
             if ui.rect_contains_pointer(rect) {
                 controls(ui, app, rect, out);
@@ -59,7 +60,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-fn tiles(ui: &mut Ui, app: &SeraphimApp, monitors: &[&Monitor], rect: Rect) {
+fn tiles(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    monitors: &[&Monitor],
+    rect: Rect,
+    hovered: bool,
+    out: &mut Vec<Command>,
+) {
     let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
     let area = RectF::new(
         f64::from(rect.left()),
@@ -114,6 +122,23 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, monitors: &[&Monitor], rect: Rect) {
         );
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
             .on_hover_text(crate::specs::title(m));
+        let blacked = app.is_blacked_out(&m.gdi_name);
+        if blacked {
+            ui.painter()
+                .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
+        }
+        // The eye shows on hover, or always while it's on (mockup 10).
+        if hovered || blacked {
+            let eye = Rect::from_min_size(pos2(r.right() - BADGE, badge.top()), vec2(BADGE, BADGE));
+            crate::widgets::blackout_eye(
+                ui,
+                app,
+                &m.gdi_name,
+                eye,
+                Id::unique(("widget_eye", &m.key)),
+                out,
+            );
+        }
     }
     // The capture side sizes frames to the tiles.
     ui.ctx()

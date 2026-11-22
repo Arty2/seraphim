@@ -202,6 +202,8 @@ const SCENES: &[Scene] = &[
     ("10-widget", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenHistory(false));
+            // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
+            app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
             app.dispatch(ctx, Command::WidgetMode);
         }
     }),

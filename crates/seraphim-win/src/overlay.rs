@@ -166,3 +166,148 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
     }
     LRESULT(0)
 }
+
+/// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor. Clicks pass
+/// through it, it's never activated, and it's hidden from capture, so Seraphim's preview
+/// still shows what's underneath. Dropping the handle removes it; it never outlives the
+/// app.
+pub struct Blackout {
+    hwnd: isize,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Posted with `wparam` 1 to show, 0 to hide (Task Manager open).
+const WM_BLACKOUT_SHOW: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
+
+impl Blackout {
+    pub fn open(rect: IRect) -> std::io::Result<Self> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("blackout".into())
+            .spawn(move || {
+                let hwnd = create_blackout(rect);
+                let _ = tx.send(hwnd.map(|h| h.0 as isize));
+                if hwnd.is_some() {
+                    let mut msg = MSG::default();
+                    // SAFETY: this thread's message loop.
+                    unsafe {
+                        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                            DispatchMessageW(&msg);
+                        }
+                    }
+                }
+            })?;
+        let hwnd = rx
+            .recv()
+            .ok()
+            .flatten()
+            .ok_or_else(|| std::io::Error::other("blackout window not created"))?;
+        Ok(Self {
+            hwnd,
+            thread: Some(thread),
+        })
+    }
+
+    /// Hides or shows it again without closing it.
+    pub fn set_visible(&self, visible: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+        // SAFETY: posting to our own window; harmless if it has gone.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_BLACKOUT_SHOW,
+                WPARAM(usize::from(visible)),
+                LPARAM(0),
+            )
+        };
+    }
+}
+
+impl Drop for Blackout {
+    fn drop(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: as in `set_visible`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_CLOSE,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn create_blackout(rect: IRect) -> Option<HWND> {
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
+    static REGISTER: Once = Once::new();
+    // SAFETY: class registration and window creation on this thread.
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        REGISTER.call_once(|| {
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(blackout_proc),
+                hInstance: instance.into(),
+                hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
+                lpszClassName: w!("SeraphimBlackout"),
+                ..Default::default()
+            };
+            RegisterClassExW(&class);
+        });
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("SeraphimBlackout"),
+            w!("Seraphim blackout"),
+            WS_POPUP,
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .inspect_err(|e| tracing::error!("blackout window: {e}"))
+        .ok()?;
+        // Layered + transparent is what lets clicks through; fully opaque black.
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Some(hwnd)
+    }
+}
+
+extern "system" fn blackout_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{PostQuitMessage, SW_HIDE, WM_DESTROY};
+    match msg {
+        WM_BLACKOUT_SHOW => {
+            let cmd = if wparam.0 == 1 {
+                SW_SHOWNOACTIVATE
+            } else {
+                SW_HIDE
+            };
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(hwnd, cmd) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            // SAFETY: ends this thread's loop.
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        // SAFETY: default handling (WM_CLOSE → DestroyWindow, background erase).
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Whether Task Manager has a window open (blackouts step aside while it does).
+pub fn task_manager_open() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    // SAFETY: plain Win32 call.
+    unsafe { FindWindowW(w!("TaskManagerWindow"), None) }.is_ok_and(|h| !h.is_invalid())
+}
