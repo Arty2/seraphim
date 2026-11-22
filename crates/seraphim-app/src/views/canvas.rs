@@ -474,36 +474,10 @@ fn tile(
         r.shrink(2.0)
     };
     let painter = ui.painter().with_clip_rect(clip);
-    let mut line2_end = r.left();
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, r.width() - 4.0);
         let pos = pos2(r.left() + 2.0, specs_top + i as f32 * SPEC_LINE_H);
-        line2_end = pos.x + g.size().x;
         painter.galley(pos, g, spec_color);
-    }
-    // "· Mirrored on N" in the accent colour after the second line (mockup 06e).
-    let mirrors: Vec<String> = app
-        .monitors()
-        .iter()
-        .filter(|o| o.mirror_of == Some(m.number))
-        .map(|o| o.number.to_string())
-        .collect();
-    if !mirrors.is_empty() {
-        let sep = painter.layout_no_wrap(" · ".to_owned(), theme::small(), theme::TEXT2);
-        let x = line2_end + sep.size().x;
-        let y = specs_top + SPEC_LINE_H;
-        painter.galley(pos2(line2_end, y), sep, theme::TEXT2);
-        let text = app
-            .i18n
-            .t_args("mirrored-on", &[("n", mirrors.join(", ").into())]);
-        let g = truncated(
-            ui,
-            &text,
-            theme::small(),
-            theme::ACCENT,
-            (r.right() - x).max(1.0),
-        );
-        painter.galley(pos2(x, y), g, theme::ACCENT);
     }
     resp
 }
@@ -579,16 +553,56 @@ fn header(
         out.push(Command::StagePrimary(m.key.clone()));
     }
 
+    // "▪ MIRROR @ 2" after the title when other monitors mirror this one (as staged).
+    let mirrors: Vec<String> = app
+        .staging
+        .targets()
+        .iter()
+        .filter(|t| t.mirror_of.as_ref() == Some(&m.key))
+        .map(|t| t.number.to_string())
+        .collect();
+    let mirror_label = (!mirrors.is_empty()).then(|| {
+        ui.painter().layout_no_wrap(
+            app.i18n
+                .t_args("mirror-at", &[("n", mirrors.join(", ").into())]),
+            egui::FontId::new(10.5, theme::semibold()),
+            theme::ACCENT,
+        )
+    });
+    // Room for "▪ " and the label; the title gives way first.
+    let label_w = mirror_label.as_ref().map_or(0.0, |g| g.size().x + 16.0);
+    let title_w = text_w - theme::ICON_SMALL - 6.0;
     let tg = truncated(
         ui,
         &title,
         theme::title(),
         theme::TEXT,
-        text_w - theme::ICON_SMALL - 6.0,
+        (title_w - label_w).max(title_w.min(40.0)),
     );
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, rect.top()), tg.size());
     let t_elided = tg.elided;
     ui.painter().galley(t_rect.min, tg, theme::TEXT);
+    if let Some(g) = mirror_label {
+        let p = ui.painter().with_clip_rect(Rect::from_min_max(
+            pos2(t_rect.right(), rect.top()),
+            pos2(rect.right(), rect.bottom()),
+        ));
+        let y = t_rect.center().y;
+        let square = Rect::from_center_size(pos2(t_rect.right() + 7.0, y), vec2(4.0, 4.0));
+        p.rect_filled(square, CornerRadius::ZERO, theme::TEXT3);
+        let at = pos2(square.right() + 5.0, y - g.size().y / 2.0);
+        let label_rect = Rect::from_min_size(at, g.size());
+        p.galley(at, g, theme::ACCENT);
+        ui.interact(
+            label_rect,
+            Id::unique(("mirror_label", &m.key)),
+            Sense::hover(),
+        )
+        .on_hover_text(
+            app.i18n
+                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())]),
+        );
+    }
     let sg = truncated(
         ui,
         &subtitle,

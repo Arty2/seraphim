@@ -381,6 +381,7 @@ monitor-has-speakers-tip = Has speakers (not the current output)
 ## Mirroring
 
 mirrored-on = Mirrored on { $n }
+mirror-at = MIRROR @ { $n }
 k-mirror = Mirror
 mirror-none = None
 

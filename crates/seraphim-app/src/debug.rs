@@ -1,5 +1,11 @@
-//! The Settings → Debug report: everything useful for development and bug reports, as
-//! plain text. Built from data already in memory; nothing here touches the network.
+//! The Settings → Debug report: what's useful for bug reports, as plain text — system
+//! specs, the connected monitors, settings that matter and the app's recent warnings and
+//! errors. Built from data already in memory; nothing here touches the network.
+//!
+//! Nothing personal or identifying goes in: no user or computer names (paths start
+//! `%USERPROFILE%`), no monitor serial numbers (blanked in the EDID too), device paths,
+//! container or endpoint ids, Bluetooth device names, window positions, memory addresses
+//! or handles. The finished text is scrubbed once more for anything that slipped through.
 
 use std::fmt::Write as _;
 
@@ -12,7 +18,74 @@ use crate::app::{Displays, SeraphimApp};
 pub fn report(app: &SeraphimApp, ctx: &Context) -> String {
     let mut s = String::new();
     let _ = write_report(&mut s, app, ctx);
-    s
+    scrub(&s, &secrets(app))
+}
+
+/// Strings that mustn't appear in the report, with what replaces them.
+fn secrets(app: &SeraphimApp) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (var, label) in [
+        ("USERPROFILE", "%USERPROFILE%"),
+        ("LOCALAPPDATA", "%LOCALAPPDATA%"),
+        ("APPDATA", "%APPDATA%"),
+    ] {
+        if let Ok(v) = std::env::var(var) {
+            out.push((v, label.to_owned()));
+        }
+    }
+    for (var, label) in [("USERNAME", "<user>"), ("COMPUTERNAME", "<computer>")] {
+        if let Ok(v) = std::env::var(var) {
+            // Very short names would blank ordinary words.
+            if v.chars().count() >= 3 {
+                out.push((v, label.to_owned()));
+            }
+        }
+    }
+    for m in app.monitors() {
+        let k = &m.key;
+        if let Some(sn) = &k.serial_str {
+            out.push((sn.clone(), "<serial>".into()));
+        }
+        if let Some(n) = k.serial {
+            out.push((format!("{n:08X}"), "<serial>".into()));
+            // A short decimal (many monitors report 1) would blank ordinary numbers.
+            if n >= 100_000 {
+                out.push((n.to_string(), "<serial>".into()));
+            }
+        }
+        out.push((k.id(), format!("{}-{:04X}-<serial>", k.pnp_id, k.product)));
+        if !m.device_path.is_empty() {
+            out.push((m.device_path.clone(), "<device path>".into()));
+        }
+    }
+    if let Some(a) = &app.audio_state {
+        for o in &a.outputs {
+            out.push((o.id.clone(), "<endpoint id>".into()));
+        }
+    }
+    // Longest first, so a path is replaced before a name inside it.
+    out.retain(|(v, _)| !v.trim().is_empty());
+    out.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+    out
+}
+
+/// Replaces every `secret` in `text`, ignoring ASCII case.
+fn scrub(text: &str, secrets: &[(String, String)]) -> String {
+    let mut out = text.to_owned();
+    for (secret, with) in secrets {
+        let needle = secret.to_ascii_lowercase();
+        let mut result = String::with_capacity(out.len());
+        let lower = out.to_ascii_lowercase();
+        let mut last = 0;
+        for (i, _) in lower.match_indices(&needle) {
+            result.push_str(&out[last..i]);
+            result.push_str(with);
+            last = i + needle.len();
+        }
+        result.push_str(&out[last..]);
+        out = result;
+    }
+    out
 }
 
 fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::Result {
@@ -32,9 +105,11 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         "Windows build {}",
         seraphim_win::os::windows_build().map_or_else(|| "unknown".into(), |b| b.to_string())
     )?;
-    if let Ok(exe) = std::env::current_exe() {
-        writeln!(s, "Exe: {}", exe.display())?;
-    }
+    writeln!(
+        s,
+        "CPU threads: {}",
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    )?;
 
     let d = &app.startup.dirs;
     writeln!(s, "\n[Files]")?;
@@ -64,17 +139,16 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         )
     });
     if let Some(r) = outer {
-        writeln!(
-            s,
-            "Outer rect: {:.0},{:.0} {:.0}×{:.0} (points)",
-            r.min.x,
-            r.min.y,
-            r.width(),
-            r.height()
-        )?;
+        // Size only: where the window sits says nothing useful.
+        writeln!(s, "Size: {:.0}×{:.0} (points)", r.width(), r.height())?;
     }
     writeln!(s, "Pixels per point: {ppp} (native {native_ppp:?})")?;
-    writeln!(s, "Maximized: {}", app.maximized)?;
+    writeln!(
+        s,
+        "Maximized: {} | widget mode: {}",
+        app.maximized,
+        app.widget.is_some()
+    )?;
     let u = &app.settings.ui;
     writeln!(
         s,
@@ -91,13 +165,6 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
 
     writeln!(s, "\n[Previews]")?;
     s.push_str(&app.previews.debug_summary());
-    if let Some(r) = app.self_rect {
-        writeln!(
-            s,
-            "Seraphim window (desktop px): {},{} {}×{}",
-            r.x, r.y, r.w, r.h
-        )?;
-    }
 
     writeln!(s, "\n[Audio]")?;
     match &app.audio_state {
@@ -108,8 +175,7 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         Some(a) => {
             writeln!(
                 s,
-                "Default: {:?} | volume {}% | muted {} | playing {}",
-                a.default_id,
+                "Volume {}% | muted {} | playing {}",
                 a.percent(),
                 a.muted,
                 a.playing
@@ -117,16 +183,22 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             for o in &a.outputs {
                 let monitor =
                     seraphim_core::audio::monitor_for(o, app.monitors()).map(|m| m.number);
+                let default = a.default_id.as_deref() == Some(o.id.as_str());
+                // Bluetooth devices are often named after their owner ("Jane's AirPods").
+                let adapter = if o.kind == seraphim_core::audio::OutputKind::Bluetooth {
+                    "<bluetooth device>"
+                } else {
+                    o.adapter.as_str()
+                };
                 writeln!(
                     s,
-                    "  {:?} \"{}\" name \"{}\" adapter \"{}\" container {:?} → monitor {:?}\n    id {}",
+                    "  {:?}{} \"{}\" on \"{}\" | has container {} → monitor {:?}",
                     o.kind,
-                    o.friendly,
+                    if default { " (default)" } else { "" },
                     o.name,
-                    o.adapter,
-                    o.container_id.map(|c| format!("{c:032x}")),
+                    adapter,
+                    o.container_id.is_some(),
                     monitor,
-                    o.id
                 )?;
             }
         }
@@ -157,7 +229,24 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             }
         }
     }
-    writeln!(s, "  {} history entries", app.history.len())?;
+    writeln!(s, "\n[Editing]")?;
+    writeln!(
+        s,
+        "{} staged change(s) | {} history entries | {} profile(s) | apply built in: {}",
+        app.staging.changes(app.monitors()).len(),
+        app.history.len(),
+        app.profiles.len(),
+        cfg!(feature = "apply")
+    )?;
+
+    writeln!(s, "\n[Recent warnings and errors]")?;
+    let recent = crate::errors::recent();
+    if recent.is_empty() {
+        writeln!(s, "None.")?;
+    }
+    for line in recent {
+        writeln!(s, "{line}")?;
+    }
     Ok(())
 }
 
@@ -177,21 +266,28 @@ fn monitor(s: &mut String, m: &Monitor) -> std::fmt::Result {
         m.brand(),
         m.friendly_name
     )?;
-    writeln!(s, "  Key: {:?}", m.key)?;
+    let k = &m.key;
     writeln!(
         s,
-        "  Device path: {} | container {:?} | mirror of {:?}",
-        m.device_path,
-        m.container_id.map(|c| format!("{c:032x}")),
+        "  Identity: {} {:04X} | serial {} | keyed by device path {} | has container {} | mirror of {:?}",
+        k.pnp_id,
+        k.product,
+        if k.serial.is_some() || k.serial_str.is_some() {
+            "present (hidden)"
+        } else {
+            "none"
+        },
+        k.device_path.is_some(),
+        m.container_id.is_some(),
         m.mirror_of
     )?;
     writeln!(
         s,
-        "  Target: adapter LUID {:#x}, target {}, source {} | adapter {}",
-        m.target.adapter_luid,
+        "  Target {}, source {} | adapter {} | {} supported modes",
         m.target.target_id,
         m.target.source_id,
-        m.adapter_name.as_deref().unwrap_or("?")
+        m.adapter_name.as_deref().unwrap_or("?"),
+        m.modes.len()
     )?;
     writeln!(
         s,
@@ -223,22 +319,70 @@ fn monitor(s: &mut String, m: &Monitor) -> std::fmt::Result {
         (Some(e), Some(raw)) => {
             writeln!(
                 s,
-                "  EDID: {} bytes, checksum {}",
+                "  EDID: {} bytes, checksum {} (serial bytes blanked below)",
                 raw.len(),
                 if e.checksum_ok { "ok" } else { "BAD" }
             )?;
+            let mut e = e.clone();
+            e.serial = None;
+            e.serial_str = None;
             writeln!(s, "  EDID decoded: {e:?}")?;
-            for line in hex_dump(raw).lines() {
+            for line in hex_dump(&blank_serials(raw)).lines() {
                 writeln!(s, "    {line}")?;
             }
         }
         (None, Some(raw)) => {
             writeln!(s, "  EDID: {} bytes, not decodable", raw.len())?;
-            for line in hex_dump(raw).lines() {
+            for line in hex_dump(&blank_serials(raw)).lines() {
                 writeln!(s, "    {line}")?;
             }
         }
         _ => writeln!(s, "  EDID: none")?,
     }
     Ok(())
+}
+
+/// The EDID with its serial number (bytes 12–15) and serial-string descriptor (tag 0xFF)
+/// zeroed. The checksum no longer matches; that's expected.
+fn blank_serials(raw: &[u8]) -> Vec<u8> {
+    let mut b = raw.to_vec();
+    if b.len() >= 16 {
+        b[12..16].fill(0);
+    }
+    for off in [54usize, 72, 90, 108] {
+        if b.len() >= off + 18 && b[off..off + 3] == [0, 0, 0] && b[off + 3] == 0xFF {
+            b[off + 5..off + 18].fill(0x20);
+        }
+    }
+    b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrubs_secrets_case_insensitively() {
+        let secrets = vec![
+            (r"C:\Users\Jane".to_owned(), "%USERPROFILE%".to_owned()),
+            ("Jane".to_owned(), "<user>".to_owned()),
+            ("7F2K3J3".to_owned(), "<serial>".to_owned()),
+        ];
+        let text = r"log at c:\users\jane\x; JANE said 7f2k3j3";
+        assert_eq!(
+            scrub(text, &secrets),
+            r"log at %USERPROFILE%\x; <user> said <serial>"
+        );
+    }
+
+    #[test]
+    fn blanks_edid_serials() {
+        let mut raw = vec![0u8; 128];
+        raw[12..16].copy_from_slice(&[1, 2, 3, 4]);
+        raw[72..77].copy_from_slice(&[0, 0, 0, 0xFF, 0]);
+        raw[77..84].copy_from_slice(b"7F2K3J3");
+        let b = blank_serials(&raw);
+        assert_eq!(&b[12..16], &[0, 0, 0, 0]);
+        assert!(!b.windows(7).any(|w| w == b"7F2K3J3"));
+    }
 }

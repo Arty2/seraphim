@@ -216,7 +216,7 @@ Tick what works; note what doesn't.
 ### Mirroring (read-only)
 - [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor
       shows as a bordered header above its source with a cable between badges; the source
-      says "Mirrored on N"; Tabular's Mirror column shows N; Identify shows both numbers
+      header reads "Name ▪ MIRROR @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
       side by side.
 
 ### Audio
@@ -321,7 +321,9 @@ Tick what works; note what doesn't.
 - [ ] Start with Windows adds / removes `Seraphim` under
       `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 - [ ] Open Folder opens `%APPDATA%\Seraphim`.
-- [ ] Debug shows a full report; the copy button copies it.
+- [ ] Debug shows a full report; the copy button copies it. Check it has no user or
+      computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no monitor serial (EDID
+      bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
 ### Robustness
 - [ ] Quit, put garbage in `seraphim.conf`, start: defaults are used, the file is renamed

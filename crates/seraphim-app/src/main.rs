@@ -8,6 +8,7 @@ mod app;
 mod chrome;
 mod debug;
 mod dialogs;
+mod errors;
 mod fonts;
 mod hotkeys;
 mod i18n;
@@ -188,6 +189,7 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
         .with(filter)
         .with(file_layer)
         .with(stderr_layer)
+        .with(errors::Recent::layer())
         .init();
 
     let default_hook = std::panic::take_hook();

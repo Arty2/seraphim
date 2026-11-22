@@ -79,7 +79,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   An accent "cable" (2.5 px, small square plugs at both ends) runs straight down from the
   bottom middle of its number badge, turns through one smooth elliptical corner, and runs
   straight across into the left middle of the source's badge. No stacked or ghost tile is
-  drawn for the mirroring monitor; the source tile's specs say "Mirrored on N".
+  drawn for the mirroring monitor; the source tile's title line ends "▪ MIRROR @ N" (accent).
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Set it with the nickname button (Carbon `text--wrap`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
