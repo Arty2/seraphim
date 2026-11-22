@@ -25,6 +25,11 @@ This document covers how to build it.
   - *Staged, then Apply with a 15 s keep-or-revert countdown:* layout, primary display,
     resolution, refresh rate, orientation, scale and HDR.
   - *Live:* monitor brightness, contrast and input via DDC/CI, and SDR brightness.
+- **Staged review:** a Staged button with a count opens the list of staged changes; each
+  can be removed individually. While it's open, Apply becomes Confirm.
+- **Spec search:** a link icon next to the model opens
+  `https://duckduckgo.com/?q=<brand>+<model>+specifications` in the default browser
+  (`ShellExecuteW`). Oculi itself still makes no network requests.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,

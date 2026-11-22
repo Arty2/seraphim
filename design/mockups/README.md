@@ -54,12 +54,20 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   `brand · size · port · graphics card`. Title and subtitle cut off with "…" and show
   the full text in a tooltip. The blackout eye button sits at the right, centred on the badge.
 - **Specs:** always shown, below the preview (or inside the box when previews are off).
-- **Bottom bar:** "STAGED" shows a count badge. The Apply button has no count. Staged
-  chips are 34 px tall with 6 px radius, so they line up with the buttons.
+- **Bottom bar (right):** History · Discard · **Staged** (count badge; toggles the staged-changes
+  popover) · Apply. While the popover is open, Apply reads **Confirm**. Each staged change
+  in the popover has its own × to remove it. No chips in the bar.
+- **Before outline:** a moved monitor's old place shows its header in faded grey with a dashed
+  number box, and a dashed outline with "BEFORE" centred inside.
+- **Spec search:** a borderless launch icon after the model name (sidebar header, table)
+  opens a DuckDuckGo search for brand + model specifications in the browser.
+- **Specs line 2:** bit depth · HDR/SDR · brightness %. Spec lines cut off with "…".
+- **Pixels / Physical:** two toggle buttons with Carbon `screen` and `ruler` icons.
 - **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
   blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
   Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.
-- **Wordmark:** "Oculi" in a light weight that matches the ꙮ line weight, centred on the logo.
+- **Wordmark:** SERAPHIM in light-weight caps with wide letter-spacing, centred on the ꙮ logo.
+  The version number sits on the wordmark's baseline.
 - **Staged vs live:** layout, mode, orientation, scale and HDR are staged, then go through
   Apply and a 15 s keep-or-revert countdown. Monitor brightness and contrast (DDC/CI)
   and SDR brightness apply live.
