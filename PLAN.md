@@ -71,7 +71,7 @@ This document covers how to build it.
   app-wide in `seraphim.conf` along with the scaling choice, and is not stored in profiles. The swatch
   shows a miniature of the active pattern or image, or an empty square crossed by both
   diagonals when none is shown. The pattern opens as a borderless, topmost, capture-excluded
-  window on that monitor; ← → cycle and Esc closes (no on-screen hint).
+  window on that monitor; ← → cycle and Esc closes.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
 - **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
