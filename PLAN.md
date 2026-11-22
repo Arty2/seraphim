@@ -40,11 +40,22 @@ This document covers how to build it.
 - **Shape preview:** any staged change that alters a monitor's shape (orientation,
   resolution, aspect) reshapes its tile at once: the current capture is shown rotated or
   scaled into the new shape, the old shape stays as a dashed BEFORE outline, and the new
-  values show in the accent colour. A rotate button (Carbon `rotate--clockwise`) appears in
-  the header on hover and stays visible while a rotation is staged; the sidebar's
-  Orientation dropdown does the same.
+  values show in the accent colour. Rotation is set with the sidebar's Orientation dropdown:
+  Landscape (0°), Portrait (90°), Landscape Flipped (180°), Portrait Flipped (270°), the
+  four `DISPLAYCONFIG_ROTATION` values Windows supports. There is no rotate button on the tiles.
 - **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
   (no setting). Where they are, the preview draws an outline and a centred ꙮ icon in inverted colours (difference blend over the capture), so they stay visible on any background.
+- **Settings window:** one scrolling page; the left-hand list (Preview, Canvas, Safety,
+  Window & Tray, Profiles, Shortcuts, About) jumps to each section. Footer: **Reset
+  Defaults** on the left, "Changes save automatically" on the right. Anything that already
+  has a button in the main UI (Pixels/Physical, frame rate, pin, preview, interactive, view)
+  is not repeated as a setting; Seraphim remembers that toolbar state between runs instead.
+- **Close button and tray:** × switches to widget mode by default (Settings → Window & Tray
+  → Close Button: Widget Mode / Quit). The tray icon's right-click menu has **Open
+  Seraphim** and **Exit**.
+- **Always a way out:** if a blackout covers the monitor Seraphim's window is on, minimizing
+  is disabled. While Task Manager (`taskmgr.exe`) is open, all blackout overlays are hidden
+  and new ones can't be turned on.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
@@ -256,6 +267,16 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
 - **Import/export:** single-file profile bundles.
+
+### Settings file
+- `seraphim.conf` (TOML) in `%APPDATA%\Seraphim\`, or beside the exe in portable mode, next
+  to `profiles\`. It has a `schema_version` and is written atomically (temp file + rename) on
+  every change.
+- On load, every value is checked against its allowed range or set of options. Values out of
+  range are clamped to the nearest bound (e.g. a revert countdown below 15 s becomes 15 s);
+  unknown enum values and keys fall back to defaults; a file that doesn't parse is renamed to
+  `seraphim.conf.bad` and defaults are used. Each fix is logged.
+- **Reset Defaults** rewrites the file with defaults (profiles are untouched).
 
 ### History and undo
 Each **Keep** pushes `{time, description, before_snapshot}`. Undo reapplies the snapshot

@@ -22,14 +22,14 @@ reference for the egui implementation. They are not shipped code.
 | 04 Dragging with alignment guides, Pixels/Physical switch, shortcut tooltip | `?v=r` |
 | 05 Physical scale, before → after preview on Apply | `?v=s` |
 | 06 Keep-or-revert countdown | `?v=h` |
-| 06c Staged rotation: tile reshaped and rotated, BEFORE outline, rotate button | `?v=x` |
+| 06c Staged rotation: tile reshaped, BEFORE outline, Orientation dropdown (0°/90°/180°/270°) | `?v=x` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |
 | 10 Widget mode, idle and on hover | `?v=m` |
 | 11 Widget mode and the tray | `?v=q` |
-| 12 Settings: preview, canvas, safety, window, profiles, shortcuts, about | `?v=o&s=<section>` |
+| 12 Settings: one scrolling page; `0-full` shows all of it, 1–7 are scrolled to each section | `?v=o&s=<section>` / `?v=o&full=1` |
 
 Re-render after editing: `node render.js`. It needs Node and Playwright with Chromium.
 
@@ -45,7 +45,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   Identify `workspace`, Blackout `view` / `view--off`, Widget mode `shrink-screen`,
   Pin `pin--filled`, Sidebar `right-panel--open`, History `recently-viewed`, and live
   (instant-apply) settings `flash`.
-- **Labels:** field labels, table headers and checkbox labels use Title Case
+- **Labels:** buttons, section names, field labels, table headers and checkbox labels use Title Case
   (e.g. "SDR Brightness", "Width × Height", "Bit Depth"). Short prepositions and
   articles stay lowercase unless first. Section headings stay uppercase.
 - **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical

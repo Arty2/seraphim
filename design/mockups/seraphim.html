@@ -6,8 +6,8 @@ const scr={1:`background:linear-gradient(160deg,#0f3057,#00587a 60%,#008891);`,2
 function wins(n){const a={1:[[6,8,55,62,'#1e1e1e','#2d2d2d'],[52,22,42,58,'#f3f3f3','#dcdcdc']],2:[[10,10,80,70,'#202124','#35363a']],3:[[8,12,84,30,'#111','#222'],[8,48,84,38,'#fafafa','#e5e5e5']]}[n];
  return a.map(([x,y,w,h,c,t])=>`<div style="position:absolute;left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${c};border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.5)"><div style="height:9%;min-height:3px;background:${t}"></div>${[0,1,2,3,4].map(i=>`<div style="margin:4% 6% 0;height:5%;width:${40+((i*37+n*13)%50)}%;background:${c[1]=='f'?'#cfcfcf':'#3b3b3b'};border-radius:2px"></div>`).join('')}</div>`).join('')+`<div style="position:absolute;left:0;right:0;bottom:0;height:5%;min-height:3px;background:rgba(20,20,20,.85)"></div>`+(n==1?`<div class="self" title="Seraphim"><svg viewBox="0 0 32 32">${IC['oculi']}</svg></div>`:'');}
 const D={1:{model:'U2723QE',hw:'Dell · 27″ · DisplayPort · RTX 4070',l1:'3840 × 2160 · 60 Hz · 150%',l2:'10-bit · HDR',br:65,ct:75,gpu:'NVIDIA RTX 4070',p:1},2:{model:'27GP850',hw:'LG · 27″ · HDMI · Intel UHD 770',l1:'2560 × 1440 · 165 Hz · 100%',l2:'8-bit · SDR',br:80,ct:70,gpu:'Intel UHD 770'},3:{model:'VA24',hw:'ASUS · 24″ · DP · RTX 4070',l1:'1080 × 1920 · 60 Hz',l2:'Portrait · 8-bit',br:50,ct:50,gpu:'NVIDIA RTX 4070'}};
-const BO=(Q.get('bo')||'').split(',');
-const hd=(n,o={})=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.model}</div><div class="h" title="${d.hw}">${d.hw}</div></div>${o.rot||o.hov?`<span class="eye rot ${o.rot?'on':''}" title="Rotate 90°">${I('rotate--clockwise')}</span>`:''}<span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
+const BO=(Q.get('bo')||'').split(',');let OR='';
+const hd=(n,o={})=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.model}</div><div class="h" title="${d.hw}">${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
 const SP=(d,o={})=>`<div class="spec"><div class="l">${o.l1||d.l1}</div><div class="l">${o.l2||d.l2} · <span class="si" title="Brightness">${I('light','i xs')}${d.br}%</span> · <span class="si" title="Contrast">${I('contrast','i xs')}${d.ct}%</span></div></div>`;
 function mon(n,x,y,w,h,o={}){const d=D[n];
  if(o.nopv) return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y}px;width:${w}px"><div class="tile" style="height:${h}px;${BO.includes(String(n))?'background:#0b0b0b':''}">${hd(n,o)}${SP(d,o)}</div></div>`;
@@ -36,7 +36,7 @@ const settings=`<div class="sec"><h3>Connection</h3>
  <div class="sec"><h3>Mode</h3>
  <div class="row"><span class="k">Resolution</span>${dd('3840 × 2160')}</div><div class="nat">Native 3840 × 2160 @ 60 Hz</div>
  <div class="row"><span class="k">Refresh Rate</span>${dd('60 Hz')}</div>
- <div class="row"><span class="k">Orientation</span>${dd('Landscape')}</div>
+ <div class="row" style="position:relative"><span class="k">Orientation</span>${OR?`<div class="dd ch">${OR}${I('chevron--down','i s')}</div><div class="ddm">${['Landscape (0°)','Portrait (90°)','Landscape, Flipped (180°)','Portrait, Flipped (270°)'].map(x=>`<div class="ddi ${x.startsWith(OR)?'on':''}">${x.startsWith(OR)?I('checkmark','i s'):'<span style="width:14px"></span>'}${x}</div>`).join('')}</div>`:dd('Landscape')}</div>
  <div class="row"><span class="k">Scale</span>${dd('150 %')}</div></div>
  <div class="sec"><h3>Physical size</h3>
  <div class="row"><span class="k">Diagonal (in)</span><span class="psz"><span class="nin ph">27.0</span></span></div>
@@ -58,10 +58,10 @@ const info=`<div style="overflow:hidden">
  <div class="hex">00 FF FF FF FF FF FF 00 10 AC D2 A1<br>4C 33 32 37 0E 21 01 04 B5 3C 22 78<br>3A 1E 95 AF 4F 46 AE 26 0F 50 54 A5</div></div></div>`;
 const panel=(t)=>`<div class="panel">${phead}${tabs(t)}${t=='i'?info:settings}</div>`;
 const profile=`<div class="btn" title="Identify displays">${I('workspace')}Identify</div><div class="btn prof"><span style="display:flex;gap:8px;align-items:center">${I('folder--open')}Desk — Docked</span><span class="cv">${I('chevron--down','i s')}</span></div>
- <div class="btn">${I('save')}Save</div><div class="btn ico" title="Save as…">${I('add')}</div><div class="vd"></div>`;
+ <div class="btn">${I('save')}Save</div><div class="btn ico" title="Save As…">${I('add')}</div><div class="vd"></div>`;
 const ABR=(n,open)=>`<div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn ${n?'':'dis'}">${I('reset')}Discard</div><div class="btn tbtog ${open?'on':''} ${n?'':'dis'}" title="Review staged changes">${I('list--checked')}Staged${n?`<span class="cnt">${n}</span>`:''}</div><div class="btn pri ${n?'':'dis'}">${I('checkmark')}${open?'Confirm':'Apply'}</div>`;
 const abIdle=`${profile}<span class="muted" style="display:flex;gap:7px;align-items:center">${I('checkmark','i s')}Current layout matches profile</span>${ABR(0)}`;
-const CLOG=`<div class="clog"><h4>v0.1.0 <span>· 2026-11-22 · first preview</span></h4><div class="tag">Added</div><ul><li>Live previews of all connected monitors</li><li>Drag-to-arrange layout with edge snapping</li><li>Resolution, refresh rate, orientation, scale, HDR</li><li>DDC/CI brightness, contrast and input</li><li>Profiles with staged Apply and 15 s auto-revert</li><li>Table view, widget mode, Identify</li></ul><div class="tag">Known issues</div><ul><li>Scale changes use an undocumented Windows API</li></ul><div class="ft"><span>Older releases</span>${I('chevron--right','i s')}</div></div>`;
+const CLOG=`<div class="clog"><h4>v0.1.0 <span>· 2026-11-22 · first preview</span></h4><div class="tag">Added</div><ul><li>Live previews of all connected monitors</li><li>Drag-to-arrange layout with edge snapping</li><li>Resolution, refresh rate, orientation, scale, HDR</li><li>DDC/CI brightness, contrast and input</li><li>Profiles with staged Apply and 15 s auto-revert</li><li>Table view, widget mode, Identify</li></ul><div class="tag">Known issues</div><ul><li>Scale changes use an undocumented Windows API</li></ul><div class="ft"><span>Older Releases</span>${I('chevron--right','i s')}</div></div>`;
 const win=(tbo,body,ab,w=1120,h=660,extra='')=>`<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div><div class="ab">${ab}</div></div>`;
 let html='';
 if(V=='n'){
@@ -93,43 +93,39 @@ if(V=='n'){
  const base=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle);
  let dlg='';
  if(V=='o'){
-  const SEC=Q.get('s')||'preview';
-  const nav=[['preview','image','Preview'],['canvas','screen-map','Canvas'],['safety','security','Safety'],['window','application','Window & tray'],['profiles','folder','Profiles'],['shortcuts','keyboard','Shortcuts'],['about','information','About']];
+  const SEC=Q.get('s')||'preview'; const FULL=Q.get('full')=='1';
+  const nav=[['preview','image','Preview'],['canvas','screen-map','Canvas'],['safety','security','Safety'],['window','application','Window & Tray'],['profiles','folder','Profiles'],['shortcuts','keyboard','Shortcuts'],['about','information','About']];
   const R=(k,sub,ctl)=>`<div class="row"><span class="k">${k}${sub?`<small>${sub}</small>`:''}</span>${ctl}</div>`;
   const T=(on)=>`<div class="tog ${on?'on':''}"></div>`;
   const K=(k)=>`<span style="font:12px 'Cascadia Mono',Consolas,monospace;background:#2e2e2e;border:1px solid var(--ln);padding:3px 8px;color:var(--tx)">${k}</span>`;
-  const body={
-   preview:`<h3>Capture</h3>${R('Default Frame Rate','Used when Seraphim starts',dd('30 fps'))}${R('When Seraphim Is in the Background','Not focused or covered by other windows',dd('Drop to 1 fps'))}${R('Pause When Minimized or in Tray','',T(1))}${R('Preview Quality','Higher costs more GPU',dd('Balanced'))}
-    <h3>Display</h3>${R('Show Mouse Cursor in Previews','',T(0))}${R('Widget Mode Frame Rate','',dd('10 fps'))}`,
-   canvas:`<h3>Layout</h3>${R('Default Scale','How monitors are sized on the canvas',dd('Pixels'))}${R('Snap to Edges and Centres','Monitors always touch; this aligns them',T(1))}${R('Show Alignment Guides While Dragging','',T(1))}${R('Nudge Step with Shift','Arrow keys move 1 px',dd('10 px'))}
-    <h3>Labels</h3>${R('Show Graphics Card in Headers','',T(1))}${R('Show Primary Star','',T(1))}`,
-   safety:`<h3>Applying changes</h3>${R('Keep-or-Revert Countdown','Reverts automatically if not confirmed',dd('15 s'))}${R('Confirm Before Changing Scale','Uses an undocumented Windows API',T(1))}${R('Confirm Before Disabling a Display','',T(1))}
-    <h3>History</h3>${R('Keep Applied Changes for Undo','',dd('Last 50'))}${R('Clear History on Exit','',T(0))}`,
-   window:`<h3>Startup</h3>${R('Start with Windows','',T(0))}${R('Start in Widget Mode','',T(0))}${R('Remember Size and Position','',T(1))}
-    <h3>Window</h3>${R('Pinned on Top by Default','',T(1))}${R('Show Tray Icon','Always visible; widget mode uses tray only',T(1))}${R('Close Button','',dd('Quit Seraphim'))}`,
-   profiles:`<h3>Storage</h3>${R('Profiles Folder','',`<div class="inp" style="min-width:260px;font-size:12px;color:var(--tx2)">%APPDATA%\\Seraphim\\profiles</div>`)}${R('','',`<div style="display:flex;gap:8px"><div class="btn">${I('document--import')}Import…</div><div class="btn">${I('document--export')}Export all…</div></div>`)}
-    <h3>Defaults for new profiles</h3>${R('Store Monitor Brightness & Contrast','',T(1))}${R('Store Monitor Input','',T(0))}${R('Match Monitors By','',dd('Model + serial'))}`,
-   shortcuts:`<h3>Global</h3>${R('Toggle Widget Mode','',K('Ctrl+Shift+W'))}${R('Identify Displays','',K('Ctrl+Shift+I'))}
-    <h3>In Seraphim</h3>${R('Graphical / Tabular','',K('Ctrl+T'))}${R('Toggle Previews','',K('Ctrl+P'))}${R('Toggle Inspector','',K('Ctrl+B'))}${R('Pin on Top','',K('Ctrl+Shift+P'))}${R('Apply Staged Changes','',K('Ctrl+Enter'))}${R('Undo Last Applied Change','',K('Ctrl+Z'))}`,
-   about:`<div style="display:flex;flex-direction:column;align-items:flex-start;padding-top:22px">
+  const H=(id,t)=>`<h2 class="sh" id="${id}">${t}</h2>`;
+  const body=
+   H('preview','Preview')+R('When Seraphim Is in the Background','Not focused or covered by other windows',dd('Drop to 1 fps'))+R('Pause When Minimized or in Tray','',T(1))+R('Preview Quality','Higher costs more GPU',dd('Balanced'))+R('Show Mouse Cursor in Previews','',T(0))+R('Widget Mode Frame Rate','',dd('10 fps'))+
+   H('canvas','Canvas')+R('Snap to Edges and Centres','Monitors always touch; this aligns them',T(1))+R('Show Alignment Guides While Dragging','',T(1))+R('Nudge Step with Shift','Arrow keys move 1 px',dd('10 px'))+
+   H('safety','Safety')+R('Keep-or-Revert Countdown','15 s minimum',dd('15 s'))+R('Confirm Before Changing Scale','Uses an undocumented Windows API',T(1))+R('Confirm Before Disabling a Display','',T(1))+R('Keep Applied Changes for Undo','',dd('Last 50'))+R('Clear History on Exit','',T(0))+
+   H('window','Window & Tray')+R('Start with Windows','',T(0))+R('Remember Size and Position','',T(1))+R('Close Button','',dd('Widget Mode'))+
+   H('profiles','Profiles')+R('Settings Folder','seraphim.conf and profiles\\',`<div class="inp" style="min-width:250px;font-size:12px;color:var(--tx2)">%APPDATA%\\Seraphim</div>`)+R('','',`<div style="display:flex;gap:8px"><div class="btn">${I('folder--open')}Open Folder</div><div class="btn">${I('document--import')}Import…</div><div class="btn">${I('document--export')}Export All…</div></div>`)+R('Store Monitor Brightness & Contrast','Default for new profiles',T(1))+R('Store Monitor Input','Default for new profiles',T(0))+R('Match Monitors By','',dd('Model + Serial'))+
+   H('shortcuts','Shortcuts')+`<h3>Global</h3>`+R('Toggle Widget Mode','',K('Ctrl+Shift+W'))+R('Identify Displays','',K('Ctrl+Shift+I'))+`<h3>In Seraphim</h3>`+R('Graphical / Tabular','',K('Ctrl+T'))+R('Toggle Previews','',K('Ctrl+P'))+R('Toggle Interactive','',K('Ctrl+I'))+R('Toggle Inspector','',K('Ctrl+B'))+R('Pin on Top','',K('Ctrl+Shift+P'))+R('Apply Staged Changes','',K('Ctrl+Enter'))+R('Undo Last Applied Change','',K('Ctrl+Z'))+
+   H('about','About')+`<div style="display:flex;flex-direction:column;align-items:flex-start;padding-top:6px">
      <div style="display:flex;align-items:center;gap:14px"><span style="color:var(--tx)">${I('oculi').replace('class="i"','class="i" style="width:48px;height:48px"')}</span>
-     <div><div style="font-size:22px;font-weight:600;line-height:1.1;letter-spacing:.14em;font-weight:300">SERAPHIM</div><div style="font:12px 'Cascadia Mono',Consolas,monospace;color:var(--tx3);margin-top:4px">v0.1.0 · 2026-11-22</div></div></div>
-     <p style="color:var(--tx2);line-height:1.6;margin-top:18px;max-width:460px">See every connected monitor live, with what each one reports about itself.<br>Arrange, tune and save display setups — a small Rust app for Windows 11.</p>
-     <div style="margin-top:18px;display:flex;flex-direction:column;gap:10px">
+     <div><div style="font-size:22px;line-height:1.1;letter-spacing:.14em;font-weight:300">SERAPHIM</div><div style="font:12px 'Cascadia Mono',Consolas,monospace;color:var(--tx3);margin-top:4px">v0.1.0 · 2026-11-22</div></div></div>
+     <p style="color:var(--tx2);line-height:1.6;margin-top:16px;max-width:460px">See every connected monitor live, with what each one reports about itself.<br>Arrange, tune and save display setups — a small Rust app for Windows 11.</p>
+     <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
       <div style="display:flex;align-items:center;gap:8px;color:var(--acc)">${I('launch','i s')}heracl.es/oculi</div>
       <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('document','i s')}Changelog</div>
-      <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('information','i s')}MIT licence · IBM Carbon icons (Apache-2.0)</div></div>
-     <div style="margin-top:30px;padding-top:14px;border-top:1px solid var(--ln);width:100%;color:var(--tx3);font-size:12px;font-style:italic">Dialectic Acheiropoieton of Heracles Papatheodorou and Claude</div></div>`};
-  const foot=SEC=='about'?`<span class="muted" style="font-size:12px">Seraphim never connects to the network.</span><div class="sp"></div>`:`<span class="muted" style="font-size:12px">Changes save automatically</span><div class="sp"></div><div class="btn">${I('reset')}Reset section</div>`;
-  dlg=`<div class="dlg"><div class="dh">${I('settings')}Settings<div class="sp"></div><div class="btn ico q">${I('close')}</div></div><div class="db">
+      <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('information','i s')}MIT Licence · IBM Carbon Icons (Apache-2.0)</div>
+      <div style="display:flex;align-items:center;gap:8px;color:var(--tx3)">${I('security','i s')}Seraphim never connects to the network.</div></div>
+     <div style="margin-top:22px;padding:14px 0 18px;border-top:1px solid var(--ln);width:100%;color:var(--tx3);font-size:12px;font-style:italic">Dialectic Acheiropoieton of Heracles Papatheodorou and Claude</div></div>`;
+  const foot=`<div class="btn">${I('reset')}Reset Defaults</div><div class="sp"></div><span class="muted" style="font-size:12px">Changes save automatically</span>`;
+  dlg=`<div class="dlg" style="${FULL?'height:auto':''}"><div class="dh">${I('settings')}Settings<div class="sp"></div><div class="btn ico q">${I('close')}</div></div><div class="db">
   <div class="nav">${nav.map(([id,i,t])=>`<div class="nv ${id==SEC?'on':''}">${I(i,'i s')}${t}</div>`).join('')}</div>
-  <div class="dc">${body[SEC]}</div></div>
+  <div class="dc" id="dc" style="${FULL?'overflow:visible':'overflow:auto'}">${body}</div></div>
   <div class="df">${foot}</div></div>`;
  } else {
   const lay=(a)=>`<div class="mini-lay">${a.map(([x,y,w,h,on])=>`<i style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${on?'border-color:var(--acc)':''}"></i>`).join('')}</div>`;
   const L3=[[0,8,15,9],[16,5,22,13],[39,2,8,15]];
   const P=[['Desk — Docked','3 displays · current',L3,1],['Gaming','3 displays · HDR · 165 Hz',L3],['Laptop only','1 display · 1 missing',[[14,6,24,15]]],['Presenting','2 displays · mirror',[[6,6,18,11],[28,6,18,11]]]];
-  dlg=`<div class="dlg"><div class="dh">${I('folder--open')}Manage profiles<div class="sp"></div><div class="btn ico q">${I('close')}</div></div><div class="db">
+  dlg=`<div class="dlg"><div class="dh">${I('folder--open')}Manage Profiles<div class="sp"></div><div class="btn ico q">${I('close')}</div></div><div class="db">
   <div class="pl">${P.map(([n,d,l],i)=>`<div class="pi ${i==1?'on':''}">${lay(l)}<div style="min-width:0"><div class="nm">${n}</div><div class="ds">${d}</div></div></div>`).join('')}
    <div class="sp"></div><div style="display:flex;gap:6px;padding:8px;border-top:1px solid var(--ln)"><div class="btn ico" title="Import">${I('document--import')}</div><div class="btn ico" title="Export">${I('document--export')}</div></div></div>
   <div class="dc" style="padding-top:14px">
@@ -144,9 +140,9 @@ if(V=='n'){
    <tr><td>2</td><td>LG 27GP850</td><td>2560×1440 @ 165</td><td>100%</td><td>Off</td><td>100 / 70</td></tr>
    <tr><td>3</td><td>ASUS VA24</td><td>1080×1920 @ 60</td><td>100%</td><td>Off</td><td>50 / 50</td></tr></table>
   </div></div>
-  <div class="df"><div class="btn">${I('renew')}Update from current</div><div class="sp"></div><div class="btn">Close</div><div class="btn pri">${I('checkmark')}Load profile</div></div></div>`;
+  <div class="df"><div class="btn">${I('renew')}Update from Current</div><div class="sp"></div><div class="btn">Close</div><div class="btn pri">${I('checkmark')}Load Profile</div></div></div>`;
  }
- html=base.replace(/<\/div>$/,`<div class="scrim">${dlg}</div></div>`);
+ html=(V=='o'&&Q.get('full')=='1')?dlg:base.replace(/<\/div>$/,`<div class="scrim">${dlg}</div></div>`);
 } else if(V=='q'){
  const m=(n,x,y,w,hh,hov,off)=>`<div style="position:absolute;left:${x}px;top:${y-24}px;width:${w}px;height:20px;display:flex;align-items:center;gap:6px">
    <div style="width:20px;height:20px;background:#333;border:1px solid #4a4a4a;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center">${n}</div><div class="sp"></div>
@@ -154,16 +150,19 @@ if(V=='n'){
   <div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${hh}px;border:1px solid #444;overflow:hidden"><div style="position:absolute;inset:0;${scr[n]}">${wins(n)}</div>${off?'<div class="bo"></div>':''}</div>`;
 const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,348,72,58,104,hov,0)}`;
  const ti=(c,t='')=>`<div style="width:30px;height:30px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:${c};${t}">`;
- html=`<div style="position:relative;width:900px;height:360px;margin:-28px;background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a)">
- <div class="win" style="position:absolute;right:24px;bottom:66px;width:420px;height:196px;background:#141414">${body(0)}</div>
+ html=`<div style="position:relative;width:900px;height:480px;margin:-28px;background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a)">
+ <div class="win" style="position:absolute;right:24px;bottom:190px;width:420px;height:196px;background:#141414">${body(0)}</div>
  <div style="position:absolute;left:0;right:0;bottom:0;height:48px;background:rgba(32,32,32,.92);border-top:1px solid #3a3a3a;display:flex;align-items:center;padding:0 10px;gap:6px">
   <div class="sp"></div>
   ${[0,1,2,3,4].map(i=>`<div style="width:36px;height:36px;border-radius:5px;background:${i==0?'#3d6fd8':'#3a3a3a'};opacity:.85"></div>`).join('')}
   <div class="sp"></div>
   <div style="color:#ccc;display:flex;align-items:center;gap:2px">${ti('#ccc')}${I('chevron--up','i s')}</div>${ti('#fff','background:#3a3a3a')}${I('oculi')}</div>${ti('#ccc')}${I('wifi','i s')}</div>${ti('#ccc')}${I('volume--up','i s')}</div></div>
   <div style="color:#ddd;font-size:11.5px;text-align:right;line-height:1.3;margin:0 6px">14:32<br>22/11/2026</div></div>
- <div style="position:absolute;right:122px;bottom:56px;background:#2b2b2b;border:1px solid #444;border-radius:0;padding:6px 10px;font-size:12px;color:#eee;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:translateX(50%)">Seraphim · widget mode — click to restore</div>
- <div style="position:absolute;left:24px;top:24px;width:460px;color:#eee;font-size:12.5px;line-height:1.6"><b>Widget mode</b><br>No taskbar button in widget mode; the tray icon is always there.<br>Left-click the tray icon to restore the full window.</div>
+ <div style="position:absolute;right:250px;bottom:56px;width:180px;z-index:9;background:#2b2b2b;border:1px solid #444;border-radius:6px;box-shadow:0 10px 26px rgba(0,0,0,.6);padding:4px;font-size:12.5px;color:#eee">
+  <div style="height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:4px;background:#383838">${I('launch','i s')}Open Seraphim</div>
+  <div style="height:1px;background:#444;margin:4px 2px"></div>
+  <div style="height:30px;display:flex;align-items:center;gap:8px;padding:0 10px">${I('close','i s')}Exit</div></div>
+ <div style="position:absolute;left:24px;top:24px;width:460px;color:#eee;font-size:12.5px;line-height:1.6"><b>Widget mode</b><br>No taskbar button in widget mode; the tray icon is always there.<br>Left-click the tray icon to restore the full window. Right-click: Open or Exit.<br>The window's × switches to widget mode by default.</div>
  </div>`;
 
 } else if(V=='r'){
@@ -212,11 +211,14 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 } else if(V=='w'){
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s').replace('<div class="sec"><h3>Connection</h3>','<div style="display:none"><h3>x</h3>')}`,abIdle);
 } else if(V=='x'){
+ OR='Landscape';
  const was=`<div class="was-hd" style="left:642px;top:56px;width:135px"><span class="wn">3</span><div style="min-width:0"><div class="wt">${I('checkbox','i s')}VA24</div><div class="ws">ASUS · 24″ · DP · RTX 4070</div></div></div><div class="was" style="left:642px;top:96px;width:135px;height:240px"><span class="bf">BEFORE</span></div>`;
  const ab=`${profile}${ABR(1)}`;
- html=win({pv:1,sp:1,panel:0},`<div class="canvas">${was}${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:0,hov:1})}${mon(3,642,166,240,135,{sel:1,rot:1,l1:'<span style="color:var(--acc)">1920 × 1080</span> · 60 Hz',l2:'<span style="color:var(--acc)">Landscape</span> · 8-bit'})}</div>`,ab);
+ const OPEN=`<div class="row" style="position:relative"><span class="k">Orientation</span><div class="dd ch">Landscape${I('chevron--down','i s')}</div><div class="ddm">${['Landscape (0°)','Portrait (90°)','Landscape, Flipped (180°)','Portrait, Flipped (270°)'].map((x,i)=>`<div class="ddi ${i==0?'on':''}">${i==0?I('checkmark','i s'):'<span style="width:14px;display:inline-block"></span>'}${x}</div>`).join('')}</div></div>`;
+ const pan=panel('s').replace(`<div class="row" style="position:relative"><span class="k">Orientation</span>${dd('Landscape')}</div>`,OPEN).replace(dd('150 %'),dd('100 %')).replace(`${dd('3840 × 2160')}</div><div class="nat">Native 3840 × 2160 @ 60 Hz</div>`,`<div class="dd ch">1920 × 1080${I('chevron--down','i s')}</div></div><div class="nat">Native 1080 × 1920 @ 60 Hz</div>`).replace(`<div class="row"><span class="k">HDR</span><div class="tog on"></div></div>`,`<div class="row"><span class="k">HDR</span><div class="tog" style="opacity:.4"></div></div>`).replace('<div class="m" style="font-size:15px"><span class="star">'+I('star--filled','i s')+'</span>U2723QE','<div class="m" style="font-size:15px"><span class="star" style="color:var(--tx3)">'+I('checkbox','i s')+'</span>VA24').replace('Dell U2723QE · 27″','ASUS VA24 · 24″').replace('<div class="n" style="background:var(--acc);border-color:var(--acc)">1</div>','<div class="n" style="background:var(--acc);border-color:var(--acc)">3</div>').replace('<div class="sec"><h3>Connection</h3>','<div style="display:none"><h3>x</h3>');
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${was}${mon(2,40,130,250,141)}${mon(1,296,80,340,191)}${mon(3,642,166,240,135,{sel:1,rot:1,l1:'<span style="color:var(--acc)">1920 × 1080</span> · 60 Hz',l2:'<span style="color:var(--acc)">Landscape</span> · 8-bit'})}</div>${pan}`,ab,1300,660);
 } else if(V=='h'){
- const ab=`<div class="ring"><span>11</span></div><div style="line-height:1.35"><div style="font-weight:600">Keep these display settings?</div><div class="muted" style="font-size:12px">Reverting to previous layout in 11 s</div></div><div class="sp"></div><div class="btn">${I('undo')}Revert now</div><div class="btn pri">${I('checkmark')}Keep</div>`;
+ const ab=`<div class="ring"><span>11</span></div><div style="line-height:1.35"><div style="font-weight:600">Keep these display settings?</div><div class="muted" style="font-size:12px">Reverting to previous layout in 11 s</div></div><div class="sp"></div><div class="btn">${I('undo')}Revert Now</div><div class="btn pri">${I('checkmark')}Keep</div>`;
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(1,296,40,340,191,{sel:1})}${mon(3,642,16,135,240)}${mon(2,330,330,250,141)}</div>${panel('s')}`,ab);
 
 } else if(V=='m'){
@@ -234,4 +236,5 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  <div style="display:flex;gap:28px;margin-top:8px;color:#eee;font-size:12px"><div style="width:420px">widget — idle (display 2 blacked out)</div><div>hover — Interactive top-left, Pin + Widget top-right</div></div>`;
 }
 document.getElementById('root').innerHTML=html;
+if(V=='o'&&!(Q.get('full')=='1')){const s=document.getElementById(Q.get('s')||'preview');const dc=document.getElementById('dc');if(s&&dc)dc.scrollTop=s.offsetTop-6;}
 </script></body></html>

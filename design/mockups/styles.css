@@ -240,3 +240,12 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 /* self outline: inverted colours (difference blend) */
 .self{border:1.5px solid #fff !important;color:#fff !important;mix-blend-mode:difference}
 .self svg{fill:#fff}
+.dc .sh{font-size:15px;font-weight:600;color:var(--tx);margin:22px 0 6px;padding-top:8px;border-top:1px solid var(--ln)}
+.dc .sh:first-child{margin-top:8px;border-top:0;padding-top:0}
+.dc{position:relative}
+/* count badge: true circle, centred */
+.btn .cnt,.lab .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;line-height:1;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.ddm{position:absolute;right:0;top:30px;z-index:20;width:236px;background:#2a2a2a;border:1px solid var(--ln2);border-radius:6px;box-shadow:0 10px 26px rgba(0,0,0,.6);padding:4px}
+.ddi{height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:4px;color:var(--tx);font-size:12.5px}
+.ddi.on{background:#363636}
+.ddi svg{color:var(--acc)}
