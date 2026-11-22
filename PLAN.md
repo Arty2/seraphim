@@ -29,7 +29,7 @@ This document covers how to build it.
   can be removed individually. While it's open, Apply becomes Confirm.
 - **Spec search:** a link icon next to the model opens
   `https://duckduckgo.com/?q=<brand>+<model>+specifications` in the default browser
-  (`ShellExecuteW`). Seraphim itself still makes no network requests.
+  (`ShellExecuteW`). Seraphim itself only asks GitHub for new releases.
 - **Physical size override:** in the sidebar's Settings tab, diagonal (inches) and
   width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
   Defaults and placeholders come from the EDID estimate. Overrides are stored per
@@ -46,7 +46,10 @@ This document covers how to build it.
 - **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
   (no setting). Where they are, the preview draws an outline and a centred ꙮ icon in inverted colours (difference blend over the capture), so they stay visible on any background.
 - **Settings window:** one scrolling page; the left-hand list (Preview, Canvas, Safety,
-  Window & Tray, Profiles, Shortcuts, About) jumps to each section. Footer: **Reset
+  Window & Tray, Profiles, Shortcuts, About, Debug) jumps to each section and follows the
+  scroll; reopening Settings returns to the last section (remembered in `seraphim.conf`). **Debug** holds a
+  read-only report (version, Windows build, paths, settings load result, window state, and
+  every display's raw data with EDID hex) and a Copy button at the field's top right. Footer: **Reset
   Defaults** on the left, "Changes save automatically" on the right. Anything that already
   has a button in the main UI (Pixels/Physical, frame rate, pin, preview, interactive, view)
   is not repeated as a setting; Seraphim remembers that toolbar state between runs instead.
@@ -62,7 +65,8 @@ This document covers how to build it.
   driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
   Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Mirror" dropdown)
-  to stage a clone group; the tiles stack with a shared outline. Applied with the normal
+  to stage a clone group; the mirroring monitor's header floats above the source's,
+  linked badge-to-badge by a cable (no stacked tile). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
   opens a picker: None, Colour Bars, White, Red, Green, Blue, Grey 50%, Gradient, Grid,
@@ -84,7 +88,7 @@ This document covers how to build it.
 - **Link details** (Specs tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
   bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
   `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
-- **Monitor nicknames:** set a monitor's nickname with the label button (Carbon `tag`) in the sidebar header (e.g. "Left Dell"). Stored per
+- **Monitor nicknames:** set a monitor's nickname with the nickname button (Carbon `text--wrap`) in the sidebar header (e.g. "Left Dell"). Stored per
   `MonitorKey` in `seraphim.conf`; shown as the title everywhere, with the model moving into
   the subtitle.
 - **Localisation-ready:** all UI text goes through Fluent (`fluent-bundle`) message files in
@@ -123,7 +127,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Latest stable (edition 2024) |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build. Plus `ubuntu-latest` for `seraphim-core` tests. |
+| CI | GitHub Actions on `windows-latest`. Checks (`fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) only on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
 
 ### Crates
 
@@ -158,7 +162,7 @@ oculi/
 │  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
 │  └─ icon/                  # ꙮ app icon: seraphim.svg (glyph), seraphim-app.svg (tile), seraphim.ico (16–256 px)
 ├─ crates/
-│  ├─ seraphim-core/             # pure Rust, no Windows deps, builds and tests on any OS
+│  ├─ seraphim-core/             # pure Rust logic, no Windows API calls
 │  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
 │  │  ├─ edid.rs              # EDID parser
 │  │  ├─ layout.rs            # snapping, touch constraint, normalisation, guides, physical scale
@@ -188,7 +192,7 @@ oculi/
 ```
 
 All Windows FFI lives in `seraphim-win`. This keeps `unsafe` code in one place, and
-`seraphim-core` (the logic most worth unit-testing) builds and tests on Linux CI too.
+`seraphim-core` (the logic most worth unit-testing) stays free of FFI.
 
 ---
 
@@ -402,9 +406,10 @@ can be tested on its own.
 
 ## 11. Decisions
 
-1. **No network access.** Seraphim makes no network requests: no update check, telemetry or
-   crash upload. Links on the About page open in the user's browser. CI checks that no
-   HTTP client crate enters the dependency tree (`cargo deny` ban list).
+1. **Network: the update check only.** Seraphim's one network request asks GitHub's API
+   for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
+   Window & Tray turns it off). No telemetry or crash upload. Links open in the user's browser. CI
+   still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
 2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info
@@ -433,7 +438,81 @@ Everything needed is in this repository:
   icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
 - **Decisions:** section 11 above, and the feature notes in section 1.
 
-Suggested first session: milestone M0 — create the Cargo workspace from section 3, the
+### Status
+
+**M0, M1 and M2 done**, plus the Settings window (M8) early so Settings → Debug exists,
+and the `design/audio` branch: audio controls (`design/audio.md`), the Tabular column and
+toolbar changes, and read-only mirroring on the canvas.
+Seraphim is Windows-only: there is no Linux build or CI job.
+
+- `seraphim-core`: `settings.rs`, `paths.rs`, `shortcut.rs`; `model.rs` (Monitor, keys,
+  derived names/sizes/density, spec-search URL), `edid.rs` (base block, CTA-861 HDR static
+  metadata, colorimetry, HDMI Forum VRR; DisplayID is detected but not decoded),
+  `vendors.rs` (PNP ids), `gamut.rs` (xy coverage of sRGB/P3), `layout.rs` (physical layout
+  that never overlaps, canvas fit with header/spec bands; property-tested).
+- `seraphim-win`: `display.rs` (CCD paths/modes, target and source names, EDID from
+  `HKLM\…\Enum\DISPLAY\…\Device Parameters`, DXGI adapter names and `GetDesc1` colour,
+  `ADVANCED_COLOR_INFO_2` declared locally, SDR white level, `GetDpiForMonitor` scale),
+  `watcher.rs` (hidden window, 300 ms debounce, re-enumerates on its own thread),
+  `overlay.rs` (Identify), `shell.rs` (+ Start with Windows via HKCU Run).
+- `seraphim-app`: canvas tiles (header, spec lines, selection, compact header), Tabular
+  view, inspector tabs from `specs.rs` (shared with Copy), Identify, spec search, Settings
+  window with every section wired to `seraphim.conf`, Debug report (`debug.rs`).
+- Previews (M2): `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
+  monitor has a free-threaded WGC frame pool (BGRA8, or FP16 scRGB when HDR is on).
+  Frames are copied into a mip-mapped texture, downscaled with `GenerateMips` (no
+  shaders), read back from one small staging texture and converted on the CPU
+  (`seraphim-core/pixels.rs`: BGRA swizzle, f16 decode, LUT tone-map with a soft knee
+  above SDR white). Pacing uses `MinUpdateInterval` plus a per-session interval check;
+  borderless capture is requested once. The app picks rate and size per frame
+  (`previews.rs`): toolbar fps, Tabular 1 fps at 136 px, Settings → Preview background
+  rule and quality (tile width × 0.5 / 1 / 1.5). Upload is a CPU copy per new frame;
+  zero-copy into wgpu is still a later optimisation.
+- Self marker: egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
+  black or white depending on the preview's brightness under the window (a stand-in
+  for the inverted colours in §1).
+- Audio (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread, polls every 200 ms,
+  `IPolicyConfig` for the default output, isolated in a `policy` submodule);
+  `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
+  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
+  Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
+- Mirroring (read-only until editing): CCD paths sharing a source form a clone group
+  (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
+  gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
+  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+- Profiles (M5) and extras (M5b) are in: `seraphim-core/profiles.rs` (JSON per profile,
+  matching by model+serial or model, import/export bundle), nicknames and size overrides in
+  `[monitors."<id>"]` of `seraphim.conf`, test patterns (`core/patterns.rs`,
+  `win/pattern.rs`) and the cursor locator (global hotkey).
+- M3, safe half: `core/layout.rs` (snap on drop, guides, contact-keeping nudge,
+  normalisation), `core/staging.rs` (target per monitor, diff → `Change` list with
+  per-change revert, reshape on rotation/resolution, positions compared after the shared
+  offset, profile staging), `core/history.rs`, supported modes via
+  `EnumDisplaySettingsEx` (read-only). Canvas drag/guides/nudge, inspector dropdowns, ☐ →
+  primary, Staged popover, Discard. `win/apply.rs` (snapshot, `SDC_VALIDATE`, apply,
+  restore, HDR) and the keep-or-revert countdown are built behind the app's `apply`
+  feature, **off by default**, until tested on hardware; mirroring (topology) changes
+  return "not supported yet" there.
+- Also in: History list and Undo (stages the earlier setup; `history.json`), table cell
+  editing, read-only DDC/CI (`core/ddc.rs` capabilities parser, `win/ddc.rs` worker,
+  never writes), widget mode (`views/widget.rs`, `ITaskbarList` for the taskbar button),
+  global shortcut editing.
+- Also in: blackout (`win/overlay.rs` `Blackout`, Task Manager check by window class),
+  interactive mode in the Graphical view (`win/winlist.rs`), mirroring changes in Apply
+  (clone groups rebuilt in `win/apply.rs`), demo mode (`--demo`, `--screenshots <dir>`;
+  `core/demo.rs`, `app/demo.rs`) with CI screenshots.
+- Not yet: Apply switched on (M3), scale changes, DDC/CI writes (M4), interactive mode
+  in the widget.
+- Inter isn't bundled after all: Windows 11 24H2+ always ships Segoe UI Variable and Segoe
+  UI, and egui's own fonts cover the rare case where neither loads.
+- The app can only be run and its tests executed on Windows; this repo's development
+  sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
+  `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
+
+Next: test on Windows (TESTING.md: demo mode first, then real monitors), then switch Apply
+on (the `apply` feature) and test it with care; then scale and DDC/CI writes.
+
+Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,
 Carbon icon loading, `seraphim.conf` load/validate/save, the tray icon, logging, and CI
-(`windows-latest` build + `ubuntu-latest` tests for `seraphim-core`).
+(`windows-latest`).

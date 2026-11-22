@@ -1,0 +1,609 @@
+//! Manage Profiles (mockup 09) and the "Save Profile As" prompt.
+//!
+//! Manage Profiles: profiles on the left (mini layout, name, "3 displays · current"),
+//! import / export below them; on the right the selected profile's name (rename on Enter),
+//! duplicate, delete, whether its monitors are connected, which settings it stores, and
+//! its displays. Footer: Update from Current · Close · Load Profile.
+
+use egui::{
+    Align, Align2, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
+};
+use seraphim_core::model::format_hz;
+use seraphim_core::profiles::{Profile, match_monitors, matches_current};
+
+use crate::app::{Command, SeraphimApp};
+use crate::icons::Icon;
+use crate::widgets::{Btn, Kind, caps_heading};
+use crate::{specs, theme};
+
+const WIDTH: f32 = 820.0;
+const MAX_HEIGHT: f32 = 540.0;
+const LIST_W: f32 = 240.0;
+const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+
+pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let ctx = ui.ctx().clone();
+    let sel_id = Id::unique("profiles_selected");
+    let mut selected: Option<String> = ctx.data(|d| d.get_temp(sel_id));
+    if !selected
+        .as_ref()
+        .is_some_and(|s| app.profiles.iter().any(|p| &p.name == s))
+    {
+        selected = app
+            .active_profile()
+            .or(app.profiles.first())
+            .map(|p| p.name.clone());
+    }
+    let height = MAX_HEIGHT
+        .min(ctx.content_rect().height() - 40.0)
+        .max(320.0);
+
+    let modal = Modal::new(Id::unique("profiles_modal"))
+        .backdrop_color(Color32::from_black_alpha(140))
+        .frame(
+            Frame::new()
+                .fill(DIALOG_FILL)
+                .stroke(Stroke::new(1.0, theme::LINE2))
+                .corner_radius(CornerRadius::same(10)),
+        )
+        .show(&ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
+            let header = Rect::from_min_size(rect.min, vec2(WIDTH, 50.0));
+            let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 56.0), rect.max);
+            let list = Rect::from_min_max(
+                pos2(rect.left(), header.bottom()),
+                pos2(rect.left() + LIST_W, footer.top()),
+            );
+            let content = Rect::from_min_max(
+                pos2(list.right(), header.bottom()),
+                pos2(rect.right(), footer.top()),
+            );
+            let p = ui.painter();
+            p.hline(
+                rect.x_range(),
+                header.bottom(),
+                Stroke::new(1.0, theme::LINE),
+            );
+            p.hline(rect.x_range(), footer.top(), Stroke::new(1.0, theme::LINE));
+            p.rect_filled(list, CornerRadius::ZERO, theme::BG);
+            p.vline(list.right(), list.y_range(), Stroke::new(1.0, theme::LINE));
+
+            dialog_header(ui, app, header, out);
+            profile_list(ui, app, list, &mut selected, out);
+            let profile = selected
+                .as_ref()
+                .and_then(|s| app.profiles.iter().find(|p| &p.name == s));
+            ui.scope_builder(
+                UiBuilder::new().max_rect(content.shrink2(vec2(22.0, 14.0))),
+                |ui| match profile {
+                    Some(p) => details(ui, app, p, out),
+                    None => {
+                        ui.label(RichText::new(app.i18n.t("no-profiles-yet")).color(theme::TEXT3));
+                    }
+                },
+            );
+            footer_row(ui, app, footer, profile, out);
+        });
+    if modal.should_close() {
+        out.push(Command::OpenProfiles(false));
+    }
+    ctx.data_mut(|d| d.insert_temp(sel_id, selected));
+}
+
+fn dialog_header(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let icon = Rect::from_min_size(
+        pos2(rect.left() + 18.0, rect.center().y - 9.0),
+        vec2(18.0, 18.0),
+    );
+    Icon::Template.paint(ui, icon, theme::TEXT);
+    ui.painter().text(
+        pos2(icon.right() + 10.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        app.i18n.t("manage-profiles-title"),
+        egui::FontId::new(14.5, theme::semibold()),
+        theme::TEXT,
+    );
+    let close = Rect::from_min_size(
+        pos2(rect.right() - 42.0, rect.center().y - 17.0),
+        vec2(34.0, 34.0),
+    );
+    if ui
+        .scope_builder(UiBuilder::new().max_rect(close), |ui| {
+            Btn::icon(Icon::Close)
+                .kind(Kind::Quiet)
+                .tip(&app.i18n.t("close"))
+                .show(ui)
+                .clicked()
+        })
+        .inner
+    {
+        out.push(Command::OpenProfiles(false));
+    }
+}
+
+fn profile_list(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    rect: Rect,
+    selected: &mut Option<String>,
+    out: &mut Vec<Command>,
+) {
+    let by = app.settings.profiles.match_by;
+    let monitors = app.monitors();
+    let bottom = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 50.0), rect.max);
+    let rows = Rect::from_min_max(rect.min, pos2(rect.right(), bottom.top()));
+    ui.scope_builder(UiBuilder::new().max_rect(rows), |ui| {
+        ScrollArea::vertical()
+            .id_salt("profile_list")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for p in &app.profiles {
+                    let (r, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+                    let on = selected.as_deref() == Some(p.name.as_str());
+                    if on {
+                        ui.painter().rect_filled(
+                            r,
+                            CornerRadius::ZERO,
+                            Color32::from_rgb(0x2a, 0x2a, 0x2a),
+                        );
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(r.min, vec2(2.0, r.height())),
+                            CornerRadius::ZERO,
+                            theme::ACCENT,
+                        );
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(
+                            r,
+                            CornerRadius::ZERO,
+                            Color32::from_rgb(0x24, 0x24, 0x24),
+                        );
+                    }
+                    ui.painter().hline(
+                        r.x_range(),
+                        r.bottom() - 0.5,
+                        Stroke::new(1.0, Color32::from_rgb(0x26, 0x26, 0x26)),
+                    );
+                    let thumb = Rect::from_min_size(
+                        pos2(r.left() + 12.0, r.center().y - 15.0),
+                        vec2(52.0, 30.0),
+                    );
+                    mini_layout(ui, p, thumb, on);
+                    let left = thumb.right() + 10.0;
+                    let w = r.right() - left - 8.0;
+                    let name = crate::widgets::truncated(
+                        ui,
+                        &p.name,
+                        egui::FontId::new(13.0, theme::semibold()),
+                        theme::TEXT,
+                        w,
+                    );
+                    ui.painter()
+                        .galley(pos2(left, r.top() + 10.0), name, theme::TEXT);
+                    let desc = description(app, p, monitors, by);
+                    let d = crate::widgets::truncated(ui, &desc, theme::small(), theme::TEXT3, w);
+                    ui.painter()
+                        .galley(pos2(left, r.top() + 29.0), d, theme::TEXT3);
+                    if resp.clicked() {
+                        *selected = Some(p.name.clone());
+                    }
+                }
+            });
+    });
+    ui.painter().hline(
+        bottom.x_range(),
+        bottom.top(),
+        Stroke::new(1.0, theme::LINE),
+    );
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(bottom.shrink2(vec2(8.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            if Btn::icon(Icon::DocumentImport)
+                .tip(&app.i18n.t("import"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::ImportProfiles);
+            }
+            if Btn::icon(Icon::DocumentExport)
+                .tip(&app.i18n.t("export-all"))
+                .enabled(!app.profiles.is_empty())
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::ExportProfiles);
+            }
+        },
+    );
+}
+
+/// "3 displays · current", "1 display · 1 missing".
+fn description(
+    app: &SeraphimApp,
+    p: &Profile,
+    monitors: &[seraphim_core::model::Monitor],
+    by: seraphim_core::settings::MatchBy,
+) -> String {
+    let mut s = app
+        .i18n
+        .t_args("profile-desc", &[("count", p.displays.len().into())]);
+    let missing = match_monitors(p, monitors, by).missing.len();
+    if missing > 0 {
+        s.push_str(&format!(
+            " · {}",
+            app.i18n
+                .t_args("profile-desc-missing", &[("count", missing.into())])
+        ));
+    } else if matches_current(p, monitors, by) {
+        s.push_str(&format!(" · {}", app.i18n.t("profile-desc-current")));
+    }
+    s
+}
+
+/// The profile's layout in a small box (`.mini-lay`); the primary outlined in accent.
+fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
+    let Some((x0, y0, x1, y1)) = p.bounds() else {
+        return;
+    };
+    let (w, h) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
+    let s = (rect.width() / w).min(rect.height() / h);
+    let off = rect.center() - vec2(w * s, h * s) / 2.0;
+    for d in p.displays.iter().filter(|d| d.mirror_of.is_none()) {
+        let r = Rect::from_min_size(
+            pos2(off.x + (d.x - x0) as f32 * s, off.y + (d.y - y0) as f32 * s),
+            vec2(d.mode.width as f32 * s, d.mode.height as f32 * s),
+        )
+        .shrink(0.5);
+        let stroke = if d.primary && selected {
+            theme::ACCENT
+        } else {
+            Color32::from_rgb(0x66, 0x66, 0x66)
+        };
+        ui.painter().rect_filled(
+            r,
+            CornerRadius::same(2),
+            Color32::from_rgb(0x33, 0x33, 0x33),
+        );
+        ui.painter().rect_stroke(
+            r,
+            CornerRadius::same(2),
+            Stroke::new(1.0, stroke),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    ScrollArea::vertical()
+        .id_salt("profile_details")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // Name (rename on Enter or when leaving the field), duplicate, delete.
+            ui.horizontal(|ui| {
+                let buf_id = Id::unique(("profile_name", &p.name));
+                let mut name: String = ui
+                    .ctx()
+                    .data(|d| d.get_temp(buf_id))
+                    .unwrap_or_else(|| p.name.clone());
+                let w = ui.available_width() - 2.0 * (34.0 + 8.0);
+                let resp = ui.add_sized(
+                    vec2(w, 30.0),
+                    TextEdit::singleline(&mut name)
+                        .font(egui::FontId::new(13.0, theme::semibold()))
+                        .hint_text(t("profile-name")),
+                );
+                let commit = resp.lost_focus()
+                    || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
+                if commit && name.trim() != p.name {
+                    out.push(Command::RenameProfile {
+                        from: p.name.clone(),
+                        to: name.clone(),
+                    });
+                }
+                ui.ctx().data_mut(|d| d.insert_temp(buf_id, name));
+                if Btn::icon(Icon::Copy)
+                    .tip(&t("duplicate"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::DuplicateProfile(p.name.clone()));
+                }
+                if Btn::icon(Icon::TrashCan)
+                    .tip(&t("delete"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::DeleteProfile(p.name.clone()));
+                }
+            });
+            ui.add_space(10.0);
+
+            let m = match_monitors(p, app.monitors(), app.settings.profiles.match_by);
+            let (icon, text) = if m.missing.is_empty() {
+                (
+                    Icon::Checkmark,
+                    app.i18n.t_args(
+                        "profile-all-connected",
+                        &[("count", p.displays.len().into())],
+                    ),
+                )
+            } else {
+                (
+                    Icon::Information,
+                    app.i18n
+                        .t_args("profile-n-missing", &[("count", m.missing.len().into())]),
+                )
+            };
+            ui.horizontal(|ui| {
+                let (r, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), Sense::hover());
+                icon.paint(ui, r, theme::TEXT2);
+                ui.label(
+                    RichText::new(text)
+                        .font(egui::FontId::proportional(12.0))
+                        .color(theme::TEXT2),
+                );
+            });
+
+            caps_heading(ui, &t("stored-settings"));
+            let mut s = p.stored;
+            let items: [(&str, &mut bool); 7] = [
+                ("stored-layout", &mut s.layout),
+                ("stored-mode", &mut s.mode),
+                ("stored-orientation", &mut s.orientation),
+                ("stored-scale", &mut s.scale),
+                ("stored-hdr", &mut s.hdr),
+                ("stored-ddc", &mut s.ddc),
+                ("stored-input", &mut s.input),
+            ];
+            egui::Grid::new("stored")
+                .num_columns(2)
+                .spacing(vec2(16.0, 2.0))
+                .show(ui, |ui| {
+                    for (i, (id, v)) in items.into_iter().enumerate() {
+                        // A change is saved at once; it shapes what the next save captures.
+                        checkbox(ui, &t(id), v);
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            if s != p.stored {
+                out.push(Command::SetProfileStored(p.name.clone(), s));
+            }
+
+            caps_heading(ui, &t("displays"));
+            displays_table(ui, app, p, &m);
+        });
+}
+
+/// A checkbox row (`.cbr` / `.cbx`). Returns true when toggled.
+fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(230.0, 28.0), Sense::click());
+    let b = Rect::from_min_size(pos2(r.left(), r.center().y - 8.0), vec2(16.0, 16.0));
+    if *value {
+        ui.painter()
+            .rect_filled(b, CornerRadius::same(3), theme::ACCENT);
+        Icon::Checkmark.paint(ui, b.shrink(2.0), Color32::WHITE);
+    } else {
+        ui.painter().rect_stroke(
+            b,
+            CornerRadius::same(3),
+            Stroke::new(1.5, Color32::from_rgb(0x77, 0x77, 0x77)),
+            StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(
+        pos2(b.right() + 9.0, r.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::body(),
+        theme::TEXT,
+    );
+    if resp.clicked() {
+        *value = !*value;
+        return true;
+    }
+    false
+}
+
+fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core::profiles::Match) {
+    let t = |id: &str| app.i18n.t(id);
+    let monitors = app.monitors();
+    let head = |ui: &mut Ui, s: &str| {
+        ui.label(
+            RichText::new(s.to_uppercase())
+                .font(theme::label_caps())
+                .color(theme::TEXT3),
+        );
+    };
+    egui::Grid::new("profile_displays")
+        .num_columns(6)
+        .spacing(vec2(16.0, 8.0))
+        .striped(false)
+        .show(ui, |ui| {
+            for h in [
+                "#",
+                &t("col-model"),
+                &t("col-resolution"),
+                &t("col-scale"),
+                &t("col-hdr"),
+                &t("col-bright-contrast"),
+            ] {
+                head(ui, h);
+            }
+            ui.end_row();
+            for (i, d) in p.displays.iter().enumerate() {
+                let connected = m
+                    .pairs
+                    .iter()
+                    .find(|(pi, _)| *pi == i)
+                    .map(|(_, mi)| &monitors[*mi]);
+                let cell = |ui: &mut Ui, s: String| {
+                    ui.label(
+                        RichText::new(s)
+                            .font(egui::FontId::proportional(12.0))
+                            .color(theme::TEXT),
+                    );
+                };
+                cell(
+                    ui,
+                    connected.map_or_else(|| "—".into(), |c| c.number.to_string()),
+                );
+                ui.horizontal(|ui| {
+                    if d.primary {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::Vec2::splat(12.0), Sense::hover());
+                        Icon::StarFilled.paint(ui, r, theme::TEXT);
+                    }
+                    let name = connected.map_or_else(|| d.name.clone(), specs::title);
+                    ui.label(
+                        RichText::new(name)
+                            .font(egui::FontId::proportional(12.0))
+                            .color(theme::TEXT),
+                    );
+                    if connected.is_none() {
+                        ui.label(
+                            RichText::new(t("not-connected"))
+                                .font(theme::small())
+                                .color(theme::TEXT3),
+                        );
+                    }
+                });
+                cell(
+                    ui,
+                    format!(
+                        "{}×{} @ {}",
+                        d.mode.width,
+                        d.mode.height,
+                        format_hz(d.mode.refresh_mhz).trim_end_matches(" Hz")
+                    ),
+                );
+                cell(
+                    ui,
+                    d.scale_pct.map_or_else(|| "—".into(), |s| format!("{s}%")),
+                );
+                cell(
+                    ui,
+                    d.hdr
+                        .map_or_else(|| "—".into(), |h| if h { t("on") } else { t("off") }),
+                );
+                let bc = match (d.brightness, d.contrast) {
+                    (Some(b), Some(c)) => format!("{b} / {c}"),
+                    _ => "—".into(),
+                };
+                cell(ui, bc);
+                ui.end_row();
+            }
+        });
+}
+
+fn footer_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    rect: Rect,
+    profile: Option<&Profile>,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(14.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            let can = profile.is_some() && !app.monitors().is_empty();
+            if Btn::new(Icon::Renew, &t("update-from-current"))
+                .enabled(can)
+                .show(ui)
+                .clicked()
+            {
+                if let Some(p) = profile {
+                    out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let load = Btn::new(Icon::Checkmark, &t("load-profile"))
+                    .kind(Kind::Primary)
+                    .enabled(profile.is_some())
+                    .show(ui);
+                if load.clicked() {
+                    if let Some(p) = profile {
+                        out.push(Command::SelectProfile(p.name.clone()));
+                        out.push(Command::OpenProfiles(false));
+                    }
+                }
+                if Btn::text(&t("close")).show(ui).clicked() {
+                    out.push(Command::OpenProfiles(false));
+                }
+            });
+        },
+    );
+}
+
+/// The "Save Profile As" prompt: a name (prefilled with a free one), Cancel, Save.
+pub fn save_as(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let ctx = ui.ctx().clone();
+    let buf_id = Id::unique("save_as_name");
+    let mut name: String = ctx.data(|d| d.get_temp(buf_id)).unwrap_or_else(|| {
+        let existing: Vec<&str> = app.profiles.iter().map(|p| p.name.as_str()).collect();
+        seraphim_core::profiles::unique_name(&app.i18n.t("profile-placeholder"), &existing)
+    });
+    let t = |id: &str| app.i18n.t(id);
+    let mut done = false;
+    let modal = Modal::new(Id::unique("save_as_modal"))
+        .backdrop_color(Color32::from_black_alpha(140))
+        .frame(
+            Frame::new()
+                .fill(DIALOG_FILL)
+                .stroke(Stroke::new(1.0, theme::LINE2))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(18)),
+        )
+        .show(&ctx, |ui| {
+            ui.set_width(360.0);
+            ui.label(
+                RichText::new(t("save-profile-as"))
+                    .font(egui::FontId::new(14.5, theme::semibold())),
+            );
+            ui.add_space(12.0);
+            let resp = ui.add_sized(
+                vec2(360.0, 30.0),
+                TextEdit::singleline(&mut name).hint_text(t("profile-name")),
+            );
+            if !resp.has_focus() && ui.memory(|m| m.focused().is_none()) {
+                resp.request_focus();
+            }
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let save = Btn::new(Icon::Save, &t("save"))
+                    .kind(Kind::Primary)
+                    .enabled(!name.trim().is_empty())
+                    .show(ui);
+                if (save.clicked() || enter) && !name.trim().is_empty() {
+                    out.push(Command::SaveProfileAs(name.trim().to_owned()));
+                    done = true;
+                }
+                if Btn::text(&t("cancel")).show(ui).clicked() {
+                    out.push(Command::OpenSaveAs(false));
+                    done = true;
+                }
+            });
+        });
+    if modal.should_close() {
+        out.push(Command::OpenSaveAs(false));
+        done = true;
+    }
+    ctx.data_mut(|d| {
+        if done {
+            d.remove::<String>(buf_id);
+        } else {
+            d.insert_temp(buf_id, name);
+        }
+    });
+}

@@ -1,0 +1,416 @@
+# Seraphim — English UI text.
+# Other languages are drop-in files at assets/i18n/<lang>/seraphim.ftl with the same ids.
+
+app-name = Seraphim
+app-tagline = See every connected monitor live, with what each one reports about itself.
+app-tagline-2 = Arrange, tune and save display setups — a small Rust app for Windows 11.
+
+## Toolbar
+
+view-graphical = Graphical
+view-tabular = Tabular
+view-switch-tip = Switch view (Ctrl+T)
+preview = Preview
+preview-tip = Show previews (Ctrl+P)
+interactive = Interactive
+interactive-tip = Interact through previews (Ctrl+I)
+fps-value = { $fps } fps
+fps-tip = Preview frame rate
+session-problems-tip = This session: { $errors } error(s), { $warnings } warning(s). Open Settings → Debug to see them.
+blackout-on-tip = Black out this monitor (clicks pass through)
+blackout-off-tip = Show this monitor
+blackout-paused-tip = Blackouts are hidden while Task Manager is open
+minimize-blocked-tip = Can't minimize onto a blacked-out screen
+hint-drag = Drag to move
+hint-click = Click to focus
+hint-double-click = Double-click to maximize
+window-admin-tip = { $title } (runs as administrator: Seraphim can't move or focus it)
+update-available = { $tag } is available
+update-available-tip = { $tag } is available: click for what's new
+update-download = Download
+set-check-updates = Check for Updates
+set-check-updates-sub = Asks GitHub for the latest release once a day; nothing else is sent
+settings-tip = Settings
+inspector-tip = Inspector (Ctrl+B)
+version-tip = What's new
+minimize = Minimize
+maximize = Maximize
+restore = Restore
+widget-mode = Widget mode
+widget-mode-close-tip = Widget mode (close button)
+widget-tip = Drag to move · double-click for the full window
+widget-exit-tip = Back to the full window
+quit = Quit
+
+## Bottom bar
+
+identify = Identify
+identify-tip = Identify displays
+profile-placeholder = Profile
+profile-tip = Profiles
+save = Save
+save-tip = Save profile
+history = History
+history-empty = Applied changes you keep show here, each with Undo.
+history-profile = Loaded profile “{ $name }”
+history-more = { $first } · +{ $count } more
+undo = Undo
+undo-tip = Stage the settings from before this change
+discard = Discard
+staged = Staged
+apply = Apply
+confirm = Confirm
+apply-tip = Apply the staged changes; you'll have a few seconds to keep or revert them
+keep-title = Keep these display settings?
+keep-body = Reverting to the previous settings in { $seconds } s.
+keep = Keep Changes
+revert = Revert
+apply-off-tip = Applying is switched off in this build until it has been tested on real hardware. Staged changes are only previewed.
+staged-tip = Review staged changes
+discard-tip = Discard all staged changes
+apply-will-change = Apply will change
+staged-empty = Nothing staged
+unstage-tip = Remove this change
+staged-position = Display { $n } → position { $x }, { $y }
+staged-primary = Display { $n } → primary display
+staged-mode = Display { $n } → { $mode }
+staged-orientation = Display { $n } → { $orientation }
+staged-scale = Display { $n } → { $scale } %
+staged-hdr-on = Display { $n } → HDR on
+staged-hdr-off = Display { $n } → HDR off
+staged-mirror = Display { $n } → mirror of { $of }
+staged-extend = Display { $n } → extend
+before = PREVIOUS
+    POSITION
+native = native
+scale-later-tip = Changing scale comes later; use Windows Settings for now.
+
+## Canvas, table and inspector
+
+units-pixels = Pixels
+units-physical = Physical
+units-tip = Draw monitors by pixels or by physical size
+canvas-reading = Reading displays…
+canvas-none = No active displays found.
+canvas-error = Couldn't read the displays: { $error }
+tab-settings = Settings
+tab-specs = Specs
+inspector-empty = Select a monitor to see its settings.
+copy = Copy
+copy-specs-tip = Copy all specs as text
+spec-search-tip = Search specifications on DuckDuckGo
+primary-tip = Primary display
+make-primary-tip = Not the primary display
+status-no-profiles = No saved profiles yet
+status-displays = { $count ->
+    [one] 1 display
+   *[other] { $count } displays
+}
+
+col-name = Name
+col-mirror = Mirror
+col-model = Model
+col-sound = Sound
+copy-all-tip = Copy all monitors' specs
+copy-as-text = Copy as Text
+copy-as-markdown = Copy as Markdown
+col-brand = Brand
+col-size = Size
+col-resolution = Resolution
+col-refresh = Refresh
+col-scale = Scale
+col-orientation = Orientation
+col-hdr = HDR
+col-bit-depth = Bit Depth
+col-id = ID
+col-brightness = Brightness
+col-contrast = Contrast
+col-port = Port
+col-graphics-card = Graphics Card
+
+## Inspector: Settings tab
+
+sec-connection = Connection
+sec-mode = Mode
+sec-physical-size = Physical Size
+sec-color = Color
+sec-monitor-hw = Monitor
+k-ddc = DDC/CI
+k-brightness = Brightness
+k-contrast = Contrast
+k-input = Input
+ddc-none = Not available
+ddc-none-tip = This monitor doesn't answer DDC/CI (usual for laptop screens and some TVs, docks and DisplayLink adapters, or when DDC/CI is off in the monitor's menu).
+ddc-readonly-tip = Read from the monitor over DDC/CI. Changing it from Seraphim comes later.
+inputs-tip = Inputs: { $list }
+input-vga = VGA
+input-dvi = DVI
+input-composite = Composite
+input-svideo = S-Video
+input-tuner = Tuner
+input-component = Component
+input-displayport = DisplayPort
+input-hdmi = HDMI
+input-usb-c = USB-C
+k-graphics-card = Graphics Card
+k-output = Output
+k-resolution = Resolution
+k-refresh-rate = Refresh Rate
+k-orientation = Orientation
+k-scale = Scale
+k-diagonal-in = Diagonal (in)
+k-width-height-cm = Width × Height (cm)
+k-hdr = HDR
+k-sdr-brightness = SDR Brightness
+
+## Inspector: Specs tab
+
+sec-identity = Identity
+sec-panel = Panel
+sec-color-capability = Color Capability
+sec-link = Link
+k-manufacturer = Manufacturer
+k-model = Model
+k-product-code = Product Code
+k-serial = Serial
+k-manufactured = Manufactured
+k-size = Size
+k-pixel-density = Pixel Density
+k-native-mode = Native Mode
+k-refresh-range = Refresh Range
+k-bit-depth = Bit Depth
+k-panel-bit-depth = Panel Bit Depth
+k-color-space = Color Space
+k-luminance = Luminance
+k-gamut = Gamut
+k-hdr-formats = HDR Formats
+k-adapter = Adapter
+k-device = Device
+k-color-format = Color Format
+k-bits-per-channel = Bits per Channel
+k-dsc = DSC
+raw-edid = Raw EDID · { $bytes } bytes · v{ $version }
+raw-edid-cta = Raw EDID · { $bytes } bytes · v{ $version } + CTA-861
+raw-edid-none = No EDID available
+manufactured-week = { $year }, week { $week }
+model-year = Model year { $year }
+not-reported = Not reported
+unknown = Unknown
+on = On
+off = Off
+not-supported = Not supported
+vrr = VRR { $range }
+
+orientation-landscape = Landscape
+orientation-portrait = Portrait
+orientation-landscape-flipped = Landscape (Flipped)
+orientation-portrait-flipped = Portrait (Flipped)
+
+output-vga = VGA
+output-dvi = DVI
+output-hdmi = HDMI
+output-displayport = DisplayPort
+output-edp = Built-in (eDP)
+output-usb-c = USB-C DisplayPort
+output-internal = Built-in
+output-miracast = Miracast
+output-indirect = USB / Indirect
+output-virtual = Virtual
+output-other = Other
+
+## Settings window
+
+settings-title = Settings
+settings-saved = Changes save automatically
+reset-defaults = Reset Defaults
+close = Close
+nav-preview = Preview
+nav-canvas = Canvas
+nav-safety = Safety
+nav-window = Window & Tray
+nav-profiles = Profiles
+nav-shortcuts = Shortcuts
+nav-about = About
+nav-debug = Debug
+
+set-background = When Seraphim Is in the Background
+set-background-sub = Not focused or covered by other windows
+bg-keep = Keep Frame Rate
+bg-drop = Drop to 1 fps
+bg-pause = Pause
+set-pause-hidden = Pause When Minimized or in Tray
+set-quality = Preview Quality
+set-quality-sub = Higher costs more GPU
+quality-low = Low
+quality-balanced = Balanced
+quality-high = High
+set-show-cursor = Show Mouse Cursor in Previews
+set-widget-fps = Widget Mode Frame Rate
+set-snap = Snap to Edges and Centres
+set-snap-sub = Monitors always touch; this aligns them
+set-guides = Show Alignment Guides While Dragging
+set-nudge = Nudge Step with Shift
+set-nudge-sub = Arrow keys move 1 px
+px-value = { $px } px
+set-countdown = Keep-or-Revert Countdown
+set-countdown-sub = 15 s minimum
+seconds-value = { $s } s
+set-confirm-scale = Confirm Before Changing Scale
+set-confirm-scale-sub = Uses an undocumented Windows API
+set-confirm-disable = Confirm Before Disabling a Display
+set-history = Keep Applied Changes for Undo
+history-last = Last { $n }
+history-off = Off
+set-clear-history = Clear History on Exit
+set-autostart = Start with Windows
+set-remember-geometry = Remember Size and Position
+set-close-button = Close Button
+close-widget = Widget Mode
+close-quit = Quit
+set-folder = Settings Folder
+set-folder-sub = seraphim.conf and profiles\
+open-folder = Open Folder
+import = Import…
+export-all = Export All…
+set-store-ddc = Store Monitor Brightness & Contrast
+set-store-ddc-sub = Default for new profiles
+set-store-input = Store Monitor Input
+set-match-by = Match Monitors By
+match-model-serial = Model + Serial
+match-model = Model Only
+shortcuts-global = Global
+shortcuts-app = In Seraphim
+sc-toggle-widget = Toggle Widget Mode
+sc-identify = Identify Displays
+sc-cursor-locator = Cursor Locator
+sc-view = Graphical / Tabular
+sc-preview = Toggle Previews
+sc-interactive = Toggle Interactive
+sc-inspector = Toggle Inspector
+sc-pin = Pin on Top
+shortcut-edit-tip = Click, then press the new keys (Esc cancels)
+shortcut-press = Press keys…
+shortcut-reset-tip = Back to the default
+shortcut-needs-modifier = Needs Ctrl or Alt, so it doesn't take a key from other apps
+shortcut-bad-key = Use a letter, digit, F-key, Enter, Space, Tab or an arrow
+shortcut-taken = { $keys } is already used
+sc-apply = Apply Staged Changes
+sc-undo = Undo Last Applied Change
+about-changelog = Changelog
+about-licences = MIT Licence · IBM Carbon Icons (Apache-2.0)
+about-offline = Seraphim only connects to the network to check for new releases.
+about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
+debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
+debug-copy-tip = Copy debug information
+
+## Profiles
+
+save-as-tip = Save as a new profile
+manage-profiles = Manage Profiles…
+status-matches-profile = Current layout matches profile
+status-differs-from-profile = Changed since “{ $name }” was saved
+status-profile-missing = { $count ->
+    [one] 1 monitor of “{ $name }” isn't connected
+   *[other] { $count } monitors of “{ $name }” aren't connected
+}
+save-profile-as = Save Profile As
+profile-name = Name
+cancel = Cancel
+manage-profiles-title = Manage Profiles
+duplicate = Duplicate
+delete = Delete
+update-from-current = Update from Current
+load-profile = Load Profile
+load-profile-later = Loading a profile arrives with editing
+profile-all-connected = { $count ->
+    [one] The monitor in this profile is connected
+   *[other] All { $count } monitors in this profile are connected
+}
+profile-n-missing = { $count ->
+    [one] 1 monitor in this profile isn't connected
+   *[other] { $count } monitors in this profile aren't connected
+}
+profile-desc = { $count ->
+    [one] 1 display
+   *[other] { $count } displays
+}
+profile-desc-current = current
+profile-desc-missing = { $count } missing
+stored-settings = Stored settings
+stored-layout = Layout & Primary
+stored-mode = Resolution & Refresh
+stored-orientation = Orientation
+stored-scale = Scale
+stored-hdr = HDR & SDR Brightness
+stored-ddc = Monitor Brightness & Contrast
+stored-input = Monitor Input
+displays = Displays
+col-bright-contrast = Bright / Contrast
+not-connected = not connected
+no-profiles-yet = No saved profiles yet. Save the current setup with Save in the bottom bar.
+
+## Nicknames and physical size
+
+nickname-tip = Set a nickname
+nickname-hint = Nickname (empty for the model name)
+size-reset-tip = Back to the size the monitor reports
+
+## Test patterns
+
+pattern-tip = Show a test pattern (← → to cycle, Esc to close)
+pattern-on-tip = Test pattern: { $name } (click to change or close)
+pattern-none = None
+pattern-bars = Colour Bars
+pattern-white = White
+pattern-red = Red
+pattern-green = Green
+pattern-blue = Blue
+pattern-grey = Grey 50%
+pattern-gradient = Gradient
+pattern-grid = Grid
+pattern-outline = Outline
+pattern-image = Image
+pattern-no-image = No picture chosen
+pattern-choose = Choose…
+pattern-folder = Open the saved pictures folder
+fit-tile = Tile
+fit-fit = Fit
+fit-cover = Cover
+
+## Audio
+
+audio = Audio
+volume-tip = Volume (← → to adjust, Shift for 10 %)
+volume-value = { $pct } %
+output-tip = Sound output
+mute-tip = Mute
+unmute-tip = Unmute
+out-monitors = Monitors
+out-others = Other Devices
+monitor-speakers = Monitor speakers
+bluetooth = Bluetooth
+external-output-tip = Sound plays on { $name }
+monitor-output-tip = Sound plays on this monitor
+monitor-has-speakers-tip = Has speakers (not the current output)
+
+## Mirroring
+
+mirrored-on = Mirrored on { $n }
+mirror-at = MIRROR @ { $n }
+k-mirror = Mirror
+mirror-none = None
+
+## Changelog
+
+changelog-older = Older Releases
+
+## Tray
+
+tray-tip = Seraphim
+tray-open = Open Seraphim
+tray-exit = Exit
+
+## Errors
+
+unsupported-windows-title = Seraphim
+unsupported-windows = Seraphim needs Windows 11 24H2 or later. This PC is running build { $build }.

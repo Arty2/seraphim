@@ -1,0 +1,607 @@
+//! Hand-painted controls matching the mockups' `.btn`, `.vd` and `.cnt` styles.
+
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Frame, Galley, Margin, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
+
+use crate::icons::Icon;
+use crate::theme;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Grey fill and outline (`.btn`).
+    Normal,
+    /// No fill or outline until hovered (`.btn.q`), for window controls and settings.
+    Quiet,
+    /// Accent fill (`.btn.pri`): Apply, Keep.
+    Primary,
+}
+
+/// A toolbar or bottom-bar button: optional icon, optional label, optional count badge
+/// and dropdown chevron. Icon-only buttons are 34 × 34.
+#[must_use]
+pub struct Btn<'a> {
+    icon: Option<Icon>,
+    label: Option<&'a str>,
+    kind: Kind,
+    on: bool,
+    enabled: bool,
+    chevron: bool,
+    count: Option<usize>,
+    tip: Option<&'a str>,
+    min_width: f32,
+    muted_label: bool,
+}
+
+impl<'a> Btn<'a> {
+    pub fn new(icon: Icon, label: &'a str) -> Self {
+        Self::base(Some(icon), Some(label))
+    }
+
+    pub fn icon(icon: Icon) -> Self {
+        Self::base(Some(icon), None)
+    }
+
+    /// Text only (with an optional chevron), e.g. "65 %".
+    pub fn text(label: &'a str) -> Self {
+        Self::base(None, Some(label))
+    }
+
+    fn base(icon: Option<Icon>, label: Option<&'a str>) -> Self {
+        Self {
+            icon,
+            label,
+            kind: Kind::Normal,
+            on: false,
+            enabled: true,
+            chevron: false,
+            count: None,
+            tip: None,
+            min_width: 0.0,
+            muted_label: false,
+        }
+    }
+
+    pub fn kind(mut self, kind: Kind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Active toggle: accent outline, faint accent fill, accent icon and text.
+    pub fn on(mut self, on: bool) -> Self {
+        self.on = on;
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Adds a dropdown chevron at the right.
+    pub fn chevron(mut self) -> Self {
+        self.chevron = true;
+        self
+    }
+
+    /// A count badge after the label (hidden when zero).
+    pub fn count(mut self, n: usize) -> Self {
+        self.count = (n > 0).then_some(n);
+        self
+    }
+
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = Some(tip);
+        self
+    }
+
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.min_width = w;
+        self
+    }
+
+    /// Draws the label in the placeholder grey (e.g. "Profile" with no profiles saved).
+    pub fn muted_label(mut self) -> Self {
+        self.muted_label = true;
+        self
+    }
+
+    /// Hides the label (narrow window); the label becomes the tooltip if there is none.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        if icon_only && self.icon.is_some() {
+            self.tip = self.tip.or(self.label);
+            self.label = None;
+        }
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let font = if self.kind == Kind::Primary {
+            theme::button_strong()
+        } else {
+            theme::body()
+        };
+        let galley = self.label.map(|t| {
+            ui.painter()
+                .layout_no_wrap(t.to_owned(), font, Color32::PLACEHOLDER)
+        });
+        let badge = self.count.map(|n| {
+            ui.painter()
+                .layout_no_wrap(n.to_string(), theme::label_caps(), Color32::WHITE)
+        });
+
+        let icon_only = galley.is_none() && !self.chevron && badge.is_none();
+        let width = if icon_only {
+            theme::BUTTON_H
+        } else {
+            let mut w = theme::BUTTON_PAD_X * 2.0;
+            let mut parts = 0;
+            if self.icon.is_some() {
+                w += theme::ICON;
+                parts += 1;
+            }
+            if let Some(g) = &galley {
+                w += g.size().x;
+                parts += 1;
+            }
+            if let Some(b) = &badge {
+                w += badge_width(b.size().x);
+                parts += 1;
+            }
+            if self.chevron {
+                w += theme::ICON_SMALL;
+                parts += 1;
+            }
+            w + theme::BUTTON_GAP * (parts - 1).max(0) as f32
+        };
+        let size = vec2(width.max(self.min_width), theme::BUTTON_H);
+        let sense = if self.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, mut response) = ui.allocate_exact_size(size, sense);
+
+        let accessible = self.label.or(self.tip).unwrap_or_default().to_owned();
+        let enabled = self.enabled;
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &accessible));
+
+        if ui.is_rect_visible(rect) {
+            self.paint(ui, rect, &response, galley, badge);
+        }
+        if let Some(tip) = self.tip {
+            response = response.on_hover_text(tip);
+        }
+        response
+    }
+
+    fn paint(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        response: &Response,
+        galley: Option<std::sync::Arc<egui::Galley>>,
+        badge: Option<std::sync::Arc<egui::Galley>>,
+    ) {
+        let hovered = self.enabled && response.hovered();
+        let pressed = self.enabled && response.is_pointer_button_down_on();
+        let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
+            (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
+            (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
+            (Kind::Normal, false) => (
+                if hovered { theme::HOVER } else { theme::BG3 },
+                theme::LINE,
+                theme::TEXT,
+            ),
+            (Kind::Quiet, false) => {
+                if hovered {
+                    (theme::BG3, Color32::TRANSPARENT, theme::TEXT)
+                } else {
+                    (Color32::TRANSPARENT, Color32::TRANSPARENT, theme::TEXT2)
+                }
+            }
+        };
+        if self.kind == Kind::Primary && hovered {
+            fill = fill.gamma_multiply(0.9);
+        }
+        if pressed {
+            fill = fill.gamma_multiply(0.8);
+        }
+        let mut chevron_color = theme::TEXT3;
+        let mut label_color = if self.muted_label { theme::TEXT3 } else { fg };
+        if !self.enabled {
+            let a = theme::DISABLED_ALPHA;
+            (fill, stroke, fg) = (
+                fill.gamma_multiply(a),
+                stroke.gamma_multiply(a),
+                fg.gamma_multiply(a),
+            );
+            chevron_color = chevron_color.gamma_multiply(a);
+            label_color = label_color.gamma_multiply(a);
+        }
+
+        let p = ui.painter();
+        let radius = CornerRadius::same(theme::BUTTON_RADIUS);
+        p.rect_filled(rect, radius, fill);
+        if stroke != Color32::TRANSPARENT {
+            p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
+        }
+        if response.has_focus() {
+            p.rect_stroke(
+                rect.expand(2.0),
+                radius,
+                Stroke::new(1.0, theme::ACCENT),
+                StrokeKind::Outside,
+            );
+        }
+
+        let cy = rect.center().y;
+        let icon_only = galley.is_none() && !self.chevron && badge.is_none();
+        if icon_only {
+            if let Some(icon) = self.icon {
+                icon.paint(
+                    ui,
+                    Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON)),
+                    fg,
+                );
+            }
+            return;
+        }
+        let mut x = rect.left() + theme::BUTTON_PAD_X;
+        if let Some(icon) = self.icon {
+            let r = Rect::from_min_size(pos2(x, cy - theme::ICON / 2.0), Vec2::splat(theme::ICON));
+            icon.paint(ui, r, fg);
+            x = r.right() + theme::BUTTON_GAP;
+        }
+        if let Some(g) = galley {
+            let w = g.size().x;
+            p.galley(pos2(x, cy - g.size().y / 2.0), g, label_color);
+            x += w + theme::BUTTON_GAP;
+        }
+        if let Some(b) = badge {
+            let bw = badge_width(b.size().x);
+            let r = Rect::from_min_size(pos2(x, cy - 9.0), vec2(bw, 18.0));
+            p.rect_filled(
+                r,
+                CornerRadius::same(9),
+                theme::faded(theme::ACCENT, if self.enabled { 1.0 } else { 0.35 }),
+            );
+            p.galley(
+                Align2::CENTER_CENTER.anchor_size(r.center(), b.size()).min,
+                b,
+                Color32::WHITE,
+            );
+        }
+        if self.chevron {
+            let r = Rect::from_center_size(
+                pos2(
+                    rect.right() - theme::BUTTON_PAD_X - theme::ICON_SMALL / 2.0,
+                    cy,
+                ),
+                Vec2::splat(theme::ICON_SMALL),
+            );
+            Icon::ChevronDown.paint(ui, r, chevron_color);
+        }
+    }
+}
+
+fn badge_width(text_w: f32) -> f32 {
+    (text_w + 10.0).max(18.0)
+}
+
+/// A vertical divider between button groups (`.vd`).
+pub fn divider(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0, theme::LINE),
+    );
+}
+
+/// A menu row (`.mi`): check mark column, label, highlight on hover.
+pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
+    }
+    if selected {
+        let r = Rect::from_center_size(
+            pos2(rect.left() + 19.0, rect.center().y),
+            Vec2::splat(theme::ICON_SMALL),
+        );
+        Icon::Checkmark.paint(ui, r, theme::ACCENT);
+    }
+    ui.painter().text(
+        pos2(rect.left() + 38.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::body(),
+        theme::TEXT,
+    );
+    resp
+}
+
+pub fn popup_frame() -> Frame {
+    Frame::new()
+        .fill(theme::POPUP)
+        .stroke(Stroke::new(1.0, theme::LINE2))
+        .corner_radius(CornerRadius::same(theme::MENU_RADIUS))
+        .inner_margin(Margin::same(6))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 12],
+            blur: 30,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        })
+}
+
+/// The Copy menu under a copy button: "Copy as Text" / "Copy as Markdown".
+/// Returns `Some(markdown)` when one was picked.
+pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &str) -> Option<bool> {
+    let mut picked = None;
+    egui::Popup::menu(button)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(180.0);
+            if menu_item(ui, text_label, false).clicked() {
+                picked = Some(false);
+                ui.close();
+            }
+            if menu_item(ui, markdown_label, false).clicked() {
+                picked = Some(true);
+                ui.close();
+            }
+        });
+    picked
+}
+
+/// One line of text cut off with "…" to fit `max_width`.
+pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping {
+        max_width: max_width.max(1.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    ui.painter().layout_job(job)
+}
+
+/// An on/off switch (`.tog`), 34 × 18.
+pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), sense);
+    let t = ui.ctx().animate_bool(resp.id, on);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let track = if on {
+        theme::ACCENT
+    } else {
+        Color32::from_rgb(0x45, 0x45, 0x45)
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(9), track.gamma_multiply(a));
+    let knob = Color32::from_rgb(0xbb, 0xbb, 0xbb).lerp_to_gamma(Color32::WHITE, t);
+    let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
+    ui.painter()
+        .circle_filled(pos2(x, rect.center().y), 7.0, knob.gamma_multiply(a));
+    let enabled_ = enabled;
+    resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled_, on, ""));
+    resp
+}
+
+/// A dropdown (`.dd`): shows `current`'s label, opens a menu of `options`, returns the
+/// newly picked value.
+pub fn dropdown<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+) -> Option<T> {
+    let label = options
+        .iter()
+        .find(|(v, _)| *v == current)
+        .map_or("", |(_, l)| l.as_str());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    let p = ui.painter();
+    let fill = if resp.hovered() {
+        theme::HOVER
+    } else {
+        theme::BG3
+    };
+    p.rect_filled(rect, CornerRadius::same(5), fill);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(5),
+        Stroke::new(1.0, theme::LINE),
+        StrokeKind::Inside,
+    );
+    let g = truncated(ui, label, theme::body(), theme::TEXT, width - 36.0);
+    p.galley(
+        pos2(rect.left() + 9.0, rect.center().y - g.size().y / 2.0),
+        g,
+        theme::TEXT,
+    );
+    let chev = Rect::from_center_size(
+        pos2(rect.right() - 13.0, rect.center().y),
+        Vec2::splat(theme::ICON_SMALL),
+    );
+    Icon::ChevronDown.paint(ui, chev, theme::TEXT3);
+
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(width.max(160.0));
+            for (value, label) in options {
+                if menu_item(ui, label, *value == current).clicked() {
+                    picked = Some(*value);
+                    ui.close();
+                }
+            }
+        });
+    picked.filter(|v| *v != current)
+}
+
+/// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a
+/// chevron on hover; a click opens a menu of `options`. Returns the newly picked value.
+pub fn cell_dropdown<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    label: &str,
+    current: T,
+    options: &[(T, String)],
+    changed: bool,
+) -> Option<T> {
+    let font = FontId::proportional(12.5);
+    let color = if changed { theme::ACCENT } else { theme::TEXT };
+    let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = vec2(g.size().x + 30.0, 28.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    if resp.hovered() || open {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::HOVER);
+    }
+    ui.painter().galley(
+        pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0),
+        g,
+        color,
+    );
+    let chev = Rect::from_center_size(
+        pos2(rect.right() - 11.0, rect.center().y),
+        Vec2::splat(12.0),
+    );
+    Icon::ChevronDown.paint(
+        ui,
+        chev,
+        if resp.hovered() || open {
+            theme::TEXT2
+        } else {
+            theme::TEXT3
+        },
+    );
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(rect.width().max(160.0));
+            for (value, label) in options {
+                if menu_item(ui, label, *value == current).clicked() {
+                    picked = Some(*value);
+                    ui.close();
+                }
+            }
+        });
+    picked.filter(|v| *v != current)
+}
+
+/// The blackout eye (Carbon `view` / `view--off`): accent while the monitor is blacked
+/// out. Shows "paused" while Task Manager hides blackouts.
+pub fn blackout_eye(
+    ui: &mut Ui,
+    app: &crate::app::SeraphimApp,
+    gdi: &str,
+    rect: Rect,
+    id: egui::Id,
+    out: &mut Vec<crate::app::Command>,
+) {
+    let on = app.is_blacked_out(gdi);
+    let paused = app.task_manager;
+    let resp = ui.interact(rect, id, Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
+    }
+    let (icon, color) = if on {
+        (Icon::ViewOff, theme::ACCENT)
+    } else if resp.hovered() {
+        (Icon::View, theme::TEXT)
+    } else {
+        (Icon::View, theme::TEXT3)
+    };
+    let s = theme::ICON_SMALL.min(rect.width());
+    icon.paint(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(s)),
+        color,
+    );
+    let tip = match (on, paused) {
+        (_, true) => app.i18n.t("blackout-paused-tip"),
+        (true, false) => app.i18n.t("blackout-off-tip"),
+        (false, false) => app.i18n.t("blackout-on-tip"),
+    };
+    if resp.on_hover_text(tip).clicked() && !(paused && !on) {
+        out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+    }
+}
+
+/// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
+pub fn caps_heading(ui: &mut Ui, text: &str) {
+    let mut job = LayoutJob::default();
+    let font = theme::label_caps();
+    job.append(
+        &text.to_uppercase(),
+        0.0,
+        TextFormat {
+            font_id: font.clone(),
+            color: theme::TEXT3,
+            extra_letter_spacing: font.size * 0.07,
+            ..Default::default()
+        },
+    );
+    let g = ui.painter().layout_job(job);
+    ui.add_space(6.0);
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
+    ui.painter()
+        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+}
+
+/// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
+/// (full text on hover).
+pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let kg = ui
+        .painter()
+        .layout_no_wrap(key.to_owned(), theme::body(), theme::TEXT2);
+    let key_w = kg.size().x;
+    ui.painter().galley(
+        pos2(rect.left(), rect.center().y - kg.size().y / 2.0),
+        kg,
+        theme::TEXT2,
+    );
+    let vg = truncated(
+        ui,
+        value,
+        theme::body(),
+        theme::TEXT,
+        rect.width() - key_w - 16.0,
+    );
+    let elided = vg.elided;
+    ui.painter().galley(
+        pos2(
+            rect.right() - vg.size().x,
+            rect.center().y - vg.size().y / 2.0,
+        ),
+        vg,
+        theme::TEXT,
+    );
+    if elided {
+        resp.on_hover_text(value)
+    } else {
+        resp
+    }
+}

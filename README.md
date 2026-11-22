@@ -1,15 +1,23 @@
 # ꙮ SERAPHIM
 
-See every connected monitor live, with what each one reports about itself.
-Arrange, tune and save display setups — a small Rust app for Windows 11.
+**Seraphim** is a small program for Windows 11. It shows every screen connected to the
+computer, with a live picture of each one and the details each screen reports about
+itself. It can also arrange screens and save setups.
 
-Status: design and planning. No code yet.
+Seraphim is being tested. Changing display settings is turned off for now.
 
-- [Technical plan](PLAN.md)
-- [UI mockups](design/mockups/README.md)
+## Use
 
-Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence
+Download the zip, unpack it, and run `seraphim.exe`. There is no installer.
+To look around without real screens, run `seraphim.exe --demo`.
 
-Project page: <https://heracl.es/seraphim>
+Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
+versions, and this can be turned off.
 
-*Dialectic Acheiropoieton of Heracles Papatheodorou and Claude*
+## More
+
+- [How to test it](TESTING.md)
+- [Plan](PLAN.md)
+- [Project page](https://heracl.es/seraphim)
+
+MIT licence. *Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.*

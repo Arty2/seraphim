@@ -1,0 +1,50 @@
+# Changelog
+
+## v0.1.0 · unreleased
+
+### Added
+- Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → Window & Tray turns the check off; it's the only network request)
+- Interactive mode: over a preview, hover outlines and names a window, click focuses it, drag moves it (across monitors too), double-click maximizes or restores
+- Blackout: a click-through black overlay per monitor (eye buttons on the canvas, in the inspector, the table and the widget), with the always-a-way-out rules
+- Demo mode (`seraphim.exe --demo`): made-up monitors to try the whole UI without the hardware; CI saves screenshots of the main views
+- New app icon: no gaps between the eyes
+- A warning sign left of the gear when this session has logged errors or warnings; it opens Settings → Debug
+- Settings → Debug leaves out anything personal or identifying (user and computer names, serial numbers, device and endpoint ids, Bluetooth device names, window position) and lists the app's recent warnings and errors
+- History: kept changes with time and Undo (stages the setup from before; Ctrl+Z for the latest); kept in history.json
+- Tabular view: resolution, refresh, orientation, HDR, mirror and primary cells stage edits
+- Monitor brightness, contrast and input read over DDC/CI (read-only), in the inspector, the table, the Debug report and saved profiles
+- Widget mode: a small, taskbar-less window of live previews; Pin and back-to-full-window on hover; tray icon or double-click returns
+- Shortcut editing for the global shortcuts in Settings
+- Downloads come with SHA-256 hashes: in each build's summary, as `.sha256` files, and as `SHA256SUMS.txt` and in the notes of a release
+- Editing (staged): drag monitors on the Pixels canvas, snapping to touch the others with alignment guides; arrow keys nudge the selected monitor (Shift for a bigger step)
+- Inspector dropdowns for resolution (native marked), refresh rate, orientation and mirroring, an HDR switch, and a click on ☐ makes a monitor primary; changed values show in the accent colour
+- Staged changes reshape their tiles at once (the preview turns with a rotation) and leave a dashed BEFORE outline
+- Staged list with a count: each change can be removed on its own; Discard drops them all; Apply becomes Confirm while it's open
+- Loading a profile stages its settings for the connected monitors it knows
+- Profiles: save, save as, load, and Manage Profiles (rename, duplicate, delete, choose stored settings, update from current, import / export)
+- Monitor nicknames, shown instead of the model everywhere
+- Physical size override (diagonal or width × height, linked) for the Physical canvas and pixel density
+- Copy specs as text or Markdown
+- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture), and a cursor locator shortcut
+- Audio controls: volume slider and menu, sound output menu (monitor speakers and other devices), mute; follows changes made elsewhere in Windows
+- On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
+- Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there
+- Mirrored displays: the mirroring monitor's header floats above its source with a cable between the badges; the source's title line reads "▪ MIRROR @ N"
+- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate; HDR screens are tone-mapped
+- Previews slow to 1 fps or pause in the background, and pause when minimized or in the tray (Settings → Preview)
+- Seraphim's own window shows in previews as an outline with ꙮ, since capture leaves it out
+- Tabular view thumbnails update at 1 fps
+- Every connected monitor, read from Windows: layout, mode, scale, orientation, HDR, port, graphics card and EDID
+- Graphical canvas drawn to scale in pixels or physical size; Tabular view
+- Inspector with Settings and Specs tabs: identity, panel, colour capability, link and raw EDID, with Copy
+- Identify shows each monitor's number on its screen
+- Spec search link opens a DuckDuckGo search in the browser
+- Updates by itself when monitors are plugged in, unplugged or changed
+- Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
+- Start with Windows
+- App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
+
+### Known issues
+- Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
+- Scale can't be changed yet; DDC/CI is read-only
+- Interactive mode works in the Graphical view, not yet in the widget

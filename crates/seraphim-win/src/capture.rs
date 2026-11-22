@@ -1,0 +1,666 @@
+//! Live monitor previews (PLAN.md §5 "Live preview") with Windows.Graphics.Capture.
+//!
+//! One worker thread (MTA) owns the D3D11 device and the capture sessions. Each monitor
+//! gets a free-threaded frame pool, so frames arrive on the thread pool; each frame is
+//! copied into a mip-mapped texture, downscaled on the GPU with `GenerateMips`, read back
+//! from one small staging texture and converted to RGBA8 (tone-mapped on HDR screens).
+//! The newest frame per monitor waits in a "latest wins" slot for the UI.
+//!
+//! Seraphim's own windows are excluded from capture with `WDA_EXCLUDEFROMCAPTURE`.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use seraphim_core::model::IRect;
+use seraphim_core::pixels::{self, ToneMap};
+use windows::Foundation::{TimeSpan, TypedEventHandler};
+use windows::Graphics::Capture::{
+    Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
+    GraphicsCaptureItem, GraphicsCaptureSession,
+};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
+use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+use windows::Win32::Foundation::{HMODULE, POINT};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+    ID3D11Multithread, ID3D11ShaderResourceView, ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
+use windows::core::{IInspectable, Interface, factory};
+
+/// What to capture for one monitor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    /// `\\.\DISPLAY1`; also the slot key.
+    pub gdi_name: String,
+    /// Desktop rectangle, used to find the monitor and to notice layout changes.
+    pub rect: IRect,
+    /// Capture as FP16 scRGB and tone-map.
+    pub hdr: bool,
+    pub sdr_white_nits: f32,
+    pub peak_nits: f32,
+    /// Wanted width of the delivered image, px. The GPU picks the nearest mip at or above.
+    pub width: u32,
+    /// Minimum time between delivered frames.
+    pub interval_ms: u32,
+    pub cursor: bool,
+}
+
+/// A delivered preview frame: tightly packed, opaque RGBA8.
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+enum Msg {
+    Targets(Vec<Target>),
+    Stop,
+}
+
+type Slots = Arc<Mutex<HashMap<String, Frame>>>;
+type OnFrame = Arc<dyn Fn() + Send + Sync>;
+
+/// Handle to the capture thread. Dropping it stops every session.
+pub struct Capture {
+    tx: Sender<Msg>,
+    slots: Slots,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Capture {
+    /// Starts the capture thread. `on_frame` runs (on a thread-pool thread) whenever a new
+    /// frame is ready; use it to wake the UI.
+    pub fn start(on_frame: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+        let (tx, rx) = channel();
+        let slots: Slots = Arc::default();
+        let worker_slots = slots.clone();
+        let on_frame: OnFrame = Arc::new(on_frame);
+        let thread = std::thread::Builder::new()
+            .name("capture".into())
+            .spawn(move || worker(&rx, &worker_slots, &on_frame))?;
+        Ok(Self {
+            tx,
+            slots,
+            thread: Some(thread),
+        })
+    }
+
+    /// Replaces the set of monitors being captured. Empty stops everything.
+    pub fn set_targets(&self, targets: Vec<Target>) {
+        let _ = self.tx.send(Msg::Targets(targets));
+    }
+
+    /// Takes the newest frame for a monitor, if one arrived since the last call.
+    pub fn take(&self, gdi_name: &str) -> Option<Frame> {
+        lock(&self.slots).remove(gdi_name)
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Msg::Stop);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Poisoning only means another frame handler panicked; the data is still usable.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
+    // SAFETY: initialises WinRT for this thread only.
+    if let Err(e) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
+        tracing::error!("capture: RoInitialize failed: {e}");
+        return;
+    }
+    if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+        tracing::error!("capture: Windows.Graphics.Capture isn't supported here");
+        return;
+    }
+    let gpu = match Gpu::new() {
+        Ok(g) => Arc::new(g),
+        Err(e) => {
+            tracing::error!("capture: no D3D11 device: {e}");
+            return;
+        }
+    };
+    // Without this one-time permission Windows draws a yellow border around captured
+    // screens; previews still work, so failure only costs the border.
+    let borderless =
+        GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless)
+            .and_then(|op| op.join())
+            .map(|s| s == AppCapabilityAccessStatus::Allowed)
+            .unwrap_or(false);
+    tracing::info!("capture ready (borderless: {borderless})");
+
+    let mut sessions: HashMap<String, Session> = HashMap::new();
+    while let Ok(msg) = rx.recv() {
+        let targets = match msg {
+            Msg::Targets(t) => t,
+            Msg::Stop => break,
+        };
+        sessions.retain(|name, s| {
+            let keep = targets
+                .iter()
+                .any(|t| &t.gdi_name == name && t.rect == s.target.rect && t.hdr == s.target.hdr);
+            if !keep {
+                s.close();
+                lock(slots).remove(name);
+            }
+            keep
+        });
+        for t in targets {
+            if let Some(s) = sessions.get_mut(&t.gdi_name) {
+                s.update(&t);
+                continue;
+            }
+            let started = Session::start(&gpu, &t, borderless, slots.clone(), on_frame.clone())
+                .or_else(|e| {
+                    if !t.hdr {
+                        return Err(e);
+                    }
+                    // FP16 capture refused: fall back to 8-bit, which Windows tone-maps itself.
+                    tracing::warn!(
+                        "capture {}: HDR capture failed ({e}); using SDR",
+                        t.gdi_name
+                    );
+                    let sdr = Target {
+                        hdr: false,
+                        ..t.clone()
+                    };
+                    Session::start(&gpu, &sdr, borderless, slots.clone(), on_frame.clone()).map(
+                        |mut s| {
+                            // Remember what was asked for, so the next update doesn't restart it.
+                            s.target = t.clone();
+                            s
+                        },
+                    )
+                });
+            match started {
+                Ok(s) => {
+                    sessions.insert(t.gdi_name.clone(), s);
+                }
+                Err(e) => tracing::warn!("capture {}: {e}", t.gdi_name),
+            }
+        }
+    }
+    for s in sessions.values() {
+        s.close();
+    }
+}
+
+/// The D3D11 device shared by all sessions. The immediate context is used from several
+/// thread-pool threads, so it's behind a mutex and D3D's own multithread protection.
+struct Gpu {
+    device: ID3D11Device,
+    context: Mutex<ID3D11DeviceContext>,
+    winrt: IDirect3DDevice,
+}
+
+// SAFETY: ID3D11Device is free-threaded; the immediate context is only used under
+// `context`'s mutex (and D3D's multithread protection is on); the WinRT device is agile.
+unsafe impl Send for Gpu {}
+// SAFETY: as above.
+unsafe impl Sync for Gpu {}
+
+impl Gpu {
+    fn new() -> windows::core::Result<Self> {
+        let mut device = None;
+        let mut context = None;
+        // SAFETY: standard device creation with out-pointers to Options.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )?;
+        }
+        let device: ID3D11Device = device.ok_or_else(windows::core::Error::empty)?;
+        let context: ID3D11DeviceContext = context.ok_or_else(windows::core::Error::empty)?;
+        // SAFETY: plain COM calls on the device we just made.
+        unsafe {
+            let _ = context
+                .cast::<ID3D11Multithread>()?
+                .SetMultithreadProtected(true);
+        }
+        let dxgi: IDXGIDevice = device.cast()?;
+        // SAFETY: wraps our DXGI device for WinRT.
+        let winrt: IDirect3DDevice =
+            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        Ok(Self {
+            device,
+            context: Mutex::new(context),
+            winrt,
+        })
+    }
+}
+
+struct Session {
+    target: Target,
+    session: GraphicsCaptureSession,
+    pool: Direct3D11CaptureFramePool,
+    processor: Arc<Mutex<Processor>>,
+}
+
+impl Session {
+    fn start(
+        gpu: &Arc<Gpu>,
+        t: &Target,
+        borderless: bool,
+        slots: Slots,
+        on_frame: OnFrame,
+    ) -> windows::core::Result<Self> {
+        let center = POINT {
+            x: t.rect.x + t.rect.w / 2,
+            y: t.rect.y + t.rect.h / 2,
+        };
+        // SAFETY: plain Win32 call.
+        let monitor = unsafe { MonitorFromPoint(center, MONITOR_DEFAULTTONULL) };
+        if monitor.is_invalid() {
+            return Err(windows::core::Error::empty());
+        }
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        // SAFETY: valid monitor handle.
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
+        let size = item.Size()?;
+        let format = pixel_format(t.hdr);
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&gpu.winrt, format, 2, size)?;
+        let session = pool.CreateCaptureSession(&item)?;
+        // The optional settings below don't stop a preview if Windows refuses them.
+        if let Err(e) = session.SetIsCursorCaptureEnabled(t.cursor) {
+            tracing::debug!("capture {}: cursor setting: {e}", t.gdi_name);
+        }
+        if borderless {
+            if let Err(e) = session.SetIsBorderRequired(false) {
+                tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
+            }
+        }
+        // Windows paces frames itself and always delivers the latest one. Only if it
+        // refuses does the handler drop frames that come too soon (which can leave the
+        // preview one change behind on a screen that then goes still).
+        let native_pacing = match session.SetMinUpdateInterval(interval(t.interval_ms)) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::debug!(
+                    "capture {}: update interval: {e}; pacing in-app",
+                    t.gdi_name
+                );
+                false
+            }
+        };
+
+        let processor = Arc::new(Mutex::new(Processor::new(t, size, native_pacing)));
+        let handler_proc = processor.clone();
+        let handler_gpu = gpu.clone();
+        let name = t.gdi_name.clone();
+        pool.FrameArrived(
+            &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(move |pool, _| {
+                let Some(pool) = pool.as_ref() else {
+                    return Ok(());
+                };
+                let frame = pool.TryGetNextFrame()?;
+                let delivered = lock(&handler_proc).on_frame(&handler_gpu, pool, &frame);
+                let _ = frame.Close();
+                match delivered {
+                    Ok(Some(f)) => {
+                        lock(&slots).insert(name.clone(), f);
+                        on_frame();
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::debug!("capture {name}: frame failed: {e}"),
+                }
+                Ok(())
+            }),
+        )?;
+        session.StartCapture()?;
+        tracing::info!(
+            "capture {} started ({}×{}, hdr {})",
+            t.gdi_name,
+            size.Width,
+            size.Height,
+            t.hdr
+        );
+        Ok(Self {
+            target: t.clone(),
+            session,
+            pool,
+            processor,
+        })
+    }
+
+    /// Applies settings that don't need a new session.
+    fn update(&mut self, t: &Target) {
+        if *t == self.target {
+            return;
+        }
+        if t.cursor != self.target.cursor {
+            let _ = self.session.SetIsCursorCaptureEnabled(t.cursor);
+        }
+        if t.interval_ms != self.target.interval_ms
+            && self
+                .session
+                .SetMinUpdateInterval(interval(t.interval_ms))
+                .is_err()
+        {
+            lock(&self.processor).native_pacing = false;
+        }
+        lock(&self.processor).retarget(t);
+        self.target = t.clone();
+    }
+
+    fn close(&self) {
+        let _ = self.session.Close();
+        let _ = self.pool.Close();
+        tracing::info!("capture {} stopped", self.target.gdi_name);
+    }
+}
+
+fn pixel_format(hdr: bool) -> DirectXPixelFormat {
+    if hdr {
+        DirectXPixelFormat::R16G16B16A16Float
+    } else {
+        DirectXPixelFormat::B8G8R8A8UIntNormalized
+    }
+}
+
+fn interval(ms: u32) -> TimeSpan {
+    TimeSpan {
+        Duration: i64::from(ms) * 10_000,
+    }
+}
+
+/// Per-session GPU resources and frame pacing. Lives behind the session's mutex.
+struct Processor {
+    width: u32,
+    interval: Duration,
+    /// Windows applies `interval` (`MinUpdateInterval`); otherwise frames are dropped here.
+    native_pacing: bool,
+    hdr: bool,
+    tone_map: Option<ToneMap>,
+    /// (white, peak) the tone map was built for.
+    tone_params: (f32, f32),
+    size: SizeInt32,
+    last: Option<Instant>,
+    mips: Option<MipTexture>,
+    staging: Option<(ID3D11Texture2D, (u32, u32), DXGI_FORMAT)>,
+}
+
+/// Mip-mapped copy of the frame: texture, its SRV, (width, height, levels) and format.
+type MipTexture = (
+    ID3D11Texture2D,
+    ID3D11ShaderResourceView,
+    (u32, u32, u32),
+    DXGI_FORMAT,
+);
+
+// SAFETY: a Processor's textures are created on the free-threaded device and only used
+// while holding both the session's processor mutex and the device context mutex.
+unsafe impl Send for Processor {}
+
+impl Processor {
+    fn new(t: &Target, size: SizeInt32, native_pacing: bool) -> Self {
+        let mut p = Self {
+            width: t.width,
+            interval: Duration::from_millis(u64::from(t.interval_ms)),
+            native_pacing,
+            hdr: t.hdr,
+            tone_map: None,
+            tone_params: (0.0, 0.0),
+            size,
+            last: None,
+            mips: None,
+            staging: None,
+        };
+        p.retarget(t);
+        p
+    }
+
+    fn retarget(&mut self, t: &Target) {
+        self.width = t.width.max(16);
+        self.interval = Duration::from_millis(u64::from(t.interval_ms));
+        if t.hdr && self.tone_params != (t.sdr_white_nits, t.peak_nits) {
+            self.tone_map = Some(ToneMap::new(t.sdr_white_nits, t.peak_nits));
+            self.tone_params = (t.sdr_white_nits, t.peak_nits);
+        }
+    }
+
+    fn on_frame(
+        &mut self,
+        gpu: &Gpu,
+        pool: &Direct3D11CaptureFramePool,
+        frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
+    ) -> windows::core::Result<Option<Frame>> {
+        let now = Instant::now();
+        if !self.native_pacing && self.last.is_some_and(|l| now - l < self.interval) {
+            return Ok(None);
+        }
+        let content = frame.ContentSize()?;
+        if content.Width <= 0 || content.Height <= 0 {
+            return Ok(None);
+        }
+        if content != self.size {
+            // Resolution changed: future frames need buffers of the new size.
+            self.size = content;
+            pool.Recreate(&gpu.winrt, pixel_format(self.hdr), 2, content)?;
+        }
+        let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+        // SAFETY: the surface is a D3D11 texture on our device.
+        let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
+        let out = self.downscale(gpu, &texture, content.Width as u32, content.Height as u32)?;
+        self.last = Some(now);
+        Ok(Some(out))
+    }
+
+    fn downscale(
+        &mut self,
+        gpu: &Gpu,
+        src: &ID3D11Texture2D,
+        w: u32,
+        h: u32,
+    ) -> windows::core::Result<Frame> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: out-pointer to a desc.
+        unsafe { src.GetDesc(&mut desc) };
+        let format = desc.Format;
+        // Right after a resolution change the content can outgrow this frame's buffer.
+        let (w, h) = (w.min(desc.Width), h.min(desc.Height));
+        let level = pixels::mip_level(w, self.width);
+        let (mw, mh) = pixels::mip_size(w, h, level);
+        let src_box = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: w,
+            bottom: h,
+            back: 1,
+        };
+
+        let staging = self.staging(gpu, mw, mh, format)?;
+        let ctx = lock(&gpu.context);
+        // SAFETY: all resources belong to `gpu.device`; the boxes lie inside the textures;
+        // the mapped pointer is read only between Map and Unmap, within RowPitch × rows.
+        unsafe {
+            if level == 0 {
+                ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, src, 0, Some(&src_box));
+            } else {
+                let (mips, srv) = self.mips(gpu, w, h, level + 1, format)?;
+                ctx.CopySubresourceRegion(&mips, 0, 0, 0, 0, src, 0, Some(&src_box));
+                ctx.GenerateMips(&srv);
+                ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, &mips, level, None);
+            }
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let pitch = mapped.RowPitch as usize;
+            let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * mh as usize);
+            let rgba = match (format, &self.tone_map) {
+                (DXGI_FORMAT_R16G16B16A16_FLOAT, Some(tm)) => {
+                    pixels::rgba16f_to_rgba8(data, pitch, mw, mh, tm)
+                }
+                _ => pixels::bgra8_to_rgba8(data, pitch, mw, mh),
+            };
+            ctx.Unmap(&staging, 0);
+            Ok(Frame {
+                width: mw,
+                height: mh,
+                rgba,
+            })
+        }
+    }
+
+    fn mips(
+        &mut self,
+        gpu: &Gpu,
+        w: u32,
+        h: u32,
+        levels: u32,
+        format: DXGI_FORMAT,
+    ) -> windows::core::Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+        if let Some((t, srv, key, f)) = &self.mips {
+            if *key == (w, h, levels) && *f == format {
+                return Ok((t.clone(), srv.clone()));
+            }
+        }
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: levels,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+        };
+        let mut tex = None;
+        let mut srv = None;
+        // SAFETY: valid desc and out-pointers.
+        unsafe {
+            gpu.device.CreateTexture2D(&desc, None, Some(&mut tex))?;
+            let tex_ref = tex.as_ref().ok_or_else(windows::core::Error::empty)?;
+            gpu.device
+                .CreateShaderResourceView(tex_ref, None, Some(&mut srv))?;
+        }
+        let (tex, srv) = (
+            tex.ok_or_else(windows::core::Error::empty)?,
+            srv.ok_or_else(windows::core::Error::empty)?,
+        );
+        self.mips = Some((tex.clone(), srv.clone(), (w, h, levels), format));
+        Ok((tex, srv))
+    }
+
+    fn staging(
+        &mut self,
+        gpu: &Gpu,
+        w: u32,
+        h: u32,
+        format: DXGI_FORMAT,
+    ) -> windows::core::Result<ID3D11Texture2D> {
+        if let Some((t, size, f)) = &self.staging {
+            if *size == (w, h) && *f == format {
+                return Ok(t.clone());
+            }
+        }
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            MiscFlags: 0,
+        };
+        let mut tex = None;
+        // SAFETY: valid desc and out-pointer.
+        unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut tex))? };
+        let tex = tex.ok_or_else(windows::core::Error::empty)?;
+        self.staging = Some((tex.clone(), (w, h), format));
+        Ok(tex)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run on a Windows machine with `cargo test -p seraphim-win -- --ignored`.
+    #[test]
+    #[ignore = "needs real displays and a GPU"]
+    fn captures_a_frame_from_every_display() {
+        let monitors = crate::display::enumerate().unwrap();
+        let (tx, rx) = channel();
+        let capture = Capture::start(move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        capture.set_targets(
+            monitors
+                .iter()
+                .map(|m| Target {
+                    gdi_name: m.gdi_name.clone(),
+                    rect: m.rect,
+                    hdr: m.color.hdr_enabled,
+                    sdr_white_nits: m.color.sdr_white_nits.unwrap_or(200.0),
+                    peak_nits: m.color.max_nits.unwrap_or(1000.0),
+                    width: 480,
+                    interval_ms: 100,
+                    cursor: false,
+                })
+                .collect(),
+        );
+        let mut seen = std::collections::HashSet::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while seen.len() < monitors.len() && Instant::now() < deadline {
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+            for m in &monitors {
+                if let Some(f) = capture.take(&m.gdi_name) {
+                    assert_eq!(f.rgba.len(), (f.width * f.height * 4) as usize);
+                    assert!(
+                        f.width >= 480 && f.width < 960 || f.width == m.rect.w as u32,
+                        "{}",
+                        f.width
+                    );
+                    seen.insert(m.gdi_name.clone());
+                }
+            }
+        }
+        assert_eq!(seen.len(), monitors.len(), "frames from {seen:?}");
+    }
+}

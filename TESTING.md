@@ -1,0 +1,379 @@
+# Testing Seraphim
+
+Everything so far (M0–M2, audio, mirroring, Settings, profiles and extras, and M3's
+staging) is built and checked by the compiler and clippy for Windows, and the logic in
+`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. The only network request is the update check (Settings → Window & Tray). Nothing in this
+build changes your display configuration: editing only *stages* changes, and **Apply is
+switched off** (it's compiled out unless you build with `--features apply`; don't, until
+the rest checks out). The only things it changes live are **audio volume, mute and the
+default sound output**, **Start with Windows** (a registry entry) if you switch it on, and
+files in Seraphim's own folders (settings, profiles, pictures for the Image pattern).
+
+## 0. Quickest: download a build from GitHub (no setup)
+
+GitHub Actions can build Seraphim for you (`.github/workflows/ci.yml`), so you can test
+without installing anything. Builds don't run on every push, only when asked for:
+
+1. Start a build: <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to
+   GitHub) → **Run workflow** → branch `ccr-3af769a3-lrj76c` → **Run workflow**. (On a pull
+   request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
+   about 15 minutes for both jobs to get a green tick, then open the run.
+2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
+   GitHub wraps it in a zip of its own; inside are `seraphim-dev-<commit>-windows-x64.zip`
+   and its `.sha256`. (CI builds x64 only; on an ARM64 PC, build locally.)
+3. Check the hash before extracting (see *Verifying a download* below), then extract the
+   inner zip anywhere and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
+   code-signed yet): **More info → Run anyway**.
+4. Go to section 4's checklist. The release build has no console; the log is in
+   `%LOCALAPPDATA%\Seraphim\logs`.
+
+### Demo mode (try this first)
+
+`seraphim.exe --demo` opens Seraphim with five made-up monitors (4K, ultrawide, portrait,
+laptop panel and a projector mirroring the 4K), drawn desktops instead of live previews,
+fake audio and DDC/CI values. It doesn't read or change your displays, audio or
+shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
+through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
+each main view there and quits (CI does this; see the run's `screenshots-…` artifact).
+
+### Verifying a download
+
+Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
+page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256` and a README.txt (about, credits, how to verify).
+A release also lists them in its notes and as `SHA256SUMS.txt`. In PowerShell:
+
+```powershell
+(Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
+```
+
+The two must match exactly. Compare against the hash shown on GitHub (run summary or
+release notes), not only the file that came with the download. Once the repository is
+public, builds also carry a signed provenance attestation:
+`gh attestation verify .\<file>.zip --repo Arty2/oculi`.
+
+Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
+and publishes the zips and `SHA256SUMS.txt` as a GitHub Release. Pull requests and pushes to `main` run only the
+checks (format, clippy, tests, `cargo deny`), without building the exe.
+
+The **hardware tests** (section 2) and quick rebuilds after changes still need the local
+setup below; everything else can be tested from the CI build.
+
+## 1. Set up the environment (once)
+
+You need a Windows 11 PC, about 10 GB of free disk space and roughly 30 minutes, most
+of it downloads. Run the commands in **PowerShell** (normal, not administrator, unless
+noted).
+
+### 1.1 Check Windows
+
+Press Win+R, type `winver`, Enter. It must say **version 24H2** (OS build **26100** or
+higher) or 25H2. Older builds aren't supported; Seraphim says so and exits.
+
+### 1.2 Install the tools
+
+`winget` comes with Windows 11. Install these three:
+
+```powershell
+# Git
+winget install --id Git.Git -e
+
+# Visual Studio 2022 Build Tools with the C++ workload: the MSVC linker, the
+# Windows 11 SDK and rc.exe (embeds Seraphim's icon and manifest). ~6 GB; takes a while.
+# The installer asks for administrator rights.
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+# Rust (rustup)
+winget install --id Rustlang.Rustup -e
+```
+
+If you already have Visual Studio 2022 (Community/Professional), add the
+**Desktop development with C++** workload in the Visual Studio Installer instead of the
+Build Tools.
+
+**Close PowerShell and open a new one** so the new tools are on `PATH`.
+
+### 1.3 Set up Rust
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+rustup component add clippy rustfmt
+rustc --version      # 1.85 or newer
+cargo --version
+```
+
+On an ARM64 PC (Snapdragon), use `stable-aarch64-pc-windows-msvc` instead, and in the
+Visual Studio Installer also tick **MSVC ARM64 build tools** under Individual components.
+
+Optional, to run the same dependency check as CI:
+
+```powershell
+cargo install cargo-deny --locked
+```
+
+### 1.4 Get the code
+
+```powershell
+cd $HOME
+git clone https://github.com/Arty2/oculi
+cd oculi
+git checkout ccr-3af769a3-lrj76c
+```
+
+(Later, to pick up new changes: `git pull`.)
+
+### 1.5 First build
+
+```powershell
+cargo build -p seraphim-app
+```
+
+The first build downloads and compiles all dependencies: about 3–10 minutes. Later
+builds take seconds. It should end with `Finished`. The program is at
+`target\debug\seraphim.exe`.
+
+### 1.6 If something goes wrong
+
+| Message | Fix |
+|---|---|
+| `link.exe` not found / `linker 'link.exe' not found` | The C++ workload is missing, or PowerShell was opened before it was installed. Re-run the Build Tools command, then open a new PowerShell. |
+| `rc.exe` not found, or `embedding Windows resources` panics | The Windows 11 SDK is missing: in the Visual Studio Installer → Modify → Individual components, tick the newest **Windows 11 SDK**. |
+| `cargo` / `rustup` not recognised | Open a new PowerShell; if still missing, sign out and back in. |
+| Builds are very slow | Antivirus scanning `target\`: add the `oculi` folder to Windows Security → Virus & threat protection → Exclusions. |
+| `error: failed to run custom build command` mentioning paths | Clone into a short path without special characters, such as `C:\src\oculi`. |
+| Seraphim exits with "needs Windows 11 24H2" | Update Windows (Settings → Windows Update). |
+
+## 2. Automated checks
+
+```
+cargo test --workspace
+cargo test -p seraphim-win -- --ignored --nocapture
+```
+
+- The first runs every unit test (settings, EDID, layout, gamut, pixels, audio matching,
+  icons, UI text).
+- The second runs the **hardware tests**: it enumerates your displays (prints each one),
+  captures one frame from every display, and reads the audio state. All three should pass.
+  If one fails, copy its output.
+
+Optional, same as CI: `cargo clippy --workspace --all-targets -- -D warnings` and
+`cargo fmt --all --check`. CI (`.github/workflows/ci.yml`) runs on pull requests and on
+`main`, so opening a PR from this branch runs it too.
+
+## 3. Run it
+
+```
+cargo run -p seraphim-app
+```
+
+A debug build also logs to the console. Logs are written to
+`%LOCALAPPDATA%\Seraphim\logs\seraphim.<date>.log` and settings to
+`%APPDATA%\Seraphim\seraphim.conf`.
+
+**The most useful thing to send back:** Settings (gear) → **Debug** → copy button, pasted
+into the chat, plus anything odd in the log and a screenshot of what looks wrong.
+
+## 4. Manual checklist
+
+Tick what works; note what doesn't.
+
+### Window and toolbar
+- [ ] Window opens centred the first time, with rounded corners and no Windows title bar.
+- [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
+- [ ] Resize from every edge and corner.
+- [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
+      toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
+- [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
+- [ ] Narrow the window below ~980 px: button labels collapse to icons.
+- [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
+- [ ] Quit and reopen: size, position, view and toggles are restored
+      (on another monitor too, and with mixed scaling if you have it).
+
+### Tray and close button
+- [ ] Tray icon is there; left-click restores; right-click → Open Seraphim / Exit.
+- [ ] Far-right button (widget icon) hides the window to the tray (stand-in until widget
+      mode); the tray brings it back. Exit from the tray quits while hidden.
+- [ ] Settings → Window & Tray → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
+      and × quits.
+
+### Displays (M1)
+- [ ] Every monitor appears with the right number, model, brand, size, port and graphics
+      card; the primary has the ★.
+- [ ] Pixels ↔ Physical changes the layout sensibly (physical sizes match reality).
+- [ ] Click a tile: inspector shows it. Settings tab values match Windows Settings → Display
+      (resolution, refresh, orientation, scale, HDR, SDR brightness when HDR is on).
+- [ ] Specs tab: manufacturer, model, serial, date, size, density, native mode, refresh
+      range, bit depth, colour space, luminance, gamut, link. Copy puts it on the clipboard;
+      Raw EDID expands and copies.
+- [ ] The launch icon opens a DuckDuckGo search in your browser.
+- [ ] Identify shows a blue number box in the top-left of each screen for 2 s; boxes don't
+      steal focus and clicks go through them.
+- [ ] Hot-plug: unplug / plug a monitor, change resolution, scale, orientation or HDR in
+      Windows Settings, or switch Win+P modes — Seraphim updates within about a second.
+
+### Previews (M2)
+- [ ] Each tile shows its live screen at the chosen fps; Preview off shows specs inside the boxes.
+- [ ] No yellow capture border (Windows may ask once to allow borderless capture).
+- [ ] Seraphim's own window shows in its monitor's preview as an outline with ꙮ (black or
+      white depending on the background), not as itself.
+- [ ] An HDR monitor's preview looks normal (not washed out or blown out).
+- [ ] Settings → Preview: background rule (focus another app: previews slow to 1 fps or
+      pause), pause when minimized, quality, mouse cursor.
+- [ ] Tabular thumbnails update about once a second.
+- [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers.
+
+### Mirroring (read-only)
+- [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor
+      shows as a bordered header above its source with a cable between badges; the source
+      header reads "Name ▪ MIRROR @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
+      side by side.
+
+### Audio
+- [ ] Volume slider, the "65 %" menu and arrow keys (Shift for 10 %) change Windows' volume;
+      media keys / the Windows flyout update Seraphim within a moment.
+- [ ] Mute greys the slider and menu, makes the link dashed.
+- [ ] Output menu lists monitors with speakers under Monitors (with their number) and
+      other devices under Other Devices; picking one switches Windows' default output.
+- [ ] With a monitor as output: a link runs from that tile (arrowhead) to the mute button,
+      accent when that monitor is selected. With another device: a round badge above mute,
+      bars move while something plays, flat dots when silent.
+- [ ] Laptop: the built-in speakers are under Other Devices, not the built-in screen.
+- [ ] Tabular: Audio bar above the bottom bar; Sound column marks the output monitor and
+      monitors that have speakers.
+- [ ] Bluetooth headphones show with the Bluetooth icon (if you have them).
+
+### Profiles
+- [ ] With no profiles: greyed "Profile" placeholder and Save. Save asks for a name; the
+      file appears in `%APPDATA%\Seraphim\profiles\`.
+- [ ] + (Save As) makes a second profile; the profile button gets an arrow and lists both.
+- [ ] Status line: "matches profile" right after saving; "differs from …" after changing
+      something in Windows Settings; "N missing" with a monitor unplugged.
+- [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
+      checkboxes, Update from Current, Import / Export (round-trip a bundle).
+- [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
+      screen.
+
+### Nicknames, size, copy
+- [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it
+      shows on the canvas, in Tabular and in Copy; empty + Enter clears it.
+- [ ] Physical Size: edit diagonal or width / height (they stay linked); the Physical
+      canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
+- [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
+
+### Test patterns and locator
+- [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
+      (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
+- [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
+      `images\`.
+- [ ] Cursor locator shortcut (Settings → Shortcuts): a ring flashes around the pointer
+      and the tile glows on the canvas. Identify's global shortcut works too.
+
+### Editing (staged only — nothing is applied)
+- [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
+      show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
+      it still ends touching, without alignment.
+- [ ] Release: the Staged count goes up and a dashed BEFORE outline shows where it was.
+      Drag it back: the change disappears.
+- [ ] Select a monitor, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
+      in contact (stops rather than detaching). Not while typing a nickname.
+- [ ] Physical canvas: tiles can't be dragged.
+- [ ] Inspector → Resolution lists the monitor's modes, largest first, "native" marked;
+      Refresh Rate lists the rates for the chosen resolution (59.94 shows as 59.94).
+      Compare with Windows Settings → Display → Advanced display.
+- [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
+      specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
+- [ ] Mirror → another monitor: the tile collapses to a floating header over that one.
+      Back to None: it gets its tile again.
+- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale shows but can't be changed.
+- [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
+- [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
+      reads Confirm while the list is open (still disabled); Esc or a click outside closes.
+- [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
+      (logged), others stay.
+
+### History (needs an Apply build to fill; otherwise just check it's empty)
+- [ ] History button opens the list; empty says so. Esc or a click outside closes it.
+- [ ] With entries (Apply build only): time, description, Undo → the old setup is staged
+      and the Staged list opens. Ctrl+Z does the same for the newest.
+
+### Table editing (staged only)
+- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Mirror cells open menus; picking
+      stages (Staged count, accent text). ☐ in the primary column stages primary.
+- [ ] Inspector and table agree on the staged values.
+
+### DDC/CI (read-only)
+- [ ] Inspector → Settings → Monitor: brightness and contrast meters match the monitor's
+      own menu; Input shows the right input; hovering it lists the monitor's inputs.
+- [ ] Change brightness with the monitor's buttons: Seraphim follows within ~10 s.
+- [ ] Laptop screen / TV / dock: "Not available" with an explanation.
+- [ ] Table brightness and contrast columns fill in. Settings → Debug → [DDC/CI] lists each.
+- [ ] Nothing about the monitor changes (Seraphim only reads).
+
+### Widget mode
+- [ ] Widget button (close slot) → small window of previews, no taskbar button, near where
+      the window's bottom-right was. Previews run even with Preview off.
+- [ ] Hover: Interactive, Pin and back-to-full-window buttons; Pin keeps it on top.
+- [ ] Drag to move, resize from edges; double-click → full window at its old size and place
+      (maximized again if it was). Tray left-click also returns.
+- [ ] Global shortcut (Ctrl+Shift+W) toggles; works from the tray too.
+- [ ] Quit from widget mode, restart: the full window's size and place are restored.
+
+### Shortcuts
+- [ ] Settings → Shortcuts: click a global key cap, press e.g. Ctrl+Alt+K: it's taken and
+      works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
+      as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
+
+### Update check
+- [ ] Settings → Window & Tray → Check for Updates is on. Debug → [Update check] says what the
+      last check found (with no public release yet: "no published release" or an HTTP
+      error, which is fine). Turn it off: Debug says "off".
+- [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the
+      version shows the new version with a Download button.
+
+### Demo mode
+- [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything
+      clickable; nothing on your real screens changes (Identify and patterns do nothing).
+- [ ] `seraphim.exe --screenshots C:\temp\shots`: eleven PNGs appear, then it quits.
+
+### Blackout
+- [ ] Eye on a canvas header (or inspector, table, widget): that monitor goes black; clicks
+      pass through to what's under it; its preview shows the content dimmed.
+- [ ] Seraphim stays above the black. Black out the monitor Seraphim is on: Minimize is
+      disabled (tooltip says why).
+- [ ] Open Task Manager: all blackouts disappear and the eyes say they're paused; close it:
+      they come back. Quit Seraphim: none remain. Change the monitor's resolution: the
+      blackout follows.
+
+### Interactive mode
+- [ ] Interactive on (Graphical, Preview on): hints top-left. Hover a window in a preview:
+      accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
+- [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
+      release moves it there. A maximized window ends up maximized on the new monitor.
+- [ ] An admin window (e.g. an elevated terminal): tooltip says Seraphim can't move it.
+- [ ] The monitor tile itself still drags by its header.
+
+### Settings window
+- [ ] Gear opens it; the left list jumps to sections and follows scrolling.
+- [ ] Close and reopen (and restart the app): it opens at the last section.
+- [ ] Changes save at once (watch `seraphim.conf`); Reset Defaults restores them.
+- [ ] Start with Windows adds / removes `Seraphim` under
+      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- [ ] Open Folder opens `%APPDATA%\Seraphim`.
+- [ ] Debug shows a full report; the copy button copies it. Check it has no user or
+      computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no monitor serial (EDID
+      bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
+
+### Problems indicator
+- [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
+      shortcut another app owns, or start with a garbage `seraphim.conf`): an amber
+      triangle appears left of the gear (Graphical and Tabular); its tooltip counts errors
+      and warnings; clicking it opens Settings at Debug, which lists them.
+
+### Robustness
+- [ ] Quit, put garbage in `seraphim.conf`, start: defaults are used, the file is renamed
+      to `seraphim.conf.bad`, and the log says so.
+- [ ] Put `fps = 24` or `revert_seconds = 3` in it: values are corrected and logged.
+- [ ] Portable mode: create an empty file named `portable` next to `seraphim.exe`
+      (`target\debug\`); settings and logs go to a `data\` folder there.
+- [ ] Release build: `cargo build --release -p seraphim-app`, run
+      `target\release\seraphim.exe` — no console window; the exe has the ꙮ icon.

@@ -1,0 +1,44 @@
+# cargo-deny configuration. Run: cargo deny check bans licenses
+#
+# Seraphim's only network request is the update check, made with Windows' own WinHTTP
+# (PLAN.md §11.1): no HTTP, TLS or socket-client crate may enter the dependency tree.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    { name = "reqwest" },
+    { name = "hyper" },
+    { name = "ureq" },
+    { name = "curl" },
+    { name = "isahc" },
+    { name = "attohttpc" },
+    { name = "surf" },
+    { name = "minreq" },
+    { name = "h2" },
+    { name = "rustls" },
+    { name = "native-tls" },
+    { name = "openssl" },
+    { name = "tungstenite" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "OFL-1.1",
+    # egui's built-in fallback fonts
+    "Ubuntu-font-1.0",
+    "MPL-2.0",
+    "Unlicense",
+    "0BSD",
+]

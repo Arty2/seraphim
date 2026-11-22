@@ -1,0 +1,1152 @@
+//! `seraphim.conf`: app settings and remembered toolbar state (PLAN.md §6 "Settings file").
+//!
+//! - TOML with a `schema_version`, written atomically (temp file + rename) on every change.
+//! - Loading is lenient, value by value: out-of-range numbers are clamped to the nearest
+//!   bound, unknown enum values and wrong types fall back to the default, unknown keys are
+//!   ignored. Every such fix is reported so the app can log it.
+//! - A file that doesn't parse at all is renamed to `seraphim.conf.bad` and defaults are used.
+//!
+//! Every field is described once, in [`Settings::visit`]; the reader and the writer both
+//! walk that description, so they can't drift apart.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, Write as _};
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+
+use toml::{Table, Value};
+
+use crate::shortcut::{Key, Shortcut};
+
+/// Bumped when a change can't be handled by the lenient reader (renamed or re-typed keys).
+pub const SCHEMA_VERSION: i64 = 1;
+
+// ---------------------------------------------------------------------------------------
+// Choices
+// ---------------------------------------------------------------------------------------
+
+/// An enum stored in the file as a fixed string.
+pub trait Choice: Copy + PartialEq + 'static {
+    const ALL: &'static [(Self, &'static str)];
+
+    fn as_str(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(c, _)| *c == self)
+            .map(|(_, s)| *s)
+            .unwrap_or_default()
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(_, name)| *name == s)
+            .map(|(c, _)| *c)
+    }
+}
+
+macro_rules! choice {
+    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $variant:ident = $s:literal),+ $(,)? } default $default:ident) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name { $($(#[$vm])* $variant),+ }
+        impl Choice for $name {
+            const ALL: &'static [(Self, &'static str)] = &[$((Self::$variant, $s)),+];
+        }
+        impl Default for $name {
+            fn default() -> Self { Self::$default }
+        }
+    };
+}
+
+choice!(
+    /// Settings → Preview → When Seraphim Is in the Background.
+    BackgroundPreview { KeepRate = "keep_rate", DropTo1Fps = "drop_to_1fps", Pause = "pause" }
+    default DropTo1Fps
+);
+choice!(
+    /// Settings → Preview → Preview Quality.
+    PreviewQuality { Low = "low", Balanced = "balanced", High = "high" } default Balanced
+);
+choice!(
+    /// Settings → Window & Tray → Close Button.
+    CloseButton {
+        /// The close slot is the widget button (Carbon `shrink-screen`).
+        WidgetMode = "widget_mode",
+        /// A real × that quits; the widget button moves left of minimize.
+        Quit = "quit",
+    }
+    default WidgetMode
+);
+choice!(
+    /// Settings → Profiles → Match Monitors By.
+    MatchBy { ModelAndSerial = "model_and_serial", ModelOnly = "model_only" } default ModelAndSerial
+);
+choice!(
+    /// Toolbar: Graphical / Tabular.
+    View { Graphical = "graphical", Tabular = "tabular" } default Graphical
+);
+choice!(
+    /// Canvas corner button: Pixels / Physical.
+    CanvasUnits { Pixels = "pixels", Physical = "physical" } default Pixels
+);
+choice!(
+    /// Inspector tab.
+    InspectorTab { Settings = "settings", Specs = "specs" } default Settings
+);
+choice!(
+    /// How a test-pattern image fills the screen.
+    ImageFit {
+        /// Repeated at 1:1 pixels from the top-left.
+        Tile = "tile",
+        /// The whole image, letterboxed.
+        Fit = "fit",
+        /// Cropped to fill.
+        Cover = "cover",
+    }
+    default Fit
+);
+choice!(
+    /// The Settings window section last looked at; reopening Settings returns to it.
+    SettingsSection {
+        Preview = "preview",
+        Canvas = "canvas",
+        Safety = "safety",
+        Window = "window",
+        Profiles = "profiles",
+        Shortcuts = "shortcuts",
+        About = "about",
+        Debug = "debug",
+    }
+    default Preview
+);
+
+// ---------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------
+
+/// Preview frame rates offered by the toolbar dropdown.
+pub const PREVIEW_FPS: &[u32] = &[1, 5, 10, 15, 30, 60];
+/// Frame rates offered for widget mode.
+pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
+/// Shift+arrow nudge steps offered in Settings → Canvas.
+pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
+/// Revert countdown: 15 s minimum (PLAN.md §6).
+pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
+pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
+pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
+/// Smallest and largest remembered window size, in logical pixels.
+pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub preview: PreviewSettings,
+    pub canvas: CanvasSettings,
+    pub safety: SafetySettings,
+    pub window: WindowSettings,
+    pub profiles: ProfileSettings,
+    pub shortcuts: ShortcutSettings,
+    /// Toolbar and layout state, remembered between runs instead of being settings.
+    pub ui: UiState,
+    /// Version of the last run, for the "what's new" dot on the version label.
+    pub last_seen_version: String,
+    pub test_pattern: TestPatternSettings,
+    /// Per-monitor preferences, keyed by [`crate::model::MonitorKey::id`].
+    pub monitors: BTreeMap<String, MonitorPrefs>,
+}
+
+/// Test patterns' Image choice (app-wide, not in profiles).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TestPatternSettings {
+    /// File name of the chosen image inside the `images\` folder; empty when none.
+    pub image: String,
+    pub fit: ImageFit,
+}
+
+/// Nickname and physical size override for one monitor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MonitorPrefs {
+    pub nickname: Option<String>,
+    /// Width × height in mm, native orientation.
+    pub size_mm: Option<(f64, f64)>,
+}
+
+impl MonitorPrefs {
+    pub fn is_empty(&self) -> bool {
+        self.nickname.is_none() && self.size_mm.is_none()
+    }
+}
+
+/// Longest nickname kept.
+pub const NICKNAME_MAX: usize = 40;
+/// Accepted physical sizes, mm per side.
+pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewSettings {
+    pub background: BackgroundPreview,
+    pub pause_when_hidden: bool,
+    pub quality: PreviewQuality,
+    pub show_cursor: bool,
+    pub widget_fps: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasSettings {
+    pub snap: bool,
+    pub guides: bool,
+    pub snap_threshold_px: u32,
+    pub nudge_shift_px: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SafetySettings {
+    pub revert_seconds: u32,
+    pub confirm_scale: bool,
+    pub confirm_disable: bool,
+    pub history_size: u32,
+    pub clear_history_on_exit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSettings {
+    pub start_with_windows: bool,
+    /// Ask GitHub for new releases (the only network request Seraphim makes).
+    pub check_updates: bool,
+    pub remember_geometry: bool,
+    pub close_button: CloseButton,
+    pub geometry: Option<WindowGeometry>,
+}
+
+/// The main window's last position and size, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfileSettings {
+    pub store_ddc: bool,
+    pub store_input: bool,
+    pub match_by: MatchBy,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShortcutSettings {
+    pub toggle_widget: Shortcut,
+    pub identify: Shortcut,
+    pub cursor_locator: Shortcut,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiState {
+    pub view: View,
+    pub preview: bool,
+    pub interactive: bool,
+    pub fps: u32,
+    pub inspector: bool,
+    pub inspector_tab: InspectorTab,
+    pub settings_section: SettingsSection,
+    /// Name of the profile picked in the bottom bar; empty when none.
+    pub profile: String,
+    pub pinned: bool,
+    pub canvas_units: CanvasUnits,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            preview: PreviewSettings {
+                background: BackgroundPreview::default(),
+                pause_when_hidden: true,
+                quality: PreviewQuality::default(),
+                show_cursor: false,
+                widget_fps: 10,
+            },
+            canvas: CanvasSettings {
+                snap: true,
+                guides: true,
+                snap_threshold_px: 8,
+                nudge_shift_px: 10,
+            },
+            safety: SafetySettings {
+                revert_seconds: 15,
+                confirm_scale: true,
+                confirm_disable: true,
+                history_size: 50,
+                clear_history_on_exit: false,
+            },
+            window: WindowSettings {
+                start_with_windows: false,
+                check_updates: true,
+                remember_geometry: true,
+                close_button: CloseButton::default(),
+                geometry: None,
+            },
+            profiles: ProfileSettings {
+                store_ddc: true,
+                store_input: false,
+                match_by: MatchBy::default(),
+            },
+            shortcuts: ShortcutSettings::default(),
+            ui: UiState {
+                view: View::default(),
+                preview: true,
+                interactive: false,
+                fps: 30,
+                inspector: true,
+                inspector_tab: InspectorTab::default(),
+                settings_section: SettingsSection::default(),
+                profile: String::new(),
+                pinned: false,
+                canvas_units: CanvasUnits::default(),
+            },
+            last_seen_version: String::new(),
+            test_pattern: TestPatternSettings::default(),
+            monitors: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for ShortcutSettings {
+    fn default() -> Self {
+        Self {
+            toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
+            identify: Shortcut::ctrl_shift(Key::Letter('I')),
+            cursor_locator: Shortcut::ctrl_shift(Key::Letter('L')),
+        }
+    }
+}
+
+impl Settings {
+    /// Describes every stored value: its section, key and allowed values.
+    fn visit<V: Visitor>(&mut self, v: &mut V) {
+        let p = &mut self.preview;
+        v.choice("preview", "background", &mut p.background);
+        v.bool("preview", "pause_when_hidden", &mut p.pause_when_hidden);
+        v.choice("preview", "quality", &mut p.quality);
+        v.bool("preview", "show_cursor", &mut p.show_cursor);
+        v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
+
+        let c = &mut self.canvas;
+        v.bool("canvas", "snap", &mut c.snap);
+        v.bool("canvas", "guides", &mut c.guides);
+        v.range(
+            "canvas",
+            "snap_threshold_px",
+            &mut c.snap_threshold_px,
+            SNAP_THRESHOLD_PX,
+        );
+        v.one_of(
+            "canvas",
+            "nudge_shift_px",
+            &mut c.nudge_shift_px,
+            NUDGE_STEPS,
+        );
+
+        let s = &mut self.safety;
+        v.range(
+            "safety",
+            "revert_seconds",
+            &mut s.revert_seconds,
+            REVERT_SECONDS,
+        );
+        v.bool("safety", "confirm_scale", &mut s.confirm_scale);
+        v.bool("safety", "confirm_disable", &mut s.confirm_disable);
+        v.range("safety", "history_size", &mut s.history_size, HISTORY_SIZE);
+        v.bool(
+            "safety",
+            "clear_history_on_exit",
+            &mut s.clear_history_on_exit,
+        );
+
+        let w = &mut self.window;
+        v.bool("window", "start_with_windows", &mut w.start_with_windows);
+        v.bool("window", "check_updates", &mut w.check_updates);
+        v.bool("window", "remember_geometry", &mut w.remember_geometry);
+        v.choice("window", "close_button", &mut w.close_button);
+        v.geometry("window", "geometry", &mut w.geometry);
+
+        let pr = &mut self.profiles;
+        v.bool("profiles", "store_ddc", &mut pr.store_ddc);
+        v.bool("profiles", "store_input", &mut pr.store_input);
+        v.choice("profiles", "match_by", &mut pr.match_by);
+
+        let k = &mut self.shortcuts;
+        v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
+        v.shortcut("shortcuts", "identify", &mut k.identify);
+        v.shortcut("shortcuts", "cursor_locator", &mut k.cursor_locator);
+
+        let u = &mut self.ui;
+        v.choice("ui", "view", &mut u.view);
+        v.bool("ui", "preview", &mut u.preview);
+        v.bool("ui", "interactive", &mut u.interactive);
+        v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
+        v.bool("ui", "inspector", &mut u.inspector);
+        v.choice("ui", "inspector_tab", &mut u.inspector_tab);
+        v.choice("ui", "settings_section", &mut u.settings_section);
+        v.string("ui", "profile", &mut u.profile);
+        v.bool("ui", "pinned", &mut u.pinned);
+        v.choice("ui", "canvas_units", &mut u.canvas_units);
+
+        v.string("app", "last_seen_version", &mut self.last_seen_version);
+
+        v.string("test_pattern", "image", &mut self.test_pattern.image);
+        v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
+    }
+
+    /// Checks rules that span several values. Called after reading.
+    fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
+        let k = &self.shortcuts;
+        let all = [k.toggle_widget, k.identify, k.cursor_locator];
+        let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
+        if has_duplicates {
+            fixes.push(Fix::new(
+                "shortcuts",
+                "two global shortcuts are the same; all reset to defaults",
+            ));
+            self.shortcuts = ShortcutSettings::default();
+        }
+    }
+
+    /// Reads settings from TOML text, fixing what it can. Fails only if the text isn't
+    /// TOML at all.
+    pub fn from_toml(text: &str) -> Result<(Self, Vec<Fix>), toml::de::Error> {
+        let table: Table = text.parse()?;
+        let mut reader = Reader {
+            table: &table,
+            fixes: Vec::new(),
+            seen: BTreeSet::new(),
+        };
+
+        match table.get("schema_version") {
+            None => reader
+                .fixes
+                .push(Fix::new("schema_version", "missing; assuming current")),
+            Some(Value::Integer(v)) if *v > SCHEMA_VERSION => {
+                reader.fixes.push(Fix::new(
+                    "schema_version",
+                    format!("{v} is newer than {SCHEMA_VERSION}; reading what's understood"),
+                ));
+            }
+            Some(Value::Integer(_)) => {}
+            Some(_) => reader
+                .fixes
+                .push(Fix::new("schema_version", "not a number; ignored")),
+        }
+
+        let mut settings = Settings::default();
+        settings.visit(&mut reader);
+        let mut fixes = reader.fixes;
+        if let Some(v) = table.get("monitors") {
+            settings.monitors = read_monitors(v, &mut fixes);
+        }
+        for (section, value) in &table {
+            if section == "schema_version" || section == "monitors" {
+                continue;
+            }
+            match value {
+                Value::Table(t) => {
+                    for key in t.keys() {
+                        if !reader.seen.contains(&(section.as_str(), key.as_str())) {
+                            fixes
+                                .push(Fix::new(format!("{section}.{key}"), "unknown key; ignored"));
+                        }
+                    }
+                }
+                _ => fixes.push(Fix::new(section.clone(), "unknown key; ignored")),
+            }
+        }
+        settings.check_cross_field(&mut fixes);
+        Ok((settings, fixes))
+    }
+
+    /// Writes the settings as TOML, with every value present.
+    pub fn to_toml(&self) -> String {
+        let mut writer = Writer {
+            table: Table::new(),
+        };
+        writer
+            .table
+            .insert("schema_version".into(), Value::Integer(SCHEMA_VERSION));
+        // `visit` takes `&mut self` so the reader can fill it in; the writer only reads.
+        self.clone().visit(&mut writer);
+        let monitors = write_monitors(&self.monitors);
+        if !monitors.is_empty() {
+            writer
+                .table
+                .insert("monitors".into(), Value::Table(monitors));
+        }
+        let body = toml::to_string(&writer.table).expect("settings table always serialises");
+        format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
+    }
+
+    /// Loads `path`. A missing file gives defaults; a file that isn't TOML is renamed to
+    /// `<name>.bad` and gives defaults.
+    pub fn load(path: &Path) -> Loaded {
+        let text = match fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Loaded {
+                    settings: Settings::default(),
+                    fixes: Vec::new(),
+                    outcome: LoadOutcome::Missing,
+                };
+            }
+            Err(e) => {
+                return Loaded {
+                    settings: Settings::default(),
+                    fixes: Vec::new(),
+                    outcome: LoadOutcome::Unreadable(e.to_string()),
+                };
+            }
+        };
+        match Settings::from_toml(&text) {
+            Ok((settings, fixes)) => Loaded {
+                settings,
+                fixes,
+                outcome: LoadOutcome::Loaded,
+            },
+            Err(e) => {
+                let bad = bad_path(path);
+                let backup = fs::rename(path, &bad).ok().map(|()| bad);
+                Loaded {
+                    settings: Settings::default(),
+                    fixes: Vec::new(),
+                    outcome: LoadOutcome::Corrupt {
+                        error: e.to_string(),
+                        backup,
+                    },
+                }
+            }
+        }
+    }
+
+    /// Writes `path` atomically: a temp file in the same folder, flushed, then renamed over
+    /// the old file. Creates the folder if needed.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        write_atomic(path, self.to_toml().as_bytes())
+    }
+}
+
+/// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
+fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPrefs> {
+    let mut out = BTreeMap::new();
+    let Some(t) = v.as_table() else {
+        fixes.push(Fix::new("monitors", "expected a table; ignored"));
+        return out;
+    };
+    for (id, entry) in t {
+        let at = |k: &str| format!("monitors.{id}.{k}");
+        let Some(e) = entry.as_table() else {
+            fixes.push(Fix::new(
+                format!("monitors.{id}"),
+                "expected a table; ignored",
+            ));
+            continue;
+        };
+        let mut p = MonitorPrefs::default();
+        for (k, val) in e {
+            match (k.as_str(), val) {
+                ("nickname", Value::String(n)) => {
+                    let n = n.trim();
+                    if n.chars().count() > NICKNAME_MAX {
+                        fixes.push(Fix::new(
+                            at("nickname"),
+                            format!("longer than {NICKNAME_MAX} characters; cut"),
+                        ));
+                    }
+                    let n: String = n.chars().take(NICKNAME_MAX).collect();
+                    p.nickname = Some(n).filter(|n| !n.is_empty());
+                }
+                ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
+                _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
+            }
+        }
+        let num = |k: &str| {
+            e.get(k)
+                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+        };
+        match (num("width_mm"), num("height_mm")) {
+            (Some(w), Some(h)) if SIZE_MM.contains(&w) && SIZE_MM.contains(&h) => {
+                p.size_mm = Some((w, h))
+            }
+            (None, None) => {}
+            _ => fixes.push(Fix::new(
+                at("width_mm"),
+                "size missing or out of range; forgotten",
+            )),
+        }
+        if !p.is_empty() {
+            out.insert(id.clone(), p);
+        }
+    }
+    out
+}
+
+fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
+    let mut t = Table::new();
+    for (id, p) in monitors.iter().filter(|(_, p)| !p.is_empty()) {
+        let mut e = Table::new();
+        if let Some(n) = &p.nickname {
+            e.insert("nickname".into(), Value::String(n.clone()));
+        }
+        if let Some((w, h)) = p.size_mm {
+            e.insert("width_mm".into(), Value::Float((w * 10.0).round() / 10.0));
+            e.insert("height_mm".into(), Value::Float((h * 10.0).round() / 10.0));
+        }
+        t.insert(id.clone(), Value::Table(e));
+    }
+    t
+}
+
+/// Writes `bytes` to `path` through a temp file and a rename, so a crash never leaves a
+/// half-written file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    // `rename` replaces an existing file on Windows too (MoveFileExW + REPLACE_EXISTING).
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn bad_path(path: &Path) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".bad");
+    PathBuf::from(s)
+}
+
+/// The result of [`Settings::load`].
+#[derive(Debug)]
+pub struct Loaded {
+    pub settings: Settings,
+    /// Values that were fixed while reading; each should be logged.
+    pub fixes: Vec<Fix>,
+    pub outcome: LoadOutcome,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoadOutcome {
+    Loaded,
+    /// No file yet (first run).
+    Missing,
+    /// The file exists but couldn't be read (permissions, locked); it was left alone.
+    Unreadable(String),
+    /// The file isn't TOML. It was renamed to `backup` if that worked.
+    Corrupt {
+        error: String,
+        backup: Option<PathBuf>,
+    },
+}
+
+/// One value fixed while loading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fix {
+    /// `section.key`
+    pub key: String,
+    pub message: String,
+}
+
+impl Fix {
+    fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Fix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.key, self.message)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Reader / writer
+// ---------------------------------------------------------------------------------------
+
+trait Visitor {
+    fn bool(&mut self, section: &'static str, key: &'static str, v: &mut bool);
+    fn range(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut u32,
+        range: RangeInclusive<u32>,
+    );
+    /// One of a fixed list of numbers; other values snap to the nearest.
+    fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]);
+    fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
+    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut);
+    fn string(&mut self, section: &'static str, key: &'static str, v: &mut String);
+    fn geometry(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut Option<WindowGeometry>,
+    );
+}
+
+struct Reader<'a> {
+    table: &'a Table,
+    fixes: Vec<Fix>,
+    seen: BTreeSet<(&'static str, &'static str)>,
+}
+
+impl Reader<'_> {
+    /// The raw value, if present. Missing keys are normal (older file) and not a fix.
+    fn get(&mut self, section: &'static str, key: &'static str) -> Option<&Value> {
+        self.seen.insert((section, key));
+        self.table.get(section)?.as_table()?.get(key)
+    }
+
+    fn fix(&mut self, section: &str, key: &str, message: impl Into<String>) {
+        self.fixes
+            .push(Fix::new(format!("{section}.{key}"), message));
+    }
+
+    fn integer(&mut self, section: &'static str, key: &'static str) -> Option<i64> {
+        match self.get(section, key)? {
+            Value::Integer(i) => Some(*i),
+            // Accept whole floats ("15.0"), people edit this file by hand.
+            Value::Float(f) if f.fract() == 0.0 && f.is_finite() => Some(*f as i64),
+            other => {
+                let ty = other.type_str();
+                self.fix(
+                    section,
+                    key,
+                    format!("expected a number, found {ty}; using default"),
+                );
+                None
+            }
+        }
+    }
+}
+
+impl Visitor for Reader<'_> {
+    fn bool(&mut self, section: &'static str, key: &'static str, v: &mut bool) {
+        match self.get(section, key) {
+            None => {}
+            Some(Value::Boolean(b)) => *v = *b,
+            Some(other) => {
+                let ty = other.type_str();
+                self.fix(
+                    section,
+                    key,
+                    format!("expected true or false, found {ty}; using default"),
+                );
+            }
+        }
+    }
+
+    fn range(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut u32,
+        range: RangeInclusive<u32>,
+    ) {
+        let Some(raw) = self.integer(section, key) else {
+            return;
+        };
+        let clamped = raw.clamp(i64::from(*range.start()), i64::from(*range.end())) as u32;
+        if i64::from(clamped) != raw {
+            self.fix(
+                section,
+                key,
+                format!("{raw} is out of range; clamped to {clamped}"),
+            );
+        }
+        *v = clamped;
+    }
+
+    fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]) {
+        let Some(raw) = self.integer(section, key) else {
+            return;
+        };
+        let nearest = *allowed
+            .iter()
+            .min_by_key(|a| (i64::from(**a) - raw).unsigned_abs())
+            .expect("allowed list is never empty");
+        if i64::from(nearest) != raw {
+            self.fix(
+                section,
+                key,
+                format!("{raw} is not offered; using {nearest}"),
+            );
+        }
+        *v = nearest;
+    }
+
+    fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C) {
+        match self.get(section, key) {
+            None => {}
+            Some(Value::String(s)) => match C::from_str(s) {
+                Some(c) => *v = c,
+                None => {
+                    let s = s.clone();
+                    self.fix(
+                        section,
+                        key,
+                        format!("unknown value \"{s}\"; using \"{}\"", v.as_str()),
+                    );
+                }
+            },
+            Some(other) => {
+                let ty = other.type_str();
+                self.fix(
+                    section,
+                    key,
+                    format!("expected text, found {ty}; using default"),
+                );
+            }
+        }
+    }
+
+    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
+        match self.get(section, key) {
+            None => {}
+            Some(Value::String(s)) => match s.parse() {
+                Ok(sc) => *v = sc,
+                Err(e) => {
+                    let s = s.clone();
+                    self.fix(section, key, format!("\"{s}\": {e}; using {v}"));
+                }
+            },
+            Some(other) => {
+                let ty = other.type_str();
+                self.fix(
+                    section,
+                    key,
+                    format!("expected text, found {ty}; using default"),
+                );
+            }
+        }
+    }
+
+    fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
+        match self.get(section, key) {
+            None => {}
+            Some(Value::String(s)) => *v = s.clone(),
+            Some(other) => {
+                let ty = other.type_str();
+                self.fix(section, key, format!("expected text, found {ty}; ignored"));
+            }
+        }
+    }
+
+    fn geometry(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut Option<WindowGeometry>,
+    ) {
+        let Some(value) = self.get(section, key) else {
+            return;
+        };
+        let parsed = value.as_table().and_then(|t| {
+            let int = |k: &str| t.get(k)?.as_integer();
+            Some((
+                int("x")?,
+                int("y")?,
+                int("width")?,
+                int("height")?,
+                t.get("maximized")?.as_bool()?,
+            ))
+        });
+        let Some((x, y, w, h, maximized)) = parsed else {
+            self.fix(
+                section,
+                key,
+                "expected { x, y, width, height, maximized }; forgotten",
+            );
+            return;
+        };
+        let size = |n: i64| {
+            n.clamp(
+                i64::from(*WINDOW_SIZE.start()),
+                i64::from(*WINDOW_SIZE.end()),
+            ) as u32
+        };
+        let pos = |n: i64| n.clamp(-100_000, 100_000) as i32;
+        let g = WindowGeometry {
+            x: pos(x),
+            y: pos(y),
+            width: size(w),
+            height: size(h),
+            maximized,
+        };
+        if (
+            i64::from(g.x),
+            i64::from(g.y),
+            i64::from(g.width),
+            i64::from(g.height),
+        ) != (x, y, w, h)
+        {
+            self.fix(section, key, "out of range; clamped");
+        }
+        *v = Some(g);
+    }
+}
+
+struct Writer {
+    table: Table,
+}
+
+impl Writer {
+    fn put(&mut self, section: &str, key: &str, value: Value) {
+        let sec = self
+            .table
+            .entry(section)
+            .or_insert_with(|| Value::Table(Table::new()));
+        sec.as_table_mut()
+            .expect("sections are tables")
+            .insert(key.to_owned(), value);
+    }
+}
+
+impl Visitor for Writer {
+    fn bool(&mut self, section: &'static str, key: &'static str, v: &mut bool) {
+        self.put(section, key, Value::Boolean(*v));
+    }
+
+    fn range(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut u32,
+        _: RangeInclusive<u32>,
+    ) {
+        self.put(section, key, Value::Integer(i64::from(*v)));
+    }
+
+    fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, _: &[u32]) {
+        self.put(section, key, Value::Integer(i64::from(*v)));
+    }
+
+    fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C) {
+        self.put(section, key, Value::String(v.as_str().to_owned()));
+    }
+
+    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
+        self.put(section, key, Value::String(v.to_string()));
+    }
+
+    fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
+        self.put(section, key, Value::String(v.clone()));
+    }
+
+    fn geometry(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut Option<WindowGeometry>,
+    ) {
+        let Some(g) = v else { return };
+        let mut t = Table::new();
+        t.insert("x".into(), Value::Integer(g.x.into()));
+        t.insert("y".into(), Value::Integer(g.y.into()));
+        t.insert("width".into(), Value::Integer(g.width.into()));
+        t.insert("height".into(), Value::Integer(g.height.into()));
+        t.insert("maximized".into(), Value::Boolean(g.maximized));
+        self.put(section, key, Value::Table(t));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> (Settings, Vec<Fix>) {
+        Settings::from_toml(text).expect("valid TOML")
+    }
+
+    #[test]
+    fn round_trip_without_fixes() {
+        let mut s = Settings::default();
+        s.ui.view = View::Tabular;
+        s.ui.fps = 60;
+        s.ui.settings_section = SettingsSection::Debug;
+        s.window.close_button = CloseButton::Quit;
+        s.window.geometry = Some(WindowGeometry {
+            x: -1200,
+            y: 40,
+            width: 1176,
+            height: 716,
+            maximized: false,
+        });
+        s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
+        s.last_seen_version = "0.1.0".into();
+        s.test_pattern = TestPatternSettings {
+            image: "sunset.png".into(),
+            fit: ImageFit::Cover,
+        };
+        s.monitors.insert(
+            "DEL-A1D2-7F2K3J3".into(),
+            MonitorPrefs {
+                nickname: Some("Left Dell".into()),
+                size_mm: Some((597.0, 336.5)),
+            },
+        );
+        s.monitors.insert(
+            "GSM-0001-00001234".into(),
+            MonitorPrefs {
+                nickname: None,
+                size_mm: Some((600.0, 340.0)),
+            },
+        );
+
+        let text = s.to_toml();
+        let (back, fixes) = read(&text);
+        assert_eq!(fixes, vec![]);
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn empty_file_gives_defaults() {
+        let (s, fixes) = read("");
+        assert_eq!(s, Settings::default());
+        assert_eq!(fixes.len(), 1, "only the missing schema_version: {fixes:?}");
+    }
+
+    #[test]
+    fn clamps_and_snaps_numbers() {
+        let (s, fixes) = read(
+            "schema_version = 1\n[safety]\nrevert_seconds = 3\nhistory_size = 9999\n[ui]\nfps = 24\n[preview]\nwidget_fps = 0\n",
+        );
+        assert_eq!(s.safety.revert_seconds, 15);
+        assert_eq!(s.safety.history_size, 500);
+        assert_eq!(s.ui.fps, 30);
+        assert_eq!(s.preview.widget_fps, 1);
+        assert_eq!(fixes.len(), 4, "{fixes:?}");
+        assert!(fixes[0].key == "preview.widget_fps");
+    }
+
+    #[test]
+    fn bad_types_and_values_fall_back() {
+        let (s, fixes) = read(
+            "schema_version = 1\n[window]\nclose_button = \"explode\"\nremember_geometry = \"yes\"\n\
+             geometry = 5\n[ui]\nview = 3\n[shortcuts]\nidentify = \"Q\"\n",
+        );
+        let d = Settings::default();
+        assert_eq!(s.window.close_button, d.window.close_button);
+        assert_eq!(s.window.remember_geometry, d.window.remember_geometry);
+        assert_eq!(s.window.geometry, None);
+        assert_eq!(s.ui.view, d.ui.view);
+        assert_eq!(s.shortcuts.identify, d.shortcuts.identify);
+        assert_eq!(fixes.len(), 5, "{fixes:?}");
+    }
+
+    #[test]
+    fn unknown_keys_are_reported_and_ignored() {
+        let (s, fixes) =
+            read("schema_version = 1\nstray = 1\n[ui]\nwobble = true\n[future]\nx = 1\n");
+        assert_eq!(s, Settings::default());
+        let keys: Vec<_> = fixes.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys, ["future.x", "stray", "ui.wobble"]);
+    }
+
+    #[test]
+    fn monitor_prefs_are_checked() {
+        let long = "x".repeat(60);
+        let (s, fixes) = read(&format!(
+            "schema_version = 1\n[monitors.A]\nnickname = \"  {long}  \"\n[monitors.B]\nwidth_mm = 5\nheight_mm = 300\n\
+             [monitors.C]\nnickname = \"\"\ncolour = 3\n[monitors.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
+        ));
+        assert_eq!(
+            s.monitors["A"].nickname.as_deref().map(str::len),
+            Some(NICKNAME_MAX)
+        );
+        assert!(!s.monitors.contains_key("B"));
+        assert!(!s.monitors.contains_key("C"));
+        assert_eq!(s.monitors["D"].size_mm, Some((600.0, 340.5)));
+        assert_eq!(fixes.len(), 3, "{fixes:?}");
+    }
+
+    #[test]
+    fn duplicate_shortcuts_reset() {
+        let (s, fixes) = read(
+            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\ncursor_locator = \"Ctrl+K\"\n",
+        );
+        assert_eq!(s.shortcuts, ShortcutSettings::default());
+        assert_eq!(fixes.len(), 1);
+    }
+
+    #[test]
+    fn newer_schema_is_read_leniently() {
+        let (s, fixes) = read("schema_version = 7\n[ui]\npinned = true\n");
+        assert!(s.ui.pinned);
+        assert_eq!(fixes.len(), 1);
+    }
+
+    #[test]
+    fn load_save_and_corrupt_file() {
+        let dir = std::env::temp_dir().join(format!("seraphim-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("nested").join("seraphim.conf");
+
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.outcome, LoadOutcome::Missing);
+
+        let mut s = Settings::default();
+        s.ui.pinned = true;
+        s.save(&path).unwrap();
+        assert!(!path.with_extension("conf.tmp").exists());
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.outcome, LoadOutcome::Loaded);
+        assert_eq!(loaded.settings, s);
+
+        fs::write(&path, "this is [not toml").unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.settings, Settings::default());
+        let LoadOutcome::Corrupt {
+            backup: Some(backup),
+            ..
+        } = loaded.outcome
+        else {
+            panic!("expected a renamed corrupt file, got {:?}", loaded.outcome);
+        };
+        assert_eq!(backup, dir.join("nested").join("seraphim.conf.bad"));
+        assert!(backup.exists());
+        assert!(!path.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    mod prop {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// Any integer for a ranged value loads within range.
+            #[test]
+            fn ranged_values_always_in_range(n in any::<i64>()) {
+                let (s, _) = read(&format!("schema_version = 1\n[safety]\nrevert_seconds = {n}\nhistory_size = {n}\n[ui]\nfps = {n}\n"));
+                prop_assert!(REVERT_SECONDS.contains(&s.safety.revert_seconds));
+                prop_assert!(HISTORY_SIZE.contains(&s.safety.history_size));
+                prop_assert!(PREVIEW_FPS.contains(&s.ui.fps));
+            }
+
+            /// Arbitrary text never panics the reader.
+            #[test]
+            fn never_panics(text in ".{0,200}") {
+                let _ = Settings::from_toml(&text);
+            }
+        }
+    }
+}

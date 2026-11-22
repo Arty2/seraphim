@@ -1,0 +1,22 @@
+//! Every Windows API call Seraphim makes lives in this crate, so `unsafe` code stays in
+//! one place (PLAN.md §3). Seraphim is Windows-only.
+
+#[cfg(not(windows))]
+compile_error!("seraphim-win only builds for Windows targets");
+
+pub mod apply;
+pub mod audio;
+pub mod capture;
+pub mod ddc;
+pub mod display;
+pub mod os;
+pub mod overlay;
+pub mod pattern;
+pub mod shell;
+pub mod update;
+pub mod watcher;
+pub mod winlist;
+
+/// A native window handle, as an integer so callers don't need the `windows` crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hwnd(pub isize);

@@ -1,0 +1,241 @@
+//! Seraphim: see every connected monitor live, with what each one reports about itself.
+//! Windows 11 24H2 or later only.
+
+// No console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod chrome;
+mod debug;
+mod demo;
+mod dialogs;
+mod errors;
+mod fonts;
+mod hotkeys;
+mod i18n;
+mod icons;
+mod previews;
+mod specs;
+mod theme;
+mod tray;
+mod views;
+mod widgets;
+
+use std::path::PathBuf;
+
+use anyhow::Context as _;
+use seraphim_core::paths::DataDirs;
+use seraphim_core::settings::{LoadOutcome, Settings};
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+
+/// ꙮ app icon for the window and tray. The exe icon comes from `seraphim.ico` (build.rs).
+pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/seraphim-256.png");
+
+/// Default window size: the mockups' frame.
+const DEFAULT_SIZE: [f32; 2] = [1176.0, 716.0];
+pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
+
+fn main() {
+    // `--demo`: made-up monitors in a throwaway settings folder; `--screenshots <dir>`
+    // (implies --demo) saves a PNG of each main view there and quits.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let screenshots = args
+        .iter()
+        .position(|a| a == "--screenshots")
+        .and_then(|i| args.get(i + 1))
+        // `--screenshots --demo` names no folder: don't save into one called "--demo".
+        .filter(|a| !a.starts_with("--"))
+        .map(PathBuf::from);
+    let demo = (screenshots.is_some() || args.iter().any(|a| a == "--demo"))
+        .then_some(demo::DemoRun { screenshots });
+    let dirs = if demo.is_some() {
+        demo_dirs()
+    } else {
+        data_dirs()
+    };
+    let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
+    tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+
+    let i18n = i18n::I18n::english();
+    // The demo touches no display APIs, so it runs anywhere (CI's Windows Server too).
+    if demo.is_none() && !seraphim_win::os::is_supported() {
+        let build = seraphim_win::os::windows_build().unwrap_or(0);
+        tracing::error!("unsupported Windows build {build}");
+        seraphim_win::shell::error_box(
+            &i18n.t("unsupported-windows-title"),
+            &i18n.t_args("unsupported-windows", &[("build", build.into())]),
+        );
+        std::process::exit(1);
+    }
+
+    if let Err(e) = run(dirs, i18n, demo) {
+        tracing::error!("{e:#}");
+        seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn run(
+    dirs: Option<DataDirs>,
+    i18n: i18n::I18n,
+    demo: Option<demo::DemoRun>,
+) -> anyhow::Result<()> {
+    let dirs = dirs.context("couldn't find the user's application data folder")?;
+    tracing::info!(
+        "data folder {} (portable: {})",
+        dirs.root.display(),
+        dirs.portable
+    );
+    let settings_path = dirs.settings_file();
+    let (settings, settings_load, settings_fixes) = load_settings(&settings_path);
+    let startup = app::Startup {
+        dirs,
+        settings_load,
+        settings_fixes,
+        demo,
+    };
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(i18n.t("app-name"))
+        .with_app_id("seraphim")
+        .with_decorations(false)
+        .with_min_inner_size(MIN_SIZE)
+        .with_inner_size(DEFAULT_SIZE)
+        .with_window_level(app::window_level(settings.ui.pinned));
+    match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => tracing::warn!("app icon: {e}"),
+    }
+    let mut restored_position = false;
+    if let (true, Some(g)) = (settings.window.remember_geometry, settings.window.geometry) {
+        viewport = viewport
+            .with_inner_size([g.width as f32, g.height as f32])
+            .with_maximized(g.maximized);
+        // The saved position is in points, the check in desktop pixels; close enough to
+        // catch a window left on a monitor that's gone.
+        if seraphim_win::shell::is_on_screen(g.x, g.y, g.width) {
+            viewport = viewport.with_position([g.x as f32, g.y as f32]);
+            restored_position = true;
+        }
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        // eframe's centring overrides any position, so only centre when none was restored.
+        centered: !restored_position,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Seraphim",
+        options,
+        Box::new(move |cc| {
+            Ok(Box::new(app::SeraphimApp::new(
+                cc,
+                settings,
+                settings_path,
+                startup,
+                i18n,
+            )))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("couldn't open the window: {e}"))
+}
+
+/// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
+/// history are neither read nor touched.
+fn demo_dirs() -> Option<DataDirs> {
+    let root = std::env::temp_dir().join(format!("seraphim-demo-{}", std::process::id()));
+    Some(DataDirs {
+        logs: root.join("logs"),
+        root,
+        portable: false,
+    })
+}
+
+fn data_dirs() -> Option<DataDirs> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let base = directories::BaseDirs::new();
+    // On Windows: config_dir = %APPDATA% (Roaming), data_local_dir = %LOCALAPPDATA%.
+    let roaming = base.as_ref().map(|b| b.config_dir().to_path_buf());
+    let local = base.as_ref().map(|b| b.data_local_dir().to_path_buf());
+    DataDirs::resolve(&exe_dir, roaming.as_deref(), local.as_deref())
+}
+
+/// Loads `seraphim.conf`, logging what happened. Returns the settings, a one-line
+/// summary and the fixes, for Settings → Debug.
+fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
+    let loaded = Settings::load(path);
+    let summary = match &loaded.outcome {
+        LoadOutcome::Loaded => "loaded".to_owned(),
+        LoadOutcome::Missing => "not found; defaults".to_owned(),
+        LoadOutcome::Unreadable(e) => format!("unreadable ({e}); defaults"),
+        LoadOutcome::Corrupt { error, backup } => format!(
+            "not valid TOML ({error}); moved to {}; defaults",
+            backup.as_ref().map_or_else(
+                || "nowhere (rename failed)".into(),
+                |b| b.display().to_string()
+            ),
+        ),
+    };
+    match &loaded.outcome {
+        LoadOutcome::Loaded | LoadOutcome::Missing => {
+            tracing::info!("settings {}: {summary}", path.display());
+        }
+        // Worth the toolbar's warning sign: the user's settings were replaced.
+        _ => tracing::warn!("settings {}: {summary}", path.display()),
+    }
+    let fixes: Vec<String> = loaded.fixes.iter().map(ToString::to_string).collect();
+    for fix in &fixes {
+        tracing::warn!("settings: {fix}");
+    }
+    (loaded.settings, summary, fixes)
+}
+
+/// Rolling daily log files (keeps a week), plus stderr in debug builds. Panics are logged.
+fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,wgpu=warn,naga=warn"));
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        eprintln!("couldn't create {}: {e}", dir.display());
+    }
+    let appender = tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("seraphim")
+        .filename_suffix("log")
+        .max_log_files(7)
+        .build(dir);
+    let (file_layer, guard) = match appender {
+        Ok(a) => {
+            let (writer, guard) = tracing_appender::non_blocking(a);
+            (
+                Some(
+                    tracing_subscriber::fmt::layer()
+                        .with_ansi(false)
+                        .with_writer(writer),
+                ),
+                Some(guard),
+            )
+        }
+        Err(e) => {
+            eprintln!("logging to {} failed: {e}", dir.display());
+            (None, None)
+        }
+    };
+    let stderr_layer = cfg!(debug_assertions)
+        .then(|| tracing_subscriber::fmt::layer().with_writer(std::io::stderr));
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(file_layer)
+        .with(stderr_layer)
+        .with(errors::Recent::layer())
+        .init();
+
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("panic: {info}");
+        default_hook(info);
+    }));
+    guard
+}
