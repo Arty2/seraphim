@@ -43,7 +43,8 @@ fn secrets(app: &SeraphimApp) -> Vec<(String, String)> {
     }
     for m in app.monitors() {
         let k = &m.key;
-        if let Some(sn) = &k.serial_str {
+        // A very short serial ("1") would blank ordinary text; the id below still hides it.
+        if let Some(sn) = k.serial_str.as_ref().filter(|s| s.chars().count() >= 4) {
             out.push((sn.clone(), "<serial>".into()));
         }
         if let Some(n) = k.serial {

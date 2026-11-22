@@ -320,8 +320,11 @@ impl Monitor {
             candidates.push(long);
         }
         for prefix in candidates {
+            // `get` because a localised friendly name may not break at `prefix.len()`.
             if full.len() > prefix.len() + 1
-                && full[..prefix.len()].eq_ignore_ascii_case(prefix)
+                && full
+                    .get(..prefix.len())
+                    .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
                 && full.as_bytes()[prefix.len()] == b' '
             {
                 return full[prefix.len() + 1..].trim().to_owned();
@@ -601,6 +604,16 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn model_of_a_localised_name_doesnt_panic() {
+        let mut m = bare(1, 0, 10);
+        // "Generic PnP Monitor" in Chinese: "DEL"/"Dell" end mid-character.
+        m.friendly_name = "通用即插即用监视器".into();
+        assert_eq!(m.model(), "通用即插即用监视器");
+        m.friendly_name = "DELL U2723QE".into();
+        assert_eq!(m.model(), "U2723QE");
     }
 
     #[test]

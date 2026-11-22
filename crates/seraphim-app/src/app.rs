@@ -671,12 +671,15 @@ impl SeraphimApp {
                 if to.is_empty() || taken || to == from {
                     return;
                 }
-                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == from) {
+                if let Some(i) = self.profiles.iter().position(|p| p.name == from) {
+                    let mut p = self.profiles[i].clone();
                     p.name.clone_from(&to);
-                    let p = p.clone();
+                    // Only what's on disk changes the list.
                     if let Err(e) = self.profile_store.rename(&from, &p) {
-                        tracing::error!("renaming profile {from}: {e}");
+                        self.profile_error(&from, &e);
+                        return;
                     }
+                    self.profiles[i] = p;
                     if self.settings.ui.profile == from {
                         self.settings.ui.profile = to;
                     }
@@ -702,9 +705,9 @@ impl SeraphimApp {
             }
             Command::UpdateProfileFromCurrent(name) => self.save_profile(&name),
             Command::SetProfileStored(name, stored) => {
-                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == name) {
+                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+                    let mut p = p.clone();
                     p.stored = stored;
-                    let p = p.clone();
                     self.store_profile(p);
                 }
             }
@@ -1026,18 +1029,35 @@ impl SeraphimApp {
                 d.input = s.input;
             }
         }
-        self.store_profile(p);
-        self.settings.ui.profile = name.to_owned();
+        if self.store_profile(p) {
+            self.settings.ui.profile = name.to_owned();
+        }
     }
 
-    /// Writes a profile and puts it in the list (replacing one of the same name).
-    fn store_profile(&mut self, p: Profile) {
+    /// Writes a profile and puts it in the list (replacing one of the same name). If the
+    /// write fails the list is left alone and the user is told. Returns whether it saved.
+    fn store_profile(&mut self, p: Profile) -> bool {
         if let Err(e) = self.profile_store.save(&p) {
-            tracing::error!("saving profile {}: {e}", p.name);
+            self.profile_error(&p.name, &e);
+            return false;
         }
         self.profiles.retain(|o| o.name != p.name);
         self.profiles.push(p);
         self.sort_profiles();
+        true
+    }
+
+    /// Logs a profile file error and shows it.
+    fn profile_error(&self, name: &str, e: &std::io::Error) {
+        tracing::error!("saving profile {name}: {e}");
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title(
+                self.i18n
+                    .t_args("profile-save-failed", &[("name", name.to_owned().into())]),
+            )
+            .set_description(e.to_string())
+            .show();
     }
 
     fn sort_profiles(&mut self) {
@@ -1923,6 +1943,13 @@ impl eframe::App for SeraphimApp {
         };
         // Overlays never outlive Seraphim.
         self.blackouts.clear();
+        // Quitting during the keep-or-revert countdown is not a Keep: put the old setup
+        // back, as when the countdown runs out.
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            tracing::info!("exit during the countdown: reverting");
+            self.revert_applied();
+        }
         self.persist(None);
         if self.settings.safety.clear_history_on_exit {
             self.history.clear();

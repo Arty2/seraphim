@@ -356,7 +356,7 @@ struct AdvancedColorInfo2 {
 const GET_ADVANCED_COLOR_INFO_2: DISPLAYCONFIG_DEVICE_INFO_TYPE =
     DISPLAYCONFIG_DEVICE_INFO_TYPE(15);
 
-fn advanced_color(adapter: LUID, id: u32) -> ColorState {
+pub(crate) fn advanced_color(adapter: LUID, id: u32) -> ColorState {
     let mut p = AdvancedColorInfo2 {
         header: header::<AdvancedColorInfo2>(GET_ADVANCED_COLOR_INFO_2, adapter, id),
         ..Default::default()

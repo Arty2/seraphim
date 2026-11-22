@@ -315,6 +315,7 @@ status-profile-missing = { $count ->
 }
 save-profile-as = Save Profile As
 profile-name = Name
+profile-save-failed = Couldn't save the profile “{ $name }”
 cancel = Cancel
 manage-profiles-title = Manage Profiles
 duplicate = Duplicate

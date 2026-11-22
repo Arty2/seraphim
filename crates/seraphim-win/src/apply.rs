@@ -11,12 +11,14 @@ use seraphim_core::staging::MonitorSetup;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
 
-use crate::display::{DisplayError, luid_i64, query_config};
+use crate::display::{DisplayError, advanced_color, luid_i64, query_config};
 
 /// What was active before applying, to put back on Revert.
 pub struct Snapshot {
     paths: Vec<DISPLAYCONFIG_PATH_INFO>,
     modes: Vec<DISPLAYCONFIG_MODE_INFO>,
+    /// HDR on or off per target that supports it: `SetDisplayConfig` doesn't restore it.
+    hdr: Vec<(windows::Win32::Foundation::LUID, u32, bool)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -37,17 +39,32 @@ pub enum ApplyError {
 
 pub fn snapshot() -> Result<Snapshot, ApplyError> {
     let (paths, modes) = query_config()?;
-    Ok(Snapshot { paths, modes })
+    let hdr = paths
+        .iter()
+        .filter_map(|p| {
+            let t = &p.targetInfo;
+            let c = advanced_color(t.adapterId, t.id);
+            c.hdr_supported
+                .then_some((t.adapterId, t.id, c.hdr_enabled))
+        })
+        .collect();
+    Ok(Snapshot { paths, modes, hdr })
 }
 
-/// Puts a snapshot back.
+/// Puts a snapshot back: topology and modes, then HDR.
 pub fn restore(s: &Snapshot) -> Result<(), ApplyError> {
     set(
         &s.paths,
         &s.modes,
         SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE,
     )
-    .map_err(ApplyError::Failed)
+    .map_err(ApplyError::Failed)?;
+    for &(adapter, id, on) in &s.hdr {
+        if advanced_color(adapter, id).hdr_enabled != on {
+            set_hdr(adapter, id, on);
+        }
+    }
+    Ok(())
 }
 
 /// Asks Windows whether it would accept the setup, without changing anything.

@@ -48,7 +48,13 @@
 ### Fixed
 - Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it
 - Removing one mirroring change from the Staged list could make a monitor mirror a mirror
-- Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`
+- Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`, and a one-character serial no longer blanks every matching character in the report
+- A display change made in Windows Settings no longer shows up as staged changes that would undo it
+- Loading a profile no longer leaves a monitor mirroring a mirror
+- Loading a profile no longer stages its scale, which Apply can't change yet (it's still saved in the profile)
+- A monitor whose Windows name isn't in English (and has no EDID name) could crash Seraphim
+- A profile that couldn't be saved or renamed no longer appears saved; Seraphim says why
+- Apply builds: Revert and the countdown also put HDR back; quitting during the countdown reverts
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)

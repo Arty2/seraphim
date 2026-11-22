@@ -118,10 +118,17 @@ impl Staging {
     }
 
     /// After a display change: monitors that went away lose their staged edits (their
-    /// keys are returned for a notice); new ones join as they are; the rest keep theirs.
+    /// keys are returned for a notice); new ones join as they are; monitors with staged
+    /// edits keep them, and the others take what's connected now (so a change made in
+    /// Windows Settings doesn't show up as a staged change undoing it).
     /// `previous` is what was connected before the change.
     pub fn reconcile(&mut self, previous: &[Monitor], current: &[Monitor]) -> Vec<MonitorKey> {
         let before = self.changes(previous);
+        let edited: Vec<&MonitorKey> = before.iter().map(Change::key).collect();
+        let staged_primary = before.iter().find_map(|c| match c {
+            Change::Primary { key } => Some(key.clone()),
+            _ => None,
+        });
         let mut dropped: Vec<MonitorKey> = Vec::new();
         for c in &before {
             if !current.iter().any(|m| &m.key == c.key()) && !dropped.contains(c.key()) {
@@ -132,8 +139,18 @@ impl Staging {
             .retain(|t| current.iter().any(|m| m.key == t.key));
         for m in current {
             match self.target.iter_mut().find(|t| t.key == m.key) {
-                Some(t) => t.number = m.number,
+                Some(t) if edited.contains(&&t.key) => t.number = m.number,
+                Some(t) => *t = MonitorSetup::from_monitor(m, current),
                 None => self.target.push(MonitorSetup::from_monitor(m, current)),
+            }
+        }
+        // One primary: the staged one if it's still here, else Windows' own.
+        match staged_primary.filter(|k| self.target(k).is_some()) {
+            Some(k) => self.set_primary(&k),
+            None => {
+                if let Some(m) = current.iter().find(|m| m.primary) {
+                    self.set_primary(&m.key.clone());
+                }
             }
         }
         // A mirror whose source went away is extended by Windows now: start it over from
@@ -146,7 +163,24 @@ impl Staging {
                 *t = MonitorSetup::from_monitor(m, current);
             }
         }
+        self.flatten_mirrors();
         dropped
+    }
+
+    /// Keeps mirroring one level deep: a monitor whose source is itself mirroring follows
+    /// it to that source (or extends, if that would be itself).
+    fn flatten_mirrors(&mut self) {
+        for i in 0..self.target.len() {
+            let Some(src) = self.target[i].mirror_of.clone() else {
+                continue;
+            };
+            let up = self.target(&src).and_then(|t| t.mirror_of.clone());
+            if let Some(up) = up {
+                let to = Some(up).filter(|u| u != &self.target[i].key);
+                let key = self.target[i].key.clone();
+                self.set_mirror(&key, to);
+            }
+        }
     }
 
     pub fn targets(&self) -> &[MonitorSetup] {
@@ -535,11 +569,8 @@ impl Staging {
                 };
                 self.set_mode(&key, mode);
             }
-            if s.scale
-                && let Some(pct) = d.scale_pct
-            {
-                self.set_scale(&key, pct);
-            }
+            // `s.scale` is stored but not staged: Apply can't change scale yet (M4), so
+            // it would sit in the Staged list and never happen.
             if s.hdr
                 && let Some(on) = d.hdr
             {
@@ -555,6 +586,7 @@ impl Staging {
                     t.primary = d.primary;
                 }
             }
+            self.flatten_mirrors();
             // The profile's primary wins over a connected monitor it doesn't know.
             if let Some(&(_, mi)) = m.pairs.iter().find(|p| profile.displays[p.0].primary) {
                 let key = current[mi].key.clone();
@@ -820,9 +852,10 @@ mod tests {
         assert_eq!(s.stage_profile(&p, &cur, MatchBy::ModelAndSerial), 0);
         let t = s.target(&cur[1].key).unwrap();
         assert_eq!(t.rect, IRect::new(-1080, -400, 1080, 1920));
-        assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(125)));
+        // Scale is stored in the profile but not staged until Apply can set it.
+        assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(100)));
         let kinds = s.changes(&cur).len();
-        assert_eq!(kinds, 3, "{:?}", s.changes(&cur));
+        assert_eq!(kinds, 2, "{:?}", s.changes(&cur));
     }
 
     #[test]
@@ -912,5 +945,49 @@ mod tests {
         assert!(!s.stage_mirror(&cur[0].key, Some(cur[0].key.clone())));
         assert!(s.stage_mirror(&cur[1].key, Some(cur[0].key.clone())));
         assert!(!s.stage_mirror(&cur[2].key, Some(cur[1].key.clone())));
+    }
+
+    #[test]
+    fn a_change_made_in_windows_is_not_staged_back() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        // The user stages a scale on 1, then rotates 2 in Windows Settings.
+        s.set_scale(&cur[0].key, 125);
+        let mut now = cur.clone();
+        now[1].rotation = Rotation::Portrait;
+        now[1].mode = Mode {
+            width: 1080,
+            height: 1920,
+            refresh_mhz: 60_000,
+        };
+        now[1].rect = IRect::new(1920, 0, 1080, 1920);
+        assert!(s.reconcile(&cur, &now).is_empty());
+        let changes = s.changes(&now);
+        assert!(
+            matches!(changes.as_slice(), [Change::Scale { .. }]),
+            "only the user's own edit stays: {changes:?}"
+        );
+    }
+
+    #[test]
+    fn a_profile_never_leaves_a_mirror_of_a_mirror() {
+        // 3 is staged to mirror 1; the profile (knowing 1 and 2) makes 1 mirror 2.
+        let cur = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 1920, 1920, 1080),
+            mon(3, 3840, 1920, 1080),
+        ];
+        let (k1, k2, k3) = (cur[0].key.clone(), cur[1].key.clone(), cur[2].key.clone());
+        let mut target = cur[..2].to_vec();
+        target[0].mirror_of = Some(2);
+        target[0].rect = target[1].rect;
+        target[0].primary = false;
+        target[1].primary = true;
+        let p = Profile::from_current("P", &target, crate::profiles::Stored::default());
+        let mut s = Staging::new(&cur);
+        assert!(s.stage_mirror(&k3, Some(k1.clone())));
+        s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
+        assert_eq!(s.target(&k1).unwrap().mirror_of, Some(k2.clone()));
+        assert_eq!(s.target(&k3).unwrap().mirror_of, Some(k2));
     }
 }
