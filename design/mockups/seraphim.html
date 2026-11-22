@@ -246,7 +246,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
   <div style="position:absolute;inset:0 0 35% 0;display:flex">${bars.map(c=>`<div style="flex:1;background:${c}"></div>`).join('')}</div>
   <div style="position:absolute;left:0;right:0;top:65%;height:15%;background:linear-gradient(90deg,#000,#fff)"></div>
   <div style="position:absolute;left:0;right:0;top:80%;bottom:0;background:repeating-linear-gradient(90deg,#000 0 1px,#fff 1px 2px)"></div>
-  <div style="position:absolute;left:16px;top:14px;background:rgba(20,20,20,.85);color:#ddd;font-size:12px;padding:6px 10px;line-height:1.6">Display 1 · Colour bars (2 / 6)<br><span style="color:#999">← → pattern · Esc close</span></div></div>`;
+  </div>`;
 } else if(V=='ii'){
  const pan=panel('i').replace('<div class="sec"><h3>Identity</h3>','<div style="display:none"><h3>x</h3>').replace('<div class="sec"><h3>Panel</h3>','<div style="display:none"><h3>x</h3>');
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${pan}`,abIdle);
@@ -260,7 +260,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  const sel='Image';
  const grid=P.map(([n,c])=>`<div class="pt ${n==sel?'on':''}"><div class="pti">${c}</div><span>${n}</span></div>`).join('');
  const pop=`<div class="ppop"><h5>Test Pattern · Display 1</h5><div class="pgrid">${grid}</div>
-  <div class="imgrow"><div class="pti" style="width:64px;height:36px;flex:none">${P[10][1]}</div><div style="min-width:0;flex:1"><div style="color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sunset-calibration.png</div><div style="color:var(--tx3);font-size:11px">3840 × 2160 · kept in Seraphim's folder</div></div>
+  <div class="imgrow"><div class="pti" style="width:64px;height:36px;flex:none">${P[10][1]}</div><div style="min-width:0;flex:1"><div style="color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sunset-calibration.png</div><div style="color:var(--tx3);font-size:11px">3840 × 2160</div></div>
   <div class="btn" style="height:28px">${I('folder--open','i s')}Choose…</div></div>
   <div class="imgrow" style="border:0;padding-top:0"><span style="color:var(--tx2)">Scaling</span><div class="sp"></div><div class="btn tbtog" style="height:28px">${I('grid','i s')}Tile</div><div class="btn tbtog on" style="height:28px">${I('fit-to-screen','i s')}Fit</div><div class="btn tbtog" style="height:28px">${I('maximize','i s')}Cover</div></div></div>`;
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle,1120,660,pop);

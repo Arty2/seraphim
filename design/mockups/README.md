@@ -26,7 +26,7 @@ reference for the egui implementation. They are not shipped code.
 | 06d Resolution dropdown: supported modes only, native marked | `?v=z` |
 | 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Mirror dropdown) | `?v=y` |
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
-| 06g Test pattern, full screen on one monitor | `?v=tp` |
+| 06g Test pattern, full screen on one monitor (no on-screen text) | `?v=tp` |
 | 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |
 | 06i Sidebar header with a test pattern running (swatch shows the pattern) | `?v=w&pat=1` |
 | 06j Test-pattern picker: pattern grid, Image with Choose… and Tile / Fit / Cover | `?v=ps&pat=img` |
