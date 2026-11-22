@@ -39,7 +39,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 
 - Test on Windows: demo mode first, then real monitors (TESTING.md checklist).
 - Then switch Apply on (`apply` feature) and test it with care; then scale and DDC/CI writes.
-- Move windows on apply; interactive mode in the widget; code signing; EDID corpus.
+- Move windows on apply; interactive mode in the widget; code signing. More EDIDs in the
+  corpus as monitors turn up (TVs with HDMI 2.1 VRR, DisplayID-only).
 - Later: automation and MCP (PLAN.md §8, M9).
 
 ## Next action

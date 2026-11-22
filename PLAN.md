@@ -325,7 +325,8 @@ file access) — the ideas, not its method names.
 ## 9. Testing
 
 - **`seraphim-core` unit tests** on every OS:
-  - EDID: synthetic fixtures in `edid.rs` tests (a corpus of real EDIDs is still to do).
+  - EDID: synthetic fixtures in `edid.rs` tests, and real EDIDs (`tests/edid/`, from
+    linuxhw/EDID, CC BY 4.0, anonymised) checked against `edid-decode`'s values.
   - Property tests for layout (always touching, never overlapping, primary at the origin).
   - Profile matching, staging diffs and history.
 - **`seraphim-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
