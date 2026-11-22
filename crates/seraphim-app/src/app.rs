@@ -51,6 +51,8 @@ pub enum Command {
     Open(String),
     CopyText(String),
     OpenSettings(bool),
+    /// Opens Settings at a section (the toolbar's warning sign → Debug).
+    OpenSettingsAt(seraphim_core::settings::SettingsSection),
     /// The Settings window edits a copy; this replaces the live settings.
     UpdateSettings(Box<Settings>),
     /// Settings → Reset Defaults: everything except remembered toolbar and window state.
@@ -438,6 +440,12 @@ impl SeraphimApp {
             Command::CopyText(text) => ctx.copy_text(text),
             Command::OpenSettings(open) => {
                 self.settings_open = open;
+                self.changelog_open = false;
+            }
+            Command::OpenSettingsAt(section) => {
+                // Settings opens at the remembered section.
+                self.settings.ui.settings_section = section;
+                self.settings_open = true;
                 self.changelog_open = false;
             }
             Command::UpdateSettings(new) => {

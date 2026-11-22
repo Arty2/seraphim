@@ -325,6 +325,12 @@ Tick what works; note what doesn't.
       computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no monitor serial (EDID
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
+### Problems indicator
+- [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
+      shortcut another app owns, or start with a garbage `seraphim.conf`): an amber
+      triangle appears left of the gear (Graphical and Tabular); its tooltip counts errors
+      and warnings; clicking it opens Settings at Debug, which lists them.
+
 ### Robustness
 - [ ] Quit, put garbage in `seraphim.conf`, start: defaults are used, the file is renamed
       to `seraphim.conf.bad`, and the log says so.

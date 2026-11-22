@@ -83,7 +83,12 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
+            // The warning sign sits left of the gear whichever way the row is laid out.
             let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
+                let rtl = ui.layout().main_dir() == egui::Direction::RightToLeft;
+                if !rtl {
+                    warning_button(ui, app, out);
+                }
                 if Btn::icon(Icon::Settings)
                     .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
@@ -91,6 +96,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .clicked()
                 {
                     out.push(Command::OpenSettings(true));
+                }
+                if rtl {
+                    warning_button(ui, app, out);
                 }
             };
             if table {
@@ -416,5 +424,37 @@ fn render_latest_release(ui: &mut Ui) {
                 );
             });
         }
+    }
+}
+
+/// Amber, like Carbon's warning colour.
+const WARNING: egui::Color32 = egui::Color32::from_rgb(0xf1, 0xc2, 0x1b);
+
+/// A warning sign left of the gear while this session has logged errors or warnings:
+/// a signifier, and a shortcut to Settings → Debug, which lists them.
+fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let (errors, warnings) = crate::errors::counts();
+    if errors + warnings == 0 {
+        return;
+    }
+    let size = egui::Vec2::splat(theme::BUTTON_H);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
+    }
+    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
+    Icon::WarningAlt.paint(ui, icon, WARNING);
+    let tip = app.i18n.t_args(
+        "session-problems-tip",
+        &[
+            ("errors", errors.to_string().into()),
+            ("warnings", warnings.to_string().into()),
+        ],
+    );
+    if resp.on_hover_text(tip).clicked() {
+        out.push(Command::OpenSettingsAt(
+            seraphim_core::settings::SettingsSection::Debug,
+        ));
     }
 }

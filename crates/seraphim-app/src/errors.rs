@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -15,6 +16,8 @@ const KEEP: usize = 50;
 
 static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static START: OnceLock<Instant> = OnceLock::new();
+static ERRORS: AtomicUsize = AtomicUsize::new(0);
+static WARNINGS: AtomicUsize = AtomicUsize::new(0);
 
 /// A tracing layer recording WARN and ERROR events.
 pub struct Recent;
@@ -31,6 +34,11 @@ impl<S: Subscriber> Layer<S> for Recent {
         let level = *event.metadata().level();
         if level > Level::WARN {
             return;
+        }
+        if level == Level::ERROR {
+            ERRORS.fetch_add(1, Ordering::Relaxed);
+        } else {
+            WARNINGS.fetch_add(1, Ordering::Relaxed);
         }
         let mut text = Text(String::new());
         event.record(&mut text);
@@ -68,4 +76,12 @@ pub fn recent() -> Vec<String> {
         .lock()
         .map(|r| r.iter().cloned().collect())
         .unwrap_or_default()
+}
+
+/// Errors and warnings logged this session: (errors, warnings).
+pub fn counts() -> (usize, usize) {
+    (
+        ERRORS.load(Ordering::Relaxed),
+        WARNINGS.load(Ordering::Relaxed),
+    )
 }

@@ -16,6 +16,7 @@ interactive = Interactive
 interactive-tip = Interact through previews (Ctrl+I)
 fps-value = { $fps } fps
 fps-tip = Preview frame rate
+session-problems-tip = This session: { $errors } error(s), { $warnings } warning(s). Open Settings → Debug to see them.
 settings-tip = Settings
 inspector-tip = Inspector (Ctrl+B)
 version-tip = What's new

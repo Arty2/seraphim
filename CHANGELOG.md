@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- A warning sign left of the gear when this session has logged errors or warnings; it opens Settings → Debug
 - Settings → Debug leaves out anything personal or identifying (user and computer names, serial numbers, device and endpoint ids, Bluetooth device names, window position) and lists the app's recent warnings and errors
 - History: kept changes with time and Undo (stages the setup from before; Ctrl+Z for the latest); kept in history.json
 - Tabular view: resolution, refresh, orientation, HDR, mirror and primary cells stage edits
