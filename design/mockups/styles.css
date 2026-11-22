@@ -321,3 +321,12 @@ table.sp td.snd{color:var(--acc);width:52px;text-align:center}
 table.sp th:last-child{width:auto}
 table.sp th,table.sp td{padding-left:7px;padding-right:7px}
 table.sp td.snd{width:44px}
+/* unselected output link: neutral grey; selected: accent */
+.acurve{opacity:1}
+.acurve path{stroke:#5a5a5a}
+.adot{opacity:1;background:#6a6a6a}
+.acurve.hl path{stroke:var(--acc)}
+.adot.hl{background:var(--acc)}
+.extsrc{border-color:#5a5a5a;color:var(--tx2)}
+.extsrc:after{background:#5a5a5a}
+.extsrc.muted:after{background:none;border-left-color:#5a5a5a}
