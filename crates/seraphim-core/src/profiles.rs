@@ -304,6 +304,15 @@ pub fn import(text: &str) -> Result<Vec<Profile>, ProfileError> {
         if b.schema_version > PROFILE_SCHEMA {
             return Err(ProfileError::Newer(b.schema_version));
         }
+        // Each profile carries its own version too.
+        if let Some(v) = b
+            .profiles
+            .iter()
+            .map(|p| p.schema_version)
+            .find(|&v| v > PROFILE_SCHEMA)
+        {
+            return Err(ProfileError::Newer(v));
+        }
         return Ok(b.profiles);
     }
     Profile::from_json(text).map(|p| vec![p])

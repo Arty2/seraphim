@@ -132,12 +132,18 @@ fn read(
     if s.brightness.is_some() {
         s.contrast = vcp(handle, 0x12);
         s.input = vcp(handle, 0x60).map(|v| (v.current & 0xFF) as u16);
-        let c = caps
-            .entry(t.id.clone())
-            .or_insert_with(|| parse_capabilities(&capabilities(handle).unwrap_or_default()));
-        s.inputs.clone_from(&c.inputs);
-        s.mccs.clone_from(&c.mccs);
-        s.model.clone_from(&c.model);
+        // Kept only once read: monitors often miss the first capabilities request, and an
+        // empty result cached here would hide the inputs until the monitor reconnects.
+        if !caps.contains_key(&t.id) {
+            if let Some(text) = capabilities(handle) {
+                caps.insert(t.id.clone(), parse_capabilities(&text));
+            }
+        }
+        if let Some(c) = caps.get(&t.id) {
+            s.inputs.clone_from(&c.inputs);
+            s.mccs.clone_from(&c.mccs);
+            s.model.clone_from(&c.model);
+        }
     }
     // SAFETY: the handles came from GetPhysicalMonitorsFromHMONITOR.
     let _ = unsafe { DestroyPhysicalMonitors(&list) };

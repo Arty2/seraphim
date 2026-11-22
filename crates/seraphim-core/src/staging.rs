@@ -6,7 +6,7 @@
 //! tested on real hardware.
 
 use crate::layout::{normalize, snap_drop};
-use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation};
+use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation, same_rate};
 use crate::profiles::{Profile, match_monitors};
 use crate::settings::MatchBy;
 
@@ -136,6 +136,16 @@ impl Staging {
                 None => self.target.push(MonitorSetup::from_monitor(m, current)),
             }
         }
+        // A mirror whose source went away is extended by Windows now: start it over from
+        // what's connected rather than keep a mirror of a monitor that isn't there.
+        let keys: Vec<MonitorKey> = self.target.iter().map(|t| t.key.clone()).collect();
+        for t in &mut self.target {
+            if t.mirror_of.as_ref().is_some_and(|k| !keys.contains(k)) {
+                if let Some(m) = current.iter().find(|m| m.key == t.key) {
+                    *t = MonitorSetup::from_monitor(m, current);
+                }
+            }
+        }
         dropped
     }
 
@@ -196,7 +206,12 @@ impl Staging {
             } else {
                 now.mode
             };
-            if t.mode != expected {
+            // The driver lists whole hertz; Windows reports the exact rate it set
+            // (144 Hz → 143.98 Hz), which is the same mode.
+            let same_mode = t.mode.width == expected.width
+                && t.mode.height == expected.height
+                && same_rate(t.mode.refresh_mhz, expected.refresh_mhz);
+            if !same_mode {
                 out.push(Change::Mode {
                     key: k(),
                     from: expected,
@@ -703,6 +718,36 @@ mod tests {
         s.set_primary(&cur[1].key);
         assert!(!s.is_empty(&cur));
         assert_eq!(s.stage_setup(&before), 0);
+        assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
+    }
+
+    #[test]
+    fn reconcile_extends_a_mirror_whose_source_left() {
+        let mut cur = setup();
+        cur[1].mirror_of = Some(1);
+        cur[1].rect = cur[0].rect;
+        let mut s = Staging::new(&cur);
+        assert!(s.target(&cur[1].key).unwrap().mirror_of.is_some());
+        let mut after = vec![cur[1].clone()];
+        after[0].mirror_of = None;
+        after[0].primary = true;
+        s.reconcile(&cur, &after);
+        assert_eq!(s.target(&after[0].key).unwrap().mirror_of, None);
+        assert!(s.is_empty(&after), "{:?}", s.changes(&after));
+    }
+
+    #[test]
+    fn whole_hertz_matches_the_exact_rate() {
+        let mut cur = setup();
+        cur[0].mode.refresh_mhz = 143_981;
+        let mut s = Staging::new(&cur);
+        s.set_mode(
+            &cur[0].key,
+            Mode {
+                refresh_mhz: 144_000,
+                ..cur[0].mode
+            },
+        );
         assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
     }
 

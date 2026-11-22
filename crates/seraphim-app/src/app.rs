@@ -491,6 +491,12 @@ impl SeraphimApp {
                 };
                 tracing::info!("settings reset to defaults");
                 self.reapply_prefs();
+                let history_size = self.settings.safety.history_size as usize;
+                let trimmed = history_size < self.history.len();
+                self.history.set_max(history_size);
+                if trimmed {
+                    self.save_history();
+                }
             }
             Command::SaveProfile => match self.active_profile().map(|p| p.name.clone()) {
                 Some(name) => self.save_profile(&name),
@@ -676,7 +682,7 @@ impl SeraphimApp {
             Command::RevertApplied => self.revert_applied(),
             Command::SetImageFit(fit) => {
                 self.settings.test_pattern.fit = fit;
-                self.reopen_image_patterns(ctx);
+                self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
                 let size = size.filter(|(w, h)| {
@@ -711,6 +717,9 @@ impl SeraphimApp {
             *current = pattern;
             return;
         }
+        // A window closed on this monitor (dropped handles join their thread) has already
+        // queued its Closed event; take it now, or it would close the new window.
+        self.pattern_events();
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
             return;
         };
@@ -744,17 +753,35 @@ impl SeraphimApp {
         }
     }
 
-    /// Windows showing the Image pattern pick up a new picture or fit by reopening.
-    fn reopen_image_patterns(&mut self, ctx: &Context) {
-        let showing: Vec<String> = self
+    /// Open pattern windows pick up a new picture or fit by reopening. All of them, not
+    /// only those showing Image: each window's renderer holds the picture it opened with,
+    /// so one opened before the picture was chosen would show Image as black.
+    fn reopen_patterns(&mut self, ctx: &Context) {
+        self.pattern_events();
+        let showing: Vec<(String, seraphim_core::patterns::Pattern)> = self
             .patterns
             .iter()
-            .filter(|(_, (_, p))| *p == seraphim_core::patterns::Pattern::Image)
-            .map(|(g, _)| g.clone())
+            .map(|(g, (_, p))| (g.clone(), *p))
             .collect();
-        for g in showing {
+        for (g, p) in showing {
             self.patterns.remove(&g);
-            self.show_pattern(ctx, g, Some(seraphim_core::patterns::Pattern::Image));
+            self.show_pattern(ctx, g, Some(p));
+        }
+    }
+
+    /// Takes the pattern windows' news (← → changes, closes).
+    fn pattern_events(&mut self) {
+        for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
+            match e {
+                seraphim_win::pattern::PatternEvent::Changed(g, p) => {
+                    if let Some((_, current)) = self.patterns.get_mut(&g) {
+                        *current = p;
+                    }
+                }
+                seraphim_win::pattern::PatternEvent::Closed(g) => {
+                    self.patterns.remove(&g);
+                }
+            }
         }
     }
 
@@ -825,7 +852,7 @@ impl SeraphimApp {
         }
         self.settings.test_pattern.image = name;
         self.load_pattern_image(ctx);
-        self.reopen_image_patterns(ctx);
+        self.reopen_patterns(ctx);
     }
 
     /// The cursor locator: a ring around the pointer and a flash on its monitor's tile.
@@ -1127,6 +1154,11 @@ impl SeraphimApp {
     /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; the window keeps
     /// its bottom-right corner where it was.
     fn enter_widget(&mut self, ctx: &Context) {
+        // The widget has no Keep dialog: while one counts down, stay in the full window.
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            return;
+        }
         let outer = ctx.input(|i| i.viewport().outer_rect);
         let Some(outer) = outer else {
             return;
@@ -1438,18 +1470,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.track_window(ctx);
-        for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
-            match e {
-                seraphim_win::pattern::PatternEvent::Changed(g, p) => {
-                    if let Some((_, current)) = self.patterns.get_mut(&g) {
-                        *current = p;
-                    }
-                }
-                seraphim_win::pattern::PatternEvent::Closed(g) => {
-                    self.patterns.remove(&g);
-                }
-            }
-        }
+        self.pattern_events();
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);
             for action in h.poll() {

@@ -104,7 +104,7 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
         refresh: Choice {
             value: t.mode.refresh_mhz,
             options: rates,
-            changed: t.mode.refresh_mhz != m.mode.refresh_mhz,
+            changed: !seraphim_core::model::same_rate(t.mode.refresh_mhz, m.mode.refresh_mhz),
         },
         rotation: Choice {
             value: t.rotation,
