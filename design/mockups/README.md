@@ -22,7 +22,7 @@ reference for the egui implementation. They are not shipped code.
 | 04 Dragging with alignment guides, Pixels/Physical switch, shortcut tooltip | `?v=r` |
 | 05 Physical scale, before → after preview on Apply | `?v=s` |
 | 06 Keep-or-revert countdown | `?v=h` |
-| 06b Sidebar physical-size override (diagonal in, width × height cm, linked) | `?v=w` |
+| 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |

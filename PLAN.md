@@ -33,7 +33,10 @@ This document covers how to build it.
 - **Physical size override:** in the sidebar's Settings tab, diagonal (inches) and
   width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
   Defaults and placeholders come from the EDID estimate. Overrides are stored per
-  `MonitorKey` in settings and feed the Physical canvas, pixel density and the Info tab.
+  `MonitorKey` in settings and only affect how Seraphim draws monitors (Physical canvas,
+  pixel density shown in the Info tab). They never change the monitor's resolution or any
+  Windows setting. The section sits right after Mode and is shown in both Pixels and
+  Physical views.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
