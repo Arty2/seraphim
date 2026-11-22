@@ -310,3 +310,10 @@ table.sp th:last-child{width:44px}
 .acurve path{stroke-width:2}
 .ddm.outm{left:auto;right:0}
 .audbtns{z-index:6}
+/* output monitor selected: emphasise its audio link */
+.acurve{opacity:.55}
+.acurve.hl{opacity:1}
+.acurve.hl path{stroke-width:2.5;opacity:1;filter:drop-shadow(0 0 4px rgba(69,137,255,.7))}
+.adot{opacity:.7}
+.adot.hl{opacity:1;box-shadow:0 0 0 4px rgba(69,137,255,.3)}
+.amute.hl{border-color:var(--acc) !important;color:var(--acc) !important;box-shadow:0 0 0 3px rgba(69,137,255,.25)}

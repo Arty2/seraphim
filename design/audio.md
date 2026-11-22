@@ -25,6 +25,10 @@ once the core app works.
     bottom edge of that monitor's tile, just in from its bottom-right corner, drops down, runs
     across, and drops into the top of the mute button. It is drawn behind the tiles; the dot
     sits on top.
+  - When the output monitor is **selected** on the canvas, its link is emphasised: the curve
+    turns full-strength, thicker and softly glowing, the dot gets a halo, and the mute button
+    takes the accent outline. Otherwise the link is drawn at reduced strength (compare
+    `01-graphical-interactive` with `06f-cursor-locator`, where Display 3 is selected).
   - While **muted**, the curve or line is drawn dashed instead of solid.
   - If the output is **another device**, a round `volume--up--filled` badge, the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.

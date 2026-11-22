@@ -10,8 +10,8 @@ const BO=(Q.get('bo')||'').split(',');let OR='';
 const hd=(n,o={})=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd ${o.w&&o.w<110?'cmp':''}"><div class="n" title="${d.nick||d.model} · ${d.hw}">${n}</div><div class="tx"><div class="m" title="${d.nick||d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.nick||d.model}</div><div class="h" title="${d.nick?d.model+' · ':''}${d.hw}">${d.nick?d.model+' · ':''}${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
 const SP=(d,o={})=>`<div class="spec"><div class="l">${o.l1||d.l1}</div><div class="l">${o.l2||d.l2} · <span class="si" title="Brightness">${I('light','i xs')}${d.br}%</span> · <span class="si" title="Contrast">${I('contrast','i xs')}${d.ct}%</span></div></div>`;
 function mon(n,x,y,w,h,o={}){const d=D[n];o=Object.assign({w},o);
- if(o.nopv) return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y}px;width:${w}px"><div class="tile" style="height:${h}px;${BO.includes(String(n))?'background:#0b0b0b':''}">${hd(n,o)}${SP(d,o)}</div></div>`;
- return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y+40}px;width:${w}px"><div class="hdw">${hd(n,o)}</div>
+ if(o.nopv) return `<div class="mon ${o.sel?'sel':''}" data-n="${n}" style="left:${x}px;top:${y}px;width:${w}px"><div class="tile" style="height:${h}px;${BO.includes(String(n))?'background:#0b0b0b':''}">${hd(n,o)}${SP(d,o)}</div></div>`;
+ return `<div class="mon ${o.sel?'sel':''}" data-n="${n}" style="left:${x}px;top:${y+40}px;width:${w}px"><div class="hdw">${hd(n,o)}</div>
  <div class="pv" style="height:${h}px">${o.rot?`<div style="position:absolute;left:50%;top:50%;width:${h}px;height:${w}px;transform:translate(-50%,-50%) rotate(-90deg);${scr[n]}">${wins(n)}</div>`:`<div style="position:absolute;inset:0;${scr[n]}">${wins(n)}</div>`}${BO.includes(String(n))?`<div class="bo"></div>`:''}</div>
  ${SP(d,o)}</div>`}
 const PW=310;
@@ -74,7 +74,7 @@ const OUTM=OUTO?`<div class="ddm outm"><div class="ddh">Monitors</div>${OUTS.sli
 const AUDCTL=(bar)=>`<div class="vsl ${MUTE?'dis':''}" tabindex="0" title="Volume · ← → or ↑ ↓ to adjust"><i style="width:${VOL}%"></i><b style="left:${VOL}%"></b></div>
  <div style="position:relative"><div class="btn ${MUTE?'dis':''} ${VOLO?'tbtog on':''}" title="Volume · ← → or ↑ ↓ to adjust">${VOL} %<span class="cv">${I('chevron--down','i s')}</span></div>${VOLM}</div>
  <div style="position:relative"><div class="btn outdd ${OUTO?'tbtog on':''}" title="Master audio output">${I(OUTCUR[1],'i s')}<span class="ot">${OUTCUR[2]}</span><span class="cv">${I('chevron--down','i s')}</span></div>${OUTM}</div>
- <div style="position:relative"><div class="btn ico tbtog ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc ${MUTE?'muted':''}" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})">${I('volume--up--filled','i s')}</div>`:''}</div>`;
+ <div style="position:relative"><div class="btn ico tbtog amute ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc ${MUTE?'muted':''}" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})">${I('volume--up--filled','i s')}</div>`:''}</div>`;
 const CVB=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
 const AUD=`<div class="audbtns">${AUDCTL(0)}</div>`;
 // S-curve from the output monitor's number badge to the mute button (behind tiles)
@@ -296,5 +296,6 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  <div style="display:flex;gap:28px;margin-top:8px;color:#eee;font-size:12px"><div style="width:420px">widget — idle (display 2 blacked out)</div><div>hover — Interactive top-left, Pin + Widget top-right</div></div>`;
 }
 document.getElementById('root').innerHTML=html;
+if(OUT.match(/^\d$/)&&document.querySelector(`.canvas .mon.sel[data-n="${OUT}"]`)){document.querySelectorAll('.acurve,.adot,.canvas .amute').forEach(e=>e.classList.add('hl'));}
 if(V=='o'&&!(Q.get('full')=='1')){const s=document.getElementById(Q.get('s')||'preview');const dc=document.getElementById('dc');if(s&&dc)dc.scrollTop=s.offsetTop-6;}
 </script></body></html>
