@@ -62,7 +62,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Spec search:** a borderless launch icon after the model name (sidebar header, table)
   opens a DuckDuckGo search for brand + model specifications in the browser.
 - **Specs line 2:** bit depth · HDR/SDR · brightness %. Spec lines cut off with "…".
-- **Pixels / Physical:** two toggle buttons with Carbon `screen` and `ruler` icons.
+- **Pixels / Physical:** one button in the canvas corner whose label and icon alternate
+  (Carbon `screen` for Pixels, `ruler` for Physical), like Graphical / Tabular.
 - **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
   blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
   Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.
