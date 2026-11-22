@@ -18,15 +18,33 @@ without installing anything. Builds don't run on every push, only when asked for
    GitHub) → **Run workflow** → branch `ccr-3af769a3-lrj76c` → **Run workflow**. (On a pull
    request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
    about 15 minutes for both jobs to get a green tick, then open the run.
-2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`
-   It's a zip: extract it anywhere. (CI builds x64 only; on an ARM64 PC, build locally.)
-3. Run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
+2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
+   GitHub wraps it in a zip of its own; inside are `seraphim-dev-<commit>-windows-x64.zip`
+   and its `.sha256`. (CI builds x64 only; on an ARM64 PC, build locally.)
+3. Check the hash before extracting (see *Verifying a download* below), then extract the
+   inner zip anywhere and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
    code-signed yet): **More info → Run anyway**.
 4. Go to section 4's checklist. The release build has no console; the log is in
    `%LOCALAPPDATA%\Seraphim\logs`.
 
+### Verifying a download
+
+Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
+page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256`.
+A release also lists them in its notes and as `SHA256SUMS.txt`. In PowerShell:
+
+```powershell
+(Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
+```
+
+The two must match exactly. Compare against the hash shown on GitHub (run summary or
+release notes), not only the file that came with the download. Once the repository is
+public, builds also carry a signed provenance attestation:
+`gh attestation verify .\<file>.zip --repo Arty2/oculi`.
+
 Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
-and publishes the zips as a GitHub Release. Pull requests and pushes to `main` run only the
+and publishes the zips and `SHA256SUMS.txt` as a GitHub Release. Pull requests and pushes to `main` run only the
 checks (format, clippy, tests, `cargo deny`), without building the exe.
 
 The **hardware tests** (section 2) and quick rebuilds after changes still need the local

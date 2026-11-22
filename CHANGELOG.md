@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Downloads come with SHA-256 hashes: in each build's summary, as `.sha256` files, and as `SHA256SUMS.txt` and in the notes of a release
 - Editing (staged): drag monitors on the Pixels canvas, snapping to touch the others with alignment guides; arrow keys nudge the selected monitor (Shift for a bigger step)
 - Inspector dropdowns for resolution (native marked), refresh rate, orientation and mirroring, an HDR switch, and a click on ☐ makes a monitor primary; changed values show in the accent colour
 - Staged changes reshape their tiles at once (the preview turns with a rotation) and leave a dashed BEFORE outline
