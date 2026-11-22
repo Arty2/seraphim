@@ -65,7 +65,6 @@ staged-tip = Review staged changes
 discard-tip = Discard all staged changes
 apply-will-change = Apply will change
 staged-empty = Nothing staged
-staged-mirror-note = Mirroring changes are previewed only; Apply can't make them yet (use Win+P meanwhile).
 unstage-tip = Remove this change
 staged-position = Display { $n } → position { $x }, { $y }
 staged-primary = Display { $n } → primary display

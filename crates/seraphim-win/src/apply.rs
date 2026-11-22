@@ -3,7 +3,8 @@
 //! Revert or when the countdown runs out.
 //!
 //! The app only calls this when built with its `apply` feature, which is off until this
-//! has been tested on real hardware. Changing mirroring (topology) isn't supported yet.
+//! has been tested on real hardware. Mirroring changes are applied by rebuilding the
+//! clone groups (shared sources) from the staged setup.
 
 use seraphim_core::model::{Rotation, TargetRef};
 use seraphim_core::staging::MonitorSetup;
@@ -28,8 +29,10 @@ pub enum ApplyError {
     Failed(i32),
     #[error("a display is no longer connected")]
     Missing,
-    #[error("changing mirroring isn't supported yet")]
+    #[error("this mirroring setup isn't possible (mirror of a mirror, or no free source)")]
     Topology,
+    #[error("Windows can't mirror across two graphics cards")]
+    CrossAdapter,
 }
 
 pub fn snapshot() -> Result<Snapshot, ApplyError> {
@@ -96,14 +99,16 @@ fn find<'a>(
         .find(|(r, _)| r.adapter_luid == luid_i64(t.adapterId) && r.target_id == t.id)
 }
 
-/// The active configuration with positions, modes and rotations replaced.
+/// The active configuration with clone groups, positions, modes and rotations as staged.
+///
+/// Every staged source (a monitor that isn't mirroring) gets a desktop source of its own:
+/// its current one where it's free, else the lowest unused id on its graphics card (a
+/// mirror being extended again). Mirrors take their source's. Source modes are rebuilt
+/// from that; target modes are left to Windows (`SDC_ALLOW_CHANGES`).
 fn build(
     targets: &[(TargetRef, MonitorSetup)],
 ) -> Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>), ApplyError> {
-    let (mut paths, mut modes) = query_config()?;
-    let source_of =
-        |p: &DISPLAYCONFIG_PATH_INFO| (luid_i64(p.sourceInfo.adapterId), p.sourceInfo.id);
-    // Clone groups as they are now must stay as staged: same members, one source each.
+    let (mut paths, modes) = query_config()?;
     let mut setups: Vec<&MonitorSetup> = Vec::with_capacity(paths.len());
     for path in &paths {
         let Some((_, setup)) = find(targets, &path.targetInfo) else {
@@ -111,23 +116,78 @@ fn build(
         };
         setups.push(setup);
     }
-    for (i, path) in paths.iter().enumerate() {
-        let group: Vec<usize> = (0..paths.len())
-            .filter(|&j| source_of(&paths[j]) == source_of(path))
-            .collect();
-        let sources = group
-            .iter()
-            .filter(|&&j| setups[j].mirror_of.is_none())
-            .count();
-        let inside = setups[i]
-            .mirror_of
-            .as_ref()
-            .is_none_or(|k| group.iter().any(|&j| &setups[j].key == k));
-        if sources != 1 || !inside {
+    // Each mirror's source must be a connected monitor that isn't mirroring, on the same
+    // graphics card.
+    let mut source_of: Vec<Option<usize>> = vec![None; paths.len()];
+    for (i, s) in setups.iter().enumerate() {
+        let Some(k) = &s.mirror_of else { continue };
+        let Some(j) = setups.iter().position(|t| &t.key == k) else {
+            return Err(ApplyError::Missing);
+        };
+        if setups[j].mirror_of.is_some() || j == i {
             return Err(ApplyError::Topology);
         }
+        if luid_i64(paths[j].sourceInfo.adapterId) != luid_i64(paths[i].sourceInfo.adapterId) {
+            return Err(ApplyError::CrossAdapter);
+        }
+        source_of[i] = Some(j);
     }
-    for (path, setup) in paths.iter_mut().zip(&setups) {
+
+    // Source ids: keep each source's own where nobody took it yet.
+    let mut used: Vec<(i64, u32)> = Vec::new();
+    let mut new_id: Vec<u32> = paths.iter().map(|p| p.sourceInfo.id).collect();
+    for i in (0..paths.len()).filter(|&i| source_of[i].is_none()) {
+        let adapter = luid_i64(paths[i].sourceInfo.adapterId);
+        let mut id = paths[i].sourceInfo.id;
+        if used.contains(&(adapter, id)) {
+            id = (0..64)
+                .find(|c| {
+                    !used.contains(&(adapter, *c))
+                        && !paths.iter().any(|p| {
+                            luid_i64(p.sourceInfo.adapterId) == adapter && p.sourceInfo.id == *c
+                        })
+                })
+                .ok_or(ApplyError::Topology)?;
+        }
+        used.push((adapter, id));
+        new_id[i] = id;
+    }
+
+    // One source mode per staged source, from its current mode (pixel format etc.).
+    let mut out_modes: Vec<DISPLAYCONFIG_MODE_INFO> = Vec::new();
+    let mut mode_of: Vec<u32> = vec![DISPLAYCONFIG_PATH_MODE_IDX_INVALID; paths.len()];
+    for i in (0..paths.len()).filter(|&i| source_of[i].is_none()) {
+        // SAFETY: without QDC_VIRTUAL_MODE_AWARE the union holds a plain mode index.
+        let idx = unsafe { paths[i].sourceInfo.Anonymous.modeInfoIdx } as usize;
+        let Some(mut mode) = modes
+            .get(idx)
+            .filter(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+            .copied()
+        else {
+            return Err(ApplyError::Missing);
+        };
+        let s = setups[i];
+        mode.id = new_id[i];
+        // SAFETY: infoType says the union holds a source mode.
+        let sm = unsafe { &mut mode.Anonymous.sourceMode };
+        sm.width = s.mode.width;
+        sm.height = s.mode.height;
+        sm.position.x = s.rect.x;
+        sm.position.y = s.rect.y;
+        mode_of[i] = out_modes.len() as u32;
+        out_modes.push(mode);
+    }
+    for i in 0..paths.len() {
+        if let Some(j) = source_of[i] {
+            new_id[i] = new_id[j];
+            mode_of[i] = mode_of[j];
+        }
+    }
+
+    for (i, path) in paths.iter_mut().enumerate() {
+        let setup = setups[i];
+        path.sourceInfo.id = new_id[i];
+        path.sourceInfo.Anonymous.modeInfoIdx = mode_of[i];
         path.targetInfo.rotation = rotation(setup.rotation);
         path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
             Numerator: setup.mode.refresh_mhz,
@@ -135,43 +195,8 @@ fn build(
         };
         // Let Windows pick the signal timing for the new refresh rate and size.
         path.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
-        // The group's source sets the shared desktop size and position.
-        if setup.mirror_of.is_some() {
-            continue;
-        }
-        // SAFETY: without QDC_VIRTUAL_MODE_AWARE the union holds a plain mode index.
-        let idx = unsafe { path.sourceInfo.Anonymous.modeInfoIdx } as usize;
-        let Some(mode) = modes
-            .get_mut(idx)
-            .filter(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
-        else {
-            return Err(ApplyError::Missing);
-        };
-        // SAFETY: infoType says the union holds a source mode.
-        let sm = unsafe { &mut mode.Anonymous.sourceMode };
-        sm.width = setup.mode.width;
-        sm.height = setup.mode.height;
-        sm.position.x = setup.rect.x;
-        sm.position.y = setup.rect.y;
     }
-    // Target modes are no longer referenced; drop them so Windows doesn't see stale ones.
-    let mut remap = vec![u32::MAX; modes.len()];
-    let mut kept = Vec::new();
-    for (i, m) in modes.iter().enumerate() {
-        if m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE {
-            remap[i] = kept.len() as u32;
-            kept.push(*m);
-        }
-    }
-    for path in &mut paths {
-        // SAFETY: as above.
-        let idx = unsafe { path.sourceInfo.Anonymous.modeInfoIdx } as usize;
-        path.sourceInfo.Anonymous.modeInfoIdx = remap
-            .get(idx)
-            .copied()
-            .unwrap_or(DISPLAYCONFIG_PATH_MODE_IDX_INVALID);
-    }
-    Ok((paths, kept))
+    Ok((paths, out_modes))
 }
 
 fn set(

@@ -42,5 +42,4 @@
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
 - Scale can't be changed yet; DDC/CI is read-only; blackout isn't built yet
-- Changing mirroring is previewed but can't be applied yet
 - Interactive mode isn't built yet (the button only toggles)
