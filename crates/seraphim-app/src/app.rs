@@ -203,6 +203,10 @@ pub struct SeraphimApp {
     pub self_rect: Option<IRect>,
     pub previews: Previews,
     audio: Option<seraphim_win::audio::Audio>,
+    /// DDC/CI reader (read-only until M4).
+    ddc: Option<seraphim_win::ddc::Ddc>,
+    /// Latest DDC/CI values, by `MonitorKey::id()`.
+    pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
     pub audio_state: Option<seraphim_core::audio::AudioState>,
     /// The last state taken from the audio thread, so optimistic local changes (a slider
@@ -297,6 +301,13 @@ impl SeraphimApp {
             },
             audio_state: None,
             audio_seen: None,
+            ddc: {
+                let repaint = ctx.clone();
+                seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
+                    .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
+                    .ok()
+            },
+            ddc_state: std::collections::HashMap::new(),
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
@@ -844,7 +855,15 @@ impl SeraphimApp {
             },
             |p| p.stored,
         );
-        let p = Profile::from_current(name, self.monitors(), stored);
+        let mut p = Profile::from_current(name, self.monitors(), stored);
+        // DDC/CI values the monitors answered with.
+        for d in &mut p.displays {
+            if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
+                d.brightness = s.brightness.map(seraphim_core::ddc::Vcp::percent);
+                d.contrast = s.contrast.map(seraphim_core::ddc::Vcp::percent);
+                d.input = s.input;
+            }
+        }
         self.store_profile(p);
         self.settings.ui.profile = name.to_owned();
     }
@@ -1095,6 +1114,35 @@ impl SeraphimApp {
         }
     }
 
+    /// Tells the DDC/CI reader which monitors to read. Mirrors share an `HMONITOR`; their
+    /// place in the clone group (by target id) picks the physical monitor.
+    fn watch_ddc(&self, monitors: &[Monitor]) {
+        let Some(ddc) = &self.ddc else {
+            return;
+        };
+        let targets = monitors
+            .iter()
+            .map(|m| {
+                let mut group: Vec<&Monitor> = monitors
+                    .iter()
+                    .filter(|o| o.gdi_name == m.gdi_name)
+                    .collect();
+                group.sort_by_key(|o| o.target.target_id);
+                seraphim_win::ddc::DdcTarget {
+                    id: m.key.id(),
+                    point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
+                    index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
+                }
+            })
+            .collect();
+        ddc.watch(targets);
+    }
+
+    /// The monitor's DDC/CI values, if it answered.
+    pub fn ddc_of(&self, m: &Monitor) -> Option<&seraphim_core::ddc::DdcState> {
+        self.ddc_state.get(&m.key.id()).filter(|s| s.responds())
+    }
+
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self) {
         let Some(report) = self.reports.try_iter().last() else {
@@ -1150,6 +1198,7 @@ impl SeraphimApp {
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
                 }
+                self.watch_ddc(&monitors);
                 self.displays = Displays::Ready(monitors);
             }
             Err(e) => {
@@ -1357,6 +1406,9 @@ impl eframe::App for SeraphimApp {
         {
             self.pattern_image_tried = true;
             self.load_pattern_image(ctx);
+        }
+        if let Some(d) = &self.ddc {
+            self.ddc_state = d.state();
         }
         if let Some(a) = &self.audio {
             let s = a.state();

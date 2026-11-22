@@ -365,9 +365,14 @@ fn cells(
             normal,
         )
     });
-    // DDC/CI brightness and contrast arrive in M4.
-    row.col(|ui| text(ui, dash, dim));
-    row.col(|ui| text(ui, dash, dim));
+    // DDC/CI brightness and contrast (read-only until M4).
+    let ddc = app.ddc_of(now);
+    for v in [ddc.and_then(|d| d.brightness), ddc.and_then(|d| d.contrast)] {
+        row.col(|ui| match v {
+            Some(v) => text(ui, &v.percent().to_string(), normal),
+            None => text(ui, dash, dim),
+        });
+    }
     row.col(|ui| text(ui, &specs::output_label(i18n, m.output), dim));
     row.col(|ui| {
         text(

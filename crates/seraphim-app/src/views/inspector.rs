@@ -70,6 +70,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                             }
                             ui.add_space(8.0);
                         }
+                        if app.settings.ui.inspector_tab == InspectorTab::Settings {
+                            monitor_hardware(ui, app, m);
+                        }
                         if app.settings.ui.inspector_tab == InspectorTab::Specs {
                             raw_edid(ui, app, m, out);
                         }
@@ -532,4 +535,75 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
             out.push(Command::StageHdr(m.key.clone(), !on));
         }
     });
+}
+
+/// Monitor section: brightness, contrast and input read over DDC/CI (read-only until M4).
+fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
+    let i18n = &app.i18n;
+    caps_heading(ui, &i18n.t("sec-monitor-hw"));
+    let Some(d) = app.ddc_of(m) else {
+        kv_row(ui, &i18n.t("k-ddc"), &i18n.t("ddc-none")).on_hover_text(i18n.t("ddc-none-tip"));
+        ui.add_space(8.0);
+        return;
+    };
+    let tip = i18n.t("ddc-readonly-tip");
+    for (key, v) in [("k-brightness", d.brightness), ("k-contrast", d.contrast)] {
+        let label = i18n.t(key);
+        match v {
+            Some(v) => meter_row(ui, &label, v.percent(), &tip),
+            None => {
+                kv_row(ui, &label, "—");
+            }
+        }
+    }
+    let input = d
+        .input
+        .map_or_else(|| "—".to_owned(), |v| input_label(i18n, v));
+    let resp = kv_row(ui, &i18n.t("k-input"), &input);
+    if !d.inputs.is_empty() {
+        let list: Vec<String> = d.inputs.iter().map(|&v| input_label(i18n, v)).collect();
+        resp.on_hover_text(i18n.t_args("inputs-tip", &[("list", list.join(", ").into())]));
+    }
+    ui.add_space(8.0);
+}
+
+/// "DisplayPort 1", or the raw value for unknown inputs.
+pub fn input_label(i18n: &crate::i18n::I18n, v: u16) -> String {
+    match seraphim_core::ddc::input_name(v) {
+        Some((id, n)) => format!("{} {n}", i18n.t(id)),
+        None => format!("0x{v:02X}"),
+    }
+}
+
+/// A read-only level: label, a thin bar and the percentage.
+fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let p = ui.painter();
+    p.text(
+        pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        key,
+        theme::body(),
+        theme::TEXT2,
+    );
+    p.text(
+        pos2(rect.right(), rect.center().y),
+        Align2::RIGHT_CENTER,
+        format!("{pct} %"),
+        theme::body(),
+        theme::TEXT,
+    );
+    let bar = Rect::from_min_max(
+        pos2(rect.left() + 110.0, rect.center().y - 2.0),
+        pos2(rect.right() - 48.0, rect.center().y + 2.0),
+    );
+    if bar.width() > 10.0 {
+        p.rect_filled(bar, CornerRadius::same(2), theme::LINE2);
+        let fill = Rect::from_min_size(
+            bar.min,
+            vec2(bar.width() * f32::from(pct) / 100.0, bar.height()),
+        );
+        p.rect_filled(fill, CornerRadius::same(2), theme::TEXT3);
+    }
+    resp.on_hover_text(tip);
 }

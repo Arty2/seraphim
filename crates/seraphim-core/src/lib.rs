@@ -4,6 +4,7 @@
 //! See `PLAN.md` §3 for how the modules fit together.
 
 pub mod audio;
+pub mod ddc;
 pub mod edid;
 pub mod gamut;
 pub mod history;

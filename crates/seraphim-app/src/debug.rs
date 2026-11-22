@@ -143,6 +143,21 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             }
         }
     }
+    writeln!(s, "\n[DDC/CI] (read-only)")?;
+    if let Displays::Ready(monitors) = &app.displays {
+        for m in monitors {
+            match app.ddc_state.get(&m.key.id()) {
+                None => writeln!(s, "  {} not read yet / no HMONITOR", m.number)?,
+                Some(d) if !d.responds() => writeln!(s, "  {} no answer", m.number)?,
+                Some(d) => writeln!(
+                    s,
+                    "  {} brightness {:?} contrast {:?} input {:?} inputs {:?} mccs {:?} model {:?}",
+                    m.number, d.brightness, d.contrast, d.input, d.inputs, d.mccs, d.model
+                )?,
+            }
+        }
+    }
+    writeln!(s, "  {} history entries", app.history.len())?;
     Ok(())
 }
 
