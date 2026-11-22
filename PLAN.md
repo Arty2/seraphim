@@ -408,7 +408,7 @@ can be tested on its own.
 
 1. **Network: the update check only.** Seraphim's one network request asks GitHub's API
    for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
-   About turns it off). No telemetry or crash upload. Links open in the user's browser. CI
+   Window & Tray turns it off). No telemetry or crash upload. Links open in the user's browser. CI
    still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
 2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).

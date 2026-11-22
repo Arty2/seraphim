@@ -3,7 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
-- Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → About turns the check off; it's the only network request)
+- Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → Window & Tray turns the check off; it's the only network request)
 - Interactive mode: over a preview, hover outlines and names a window, click focuses it, drag moves it (across monitors too), double-click maximizes or restores
 - Blackout: a click-through black overlay per monitor (eye buttons on the canvas, in the inspector, the table and the widget), with the always-a-way-out rules
 - Demo mode (`seraphim.exe --demo`): made-up monitors to try the whole UI without the hardware; CI saves screenshots of the main views

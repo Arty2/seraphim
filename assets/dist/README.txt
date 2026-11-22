@@ -14,7 +14,7 @@ Windows may say the program is unknown: choose "More info", then "Run anyway".
 To look around without real screens, run: seraphim.exe --demo
 
 Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
-versions (Settings > About can turn this off).
+versions (Settings > Window & Tray can turn this off).
 
 CHECK THE DOWNLOAD
 ------------------

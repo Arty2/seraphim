@@ -1,7 +1,7 @@
 //! The update check's one request: `GET https://api.github.com/repos/{repo}/releases/latest`
 //! through WinHTTP (Windows' own HTTP stack, system proxy settings, TLS by Windows). No
 //! cookies, no identifiers: only the user agent "Seraphim/<version>" that GitHub's API
-//! requires. Runs on its own thread; the app turns it off in Settings → About.
+//! requires. Runs on its own thread; the app turns it off in Settings → Window & Tray.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;

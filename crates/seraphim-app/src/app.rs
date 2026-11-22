@@ -1346,7 +1346,7 @@ impl SeraphimApp {
         tracing::info!("full window");
     }
 
-    /// Starts or stops the update check to match Settings → About.
+    /// Starts or stops the update check to match Settings → Window & Tray.
     fn sync_update_check(&mut self, ctx: &Context) {
         let wanted = self.settings.window.check_updates && !self.is_demo();
         if wanted == self.update_rx.is_some() {
