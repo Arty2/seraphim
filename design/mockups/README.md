@@ -56,7 +56,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   - Monitor headers: Blackout `view` / `view--off`, nickname `tag`, spec search `launch`.
   - Test-pattern picker: Choose… `folder--add`, Folder (opens the saved patterns)
     `folder--move-to`, Tile `grid`, Fit `fit-to-screen`, Cover `fit-to-height`.
-  - Live (instant-apply) settings `flash`; Pixels / Physical `screen` / `ruler`.
+  - Live (instant-apply) settings `flash`; Pixels / Physical `thumbnail--2` / `ruler--alt`.
 - **Labels:** buttons, section names, field labels, table headers and checkbox labels use Title Case
   (e.g. "SDR Brightness", "Width × Height", "Bit Depth"). Short prepositions and
   articles stay lowercase unless first. Section headings stay uppercase.
@@ -98,7 +98,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Specs line 2:** bit depth · HDR/SDR · Carbon `light` (sun) + brightness % · Carbon
   `contrast` (half-filled disc) + contrast %. Spec lines cut off with "…".
 - **Pixels / Physical:** one button in the canvas corner whose label and icon alternate
-  (Carbon `screen` for Pixels, `ruler` for Physical), like Graphical / Tabular.
+  (Carbon `thumbnail--2` for Pixels, `ruler--alt` for Physical), like Graphical / Tabular. It is always shown in the canvas's bottom-left corner in the
+  Graphical view.
 - **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
   blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
   Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.

@@ -66,7 +66,8 @@ const profile=`<div class="btn" title="Identify displays">${I('data--reference')
 const ABR=(n,open)=>`<div class="sp"></div><div class="btn ico" title="History">${I('recently-viewed')}</div><div class="btn ${n?'':'dis'}">${I('row--delete')}Discard</div><div class="btn tbtog ${open?'on':''} ${n?'':'dis'}" title="Review staged changes">${I('list--checked')}Staged${n?`<span class="cnt">${n}</span>`:''}</div><div class="btn pri ${n?'':'dis'}">${I('checkmark')}${open?'Confirm':'Apply'}</div>`;
 const abIdle=`${profile}<span class="muted" style="display:flex;gap:7px;align-items:center">${I('checkmark','i s')}Current layout matches profile</span>${ABR(0)}`;
 const CLOG=`<div class="clog"><h4>v0.1.0 <span>· 2026-11-22 · first preview</span></h4><div class="tag">Added</div><ul><li>Live previews of all connected monitors</li><li>Drag-to-arrange layout with edge snapping</li><li>Resolution, refresh rate, orientation, scale, HDR</li><li>DDC/CI brightness, contrast and input</li><li>Profiles with staged Apply and 15 s auto-revert</li><li>Table view, widget mode, Identify</li></ul><div class="tag">Known issues</div><ul><li>Scale changes use an undocumented Windows API</li></ul><div class="ft"><span>Older Releases</span>${I('chevron--right','i s')}</div></div>`;
-const win=(tbo,body,ab,w=1120,h=660,extra='')=>`<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div><div class="ab">${ab}</div></div>`;
+const CVB=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
+const win=(tbo,body0,ab,w=1120,h=660,extra='')=>{const body=(body0.includes('class="canvas"')&&!body0.includes('cvbtns'))?body0.replace('<div class="canvas">','<div class="canvas">'+CVB):body0;return `<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div><div class="ab">${ab}</div></div>`};
 let html='';
 if(V=='n'){
  html=win({pv:1,sp:1,panel:1,clog:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle);
@@ -170,7 +171,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  </div>`;
 
 } else if(V=='r'){
- const cv=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('screen')}Pixels</div></div>`;
+ const cv=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
  const tip=`<div class="tip" style="left:951px;top:58px;transform:translateX(-50%)">Widget mode<kbd>Ctrl+Shift+W</kbd></div>`;
  html=win({pv:1,sp:1,panel:0},`<div class="canvas">${mon(2,95,130,250,141)}${mon(1,351,80,340,191,{sel:1})}<div style="opacity:.9">${mon(3,697,80,135,240,{sel:0})}</div>
  <div class="guide" style="left:330px;width:530px;top:120px"></div>
@@ -179,7 +180,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  html=html.replace('<div class="btn ico q" title="Widget mode">','<div class="btn ico q" title="Widget mode" style="background:#333">');
 } else if(V=='s'){
  // physical mode: 0.55 px/mm
- const cv=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('ruler')}Physical</div></div>`;
+ const cv=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('ruler--alt')}Physical</div></div>`;
  const was=`<div class="was-hd" style="left:45px;top:110px;width:251px"><span class="wn">2</span><div style="min-width:0"><div class="wt">${I('checkbox','i s')}27GP850</div><div class="ws">LG · 27″ · HDMI · Intel UHD 770</div></div></div><div class="was" style="left:45px;top:150px;width:251px;height:141px"><span class="bf">BEFORE</span></div>`;
  const RM=`<span class="rm" title="Remove from staged">${I('close','i s')}</span>`;
  const pop=`<div class="pop" style="right:140px;bottom:66px;width:420px"><h5>Staged changes</h5>
