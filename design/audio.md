@@ -47,7 +47,7 @@ once the core app works.
   - Every other Graphical screen shows the default: output = Display 1, curve visible.
 
 - **Activity equalizer:** the external-output badge shows four small bars instead of a
-  speaker icon. While anything is playing on that device the bars bounce with a randomised,
+  speaker icon. While anything is playing on that device the bars, centred in the circle, grow and shrink from their middle with a randomised,
   decorative animation; when nothing is playing they sit flat as four dots. The bars do not
   reflect actual levels.
 
