@@ -129,6 +129,7 @@ mod tests {
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
+            modes: Vec::new(),
             color: Default::default(),
             edid_raw: Some(raw),
             edid: Some(e),

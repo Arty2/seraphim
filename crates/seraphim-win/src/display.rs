@@ -183,6 +183,7 @@ fn read_path(
         apply_dxgi_color(o, &mut color);
     }
 
+    let modes = supported_modes(&gdi_name);
     Some(Monitor {
         key,
         number,
@@ -209,10 +210,67 @@ fn read_path(
         mirror_of: None,
         nickname: None,
         size_override_mm: None,
+        modes,
         color,
         edid_raw,
         edid,
     })
+}
+
+/// Modes the driver offers for a source, in the panel's native orientation: 32-bit,
+/// progressive, deduplicated. Read-only (`EnumDisplaySettingsEx`).
+fn supported_modes(gdi_name: &str) -> Vec<Mode> {
+    use windows::Win32::Graphics::Gdi::{
+        DEVMODEW, DM_INTERLACED, DMDO_90, DMDO_270, EDS_ROTATEDMODE, ENUM_DISPLAY_SETTINGS_MODE,
+        EnumDisplaySettingsExW,
+    };
+    if gdi_name.is_empty() {
+        return Vec::new();
+    }
+    let name = HSTRING::from(gdi_name);
+    let mut out: Vec<Mode> = Vec::new();
+    for i in 0..4096u32 {
+        let mut dm = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        // SAFETY: `dm` is a properly sized DEVMODEW; the name outlives the call.
+        let ok = unsafe {
+            EnumDisplaySettingsExW(
+                &name,
+                ENUM_DISPLAY_SETTINGS_MODE(i),
+                &mut dm,
+                EDS_ROTATEDMODE,
+            )
+        };
+        if !ok.as_bool() {
+            break;
+        }
+        // SAFETY: display devices fill the display variants of both unions.
+        let (orientation, flags) = unsafe {
+            (
+                dm.Anonymous1.Anonymous2.dmDisplayOrientation,
+                dm.Anonymous2.dmDisplayFlags,
+            )
+        };
+        if dm.dmBitsPerPel < 32 || flags & DM_INTERLACED.0 != 0 || dm.dmDisplayFrequency <= 1 {
+            continue;
+        }
+        let (width, height) = if orientation == DMDO_90 || orientation == DMDO_270 {
+            (dm.dmPelsHeight, dm.dmPelsWidth)
+        } else {
+            (dm.dmPelsWidth, dm.dmPelsHeight)
+        };
+        let mode = Mode {
+            width,
+            height,
+            refresh_mhz: dm.dmDisplayFrequency * 1000,
+        };
+        if !out.contains(&mode) {
+            out.push(mode);
+        }
+    }
+    out
 }
 
 /// The CCD id is EDID bytes 8–9 read little-endian; swap back before decoding.

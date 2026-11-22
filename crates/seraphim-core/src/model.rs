@@ -277,6 +277,9 @@ pub struct Monitor {
     /// The user's physical size in mm (native orientation), overriding EDID. Only changes
     /// how Seraphim draws it.
     pub size_override_mm: Option<(f64, f64)>,
+    /// Modes the driver offers, in the panel's native orientation (refresh in whole
+    /// hertz, as `EnumDisplaySettingsEx` reports them). Empty when unknown.
+    pub modes: Vec<Mode>,
     pub color: ColorState,
     /// Raw EDID as read from the registry.
     pub edid_raw: Option<Vec<u8>>,
@@ -372,6 +375,82 @@ impl Monitor {
         })
     }
 
+    /// Supported modes as they'd be with `rotation`, plus the active mode (its exact
+    /// fractional rate replaces the whole-hertz one the driver lists).
+    pub fn modes_for(&self, rotation: Rotation) -> Vec<Mode> {
+        let swap = |m: Mode| Mode {
+            width: m.height,
+            height: m.width,
+            ..m
+        };
+        let mut out: Vec<Mode> = self
+            .modes
+            .iter()
+            .map(|&m| if rotation.is_portrait() { swap(m) } else { m })
+            .collect();
+        let current = if rotation.is_portrait() == self.rotation.is_portrait() {
+            self.mode
+        } else {
+            swap(self.mode)
+        };
+        out.retain(|m| {
+            !(m.width == current.width
+                && m.height == current.height
+                && same_rate(m.refresh_mhz, current.refresh_mhz))
+        });
+        out.push(current);
+        out.sort_by(|a, b| {
+            (
+                u64::from(b.width) * u64::from(b.height),
+                b.width,
+                b.refresh_mhz,
+            )
+                .cmp(&(
+                    u64::from(a.width) * u64::from(a.height),
+                    a.width,
+                    a.refresh_mhz,
+                ))
+        });
+        out.dedup();
+        out
+    }
+
+    /// Distinct resolutions for `rotation`, largest first.
+    pub fn resolutions(&self, rotation: Rotation) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for m in self.modes_for(rotation) {
+            if !out.contains(&(m.width, m.height)) {
+                out.push((m.width, m.height));
+            }
+        }
+        out
+    }
+
+    /// Refresh rates (mHz) offered at a resolution, highest first.
+    pub fn refresh_rates(&self, rotation: Rotation, width: u32, height: u32) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .modes_for(rotation)
+            .into_iter()
+            .filter(|m| m.width == width && m.height == height)
+            .map(|m| m.refresh_mhz)
+            .collect();
+        out.sort_unstable_by(|a, b| b.cmp(a));
+        out.dedup();
+        out
+    }
+
+    /// Whether `(width, height)` is the panel's native resolution with `rotation`.
+    pub fn is_native(&self, rotation: Rotation, width: u32, height: u32) -> bool {
+        self.native_mode().is_some_and(|n| {
+            let (w, h) = if rotation.is_portrait() {
+                (n.height, n.width)
+            } else {
+                (n.width, n.height)
+            };
+            (w, h) == (width, height)
+        })
+    }
+
     /// Search query for the spec link: brand + model + "specifications".
     pub fn spec_search_url(&self) -> String {
         let q = format!("{} {} specifications", self.brand(), self.model());
@@ -387,6 +466,11 @@ impl Monitor {
             .collect();
         format!("https://duckduckgo.com/?q={encoded}")
     }
+}
+
+/// Whether two refresh rates name the same driver rate (the driver lists 59.94 Hz as 59).
+pub fn same_rate(a_mhz: u32, b_mhz: u32) -> bool {
+    a_mhz / 1000 == b_mhz / 1000 || a_mhz.abs_diff(b_mhz) < 100
 }
 
 /// Marks clone groups (paths that share one source). The first target of a group is the
@@ -512,10 +596,54 @@ mod tests {
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
+            modes: Vec::new(),
             color: ColorState::default(),
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn mode_lists() {
+        let mut m = bare(1, 0, 10);
+        let mode = |width, height, hz: u32| Mode {
+            width,
+            height,
+            refresh_mhz: hz * 1000,
+        };
+        m.modes = vec![
+            mode(1920, 1080, 60),
+            mode(1920, 1080, 144),
+            mode(2560, 1440, 59),
+            mode(2560, 1440, 144),
+        ];
+        m.mode = Mode {
+            width: 2560,
+            height: 1440,
+            refresh_mhz: 59_940,
+        };
+        assert_eq!(
+            m.resolutions(Rotation::Landscape),
+            vec![(2560, 1440), (1920, 1080)]
+        );
+        assert_eq!(
+            m.refresh_rates(Rotation::Landscape, 2560, 1440),
+            vec![144_000, 59_940]
+        );
+        assert_eq!(
+            m.resolutions(Rotation::Portrait),
+            vec![(1440, 2560), (1080, 1920)]
+        );
+        m.rotation = Rotation::Portrait;
+        m.mode = Mode {
+            width: 1440,
+            height: 2560,
+            refresh_mhz: 59_940,
+        };
+        assert_eq!(
+            m.refresh_rates(Rotation::Landscape, 2560, 1440),
+            vec![144_000, 59_940]
+        );
     }
 
     #[test]

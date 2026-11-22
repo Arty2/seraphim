@@ -387,6 +387,7 @@ mod tests {
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
+            modes: Vec::new(),
             color: ColorState {
                 hdr_supported: true,
                 ..ColorState::default()
