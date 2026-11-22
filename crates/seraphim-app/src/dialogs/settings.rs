@@ -18,6 +18,7 @@ use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{Btn, Kind, caps_heading, dropdown, toggle};
 use crate::{debug, theme};
+use seraphim_core::settings::SettingsSection as Section;
 
 const WIDTH: f32 = 820.0;
 const MAX_HEIGHT: f32 = 560.0;
@@ -27,18 +28,6 @@ const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Section {
-    Preview,
-    Canvas,
-    Safety,
-    Window,
-    Profiles,
-    Shortcuts,
-    About,
-    Debug,
-}
 
 const SECTIONS: [(Section, Icon, &str); 8] = [
     (Section::Preview, Icon::Image, "nav-preview"),
@@ -58,6 +47,11 @@ struct PageState {
     /// Heading tops relative to the scroll content, from the last frame.
     tops: Vec<(Section, f32)>,
     active: Option<Section>,
+    /// After a jump, the section stays active until the page is scrolled away from the
+    /// offset the jump landed on (a short last section can't reach the top by itself).
+    pinned: Option<(Section, Option<f32>)>,
+    /// Frame the window was last drawn, to notice it being reopened.
+    last_frame: u64,
 }
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -65,6 +59,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let state_id = Id::unique("settings_page");
     let mut state: PageState = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let mut s = app.settings.clone();
+    // Opened (not drawn last frame): go back to the section looked at last time.
+    let frame = ctx.cumulative_frame_nr();
+    if state.last_frame + 1 < frame || state.last_frame == 0 {
+        state.jump = Some(s.ui.settings_section);
+    }
+    state.last_frame = frame;
     let height = MAX_HEIGHT
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
@@ -240,7 +240,10 @@ fn page(
                     );
                     tops.push((section, resp.rect.top() - origin));
                     if jump == Some(section) {
-                        resp.scroll_to_me(Some(Align::TOP));
+                        resp.scroll_to_me_animation(
+                            Some(Align::TOP),
+                            egui::style::ScrollAnimation::none(),
+                        );
                     }
                     ui.add_space(2.0);
                 };
@@ -493,8 +496,21 @@ fn page(
     if output.state.clamped_offset().y >= max_scroll - 1.0 && max_scroll > 0.0 {
         state.active = tops.last().map(|(s, _)| *s);
     }
+    let offset = output.state.clamped_offset().y;
     if let Some(j) = jump {
-        state.active = Some(j);
+        state.pinned = Some((j, None));
+    }
+    state.pinned = match state.pinned {
+        // The frame after a jump: remember where it landed.
+        Some((sec, None)) if jump.is_none() => Some((sec, Some(offset))),
+        Some((_, Some(at))) if (offset - at).abs() > 0.5 => None,
+        p => p,
+    };
+    if let Some((sec, _)) = state.pinned {
+        state.active = Some(sec);
+    }
+    if let Some(a) = state.active {
+        s.ui.settings_section = a;
     }
     state.tops = tops;
 }

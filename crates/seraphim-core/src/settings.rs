@@ -95,6 +95,20 @@ choice!(
     /// Inspector tab.
     InspectorTab { Settings = "settings", Specs = "specs" } default Settings
 );
+choice!(
+    /// The Settings window section last looked at; reopening Settings returns to it.
+    SettingsSection {
+        Preview = "preview",
+        Canvas = "canvas",
+        Safety = "safety",
+        Window = "window",
+        Profiles = "profiles",
+        Shortcuts = "shortcuts",
+        About = "about",
+        Debug = "debug",
+    }
+    default Preview
+);
 
 // ---------------------------------------------------------------------------------------
 // Settings
@@ -193,6 +207,7 @@ pub struct UiState {
     pub fps: u32,
     pub inspector: bool,
     pub inspector_tab: InspectorTab,
+    pub settings_section: SettingsSection,
     pub pinned: bool,
     pub canvas_units: CanvasUnits,
 }
@@ -239,6 +254,7 @@ impl Default for Settings {
                 fps: 30,
                 inspector: true,
                 inspector_tab: InspectorTab::default(),
+                settings_section: SettingsSection::default(),
                 pinned: false,
                 canvas_units: CanvasUnits::default(),
             },
@@ -322,6 +338,7 @@ impl Settings {
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
+        v.choice("ui", "settings_section", &mut u.settings_section);
         v.bool("ui", "pinned", &mut u.pinned);
         v.choice("ui", "canvas_units", &mut u.canvas_units);
 
@@ -830,6 +847,7 @@ mod tests {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
+        s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.geometry = Some(WindowGeometry {
             x: -1200,

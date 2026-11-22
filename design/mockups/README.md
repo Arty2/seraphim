@@ -73,7 +73,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
 - **Mirroring on the canvas:** the mirroring monitor keeps its full header (number badge,
-  primary marker, name, subtitle and eye) floating above-left of the source monitor's header.
+  primary marker, name, subtitle and eye) floating above-left of the source monitor's header,
+  inside a tile collapsed to that header (the same box and 2 px border as a preview tile,
+  accent when selected); the cable leaves from the box's bottom edge under the badge.
   An accent "cable" (2.5 px, small square plugs at both ends) runs straight down from the
   bottom middle of its number badge, turns through one smooth elliptical corner, and runs
   straight across into the left middle of the source's badge. No stacked or ghost tile is

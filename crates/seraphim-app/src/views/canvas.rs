@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use egui::emath::GuiRounding as _;
 use egui::{
     Align2, CentralPanel, Color32, CornerRadius, Frame, Id, Rect, Sense, Stroke, StrokeKind, Ui,
-    pos2, vec2,
+    Vec2, pos2, vec2,
 };
 use seraphim_core::layout::{self, Bands, RectF};
 use seraphim_core::model::Monitor;
@@ -188,12 +188,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
 }
 
 /// How far above the source's header a mirroring monitor's header floats.
-const MIRROR_RISE: f32 = 70.0;
+const MIRROR_RISE: f32 = 84.0;
+/// Padding between the collapsed tile's border and its header.
+const MIRROR_PAD: Vec2 = vec2(10.0, 8.0);
 /// How far left of the source's header it sits.
 const MIRROR_SHIFT: f32 = 260.0;
 
-/// A mirroring monitor's full header, floating above-left of its source's header, with
-/// an accent cable from the bottom of its badge into the left of the source's badge.
+/// A mirroring monitor as a tile collapsed to its full header (same box and border as a
+/// preview tile, accent when selected), floating above-left of its source's header, with
+/// an accent cable from under its badge into the left of the source's badge.
 fn mirror_header(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -219,13 +222,30 @@ fn mirror_header(
         ),
         vec2(30.0, 30.0),
     );
+    // A tile collapsed to its header: the same box and border as a preview, with the
+    // header inside it.
     let width = 320.0f32.min(canvas.width() - 24.0);
+    let box_w = width + 2.0 * MIRROR_PAD.x;
+    let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
     let left = (source_badge.left() - MIRROR_SHIFT)
-        .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - width);
+        .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - box_w);
     let top = (source_header_top - MIRROR_RISE).max(canvas.top() + 8.0);
-    let rect = Rect::from_min_size(pos2(left, top), vec2(width, HEADER_H));
+    let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
+    let rect = tile.shrink2(MIRROR_PAD);
     let selected = app.selected.as_ref() == Some(&m.key);
-    let resp = ui.interact(rect, Id::unique(("mirror", &m.key)), Sense::click());
+    let border = if selected {
+        theme::ACCENT
+    } else {
+        theme::LINE2
+    };
+    ui.painter().rect_filled(tile, CornerRadius::ZERO, BOX_FILL);
+    ui.painter().rect_stroke(
+        tile,
+        CornerRadius::ZERO,
+        Stroke::new(2.0, border),
+        StrokeKind::Inside,
+    );
+    let resp = ui.interact(tile, Id::unique(("mirror", &m.key)), Sense::click());
     if resp.clicked() {
         out.push(Command::Select(m.key.clone()));
     }
@@ -233,7 +253,8 @@ fn mirror_header(
 
     // The cable: straight down, one smooth elliptical corner, straight across.
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
-    let start = pos2(badge.center().x, badge.bottom());
+    // Leaves from the collapsed tile's bottom edge, under the badge.
+    let start = pos2(badge.center().x, tile.bottom());
     let end = pos2(source_badge.left(), source_badge.center().y);
     let p = ui.painter();
     let stroke = Stroke::new(2.5, theme::ACCENT);

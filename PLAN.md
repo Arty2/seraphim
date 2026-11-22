@@ -46,7 +46,8 @@ This document covers how to build it.
 - **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
   (no setting). Where they are, the preview draws an outline and a centred ꙮ icon in inverted colours (difference blend over the capture), so they stay visible on any background.
 - **Settings window:** one scrolling page; the left-hand list (Preview, Canvas, Safety,
-  Window & Tray, Profiles, Shortcuts, About, Debug) jumps to each section. **Debug** holds a
+  Window & Tray, Profiles, Shortcuts, About, Debug) jumps to each section and follows the
+  scroll; reopening Settings returns to the last section (remembered in `seraphim.conf`). **Debug** holds a
   read-only report (version, Windows build, paths, settings load result, window state, and
   every display's raw data with EDID hex) and a Copy button at the field's top right. Footer: **Reset
   Defaults** on the left, "Changes save automatically" on the right. Anything that already
@@ -476,8 +477,8 @@ Seraphim is Windows-only: there is no Linux build or CI job.
   Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
 - Mirroring (read-only until editing): CCD paths sharing a source form a clone group
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
-  gets the next unused display number. The canvas draws no tile for a mirror, only its
-  header above-left of the source with a cable; Identify puts mirrored boxes side by side.
+  gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
+  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
 - Not yet: interactive (M7), editing (M3: Settings tab is read-only),
   DDC/CI (M4: brightness/contrast show "—"), profiles (M5), nicknames and extras (M5b),
   blackout and widget mode (M6), shortcut editing, Inter fallback font.
