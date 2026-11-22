@@ -21,7 +21,13 @@ pub struct MonitorKey {
 
 impl MonitorKey {
     /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
-    pub fn new(pnp_id: &str, product: u16, serial: Option<u32>, serial_str: Option<String>, device_path: &str) -> Self {
+    pub fn new(
+        pnp_id: &str,
+        product: u16,
+        serial: Option<u32>,
+        serial_str: Option<String>,
+        device_path: &str,
+    ) -> Self {
         let has_serial = serial.is_some() || serial_str.is_some();
         Self {
             pnp_id: pnp_id.to_owned(),
@@ -131,7 +137,11 @@ impl Mode {
 /// ("59.94 Hz"). Rates within 0.01 Hz of a whole number round to it.
 pub fn format_hz(mhz: u32) -> String {
     let hz = f64::from(mhz) / 1000.0;
-    if (hz - hz.round()).abs() < 0.01 { format!("{} Hz", hz.round() as u32) } else { format!("{hz:.2} Hz") }
+    if (hz - hz.round()).abs() < 0.01 {
+        format!("{} Hz", hz.round() as u32)
+    } else {
+        format!("{hz:.2} Hz")
+    }
 }
 
 /// `DISPLAYCONFIG_COLOR_ENCODING`: the signal's pixel encoding on the cable.
@@ -292,11 +302,18 @@ impl Monitor {
 
     /// Size in mm as the monitor currently stands (swapped when rotated to portrait).
     pub fn size_mm(&self) -> Option<(f64, f64)> {
-        self.native_size_mm().map(|(w, h)| if self.rotation.is_portrait() { (h, w) } else { (w, h) })
+        self.native_size_mm().map(|(w, h)| {
+            if self.rotation.is_portrait() {
+                (h, w)
+            } else {
+                (w, h)
+            }
+        })
     }
 
     pub fn diagonal_in(&self) -> Option<f64> {
-        self.native_size_mm().map(|(w, h)| (w * w + h * h).sqrt() / 25.4)
+        self.native_size_mm()
+            .map(|(w, h)| (w * w + h * h).sqrt() / 25.4)
     }
 
     /// Pixels per inch along the diagonal, from the active mode.
@@ -321,7 +338,9 @@ impl Monitor {
         let encoded: String = q
             .bytes()
             .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
                 b' ' => "+".to_owned(),
                 _ => format!("%{b:02X}"),
             })
@@ -349,14 +368,21 @@ pub fn aspect_label(w: u32, h: u32) -> String {
         (3.0 / 2.0, 3, 2),
         (1.0, 1, 1),
     ];
-    let best = KNOWN.iter().min_by(|a, b| (a.0 - r).abs().total_cmp(&(b.0 - r).abs())).expect("non-empty");
+    let best = KNOWN
+        .iter()
+        .min_by(|a, b| (a.0 - r).abs().total_cmp(&(b.0 - r).abs()))
+        .expect("non-empty");
     let (a, b) = if (best.0 - r).abs() / r < 0.02 {
         (best.1, best.2)
     } else {
         let g = gcd(long, short);
         (long / g, short / g)
     };
-    if portrait { format!("{b}:{a}") } else { format!("{a}:{b}") }
+    if portrait {
+        format!("{b}:{a}")
+    } else {
+        format!("{a}:{b}")
+    }
 }
 
 fn gcd(a: u32, b: u32) -> u32 {

@@ -4,8 +4,11 @@
 #[cfg(not(windows))]
 compile_error!("seraphim-win only builds for Windows targets");
 
+pub mod display;
 pub mod os;
+pub mod overlay;
 pub mod shell;
+pub mod watcher;
 
 /// A native window handle, as an integer so callers don't need the `windows` crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

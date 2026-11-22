@@ -1,0 +1,175 @@
+//! Display change detection (PLAN.md §5): a hidden top-level window on its own thread
+//! receives `WM_DISPLAYCHANGE`, `WM_DEVICECHANGE` and `WM_SETTINGCHANGE` broadcasts,
+//! waits 300 ms for them to settle, then re-enumerates and reports.
+
+use std::cell::RefCell;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+use seraphim_core::model::Monitor;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
+    WM_APP, WM_CLOSE, WM_DESTROY, WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_SETTINGCHANGE, WM_TIMER,
+    WNDCLASSEXW, WS_OVERLAPPED,
+};
+use windows::core::w;
+
+use crate::display;
+
+const DEBOUNCE_MS: u32 = 300;
+const TIMER_ID: usize = 1;
+/// Posted by [`Watcher::refresh`].
+const WM_REFRESH: u32 = WM_APP + 1;
+
+/// What the watcher reports: the current displays, or why they couldn't be read.
+pub type Report = Result<Vec<Monitor>, String>;
+
+pub struct Watcher {
+    hwnd: isize,
+    thread: Option<JoinHandle<()>>,
+}
+
+type Callback = Box<dyn FnMut(Report)>;
+
+thread_local! {
+    static ON_CHANGE: RefCell<Option<Callback>> = const { RefCell::new(None) };
+}
+
+impl Watcher {
+    /// Starts watching. `on_change` runs on the watcher thread: once at start, then after
+    /// every settled display change.
+    pub fn start(on_change: impl FnMut(Report) + Send + 'static) -> std::io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("display-watcher".into())
+            .spawn(move || {
+                let mut on_change = on_change;
+                on_change(display::enumerate().map_err(|e| e.to_string()));
+                ON_CHANGE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
+                let hwnd = create_window();
+                let _ = tx.send(hwnd.map(|h| h.0 as isize));
+                if hwnd.is_some() {
+                    pump();
+                }
+            })?;
+        let hwnd = rx
+            .recv()
+            .ok()
+            .flatten()
+            .ok_or_else(|| std::io::Error::other("watcher window not created"))?;
+        Ok(Self {
+            hwnd,
+            thread: Some(thread),
+        })
+    }
+
+    /// Asks for a fresh enumeration now (debounced like a real change).
+    pub fn refresh(&self) {
+        // SAFETY: posting to a window owned by the watcher thread; harmless if it's gone.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_REFRESH,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        // SAFETY: as in `refresh`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_CLOSE,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn create_window() -> Option<HWND> {
+    // SAFETY: standard window class registration and creation on this thread. The window
+    // is never shown, but being top-level it receives display broadcasts.
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(wndproc),
+            hInstance: instance.into(),
+            lpszClassName: w!("SeraphimDisplayWatcher"),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("SeraphimDisplayWatcher"),
+            w!("Seraphim display watcher"),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .inspect_err(|e| tracing::error!("display watcher window: {e}"))
+        .ok()
+    }
+}
+
+fn pump() {
+    let mut msg = MSG::default();
+    // SAFETY: standard message loop for this thread's windows.
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_SETTINGCHANGE | WM_REFRESH => {
+            // Restarting the timer debounces bursts (a dock connecting sends dozens).
+            // SAFETY: timer on our own window.
+            unsafe { SetTimer(Some(hwnd), TIMER_ID, DEBOUNCE_MS, None) };
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == TIMER_ID => {
+            // SAFETY: timer on our own window.
+            let _ = unsafe { KillTimer(Some(hwnd), TIMER_ID) };
+            let report = display::enumerate().map_err(|e| e.to_string());
+            ON_CHANGE.with(|c| {
+                if let Some(f) = c.borrow_mut().as_mut() {
+                    f(report);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            // SAFETY: destroying our own window.
+            let _ = unsafe { DestroyWindow(hwnd) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            // SAFETY: ends this thread's message loop.
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        // SAFETY: default handling.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}

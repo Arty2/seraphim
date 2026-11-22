@@ -26,20 +26,30 @@ pub fn coverage(panel: &Chromaticity, reference: &[Xy; 3]) -> Option<f64> {
 pub fn summary(panel: &Chromaticity) -> Option<(f64, &'static str)> {
     let p3 = coverage(panel, &DCI_P3)?;
     let srgb = coverage(panel, &SRGB)?;
-    Some(if p3 >= 0.85 { (p3, "DCI-P3") } else { (srgb, "sRGB") })
+    Some(if p3 >= 0.85 {
+        (p3, "DCI-P3")
+    } else {
+        (srgb, "sRGB")
+    })
 }
 
 fn area(poly: &[Xy]) -> f64 {
     let n = poly.len();
-    (0..n).map(|i| {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        a.0 * b.1 - b.0 * a.1
-    }).sum::<f64>()
+    (0..n)
+        .map(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum::<f64>()
         / 2.0
 }
 
 fn ccw(t: &[Xy; 3]) -> Vec<Xy> {
-    if area(t) < 0.0 { vec![t[0], t[2], t[1]] } else { t.to_vec() }
+    if area(t) < 0.0 {
+        vec![t[0], t[2], t[1]]
+    } else {
+        t.to_vec()
+    }
 }
 
 /// Sutherland–Hodgman: clips `subject` by the convex, counter-clockwise `clipper`.
@@ -84,7 +94,12 @@ mod tests {
 
     fn chroma(t: [Xy; 3]) -> Chromaticity {
         let f = |p: Xy| (p.0 as f32, p.1 as f32);
-        Chromaticity { red: f(t[0]), green: f(t[1]), blue: f(t[2]), white: (0.3127, 0.329) }
+        Chromaticity {
+            red: f(t[0]),
+            green: f(t[1]),
+            blue: f(t[2]),
+            white: (0.3127, 0.329),
+        }
     }
 
     #[test]

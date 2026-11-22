@@ -30,13 +30,21 @@ impl RectF {
     }
     /// Overlap with more than `eps` of area on both axes (touching doesn't count).
     pub fn overlaps(&self, o: &RectF, eps: f64) -> bool {
-        self.x < o.right() - eps && o.x < self.right() - eps && self.y < o.bottom() - eps && o.y < self.bottom() - eps
+        self.x < o.right() - eps
+            && o.x < self.right() - eps
+            && self.y < o.bottom() - eps
+            && o.y < self.bottom() - eps
     }
 }
 
 impl From<IRect> for RectF {
     fn from(r: IRect) -> Self {
-        Self::new(f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h))
+        Self::new(
+            f64::from(r.x),
+            f64::from(r.y),
+            f64::from(r.w),
+            f64::from(r.h),
+        )
     }
 }
 
@@ -53,13 +61,20 @@ pub fn physical(monitors: &[(IRect, Option<(f64, f64)>)]) -> Vec<RectF> {
         .filter_map(|(r, mm)| mm.filter(|_| r.w > 0).map(|(w, _)| w / f64::from(r.w)))
         .collect();
     densities.sort_by(f64::total_cmp);
-    let f = densities.get(densities.len() / 2).copied().unwrap_or(MM_PER_PX_96DPI);
+    let f = densities
+        .get(densities.len() / 2)
+        .copied()
+        .unwrap_or(MM_PER_PX_96DPI);
 
-    let sizes: Vec<(f64, f64)> =
-        monitors.iter().map(|(r, mm)| mm.unwrap_or((f64::from(r.w) * f, f64::from(r.h) * f))).collect();
+    let sizes: Vec<(f64, f64)> = monitors
+        .iter()
+        .map(|(r, mm)| mm.unwrap_or((f64::from(r.w) * f, f64::from(r.h) * f)))
+        .collect();
     let xs = axis(monitors, &sizes, f, |r| (r.x, r.right()), |s| s.0);
     let ys = axis(monitors, &sizes, f, |r| (r.y, r.bottom()), |s| s.1);
-    (0..monitors.len()).map(|i| RectF::new(xs[i], ys[i], sizes[i].0, sizes[i].1)).collect()
+    (0..monitors.len())
+        .map(|i| RectF::new(xs[i], ys[i], sizes[i].0, sizes[i].1))
+        .collect()
 }
 
 /// Positions along one axis: right after every monitor that ends before this one starts,
@@ -117,12 +132,21 @@ pub struct Bands {
 /// below the first is pushed down by one header + footer band so labels never collide.
 pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
     if world.is_empty() {
-        return Fitted { rects: Vec::new(), scale: 1.0 };
+        return Fitted {
+            rects: Vec::new(),
+            scale: 1.0,
+        };
     }
     let min_x = world.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
     let min_y = world.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
-    let max_x = world.iter().map(RectF::right).fold(f64::NEG_INFINITY, f64::max);
-    let max_y = world.iter().map(RectF::bottom).fold(f64::NEG_INFINITY, f64::max);
+    let max_x = world
+        .iter()
+        .map(RectF::right)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let max_y = world
+        .iter()
+        .map(RectF::bottom)
+        .fold(f64::NEG_INFINITY, f64::max);
     let (w, h) = ((max_x - min_x).max(1e-6), (max_y - min_y).max(1e-6));
 
     let levels = row_levels(world);
@@ -131,7 +155,10 @@ pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
 
     let avail_w = (area.w - 2.0 * bands.margin).max(1.0);
     let avail_h = (area.h - 2.0 * bands.margin - rows * band).max(1.0);
-    let scale = (avail_w / w).min(avail_h / h).min(bands.max_scale).max(1e-6);
+    let scale = (avail_w / w)
+        .min(avail_h / h)
+        .min(bands.max_scale)
+        .max(1e-6);
 
     let content_w = w * scale;
     let content_h = h * scale + rows * band;
@@ -172,7 +199,9 @@ fn row_levels(world: &[RectF]) -> Vec<usize> {
 
 /// The monitor index under a canvas point.
 pub fn hit(rects: &[RectF], x: f64, y: f64) -> Option<usize> {
-    rects.iter().position(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+    rects
+        .iter()
+        .position(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
 }
 
 #[cfg(test)]
@@ -180,7 +209,12 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    const BANDS: Bands = Bands { header: 40.0, footer: 44.0, margin: 24.0, max_scale: 1.0 };
+    const BANDS: Bands = Bands {
+        header: 40.0,
+        footer: 44.0,
+        margin: 24.0,
+        max_scale: 1.0,
+    };
 
     fn three() -> Vec<IRect> {
         vec![
@@ -194,19 +228,29 @@ mod tests {
     fn physical_keeps_touching_and_order() {
         let mons: Vec<_> = three()
             .into_iter()
-            .zip([Some((597.0, 336.0)), Some((597.0, 336.0)), Some((299.0, 531.0))])
+            .zip([
+                Some((597.0, 336.0)),
+                Some((597.0, 336.0)),
+                Some((299.0, 531.0)),
+            ])
             .collect();
         let r = physical(&mons);
         // Same size panels, so 27" 1440p and 27" 4K come out the same size.
         assert_eq!((r[0].w, r[0].h), (r[1].w, r[1].h));
-        assert!((r[0].right() - r[1].x).abs() < 1e-9, "touching stays touching");
+        assert!(
+            (r[0].right() - r[1].x).abs() < 1e-9,
+            "touching stays touching"
+        );
         assert!((r[1].right() - r[2].x).abs() < 1e-9);
         assert!(r[0].x < r[1].x && r[1].x < r[2].x);
     }
 
     #[test]
     fn physical_unknown_sizes_use_median_density() {
-        let mons = vec![(IRect::new(0, 0, 1920, 1080), Some((480.0, 270.0))), (IRect::new(1920, 0, 1920, 1080), None)];
+        let mons = vec![
+            (IRect::new(0, 0, 1920, 1080), Some((480.0, 270.0))),
+            (IRect::new(1920, 0, 1920, 1080), None),
+        ];
         let r = physical(&mons);
         assert!((r[1].w - 480.0).abs() < 1e-9);
         let none = physical(&[(IRect::new(0, 0, 96, 96), None)]);
@@ -216,7 +260,10 @@ mod tests {
     #[test]
     fn fit_rows_get_bands() {
         // Two stacked monitors: the lower one is pushed down by one band.
-        let world = vec![RectF::new(0.0, 0.0, 100.0, 50.0), RectF::new(0.0, 50.0, 100.0, 50.0)];
+        let world = vec![
+            RectF::new(0.0, 0.0, 100.0, 50.0),
+            RectF::new(0.0, 50.0, 100.0, 50.0),
+        ];
         let f = fit(&world, RectF::new(0.0, 0.0, 1000.0, 1000.0), BANDS);
         assert_eq!(f.scale, 1.0);
         let gap = f.rects[1].y - f.rects[0].bottom();
@@ -227,7 +274,11 @@ mod tests {
 
     #[test]
     fn hit_test() {
-        let f = fit(&three().into_iter().map(RectF::from).collect::<Vec<_>>(), RectF::new(0.0, 0.0, 900.0, 500.0), BANDS);
+        let f = fit(
+            &three().into_iter().map(RectF::from).collect::<Vec<_>>(),
+            RectF::new(0.0, 0.0, 900.0, 500.0),
+            BANDS,
+        );
         let c = f.rects[1];
         assert_eq!(hit(&f.rects, c.x + 1.0, c.y + 1.0), Some(1));
         assert_eq!(hit(&f.rects, -5.0, -5.0), None);
@@ -235,26 +286,34 @@ mod tests {
 
     /// A random valid desktop: each monitor attached to an edge of an earlier one.
     fn desktop() -> impl Strategy<Value = Vec<IRect>> {
-        prop::collection::vec((640..4000i32, 480..2500i32, 0..4u8, 0..1000usize, -1500..1500i32), 1..6).prop_map(
-            |specs| {
-                let mut out: Vec<IRect> = Vec::new();
-                for (w, h, side, anchor, slide) in specs {
-                    let r = match out.get(anchor % out.len().max(1)) {
-                        None => IRect::new(0, 0, w, h),
-                        Some(a) => match side {
-                            0 => IRect::new(a.right(), a.y + slide, w, h),
-                            1 => IRect::new(a.x - w, a.y + slide, w, h),
-                            2 => IRect::new(a.x + slide, a.bottom(), w, h),
-                            _ => IRect::new(a.x + slide, a.y - h, w, h),
-                        },
-                    };
-                    if !out.iter().any(|o| o.overlaps(&r)) {
-                        out.push(r);
-                    }
-                }
-                out
-            },
+        prop::collection::vec(
+            (
+                640..4000i32,
+                480..2500i32,
+                0..4u8,
+                0..1000usize,
+                -1500..1500i32,
+            ),
+            1..6,
         )
+        .prop_map(|specs| {
+            let mut out: Vec<IRect> = Vec::new();
+            for (w, h, side, anchor, slide) in specs {
+                let r = match out.get(anchor % out.len().max(1)) {
+                    None => IRect::new(0, 0, w, h),
+                    Some(a) => match side {
+                        0 => IRect::new(a.right(), a.y + slide, w, h),
+                        1 => IRect::new(a.x - w, a.y + slide, w, h),
+                        2 => IRect::new(a.x + slide, a.bottom(), w, h),
+                        _ => IRect::new(a.x + slide, a.y - h, w, h),
+                    },
+                };
+                if !out.iter().any(|o| o.overlaps(&r)) {
+                    out.push(r);
+                }
+            }
+            out
+        })
     }
 
     proptest! {

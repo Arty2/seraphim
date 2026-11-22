@@ -106,12 +106,21 @@ impl Edid {
     /// Panel size in mm: the detailed timing's image size when plausible, else the base
     /// block's cm. `None` for projectors and TVs that leave both blank.
     pub fn size_mm(&self) -> Option<(f64, f64)> {
-        let from_dtd = self.image_size_mm.filter(|&(w, h)| w >= 10 && h >= 10).map(|(w, h)| (f64::from(w), f64::from(h)));
-        let from_cm = self.size_cm.map(|(w, h)| (f64::from(w) * 10.0, f64::from(h) * 10.0));
+        let from_dtd = self
+            .image_size_mm
+            .filter(|&(w, h)| w >= 10 && h >= 10)
+            .map(|(w, h)| (f64::from(w), f64::from(h)));
+        let from_cm = self
+            .size_cm
+            .map(|(w, h)| (f64::from(w) * 10.0, f64::from(h) * 10.0));
         match (from_dtd, from_cm) {
             // Some EDIDs put an aspect ratio (16 × 9 mm) or a stale value in the DTD;
             // trust it only when it agrees with the cm size within 10 %.
-            (Some(d), Some(c)) if (d.0 - c.0).abs() / c.0 < 0.1 && (d.1 - c.1).abs() / c.1 < 0.1 => Some(d),
+            (Some(d), Some(c))
+                if (d.0 - c.0).abs() / c.0 < 0.1 && (d.1 - c.1).abs() / c.1 < 0.1 =>
+            {
+                Some(d)
+            }
             (Some(_), Some(c)) => Some(c),
             (d, c) => d.or(c),
         }
@@ -192,7 +201,10 @@ pub fn parse(bytes: &[u8]) -> Result<Edid, EdidError> {
         }
     }
 
-    for ext in bytes[BLOCK..].chunks_exact(BLOCK).take(usize::from(e.extension_count)) {
+    for ext in bytes[BLOCK..]
+        .chunks_exact(BLOCK)
+        .take(usize::from(e.extension_count))
+    {
         match ext[0] {
             0x02 => {
                 e.has_cta = true;
@@ -213,7 +225,13 @@ fn checksum(block: &[u8]) -> bool {
 fn pnp_id(v: u16) -> String {
     [(v >> 10) & 0x1F, (v >> 5) & 0x1F, v & 0x1F]
         .iter()
-        .map(|&c| if (1..=26).contains(&c) { char::from(b'A' + c as u8 - 1) } else { '?' })
+        .map(|&c| {
+            if (1..=26).contains(&c) {
+                char::from(b'A' + c as u8 - 1)
+            } else {
+                '?'
+            }
+        })
         .collect()
 }
 
@@ -257,7 +275,18 @@ fn detailed_timing(d: &[u8]) -> Option<(Timing, Option<(u16, u16)>)> {
 fn descriptor_text(d: &[u8]) -> String {
     let raw = &d[5..18];
     let end = raw.iter().position(|&c| c == 0x0A).unwrap_or(raw.len());
-    raw[..end].iter().map(|&c| if c.is_ascii_graphic() || c == b' ' { char::from(c) } else { '?' }).collect::<String>().trim().to_owned()
+    raw[..end]
+        .iter()
+        .map(|&c| {
+            if c.is_ascii_graphic() || c == b' ' {
+                char::from(c)
+            } else {
+                '?'
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 fn range_limits(d: &[u8]) -> RangeLimits {
@@ -286,7 +315,9 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
     while i < dtd_start {
         let tag = ext[i] >> 5;
         let len = usize::from(ext[i] & 0x1F);
-        let Some(payload) = ext.get(i + 1..i + 1 + len) else { break };
+        let Some(payload) = ext.get(i + 1..i + 1 + len) else {
+            break;
+        };
         match tag {
             3 if len >= 3 => vendor_block(payload, e),
             7 if len >= 1 => match payload[0] {
@@ -320,8 +351,16 @@ fn vendor_block(p: &[u8], e: &mut Edid) {
 fn hdr_metadata(p: &[u8]) -> HdrMetadata {
     let eotf = p[0];
     // p[1] is the static metadata descriptor bitmap; luminance codes follow.
-    let max = p.get(2).copied().filter(|&c| c != 0).map(|cv| 50.0 * 2f32.powf(f32::from(cv) / 32.0));
-    let avg = p.get(3).copied().filter(|&c| c != 0).map(|cv| 50.0 * 2f32.powf(f32::from(cv) / 32.0));
+    let max = p
+        .get(2)
+        .copied()
+        .filter(|&c| c != 0)
+        .map(|cv| 50.0 * 2f32.powf(f32::from(cv) / 32.0));
+    let avg = p
+        .get(3)
+        .copied()
+        .filter(|&c| c != 0)
+        .map(|cv| 50.0 * 2f32.powf(f32::from(cv) / 32.0));
     let min = match (max, p.get(4)) {
         (Some(max), Some(&cv)) => Some(max * (f32::from(cv) / 255.0).powi(2) / 100.0),
         _ => None,
@@ -341,7 +380,12 @@ fn hdr_metadata(p: &[u8]) -> HdrMetadata {
 pub fn hex_dump(bytes: &[u8]) -> String {
     bytes
         .chunks(16)
-        .map(|row| row.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "))
+        .map(|row| {
+            row.iter()
+                .map(|b| format!("{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -465,9 +509,16 @@ mod tests {
         assert_eq!(e.serial_str.as_deref(), Some("7F2K3J3"));
         let p = e.preferred.unwrap();
         assert_eq!((p.width, p.height), (3840, 2160));
-        assert!((59_900..60_100).contains(&p.refresh_mhz), "{}", p.refresh_mhz);
+        assert!(
+            (59_900..60_100).contains(&p.refresh_mhz),
+            "{}",
+            p.refresh_mhz
+        );
         let r = e.range.unwrap();
-        assert_eq!((r.min_v_hz, r.max_v_hz, r.max_pixel_clock_mhz), (24, 60, 600));
+        assert_eq!(
+            (r.min_v_hz, r.max_v_hz, r.max_pixel_clock_mhz),
+            (24, 60, 600)
+        );
         assert!((e.chromaticity.red.0 - 0.64).abs() < 0.01);
         assert!(!e.has_cta);
         assert_eq!(e.hdr, None);
@@ -487,7 +538,11 @@ mod tests {
         assert!(h.eotf_sdr && h.eotf_pq && h.eotf_hlg && !h.eotf_hdr);
         assert!((h.max_nits.unwrap() - 400.0).abs() < 0.5);
         assert_eq!(h.max_frame_avg_nits, None);
-        assert!((h.min_nits.unwrap() - 0.0416).abs() < 0.001, "{:?}", h.min_nits);
+        assert!(
+            (h.min_nits.unwrap() - 0.0416).abs() < 0.001,
+            "{:?}",
+            h.min_nits
+        );
         assert!(e.colorimetry.bt2020_rgb && e.colorimetry.bt2020_ycc && e.colorimetry.dci_p3);
         assert_eq!(e.vrr_hz, Some((48, 144)));
     }
