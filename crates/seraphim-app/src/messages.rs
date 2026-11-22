@@ -54,6 +54,8 @@ mod tests {
             "err-apply-missing",
             "err-apply-topology",
             "err-apply-cross-adapter",
+            "err-no-data-folder",
+            "err-no-window",
         ] {
             let text = i18n.t(id);
             assert!(!text.is_empty() && text != id, "{id} → {text:?}");

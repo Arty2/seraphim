@@ -434,6 +434,8 @@ unsupported-windows = Seraphim needs Windows 11 24H2 or later. This PC is runnin
 
 ## Messages for errors and file dialogs (app/src/messages.rs)
 filter-pictures = Pictures
+err-no-data-folder = Seraphim couldn't find your application data folder.
+err-no-window = Seraphim couldn't open its window.
 filter-profiles = Seraphim profiles
 err-profile-json = This isn't a Seraphim profile ({ $detail }).
 err-profile-newer = A newer Seraphim made this profile. Update Seraphim to open it.

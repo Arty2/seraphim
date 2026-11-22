@@ -32,7 +32,9 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
 - `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
   bug in a test before fixing it when you can.
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
-- User-facing text goes in `assets/i18n/en/seraphim.ftl`. Visual tokens come from
+- User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for
+  the log, and `app/src/messages.rs` maps them to Fluent. The Debug report and logs stay
+  English on purpose (bug reports). Visual tokens come from
   `theme.rs`, shared controls from `widgets.rs`.
 - UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).

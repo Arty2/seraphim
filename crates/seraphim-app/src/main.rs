@@ -102,7 +102,9 @@ fn run(
     demo: Option<demo::DemoRun>,
     instance: Option<seraphim_win::instance::SingleInstance>,
 ) -> anyhow::Result<()> {
-    let dirs = dirs.context("couldn't find the user's application data folder")?;
+    // Shown in the error box if starting fails.
+    let no_window = i18n.t("err-no-window");
+    let dirs = dirs.with_context(|| i18n.t("err-no-data-folder"))?;
     tracing::info!(
         "data folder {} (portable: {})",
         dirs.root.display(),
@@ -163,7 +165,7 @@ fn run(
             )))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("couldn't open the window: {e}"))
+    .map_err(|e| anyhow::anyhow!("{no_window} ({e})"))
 }
 
 /// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
