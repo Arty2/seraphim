@@ -70,10 +70,17 @@ pub fn controls(
                 out.push(Command::SetMute(!state.muted));
             }
 
+            // Narrow canvas: drop the slider first, then the volume menu, so the row
+            // never runs into the Pixels / Physical button.
+            let room = rect.width();
             output_dropdown(ui, app, state, out);
-            volume_dropdown(ui, app, state, out);
-            if let Some(v) = slider(ui, state.volume, !state.muted, &app.i18n.t("volume-tip")) {
-                out.push(Command::SetVolume(v));
+            if room >= 330.0 {
+                volume_dropdown(ui, app, state, out);
+            }
+            if room >= 450.0 {
+                if let Some(v) = slider(ui, state.volume, !state.muted, &app.i18n.t("volume-tip")) {
+                    out.push(Command::SetVolume(v));
+                }
             }
         },
     );
@@ -130,15 +137,26 @@ fn slider(ui: &mut Ui, volume: f32, enabled: bool, tip: &str) -> Option<f32> {
         return Some((v * 100.0).round() / 100.0);
     }
     if resp.has_focus() {
-        keyboard_step(ui, volume)
+        keyboard_step(ui, resp.id, volume)
     } else {
         None
     }
 }
 
-/// Arrow keys on a focused volume control.
-fn keyboard_step(ui: &Ui, volume: f32) -> Option<f32> {
+/// Arrow keys on a focused volume control. Locks the arrows to the widget, or egui
+/// would move keyboard focus to the neighbouring widget instead.
+fn keyboard_step(ui: &Ui, id: egui::Id, volume: f32) -> Option<f32> {
     use egui::Key;
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
     ui.input(|i| {
         let big = i.modifiers.shift;
         if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp) {
@@ -161,7 +179,7 @@ fn volume_dropdown(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut
         .tip(&app.i18n.t("volume-tip"))
         .show(ui);
     if resp.has_focus() {
-        if let Some(v) = keyboard_step(ui, state.volume) {
+        if let Some(v) = keyboard_step(ui, resp.id, state.volume) {
             out.push(Command::SetVolume(v));
         }
     }

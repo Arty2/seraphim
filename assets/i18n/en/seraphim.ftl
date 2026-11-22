@@ -53,7 +53,6 @@ tab-specs = Specs
 inspector-empty = Select a monitor to see its settings.
 copy = Copy
 copy-specs-tip = Copy all specs as text
-copied = Copied
 spec-search-tip = Search specifications on DuckDuckGo
 primary-tip = Primary display
 make-primary-tip = Not the primary display

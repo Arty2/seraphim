@@ -176,7 +176,29 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
                 s.update(&t);
                 continue;
             }
-            match Session::start(&gpu, &t, borderless, slots.clone(), on_frame.clone()) {
+            let started = Session::start(&gpu, &t, borderless, slots.clone(), on_frame.clone())
+                .or_else(|e| {
+                    if !t.hdr {
+                        return Err(e);
+                    }
+                    // FP16 capture refused: fall back to 8-bit, which Windows tone-maps itself.
+                    tracing::warn!(
+                        "capture {}: HDR capture failed ({e}); using SDR",
+                        t.gdi_name
+                    );
+                    let sdr = Target {
+                        hdr: false,
+                        ..t.clone()
+                    };
+                    Session::start(&gpu, &sdr, borderless, slots.clone(), on_frame.clone()).map(
+                        |mut s| {
+                            // Remember what was asked for, so the next update doesn't restart it.
+                            s.target = t.clone();
+                            s
+                        },
+                    )
+                });
+            match started {
                 Ok(s) => {
                     sessions.insert(t.gdi_name.clone(), s);
                 }
@@ -272,11 +294,18 @@ impl Session {
         let format = pixel_format(t.hdr);
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&gpu.winrt, format, 2, size)?;
         let session = pool.CreateCaptureSession(&item)?;
-        session.SetIsCursorCaptureEnabled(t.cursor)?;
-        if borderless {
-            session.SetIsBorderRequired(false)?;
+        // The optional settings below don't stop a preview if Windows refuses them.
+        if let Err(e) = session.SetIsCursorCaptureEnabled(t.cursor) {
+            tracing::debug!("capture {}: cursor setting: {e}", t.gdi_name);
         }
-        session.SetMinUpdateInterval(interval(t.interval_ms))?;
+        if borderless {
+            if let Err(e) = session.SetIsBorderRequired(false) {
+                tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
+            }
+        }
+        if let Err(e) = session.SetMinUpdateInterval(interval(t.interval_ms)) {
+            tracing::debug!("capture {}: update interval: {e}", t.gdi_name);
+        }
 
         let processor = Arc::new(Mutex::new(Processor::new(t, size)));
         let handler_proc = processor.clone();

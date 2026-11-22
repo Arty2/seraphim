@@ -182,7 +182,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         if let Some((_, r)) = output_tile {
             views::audio::link_arrow(ui, r, highlight);
         }
-        let row = Rect::from_min_max(pos2(rect.center().x, mute.top()), mute.max);
+        // Everything right of the Pixels / Physical button (about 120 px) is available.
+        let row = Rect::from_min_max(pos2(rect.left() + 140.0, mute.top()), mute.max);
         views::audio::controls(ui, app, s, row, highlight, out);
     }
 }

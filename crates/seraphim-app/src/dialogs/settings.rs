@@ -110,7 +110,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if modal.should_close() {
         out.push(Command::OpenSettings(false));
     }
-    if s != app.settings {
+    // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
+    if s != app.settings && !out.contains(&Command::ResetSettings) {
         out.push(Command::UpdateSettings(Box::new(s)));
     }
     ctx.data_mut(|d| d.insert_temp(state_id, state));

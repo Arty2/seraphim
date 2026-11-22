@@ -83,18 +83,23 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),
     }
+    let mut restored_position = false;
     if let (true, Some(g)) = (settings.window.remember_geometry, settings.window.geometry) {
         viewport = viewport
             .with_inner_size([g.width as f32, g.height as f32])
             .with_maximized(g.maximized);
+        // The saved position is in points, the check in desktop pixels; close enough to
+        // catch a window left on a monitor that's gone.
         if seraphim_win::shell::is_on_screen(g.x, g.y, g.width) {
             viewport = viewport.with_position([g.x as f32, g.y as f32]);
+            restored_position = true;
         }
     }
 
     let options = eframe::NativeOptions {
         viewport,
-        centered: true,
+        // eframe's centring overrides any position, so only centre when none was restored.
+        centered: !restored_position,
         ..Default::default()
     };
     eframe::run_native(

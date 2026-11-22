@@ -55,13 +55,18 @@ impl AudioState {
     }
 }
 
+/// The container Windows gives every built-in device of the PC itself
+/// (`{00000000-0000-0000-FFFF-FFFFFFFFFFFF}`): a laptop's panel and its speakers share it
+/// without the speakers being the panel's, so it never counts as a match.
+pub const SYSTEM_CONTAINER: u128 = 0x0000_0000_0000_0000_ffff_ffff_ffff_ffff;
+
 /// The monitor an output plays through, if it's a monitor's speakers.
 ///
 /// Matched by device container (Windows groups a monitor and its display-audio endpoint
 /// in one container); failing that, a display-audio endpoint whose name contains the
 /// monitor's EDID name.
 pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
-    if let Some(c) = output.container_id {
+    if let Some(c) = output.container_id.filter(|&c| c != SYSTEM_CONTAINER) {
         if let Some(m) = monitors.iter().find(|m| m.container_id == Some(c)) {
             return Some(m);
         }
@@ -154,6 +159,14 @@ mod tests {
         assert!(monitor_for(&speakers, &ms).is_none());
         assert!(monitor_for(&output(OutputKind::Display, "LG HDR 4K", Some(9)), &ms).is_none());
         assert!(monitor_has_output(&ms[0], &[by_name]));
+        // A laptop: panel and Realtek speakers both in the PC's own container.
+        let laptop = [monitor(Some(SYSTEM_CONTAINER))];
+        let speakers = output(
+            OutputKind::Speakers,
+            "Speakers (Realtek(R) Audio)",
+            Some(SYSTEM_CONTAINER),
+        );
+        assert!(monitor_for(&speakers, &laptop).is_none());
     }
 
     #[test]

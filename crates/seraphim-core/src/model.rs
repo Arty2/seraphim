@@ -320,10 +320,12 @@ impl Monitor {
             .map(|(w, h)| (w * w + h * h).sqrt() / 25.4)
     }
 
-    /// Pixels per inch along the diagonal, from the active mode.
+    /// The panel's pixels per inch along the diagonal: from its native resolution (a 4K
+    /// panel running at 1080p is still a 4K panel), else the active mode.
     pub fn ppi(&self) -> Option<f64> {
         let d = self.diagonal_in()?;
-        let (w, h) = (f64::from(self.mode.width), f64::from(self.mode.height));
+        let native = self.native_mode().unwrap_or(self.mode);
+        let (w, h) = (f64::from(native.width), f64::from(native.height));
         Some((w * w + h * h).sqrt() / d)
     }
 
@@ -367,6 +369,9 @@ pub fn assign_mirrors(monitors: &mut [Monitor]) {
         match sources.iter().find(|(g, _)| *g == group) {
             Some(&(_, source_number)) => {
                 m.mirror_of = Some(source_number);
+                // Clones share the source's position, so a mirror of the primary
+                // display would otherwise claim to be primary too.
+                m.primary = false;
                 pending.push(i);
             }
             None => {
@@ -481,7 +486,10 @@ mod tests {
     fn mirrors_get_their_own_numbers() {
         // Displays 1 and 2 extended; a third target clones source 0 (display 1).
         let mut ms = vec![bare(1, 0, 10), bare(1, 0, 12), bare(2, 1, 11)];
+        ms[0].primary = true;
+        ms[1].primary = true;
         assign_mirrors(&mut ms);
+        assert!(ms[0].primary && !ms[1].primary);
         assert_eq!(ms[0].mirror_of, None);
         assert_eq!((ms[1].number, ms[1].mirror_of), (3, Some(1)));
         assert_eq!(ms[2].mirror_of, None);
