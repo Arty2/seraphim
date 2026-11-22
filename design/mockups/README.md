@@ -73,7 +73,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Active toggle:** 1 px accent outline, a faint accent fill, and accent-coloured icon and text.
 - **Monitor header:** above the preview. Square number badge, then the primary marker:
   ★ (title colour) on the primary display, a rounded square (Carbon `checkbox`, grey) on the
-  others. Clicking the square stages "make primary", and it turns into a ★. the model as title, and a subtitle of
+  others. Clicking the square stages "make primary", and it turns into a ★.
+  Then the title (nickname or model) and a subtitle of
   `brand · size · port · graphics card`. Title and subtitle cut off with "…" and show
   the full text in a tooltip. The blackout eye button sits at the right, centred on the badge.
 - **Specs:** always shown, below the preview (or inside the box when previews are off).
