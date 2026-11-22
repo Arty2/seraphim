@@ -338,7 +338,7 @@ through the same Apply and countdown flow. The history size is set in Settings â
   - Monitor titles and subtitles cut off with "â€¦", and the full text shows on hover.
 - **Version** comes from `env!("CARGO_PKG_VERSION")`. Clicking it opens the
   `CHANGELOG.md` popover. A blue dot appears on first run after an update.
-- **About** shows the title, version, the two-line description, `https://heracl.es/oculi`,
+- **About** shows the title, version, the two-line description, `https://heracl.es/seraphim`,
   changelog, licences and the credit line.
 
 ---

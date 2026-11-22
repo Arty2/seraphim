@@ -10,6 +10,6 @@ Status: design and planning. No code yet.
 
 Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence
 
-Project page: <https://heracl.es/oculi>
+Project page: <https://heracl.es/seraphim>
 
 *Dialectic Acheiropoieton of Heracles Papatheodorou and Claude*
