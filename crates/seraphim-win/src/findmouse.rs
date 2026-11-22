@@ -13,6 +13,8 @@ use std::thread::JoinHandle;
 
 use seraphim_core::findmouse::{Ctrl, Detector, Input, Output};
 use seraphim_core::settings::FindMouseTrigger;
+
+use crate::pattern::ScreenRing;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -29,6 +31,8 @@ const WM_SHOWING_CHANGED: u32 = WM_APP + 1;
 
 struct Shared {
     showing: AtomicBool,
+    /// Seraphim's window is hidden or minimized: the ring goes on the real screen too.
+    app_hidden: AtomicBool,
     /// The latest decision not yet taken by the app.
     pending: Mutex<Option<Output>>,
     wake: Box<dyn Fn() + Send + Sync>,
@@ -45,6 +49,9 @@ struct HookState {
     detector: Detector,
     shared: Arc<Shared>,
     mouse: Option<HHOOK>,
+    /// Ring the real pointer when Seraphim is hidden.
+    on_screen: bool,
+    screen: Option<ScreenRing>,
 }
 
 thread_local! {
@@ -53,13 +60,17 @@ thread_local! {
 
 impl FindMouse {
     /// Installs the hooks. `wake` runs on the hook thread when there's a decision to take.
+    /// `on_screen`: also ring the real pointer while [`set_app_hidden`](Self::set_app_hidden)
+    /// is on.
     pub fn start(
         trigger: FindMouseTrigger,
         shake_distance_px: u32,
+        on_screen: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             showing: AtomicBool::new(false),
+            app_hidden: AtomicBool::new(false),
             pending: Mutex::new(None),
             wake: Box::new(wake),
         });
@@ -67,7 +78,7 @@ impl FindMouse {
         let worker_shared = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("find-mouse".into())
-            .spawn(move || run(trigger, shake_distance_px, worker_shared, &tx))?;
+            .spawn(move || run(trigger, shake_distance_px, on_screen, worker_shared, &tx))?;
         match rx.recv() {
             Ok(Ok(thread_id)) => Ok(Self {
                 thread_id,
@@ -85,6 +96,12 @@ impl FindMouse {
     /// The latest decision, if any, since the last call.
     pub fn take(&self) -> Option<Output> {
         self.shared.pending.lock().ok()?.take()
+    }
+
+    /// Whether Seraphim's window is hidden (tray) or minimized, so its previews can't be
+    /// seen.
+    pub fn set_app_hidden(&self, hidden: bool) {
+        self.shared.app_hidden.store(hidden, Ordering::Relaxed);
     }
 
     /// Tells the hooks the ring is up or gone. The hooks already know when they decided
@@ -112,6 +129,7 @@ impl Drop for FindMouse {
 fn run(
     trigger: FindMouseTrigger,
     shake_distance_px: u32,
+    on_screen: bool,
     shared: Arc<Shared>,
     started: &mpsc::Sender<Result<u32, String>>,
 ) {
@@ -147,6 +165,8 @@ fn run(
                 detector,
                 shared,
                 mouse: None,
+                on_screen,
+                screen: None,
             });
         });
         update_mouse_hook(instance.into());
@@ -155,6 +175,7 @@ fn run(
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             if msg.message == WM_SHOWING_CHANGED {
                 update_mouse_hook(instance.into());
+                update_screen_ring();
             }
         }
 
@@ -196,6 +217,33 @@ unsafe fn update_mouse_hook(instance: windows::Win32::Foundation::HINSTANCE) {
         }
     });
 }
+
+/// Starts the on-screen ring when the ring shows while Seraphim is hidden; dismisses it
+/// when the ring goes. Runs in the hook thread's loop, never inside a hook procedure.
+fn update_screen_ring() {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(st) = s.as_mut() else {
+            return;
+        };
+        let showing = st.shared.showing.load(Ordering::Relaxed);
+        if !showing {
+            if let Some(r) = &st.screen {
+                r.dismiss();
+            }
+            return;
+        }
+        let running = st.screen.as_ref().is_some_and(|r| !r.finished());
+        if st.on_screen && st.shared.app_hidden.load(Ordering::Relaxed) && !running {
+            // The previous ring, if any, has already finished: dropping it is quick.
+            st.screen = ScreenRing::show(RING_SIZE, ACCENT);
+        }
+    });
+}
+
+/// The on-screen ring's size (logical px) and colour (theme accent).
+const RING_SIZE: u32 = 120;
+const ACCENT: [u8; 3] = [0x45, 0x89, 0xff];
 
 /// Feeds one event to the detector and publishes its decision.
 fn feed(input: Input) {

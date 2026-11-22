@@ -333,15 +333,20 @@ Tick what works; note what doesn't.
       nothing until Right Ctrl is chosen; then only Right Ctrl works.
 - [ ] Choose Shaking the mouse: a quick left-right shake shows it; a fast straight move
       doesn't. At 600 px it shows easily, at 3600 px only with a big shake.
+- [ ] Hide Seraphim to the tray (or minimize it), tap Ctrl twice: a ring appears around the
+      real pointer and follows it; a click or key ends it, or it fades after you stop
+      moving. With On the Screen → Never, nothing appears while hidden. It never shows in
+      Seraphim's own previews.
 - [ ] Turn it off: nothing shows it.
 - [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
       Seraphim's hooks, so they neither show nor dismiss the ring there.
 
 ### Usage readout and one instance
-- [ ] Top right of the canvas: "CPU x% · RAM y%"; in Tabular, at the left of the audio bar
+- [ ] Settings → Debug → Show Seraphim's CPU and Memory Use (off by default). Top right of
+      the canvas: "CPU x% · RAM y%"; in Tabular, at the left of the audio bar
       (bottom left without one). Hover: tooltip with MB. Compare with Task Manager (CPU is a
-      share of all cores, as in its Processes tab). Settings → Debug turns it off, and Debug
-      lists it under [Window].
+      share of all cores, as in its Processes tab). The Debug report lists it under [Window]
+      either way.
 - [ ] Start `seraphim.exe` again while it runs (also from the tray-hidden and widget
       states): no second copy; the running one comes to the front as the full window.
       `seraphim.exe --demo` still opens beside it.

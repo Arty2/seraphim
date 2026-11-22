@@ -232,9 +232,62 @@ pub fn locator_ring(size: u32, t: f32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// Find My Mouse's on-screen ring in a `size`×`size` square: a steady accent circle with
+/// a dark halo so it shows on any background. Premultiplied BGRA.
+pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let n = size.max(1) as usize;
+    let mut out = vec![0u8; n * n * 4];
+    let c = (n as f32 - 1.0) / 2.0;
+    let thickness = (n as f32 * 0.04).max(2.5);
+    let radius = c - thickness * 1.5;
+    let halo = thickness * 2.2;
+    for y in 0..n {
+        for x in 0..n {
+            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
+            let band = |w: f32| (w / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
+            let ring = band(thickness);
+            let dark = band(halo) * 0.55;
+            // Accent over the dark halo, premultiplied.
+            let a = ring + dark * (1.0 - ring);
+            if a <= 0.0 {
+                continue;
+            }
+            let i = (y * n + x) * 4;
+            let pm = |v: u8| (f32::from(v) * ring).round() as u8;
+            out[i..i + 4].copy_from_slice(&[
+                pm(rgb[2]),
+                pm(rgb[1]),
+                pm(rgb[0]),
+                (a * 255.0).round() as u8,
+            ]);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_mouse_ring_is_premultiplied_and_hollow() {
+        let size = 120;
+        let buf = find_mouse_ring(size, [0x45, 0x89, 0xff]);
+        assert_eq!(buf.len(), (size * size * 4) as usize);
+        let at = |x: u32, y: u32| {
+            let i = ((y * size + x) * 4) as usize;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+        assert_eq!(at(60, 60)[3], 0, "the middle is clear");
+        assert_eq!(at(0, 0)[3], 0, "the corner is clear");
+        // Every pixel's colour is at most its alpha (premultiplied).
+        assert!(
+            buf.chunks(4)
+                .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
+        );
+        // Somewhere on the ring it's the accent, opaque.
+        assert!(buf.chunks(4).any(|p| p[3] == 255 && p[0] > 200));
+    }
 
     fn px(buf: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * w + x) * 4) as usize;

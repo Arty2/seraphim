@@ -120,6 +120,16 @@ choice!(
     default LeftCtrl
 );
 choice!(
+    /// Settings → Shortcuts → Find My Mouse → On the Screen.
+    FindMouseScreen {
+        /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
+        WhenHidden = "when_hidden",
+        /// Only on Seraphim's previews.
+        Never = "never",
+    }
+    default WhenHidden
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -267,6 +277,7 @@ pub struct FindMouseSettings {
     pub enabled: bool,
     pub trigger: FindMouseTrigger,
     pub shake_distance_px: u32,
+    pub on_screen: FindMouseScreen,
 }
 
 impl Default for FindMouseSettings {
@@ -275,6 +286,7 @@ impl Default for FindMouseSettings {
             enabled: true,
             trigger: FindMouseTrigger::default(),
             shake_distance_px: 1200,
+            on_screen: FindMouseScreen::default(),
         }
     }
 }
@@ -331,7 +343,7 @@ impl Default for Settings {
             },
             shortcuts: ShortcutSettings::default(),
             find_mouse: FindMouseSettings::default(),
-            show_usage: true,
+            show_usage: false,
             ui: UiState {
                 view: View::default(),
                 preview: true,
@@ -429,6 +441,7 @@ impl Settings {
             &mut f.shake_distance_px,
             SHAKE_DISTANCES,
         );
+        v.choice("find_mouse", "on_screen", &mut f.on_screen);
 
         v.bool("debug", "show_usage", &mut self.show_usage);
 

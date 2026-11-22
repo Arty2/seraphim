@@ -11,8 +11,8 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseTrigger, MatchBy, NUDGE_STEPS, PreviewQuality,
-    SHAKE_DISTANCES, Settings, WIDGET_FPS,
+    BackgroundPreview, CloseButton, FindMouseScreen, FindMouseTrigger, MatchBy, NUDGE_STEPS,
+    PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
 use seraphim_core::shortcut::Shortcut;
@@ -515,6 +515,21 @@ fn page(
                             s.find_mouse.trigger = v;
                         }
                     });
+                    row(
+                        ui,
+                        &t("find-mouse-screen"),
+                        Some(&t("find-mouse-screen-sub")),
+                        |ui| {
+                            let opts = [
+                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
+                                (FindMouseScreen::Never, t("find-mouse-never")),
+                            ];
+                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
+                            {
+                                s.find_mouse.on_screen = v;
+                            }
+                        },
+                    );
                     if s.find_mouse.trigger == FindMouseTrigger::Shake {
                         row(
                             ui,

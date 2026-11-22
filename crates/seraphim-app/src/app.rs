@@ -1042,6 +1042,7 @@ impl SeraphimApp {
                 match seraphim_win::findmouse::FindMouse::start(
                     cfg.trigger,
                     cfg.shake_distance_px,
+                    cfg.on_screen == seraphim_core::settings::FindMouseScreen::WhenHidden,
                     move || repaint.request_repaint(),
                 ) {
                     Ok(f) => self.find_mouse = Some(f),
@@ -1053,6 +1054,8 @@ impl SeraphimApp {
         let Some(f) = &self.find_mouse else {
             return;
         };
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        f.set_app_hidden(self.hidden || minimized);
         let now = std::time::Instant::now();
         match f.take() {
             Some(Output::Show) => match seraphim_win::shell::cursor_pos() {

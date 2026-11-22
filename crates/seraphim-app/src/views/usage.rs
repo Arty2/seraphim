@@ -1,5 +1,5 @@
 //! The small "CPU 0.4% · RAM 1.2%" readout of Seraphim's own use: top right of the
-//! canvas, or at the left of the Tabular view's audio bar (Settings → Debug turns it off).
+//! canvas, or at the left of the Tabular view's audio bar (off by default; Settings → Debug).
 
 use egui::{Align2, Id, Pos2, Rect, Sense, Ui};
 
