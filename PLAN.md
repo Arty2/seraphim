@@ -496,16 +496,20 @@ Seraphim is Windows-only: there is no Linux build or CI job.
   editing, read-only DDC/CI (`core/ddc.rs` capabilities parser, `win/ddc.rs` worker,
   never writes), widget mode (`views/widget.rs`, `ITaskbarList` for the taskbar button),
   global shortcut editing.
-- Not yet: Apply switched on (M3), mirroring changes in Apply, scale changes, DDC/CI
-  writes (M4), interactive (M7), blackout (M6).
+- Also in: blackout (`win/overlay.rs` `Blackout`, Task Manager check by window class),
+  interactive mode in the Graphical view (`win/winlist.rs`), mirroring changes in Apply
+  (clone groups rebuilt in `win/apply.rs`), demo mode (`--demo`, `--screenshots <dir>`;
+  `core/demo.rs`, `app/demo.rs`) with CI screenshots.
+- Not yet: Apply switched on (M3), scale changes, DDC/CI writes (M4), interactive mode
+  in the widget.
 - Inter isn't bundled after all: Windows 11 24H2+ always ships Segoe UI Variable and Segoe
   UI, and egui's own fonts cover the rare case where neither loads.
 - The app can only be run and its tests executed on Windows; this repo's development
   sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
   `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
 
-Next: test M3's safe half on Windows (TESTING.md), then switch Apply on (the `apply`
-feature) and test it with care; then scale, History/undo UI and table editing.
+Next: test on Windows (TESTING.md: demo mode first, then real monitors), then switch Apply
+on (the `apply` feature) and test it with care; then scale and DDC/CI writes.
 
 Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,

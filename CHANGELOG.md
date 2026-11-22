@@ -3,6 +3,10 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Interactive mode: over a preview, hover outlines and names a window, click focuses it, drag moves it (across monitors too), double-click maximizes or restores
+- Blackout: a click-through black overlay per monitor (eye buttons on the canvas, in the inspector, the table and the widget), with the always-a-way-out rules
+- Demo mode (`seraphim.exe --demo`): made-up monitors to try the whole UI without the hardware; CI saves screenshots of the main views
+- New app icon: no gaps between the eyes
 - A warning sign left of the gear when this session has logged errors or warnings; it opens Settings → Debug
 - Settings → Debug leaves out anything personal or identifying (user and computer names, serial numbers, device and endpoint ids, Bluetooth device names, window position) and lists the app's recent warnings and errors
 - History: kept changes with time and Undo (stages the setup from before; Ctrl+Z for the latest); kept in history.json
@@ -41,5 +45,5 @@
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
-- Scale can't be changed yet; DDC/CI is read-only; blackout isn't built yet
-- Interactive mode isn't built yet (the button only toggles)
+- Scale can't be changed yet; DDC/CI is read-only
+- Interactive mode works in the Graphical view, not yet in the widget

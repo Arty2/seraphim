@@ -3,8 +3,9 @@
 See every connected monitor live, with what each one reports about itself.
 Arrange, tune and save display setups — a small Rust app for Windows 11.
 
-Status: live previews, specs, audio, profiles and staged editing are built; applying
-display changes is switched off until it has been tested on Windows. See [PLAN.md §8](PLAN.md#8-milestones).
+Status: live previews, specs, audio, profiles, staged editing, widget mode, blackout and
+interactive mode are built; applying display changes is switched off until it has been
+tested on Windows. `seraphim.exe --demo` shows the whole UI with made-up monitors. See [PLAN.md §8](PLAN.md#8-milestones).
 
 - [Technical plan](PLAN.md)
 - [UI mockups](design/mockups/README.md)

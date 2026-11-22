@@ -23,6 +23,9 @@ Settings and profiles go to %APPDATA%\Seraphim, logs to %LOCALAPPDATA%\Seraphim\
 To keep everything next to the exe instead, create an empty file named "portable"
 beside seraphim.exe: settings, profiles and logs then go to a "data" folder there.
 
+To look around without touching your displays, start it with --demo
+(made-up monitors, settings in a temporary folder).
+
 Seraphim never connects to the network. To remove it, delete this folder and the
 folders above.
 

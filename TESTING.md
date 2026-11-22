@@ -27,6 +27,15 @@ without installing anything. Builds don't run on every push, only when asked for
 4. Go to section 4's checklist. The release build has no console; the log is in
    `%LOCALAPPDATA%\Seraphim\logs`.
 
+### Demo mode (try this first)
+
+`seraphim.exe --demo` opens Seraphim with five made-up monitors (4K, ultrawide, portrait,
+laptop panel and a projector mirroring the 4K), drawn desktops instead of live previews,
+fake audio and DDC/CI values. It doesn't read or change your displays, audio or
+shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
+through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
+each main view there and quits (CI does this; see the run's `screenshots-…` artifact).
+
 ### Verifying a download
 
 Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
@@ -313,6 +322,28 @@ Tick what works; note what doesn't.
 - [ ] Settings → Shortcuts: click a global key cap, press e.g. Ctrl+Alt+K: it's taken and
       works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
       as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
+
+### Demo mode
+- [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything
+      clickable; nothing on your real screens changes (Identify and patterns do nothing).
+- [ ] `seraphim.exe --screenshots C:\temp\shots`: eleven PNGs appear, then it quits.
+
+### Blackout
+- [ ] Eye on a canvas header (or inspector, table, widget): that monitor goes black; clicks
+      pass through to what's under it; its preview shows the content dimmed.
+- [ ] Seraphim stays above the black. Black out the monitor Seraphim is on: Minimize is
+      disabled (tooltip says why).
+- [ ] Open Task Manager: all blackouts disappear and the eyes say they're paused; close it:
+      they come back. Quit Seraphim: none remain. Change the monitor's resolution: the
+      blackout follows.
+
+### Interactive mode
+- [ ] Interactive on (Graphical, Preview on): hints top-left. Hover a window in a preview:
+      accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
+- [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
+      release moves it there. A maximized window ends up maximized on the new monitor.
+- [ ] An admin window (e.g. an elevated terminal): tooltip says Seraphim can't move it.
+- [ ] The monitor tile itself still drags by its header.
 
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
