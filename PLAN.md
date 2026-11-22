@@ -44,7 +44,7 @@ This document covers how to build it.
   the header on hover and stays visible while a rotation is staged; the sidebar's
   Orientation dropdown does the same.
 - **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
-  (no setting). Where they are, the preview draws a thin outline with the ꙮ icon centred.
+  (no setting). Where they are, the preview draws an outline and a centred ꙮ icon in inverted colours (difference blend over the capture), so they stay visible on any background.
 - **Primary display:** a rounded-square marker before each monitor's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,

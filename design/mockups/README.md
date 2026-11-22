@@ -50,7 +50,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   articles stay lowercase unless first. Section headings stay uppercase.
 - **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
-- **Self in previews:** Seraphim's own window appears as a thin white outline with ꙮ centred.
+- **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.
