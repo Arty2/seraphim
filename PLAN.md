@@ -65,9 +65,10 @@ This document covers how to build it.
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
   opens a picker: None, Colour Bars, White, Black, Red, Green, Blue, Grey 50%, Gradient, Grid,
   Pixel Lines, and **Image**. Image uses a picture file (PNG, JPEG, BMP, WebP) chosen with
-  **Choose…**, scaled with **Fit** (letterboxed) or **Cover** (cropped to fill). The chosen
+  **Choose…**, shown with **Fit** (whole image, letterboxed), **Cover** (cropped to fill) or **Repeat**
+  (tiled at 1:1 pixels from the top-left). The chosen
   file is copied to `%APPDATA%\Seraphim\images\` (or `data\images\` in portable mode), remembered
-  app-wide in `seraphim.conf` along with Fit/Cover, and is not stored in profiles. The swatch
+  app-wide in `seraphim.conf` along with the scaling choice, and is not stored in profiles. The swatch
   shows a miniature of the active pattern or image, or an empty square crossed by both
   diagonals when none is shown. The pattern opens as a borderless, topmost, capture-excluded
   window on that monitor; ← → cycle, Esc closes.

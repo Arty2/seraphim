@@ -262,7 +262,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  const pop=`<div class="ppop"><h5>Test Pattern · Display 1</h5><div class="pgrid">${grid}</div>
   <div class="imgrow"><div class="pti" style="width:64px;height:36px;flex:none">${P[11][1]}</div><div style="min-width:0;flex:1"><div style="color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sunset-calibration.png</div><div style="color:var(--tx3);font-size:11px">3840 × 2160 · kept in Seraphim's folder</div></div>
   <div class="btn" style="height:28px">${I('folder--open','i s')}Choose…</div></div>
-  <div class="imgrow" style="border:0;padding-top:0"><span style="color:var(--tx2)">Image Scaling</span><div class="sp"></div><div class="btn tbtog on" style="height:28px">${I('fit-to-screen','i s')}Fit</div><div class="btn tbtog" style="height:28px">${I('maximize','i s')}Cover</div></div>
+  <div class="imgrow" style="border:0;padding-top:0"><span style="color:var(--tx2)">Scaling</span><div class="sp"></div><div class="btn tbtog on" style="height:28px">${I('fit-to-screen','i s')}Fit</div><div class="btn tbtog" style="height:28px">${I('maximize','i s')}Cover</div><div class="btn tbtog" style="height:28px">${I('grid','i s')}Repeat</div></div>
   <div style="color:var(--tx3);font-size:11.5px;margin-top:2px">Opens full screen on Display 1 · ← → cycles · Esc closes</div></div>`;
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle,1120,660,pop);
 } else if(V=='h'){
