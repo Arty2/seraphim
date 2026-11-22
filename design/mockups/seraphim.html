@@ -1,6 +1,6 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><script src="icons.js"></script><link rel="stylesheet" href="styles.css"></head><body><div id="root"></div>
 <script>
-const Q=new URLSearchParams(location.search);const CLOSEQ=Q.get('close')=='quit';const V=Q.get('v')||'j';const WC=Q.get('w')||'b';
+const Q=new URLSearchParams(location.search);const CLOSEQ=Q.get('close')=='quit';const MAXD=Q.get('max')=='1';const V=Q.get('v')||'j';const WC=Q.get('w')||'b';
 const I=(n,c='i')=>`<svg class="${c}" viewBox="0 0 32 32">${IC[n]}</svg>`;
 const scr={1:`background:linear-gradient(160deg,#0f3057,#00587a 60%,#008891);`,2:`background:linear-gradient(200deg,#3d1e6d,#8b2f97 70%,#cf56a1);`,3:`background:linear-gradient(180deg,#1d2b1f,#3f6b47);`};
 function wins(n){const a={1:[[6,8,55,62,'#1e1e1e','#2d2d2d'],[52,22,42,58,'#f3f3f3','#dcdcdc']],2:[[10,10,80,70,'#202124','#35363a']],3:[[8,12,84,30,'#111','#222'],[8,48,84,38,'#fafafa','#e5e5e5']]}[n];
@@ -26,7 +26,7 @@ const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'
  <div class="btn ico q" title="Settings">${I('settings')}</div></div>
  <div style="width:${pw+1}px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px">
  <div class="btn ico ${o.panel?'on':'q'} ${o.table?'dis':''}" title="Inspector">${I('right-panel--open')}</div>
- <div class="sp"></div>${CLOSEQ?`<div class="btn ico q" title="Widget mode">${I('shrink-screen')}</div><div class="vd"></div>`:''}<div class="btn ico q" title="Minimize">${I('subtract')}</div><div class="btn ico q" title="Maximize">${I('maximize')}</div>${CLOSEQ?`<div class="btn ico q" title="Quit">${I('close')}</div>`:`<div class="btn ico q" title="Widget mode (close button)">${I('shrink-screen')}</div>`}</div></div>`};
+ <div class="sp"></div>${CLOSEQ?`<div class="btn ico q" title="Widget mode">${I('shrink-screen')}</div><div class="vd"></div>`:''}<div class="btn ico q" title="Minimize">${I('subtract')}</div>${MAXD?`<div class="btn ico q" title="Restore">${I('copy')}</div>`:`<div class="btn ico q" title="Maximize">${I('square--outline')}</div>`}${CLOSEQ?`<div class="btn ico q" title="Quit">${I('close')}</div>`:`<div class="btn ico q" title="Widget mode (close button)">${I('shrink-screen')}</div>`}</div></div>`};
 const dd=(t)=>`<div class="dd">${t}${I('chevron--down','i s')}</div>`;
 const tabs=(on)=>`<div class="tabs"><div class="tab ${on=='s'?'on':''}">Settings</div><div class="tab ${on=='i'?'on':''}">Specs</div>${on=='i'?`<div class="sp"></div><div class="btn tcopy" title="Copy all specs as text">${I('copy','i s')}Copy</div>`:''}</div>`;
 const PAT=Q.get('pat');
