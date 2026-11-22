@@ -24,7 +24,7 @@ reference for the egui implementation. They are not shipped code.
 | 06 Keep-or-revert countdown | `?v=h` |
 | 06c Staged rotation: tile reshaped, BEFORE outline, Orientation dropdown (0°/90°/180°/270°) | `?v=x` |
 | 06d Resolution dropdown: supported modes only, native marked | `?v=z` |
-| 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Mirror dropdown) | `?v=y` |
+| 06e Mirror: Display 2 staged to mirror 1 — its header floats above, a cable joins its badge to badge 1 | `?v=y` |
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
 | 06g Test pattern, full screen on one monitor (no on-screen text) | `?v=tp` |
 | 06h Specs tab: Connection + Link details, Copy Specs | `?v=ii` |
@@ -32,6 +32,14 @@ reference for the egui implementation. They are not shipped code.
 | 06j Test-pattern picker: pattern grid, Image with Choose… and Tile / Fit / Cover | `?v=ps&pat=img` |
 | 06k Toolbar with Close Button set to Quit (and window maximized): separate widget button, restore icon, real × | `?v=j&close=quit&max=1` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
+| 13a Audio: muted (bottom-right of canvas) — see `design/audio.md` | `?v=j&mute=1` |
+| 13b Audio: volume dropdown open | `?v=j&vol=open` |
+| 13c Audio: master output menu (monitors + other devices), S-curve to Display 1 | `?v=j&out=open` |
+| 13d Audio: output is a headset — badge above mute | `?v=j&outdev=hs` |
+| 13e Audio: Tabular view with its own Audio bar | `?v=u` |
+| 13f Audio: headset output, muted (dashed link) | `?v=j&outdev=hs&mute=1` |
+| 13h Tabular: Name, Mirror (Display 2 → 1) and Model columns | `?v=u&mir=1` |
+| 13g Audio: headset output, nothing playing (flat equalizer) | `?v=j&outdev=hs&idle=1` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |
@@ -64,6 +72,12 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
+- **Mirroring on the canvas:** the mirroring monitor keeps its full header (number badge,
+  primary marker, name, subtitle and eye) floating above-left of the source monitor's header.
+  An accent "cable" (2.5 px, small square plugs at both ends) runs straight down from the
+  bottom middle of its number badge, turns through one smooth elliptical corner, and runs
+  straight across into the left middle of the source's badge. No stacked or ghost tile is
+  drawn for the mirroring monitor; the source tile's specs say "Mirrored on N".
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Set it with the label button (Carbon `tag`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
@@ -107,9 +121,14 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Pixels / Physical:** one button in the canvas corner whose label and icon alternate
   (Carbon `thumbnail--2` for Pixels, `ruler--alt` for Physical), like Graphical / Tabular. It is always shown in the canvas's bottom-left corner in the
   Graphical view.
-- **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
-  blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
-  Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.
+- **Tabular toolbar:** Interactive, frame rate and the sidebar toggle are hidden (not greyed);
+  the toolbar reads Tabular │ Preview · ⚙. The copy-all icon sits in the table's first header
+  cell.
+- **Tabular view:** columns are thumbnail, #, primary marker, Name (nickname, else model),
+  Mirror (number of the monitor this one mirrors, or —), Model (with the spec-search link),
+  Brand, Size, blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit Depth, Brightness
+  (Carbon `light` header), Contrast (`contrast` header), Port, Graphics Card and Sound (see
+  `design/audio.md`). Interactive is off, and thumbnails update at a fixed 1 fps.
 - **Wordmark:** SERAPHIM in light-weight caps with wide letter-spacing, centred on the ꙮ logo.
   The version number sits on the wordmark's baseline.
 - **Staged vs live:** layout, mode, orientation, scale and HDR are staged, then go through
