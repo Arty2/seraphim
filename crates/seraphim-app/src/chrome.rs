@@ -83,11 +83,27 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
-            let live = s.preview && !table;
+            let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
+                if Btn::icon(Icon::Settings)
+                    .kind(Kind::Quiet)
+                    .tip(&t("settings-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::OpenSettings(true));
+                }
+            };
+            if table {
+                // Tabular │ Preview · ⚙: Interactive, frame rate and the inspector toggle
+                // don't apply here, so they're hidden rather than greyed.
+                settings_button(ui, out);
+                return;
+            }
+
             let interactive = t("interactive");
             let r = Btn::new(Icon::Cursor1, &interactive)
-                .on(s.interactive && !table)
-                .enabled(live)
+                .on(s.interactive)
+                .enabled(s.preview)
                 .tip(&t("interactive-tip"))
                 .icon_only(narrow)
                 .show(ui);
@@ -95,15 +111,10 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::ToggleInteractive);
             }
 
-            let fps = if table { 1 } else { s.fps };
-            let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
-            let fps_tip = if table {
-                t("fps-table-tip")
-            } else {
-                t("fps-tip")
-            };
+            let fps_label = app.i18n.t_args("fps-value", &[("fps", s.fps.into())]);
+            let fps_tip = t("fps-tip");
             let mut fps_btn = Btn::new(Icon::Video, &fps_label)
-                .enabled(live)
+                .enabled(s.preview)
                 .tip(&fps_tip);
             fps_btn = if narrow {
                 fps_btn.icon_only(true)
@@ -115,14 +126,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(8.0);
-                if Btn::icon(Icon::Settings)
-                    .kind(Kind::Quiet)
-                    .tip(&t("settings-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::OpenSettings(true));
-                }
+                settings_button(ui, out);
             });
         },
     );
@@ -132,18 +136,19 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .max_rect(right_rect.shrink2(vec2(8.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
-            let r = Btn::icon(Icon::RightPanelOpen)
-                .kind(if s.inspector && !table {
-                    Kind::Normal
-                } else {
-                    Kind::Quiet
-                })
-                .on(s.inspector && !table)
-                .enabled(!table)
-                .tip(&t("inspector-tip"))
-                .show(ui);
-            if r.clicked() {
-                out.push(Command::ToggleInspector);
+            if !table {
+                let r = Btn::icon(Icon::RightPanelOpen)
+                    .kind(if s.inspector {
+                        Kind::Normal
+                    } else {
+                        Kind::Quiet
+                    })
+                    .on(s.inspector)
+                    .tip(&t("inspector-tip"))
+                    .show(ui);
+                if r.clicked() {
+                    out.push(Command::ToggleInspector);
+                }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 window_controls(ui, app, out)

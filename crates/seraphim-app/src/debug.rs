@@ -99,6 +99,39 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         )?;
     }
 
+    writeln!(s, "\n[Audio]")?;
+    match &app.audio_state {
+        None => writeln!(
+            s,
+            "No audio state (no output, or the audio thread didn't start)."
+        )?,
+        Some(a) => {
+            writeln!(
+                s,
+                "Default: {:?} | volume {}% | muted {} | playing {}",
+                a.default_id,
+                a.percent(),
+                a.muted,
+                a.playing
+            )?;
+            for o in &a.outputs {
+                let monitor =
+                    seraphim_core::audio::monitor_for(o, app.monitors()).map(|m| m.number);
+                writeln!(
+                    s,
+                    "  {:?} \"{}\" name \"{}\" adapter \"{}\" container {:?} → monitor {:?}\n    id {}",
+                    o.kind,
+                    o.friendly,
+                    o.name,
+                    o.adapter,
+                    o.container_id.map(|c| format!("{c:032x}")),
+                    monitor,
+                    o.id
+                )?;
+            }
+        }
+    }
+
     writeln!(s, "\n[Displays]")?;
     match &app.displays {
         Displays::Reading => writeln!(s, "Still reading.")?,
@@ -130,7 +163,13 @@ fn monitor(s: &mut String, m: &Monitor) -> std::fmt::Result {
         m.friendly_name
     )?;
     writeln!(s, "  Key: {:?}", m.key)?;
-    writeln!(s, "  Device path: {}", m.device_path)?;
+    writeln!(
+        s,
+        "  Device path: {} | container {:?} | mirror of {:?}",
+        m.device_path,
+        m.container_id.map(|c| format!("{c:032x}")),
+        m.mirror_of
+    )?;
     writeln!(
         s,
         "  Target: adapter LUID {:#x}, target {}, source {} | adapter {}",

@@ -46,6 +46,11 @@ impl<'a> Btn<'a> {
         Self::base(Some(icon), None)
     }
 
+    /// Text only (with an optional chevron), e.g. "65 %".
+    pub fn text(label: &'a str) -> Self {
+        Self::base(None, Some(label))
+    }
+
     fn base(icon: Option<Icon>, label: Option<&'a str>) -> Self {
         Self {
             icon,

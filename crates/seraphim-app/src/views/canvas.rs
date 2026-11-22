@@ -17,7 +17,7 @@ use seraphim_core::settings::CanvasUnits;
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{Btn, truncated};
-use crate::{previews, specs, theme};
+use crate::{previews, specs, theme, views};
 
 const GRID: f32 = 16.0;
 const HEADER_H: f32 = 34.0;
@@ -62,7 +62,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 }
 
 fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    let monitors = app.monitors();
+    let all = app.monitors();
+    // Mirroring monitors get no tile of their own: their header floats above the
+    // source's, joined by a cable (mockup 06e).
+    let monitors: Vec<&Monitor> = all.iter().filter(|m| m.mirror_of.is_none()).collect();
     let preview = app.settings.ui.preview;
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
@@ -92,32 +95,166 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             max_scale,
         }
     };
-    // Keep the Pixels / Physical button's corner clear.
+    // Keep the bottom strip (Pixels / Physical, audio controls) clear, and room above
+    // the tiles for floating mirror headers.
+    let mirror_room = if all.iter().any(|m| m.mirror_of.is_some()) {
+        MIRROR_RISE
+    } else {
+        0.0
+    };
     let area = RectF::new(
         f64::from(rect.left()),
-        f64::from(rect.top()),
+        f64::from(rect.top() + mirror_room),
         f64::from(rect.width()),
-        f64::from(rect.height() - theme::BUTTON_H - 12.0).max(1.0),
+        f64::from(rect.height() - theme::BUTTON_H - 12.0 - mirror_room).max(1.0),
     );
     let fitted = layout::fit(&world, area, bands);
-    // Tell the capture side how big each tile is, in physical pixels.
     let ppp = ui.pixels_per_point();
+    let rects: Vec<Rect> = fitted
+        .rects
+        .iter()
+        .map(|r| {
+            Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32))
+                .round_to_pixels(ppp)
+        })
+        .collect();
+    // Tell the capture side how big each tile is, in physical pixels.
     let tile_px: HashMap<String, u32> = monitors
         .iter()
-        .zip(&fitted.rects)
-        .map(|(m, r)| (m.gdi_name.clone(), (r.w as f32 * ppp).round() as u32))
+        .zip(&rects)
+        .map(|(m, r)| (m.gdi_name.clone(), (r.width() * ppp).round() as u32))
         .collect();
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
-    for (m, r) in monitors.iter().zip(&fitted.rects) {
-        let r = Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32));
-        tile(
-            ui,
-            app,
-            m,
-            r.round_to_pixels(ui.pixels_per_point()),
-            preview,
-            out,
+
+    // Audio: the link goes behind the tiles, its dot and the controls on top.
+    let audio = app
+        .audio_state
+        .as_ref()
+        .filter(|s| s.default_output().is_some());
+    let mute = Rect::from_min_size(
+        pos2(
+            rect.right() - 12.0 - theme::BUTTON_H,
+            rect.bottom() - 12.0 - theme::BUTTON_H,
+        ),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let output_tile = audio.and_then(|s| {
+        let o = s.default_output()?;
+        let m = seraphim_core::audio::monitor_for(o, all)?;
+        // A mirroring monitor's sound comes from the tile it mirrors.
+        let shown = m.mirror_of.map_or(m.number, |n| n);
+        monitors
+            .iter()
+            .position(|t| t.number == shown)
+            .map(|i| (i, rects[i]))
+    });
+    let highlight =
+        output_tile.is_some_and(|(i, _)| app.selected.as_ref() == Some(&monitors[i].key));
+    let time = ui.input(|i| i.time);
+    if let Some(s) = audio {
+        views::audio::link(ui, s, output_tile.map(|(_, r)| r), mute, highlight, time);
+        if output_tile.is_none() {
+            let name = s
+                .default_output()
+                .map_or(String::new(), |o| o.friendly.clone());
+            ui.interact(
+                views::audio::badge_rect(mute),
+                Id::unique("audio_badge"),
+                Sense::hover(),
+            )
+            .on_hover_text(
+                app.i18n
+                    .t_args("external-output-tip", &[("name", name.into())]),
+            );
+        }
+    }
+
+    for (m, r) in monitors.iter().zip(&rects) {
+        tile(ui, app, m, *r, preview, out);
+    }
+    for m in all.iter().filter(|m| m.mirror_of.is_some()) {
+        if let Some(i) = monitors.iter().position(|t| Some(t.number) == m.mirror_of) {
+            mirror_header(ui, app, m, rects[i], preview, rect, out);
+        }
+    }
+    if let Some(s) = audio {
+        if let Some((_, r)) = output_tile {
+            views::audio::link_dot(ui, r, highlight);
+        }
+        let row = Rect::from_min_max(pos2(rect.center().x, mute.top()), mute.max);
+        views::audio::controls(ui, app, s, row, highlight, out);
+    }
+}
+
+/// How far above the source's header a mirroring monitor's header floats.
+const MIRROR_RISE: f32 = 70.0;
+/// How far left of the source's header it sits.
+const MIRROR_SHIFT: f32 = 260.0;
+
+/// A mirroring monitor's full header, floating above-left of its source's header, with
+/// an accent cable from the bottom of its badge into the left of the source's badge.
+fn mirror_header(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    source: Rect,
+    preview: bool,
+    canvas: Rect,
+    out: &mut Vec<Command>,
+) {
+    let source_header_top = if preview {
+        source.top() - HEADER_GAP - HEADER_H
+    } else {
+        source.top() + 10.0
+    };
+    let source_badge = Rect::from_min_size(
+        pos2(
+            if preview {
+                source.left()
+            } else {
+                source.left() + 12.0
+            },
+            source_header_top + HEADER_H / 2.0 - 15.0,
+        ),
+        vec2(30.0, 30.0),
+    );
+    let width = 320.0f32.min(canvas.width() - 24.0);
+    let left = (source_badge.left() - MIRROR_SHIFT)
+        .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - width);
+    let top = (source_header_top - MIRROR_RISE).max(canvas.top() + 8.0);
+    let rect = Rect::from_min_size(pos2(left, top), vec2(width, HEADER_H));
+    let selected = app.selected.as_ref() == Some(&m.key);
+    let resp = ui.interact(rect, Id::unique(("mirror", &m.key)), Sense::click());
+    if resp.clicked() {
+        out.push(Command::Select(m.key.clone()));
+    }
+    header(ui, app, m, rect, selected);
+
+    // The cable: straight down, one smooth elliptical corner, straight across.
+    let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
+    let start = pos2(badge.center().x, badge.bottom());
+    let end = pos2(source_badge.left(), source_badge.center().y);
+    let p = ui.painter();
+    let stroke = Stroke::new(2.5, theme::ACCENT);
+    if end.x - start.x > 8.0 && end.y - start.y > 8.0 {
+        let rx = (end.x - start.x).min(24.0);
+        let ry = (end.y - start.y).min(24.0);
+        let mut pts = vec![start, pos2(start.x, end.y - ry)];
+        for i in 1..=12 {
+            let t = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
+            pts.push(pos2(start.x + rx - rx * t.cos(), end.y - ry + ry * t.sin()));
+        }
+        pts.push(end);
+        p.add(egui::Shape::line(pts, stroke));
+    } else {
+        p.line_segment([start, end], stroke);
+    }
+    for c in [pos2(start.x, start.y + 3.0), pos2(end.x - 3.0, end.y)] {
+        p.rect_filled(
+            Rect::from_center_size(c, vec2(8.0, 8.0)),
+            CornerRadius::same(1),
+            theme::ACCENT,
         );
     }
 }
@@ -184,13 +321,36 @@ fn tile(
         r.shrink(2.0)
     };
     let painter = ui.painter().with_clip_rect(clip);
+    let mut line2_end = r.left();
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), theme::TEXT2, r.width() - 4.0);
-        painter.galley(
-            pos2(r.left() + 2.0, specs_top + i as f32 * SPEC_LINE_H),
-            g,
-            theme::TEXT2,
+        let pos = pos2(r.left() + 2.0, specs_top + i as f32 * SPEC_LINE_H);
+        line2_end = pos.x + g.size().x;
+        painter.galley(pos, g, theme::TEXT2);
+    }
+    // "· Mirrored on N" in the accent colour after the second line (mockup 06e).
+    let mirrors: Vec<String> = app
+        .monitors()
+        .iter()
+        .filter(|o| o.mirror_of == Some(m.number))
+        .map(|o| o.number.to_string())
+        .collect();
+    if !mirrors.is_empty() {
+        let sep = painter.layout_no_wrap(" · ".to_owned(), theme::small(), theme::TEXT2);
+        let x = line2_end + sep.size().x;
+        let y = specs_top + SPEC_LINE_H;
+        painter.galley(pos2(line2_end, y), sep, theme::TEXT2);
+        let text = app
+            .i18n
+            .t_args("mirrored-on", &[("n", mirrors.join(", ").into())]);
+        let g = truncated(
+            ui,
+            &text,
+            theme::small(),
+            theme::ACCENT,
+            (r.right() - x).max(1.0),
         );
+        painter.galley(pos2(x, y), g, theme::ACCENT);
     }
 }
 

@@ -1,7 +1,13 @@
-# Audio controls (future improvement)
+# Audio controls
 
-Branch: `design/audio`. Not part of v1 (milestones M0–M8 in `PLAN.md`); to be scheduled
-once the core app works.
+Designed on branch `design/audio`; implemented after M2 (see `PLAN.md` → Status).
+Differences from the sketch below:
+
+- External changes are picked up by polling the default endpoint every 200 ms on the audio
+  thread instead of `RegisterControlChangeNotify` / `IMMNotificationClient` /
+  `IAudioSessionEvents` callbacks (no hand-written COM objects; up to 0.2 s lag).
+- Bluetooth outputs are recognised by their endpoint names ("Bluetooth", "Hands-Free",
+  "A2DP"); Windows has no form factor for them.
 
 ## UI
 

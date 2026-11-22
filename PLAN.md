@@ -438,7 +438,9 @@ Everything needed is in this repository:
 
 ### Status
 
-**M0, M1 and M2 done**, plus the Settings window (M8) early so Settings → Debug exists.
+**M0, M1 and M2 done**, plus the Settings window (M8) early so Settings → Debug exists,
+and the `design/audio` branch: audio controls (`design/audio.md`), the Tabular column and
+toolbar changes, and read-only mirroring on the canvas.
 Seraphim is Windows-only: there is no Linux build or CI job.
 
 - `seraphim-core`: `settings.rs`, `paths.rs`, `shortcut.rs`; `model.rs` (Monitor, keys,
@@ -467,6 +469,15 @@ Seraphim is Windows-only: there is no Linux build or CI job.
 - Self marker: egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
   black or white depending on the preview's brightness under the window (a stand-in
   for the inverted colours in §1).
+- Audio (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread, polls every 200 ms,
+  `IPolicyConfig` for the default output, isolated in a `policy` submodule);
+  `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
+  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
+  Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
+- Mirroring (read-only until editing): CCD paths sharing a source form a clone group
+  (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
+  gets the next unused display number. The canvas draws no tile for a mirror, only its
+  header above-left of the source with a cable; Identify puts mirrored boxes side by side.
 - Not yet: interactive (M7), editing (M3: Settings tab is read-only),
   DDC/CI (M4: brightness/contrast show "—"), profiles (M5), nicknames and extras (M5b),
   blackout and widget mode (M6), shortcut editing, Inter fallback font.

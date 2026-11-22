@@ -2,6 +2,7 @@
 //!
 //! [`Command`]: crate::app::Command
 
+pub mod audio;
 pub mod bottom_bar;
 pub mod canvas;
 pub mod inspector;

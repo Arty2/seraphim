@@ -53,6 +53,11 @@ pub enum Command {
     UpdateSettings(Box<Settings>),
     /// Settings → Reset Defaults: everything except remembered toolbar and window state.
     ResetSettings,
+    /// Master volume of the default output, 0.0–1.0 (live).
+    SetVolume(f32),
+    SetMute(bool),
+    /// Makes this audio endpoint the default output.
+    SetOutput(String),
 }
 
 /// Facts from startup, shown in Settings → Debug.
@@ -95,6 +100,12 @@ pub struct SeraphimApp {
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
+    audio: Option<seraphim_win::audio::Audio>,
+    /// Latest audio state from Windows; `None` when there's no output or no audio thread.
+    pub audio_state: Option<seraphim_core::audio::AudioState>,
+    /// The last state taken from the audio thread, so optimistic local changes (a slider
+    /// drag) aren't overwritten by the thread's previous report.
+    audio_seen: Option<seraphim_core::audio::AudioState>,
 }
 
 impl SeraphimApp {
@@ -163,6 +174,14 @@ impl SeraphimApp {
             hwnd,
             self_rect: None,
             previews: Previews::new(ctx),
+            audio: {
+                let repaint = ctx.clone();
+                seraphim_win::audio::Audio::start(move || repaint.request_repaint())
+                    .inspect_err(|e| tracing::error!("audio thread: {e}"))
+                    .ok()
+            },
+            audio_state: None,
+            audio_seen: None,
         }
     }
 
@@ -235,13 +254,24 @@ impl SeraphimApp {
             Command::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
             Command::Select(key) => self.selected = Some(key),
             Command::Identify => {
-                let labels = self
-                    .monitors()
+                let monitors = self.monitors();
+                let labels = monitors
                     .iter()
-                    .map(|m| seraphim_win::overlay::Label {
-                        number: m.number,
-                        rect: m.rect,
-                        scale_pct: m.scale_pct.unwrap_or(100),
+                    .enumerate()
+                    .map(|(i, m)| {
+                        let scale = m.scale_pct.unwrap_or(100);
+                        // Mirrored screens show the same desktop: put their boxes side
+                        // by side instead of on top of each other.
+                        let before =
+                            monitors[..i].iter().filter(|o| o.rect == m.rect).count() as i32;
+                        let step = 220 * i32::from(scale) / 100;
+                        let mut rect = m.rect;
+                        rect.x += before * step;
+                        seraphim_win::overlay::Label {
+                            number: m.number,
+                            rect,
+                            scale_pct: scale,
+                        }
                     })
                     .collect();
                 seraphim_win::overlay::identify(labels);
@@ -257,6 +287,28 @@ impl SeraphimApp {
                     seraphim_win::shell::set_autostart(new.window.start_with_windows);
                 }
                 self.settings = *new;
+            }
+            Command::SetVolume(v) => {
+                if let Some(a) = &self.audio {
+                    a.set_volume(v);
+                }
+                // Show it at once; the audio thread confirms within 0.2 s.
+                if let Some(s) = &mut self.audio_state {
+                    s.volume = v;
+                }
+            }
+            Command::SetMute(m) => {
+                if let Some(a) = &self.audio {
+                    a.set_mute(m);
+                }
+                if let Some(s) = &mut self.audio_state {
+                    s.muted = m;
+                }
+            }
+            Command::SetOutput(id) => {
+                if let Some(a) = &self.audio {
+                    a.set_default(&id);
+                }
             }
             Command::ResetSettings => {
                 let keep_ui = self.settings.ui.clone();
@@ -425,8 +477,11 @@ impl SeraphimApp {
             PreviewQuality::Balanced => 1.0,
             PreviewQuality::High => 1.5,
         };
+        let mut seen = std::collections::HashSet::new();
         self.monitors()
             .iter()
+            // Mirrors share their source's screen (and GDI name): capture it once.
+            .filter(|m| seen.insert(m.gdi_name.clone()))
             .map(|m| {
                 let width = match s.ui.view {
                     View::Tabular => previews::THUMB_PX,
@@ -473,6 +528,22 @@ impl eframe::App for SeraphimApp {
         }
         self.poll_displays();
         self.track_window(ctx);
+        if let Some(a) = &self.audio {
+            let s = a.state();
+            if s != self.audio_seen {
+                self.audio_state.clone_from(&s);
+                self.audio_seen = s;
+            }
+        }
+        if self
+            .audio_state
+            .as_ref()
+            .is_some_and(|s| s.playing && s.default_output().is_some())
+            && !self.hidden
+        {
+            // The activity equalizer animates.
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
         self.self_rect = if self.hidden {
             None
         } else {

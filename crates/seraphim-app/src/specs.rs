@@ -130,7 +130,7 @@ fn mode_text(w: u32, h: u32, mhz: u32) -> String {
 }
 
 /// Settings tab (read-only until M3 makes the mode editable).
-pub fn settings_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
+pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Section> {
     let unknown = || i18n.t("unknown");
     let mut conn = Section::new(i18n, "sec-connection");
     conn.row(
@@ -160,6 +160,14 @@ pub fn settings_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
         "k-scale",
         m.scale_pct.map_or_else(unknown, |s| format!("{s} %")),
     );
+    let source = m
+        .mirror_of
+        .and_then(|n| all.iter().find(|o| o.number == n && o.mirror_of.is_none()));
+    let mirror = source.map_or_else(
+        || i18n.t("mirror-none"),
+        |src| format!("{} · {}", src.number, title(src)),
+    );
+    mode.row(i18n, "k-mirror", mirror);
 
     let mut size = Section::new(i18n, "sec-physical-size");
     match m.native_size_mm() {

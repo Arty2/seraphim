@@ -43,7 +43,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     })
                     .show(ui, |ui| {
                         let sections = match app.settings.ui.inspector_tab {
-                            InspectorTab::Settings => specs::settings_sections(&app.i18n, m),
+                            InspectorTab::Settings => {
+                                specs::settings_sections(&app.i18n, m, app.monitors())
+                            }
                             InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
                         };
                         for s in &sections {

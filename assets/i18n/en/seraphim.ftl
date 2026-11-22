@@ -16,7 +16,6 @@ interactive = Interactive
 interactive-tip = Interact through previews (Ctrl+I)
 fps-value = { $fps } fps
 fps-tip = Preview frame rate
-fps-table-tip = Thumbnails update at 1 fps
 settings-tip = Settings
 inspector-tip = Inspector (Ctrl+B)
 version-tip = What's new
@@ -64,7 +63,11 @@ status-displays = { $count ->
    *[other] { $count } displays
 }
 
+col-name = Name
+col-mirror = Mirror
 col-model = Model
+col-sound = Sound
+copy-all-tip = Copy all monitors' specs
 col-brand = Brand
 col-size = Size
 col-resolution = Resolution
@@ -228,6 +231,28 @@ about-offline = Seraphim never connects to the network.
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
 debug-copy-tip = Copy debug information
+
+## Audio
+
+audio = Audio
+volume-tip = Volume (← → to adjust, Shift for 10 %)
+volume-value = { $pct } %
+output-tip = Sound output
+mute-tip = Mute
+unmute-tip = Unmute
+out-monitors = Monitors
+out-others = Other Devices
+monitor-speakers = Monitor speakers
+bluetooth = Bluetooth
+external-output-tip = Sound plays on { $name }
+monitor-output-tip = Sound plays on this monitor
+monitor-has-speakers-tip = Has speakers (not the current output)
+
+## Mirroring
+
+mirrored-on = Mirrored on { $n }
+k-mirror = Mirror
+mirror-none = None
 
 ## Changelog
 
