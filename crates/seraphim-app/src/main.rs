@@ -7,6 +7,7 @@
 mod app;
 mod chrome;
 mod debug;
+mod demo;
 mod dialogs;
 mod errors;
 mod fonts;
@@ -37,12 +38,27 @@ const DEFAULT_SIZE: [f32; 2] = [1176.0, 716.0];
 pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 fn main() {
-    let dirs = data_dirs();
+    // `--demo`: made-up monitors in a throwaway settings folder; `--screenshots <dir>`
+    // (implies --demo) saves a PNG of each main view there and quits.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let screenshots = args
+        .iter()
+        .position(|a| a == "--screenshots")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
+    let demo = (screenshots.is_some() || args.iter().any(|a| a == "--demo"))
+        .then_some(demo::DemoRun { screenshots });
+    let dirs = if demo.is_some() {
+        demo_dirs()
+    } else {
+        data_dirs()
+    };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
 
     let i18n = i18n::I18n::english();
-    if !seraphim_win::os::is_supported() {
+    // The demo touches no display APIs, so it runs anywhere (CI's Windows Server too).
+    if demo.is_none() && !seraphim_win::os::is_supported() {
         let build = seraphim_win::os::windows_build().unwrap_or(0);
         tracing::error!("unsupported Windows build {build}");
         seraphim_win::shell::error_box(
@@ -52,14 +68,18 @@ fn main() {
         std::process::exit(1);
     }
 
-    if let Err(e) = run(dirs, i18n) {
+    if let Err(e) = run(dirs, i18n, demo) {
         tracing::error!("{e:#}");
         seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
         std::process::exit(1);
     }
 }
 
-fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
+fn run(
+    dirs: Option<DataDirs>,
+    i18n: i18n::I18n,
+    demo: Option<demo::DemoRun>,
+) -> anyhow::Result<()> {
     let dirs = dirs.context("couldn't find the user's application data folder")?;
     tracing::info!(
         "data folder {} (portable: {})",
@@ -72,6 +92,7 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
         dirs,
         settings_load,
         settings_fixes,
+        demo,
     };
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -118,6 +139,17 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
         }),
     )
     .map_err(|e| anyhow::anyhow!("couldn't open the window: {e}"))
+}
+
+/// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
+/// history are neither read nor touched.
+fn demo_dirs() -> Option<DataDirs> {
+    let root = std::env::temp_dir().join(format!("seraphim-demo-{}", std::process::id()));
+    Some(DataDirs {
+        logs: root.join("logs"),
+        root,
+        portable: false,
+    })
 }
 
 fn data_dirs() -> Option<DataDirs> {

@@ -37,6 +37,20 @@ impl Previews {
         }
     }
 
+    /// No capture: pictures are put in with [`Previews::set_still`] (demo mode).
+    pub fn still() -> Self {
+        Self {
+            capture: None,
+            textures: HashMap::new(),
+            light_under_self: HashMap::new(),
+            sent: None,
+        }
+    }
+
+    pub fn set_still(&mut self, gdi_name: &str, texture: TextureHandle) {
+        self.textures.insert(gdi_name.to_owned(), texture);
+    }
+
     /// Sends the wanted capture set if it changed.
     pub fn sync(&mut self, targets: Vec<Target>) {
         if self.sent.as_ref() == Some(&targets) {

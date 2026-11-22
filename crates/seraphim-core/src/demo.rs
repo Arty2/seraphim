@@ -1,0 +1,410 @@
+//! Made-up monitors, audio and DDC/CI values for `seraphim --demo`: the whole UI can be
+//! seen (and screenshotted in CI) without real hardware. The monitors carry synthetic
+//! EDIDs so the Specs tab has something to show. Fictional models, fixed serials.
+
+use crate::audio::{AudioOutput, AudioState, OutputKind};
+use crate::ddc::{DdcState, Vcp};
+use crate::edid;
+use crate::model::{
+    ColorEncoding, ColorState, IRect, Mode, Monitor, MonitorKey, OutputTech, Rotation, TargetRef,
+    assign_mirrors,
+};
+
+struct Spec {
+    pnp: &'static str,
+    product: u16,
+    serial: u32,
+    name: &'static str,
+    year: u8,
+    native: (u32, u32, u32),
+    size_mm: (u32, u32),
+    bpc: u8,
+    output: OutputTech,
+}
+
+/// A minimal EDID 1.4: identity, size, one detailed timing, name and range descriptors.
+fn edid_for(s: &Spec) -> Vec<u8> {
+    let mut b = vec![0u8; 128];
+    b[..8].copy_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);
+    let c = s.pnp.as_bytes();
+    let id: u16 = (u16::from(c[0] - b'A' + 1) << 10)
+        | (u16::from(c[1] - b'A' + 1) << 5)
+        | u16::from(c[2] - b'A' + 1);
+    b[8..10].copy_from_slice(&id.to_be_bytes());
+    b[10..12].copy_from_slice(&s.product.to_le_bytes());
+    b[12..16].copy_from_slice(&s.serial.to_le_bytes());
+    b[16] = 20;
+    b[17] = s.year;
+    b[18] = 1;
+    b[19] = 4;
+    let depth = match s.bpc {
+        6 => 1,
+        8 => 2,
+        10 => 3,
+        12 => 4,
+        _ => 0,
+    };
+    let iface = match s.output {
+        OutputTech::Hdmi => 2,
+        OutputTech::DisplayPort | OutputTech::DisplayPortEmbedded => 5,
+        _ => 0,
+    };
+    b[20] = 0x80 | (depth << 4) | iface;
+    b[21] = (s.size_mm.0 / 10) as u8;
+    b[22] = (s.size_mm.1 / 10) as u8;
+    b[23] = 120;
+    b[27..35].copy_from_slice(&[163, 84, 76, 153, 38, 15, 80, 84]);
+    // Detailed timing (CVT reduced-blanking-ish).
+    let (w, h, hz) = s.native;
+    let (hb, vb) = (160u32, 62u32);
+    let clock = ((w + hb) * (h + vb)) as u64 * u64::from(hz) / 10_000;
+    let d = &mut b[54..72];
+    d[0..2].copy_from_slice(&(clock as u16).to_le_bytes());
+    d[2] = (w & 0xFF) as u8;
+    d[3] = (hb & 0xFF) as u8;
+    d[4] = (((w >> 8) as u8) << 4) | ((hb >> 8) as u8);
+    d[5] = (h & 0xFF) as u8;
+    d[6] = (vb & 0xFF) as u8;
+    d[7] = (((h >> 8) as u8) << 4) | ((vb >> 8) as u8);
+    d[12] = (s.size_mm.0 & 0xFF) as u8;
+    d[13] = (s.size_mm.1 & 0xFF) as u8;
+    d[14] = (((s.size_mm.0 >> 8) as u8) << 4) | ((s.size_mm.1 >> 8) as u8);
+    d[17] = 0x1A;
+    // Range limits.
+    let r = &mut b[72..90];
+    r[3] = 0xFD;
+    r[5] = 48;
+    r[6] = hz.min(255) as u8;
+    r[7] = 30;
+    r[8] = 255;
+    r[9] = 120;
+    // Name.
+    let n = &mut b[90..108];
+    n[3] = 0xFC;
+    let mut text = [b' '; 13];
+    let name = s.name.as_bytes();
+    let len = name.len().min(12);
+    text[..len].copy_from_slice(&name[..len]);
+    text[len] = b'\n';
+    n[5..18].copy_from_slice(&text);
+    // Unused descriptor.
+    b[111] = 0x10;
+    let sum = b[..127].iter().fold(0u8, |a, &x| a.wrapping_add(x));
+    b[127] = 0u8.wrapping_sub(sum);
+    b
+}
+
+fn monitor(
+    s: &Spec,
+    number: u32,
+    rect: IRect,
+    rotation: Rotation,
+    hz: u32,
+    scale: u16,
+    hdr: (bool, bool),
+) -> Monitor {
+    let raw = edid_for(s);
+    let parsed = edid::parse(&raw).ok();
+    let (w, h, _) = s.native;
+    let mut modes = Vec::new();
+    for (mw, mh) in [(w, h), (w * 3 / 4, h * 3 / 4), (1920, 1080), (1280, 720)] {
+        if mw > w {
+            continue;
+        }
+        for r in [60, 75, 100, 120, 144, 165] {
+            if r <= s.native.2
+                && !modes.contains(&Mode {
+                    width: mw,
+                    height: mh,
+                    refresh_mhz: r * 1000,
+                })
+            {
+                modes.push(Mode {
+                    width: mw,
+                    height: mh,
+                    refresh_mhz: r * 1000,
+                });
+            }
+        }
+    }
+    Monitor {
+        key: MonitorKey::new(s.pnp, s.product, Some(s.serial), None, ""),
+        number,
+        gdi_name: format!(r"\\.\DISPLAY{number}"),
+        target: TargetRef {
+            adapter_luid: 1,
+            target_id: 100 + number,
+            source_id: number - 1,
+        },
+        friendly_name: s.name.to_owned(),
+        device_path: String::new(),
+        container_id: Some(0x5EA0_0000_0000_0000_0000_0000_0000_0000 + u128::from(number)),
+        adapter_name: Some(if s.output == OutputTech::Internal {
+            "Integrated Graphics (demo)".to_owned()
+        } else {
+            "Graphics Card (demo)".to_owned()
+        }),
+        output: s.output,
+        rect,
+        primary: rect.x == 0 && rect.y == 0,
+        rotation,
+        mode: Mode {
+            width: rect.w as u32,
+            height: rect.h as u32,
+            refresh_mhz: hz,
+        },
+        scale_pct: Some(scale),
+        mirror_of: None,
+        nickname: None,
+        size_override_mm: None,
+        modes,
+        color: ColorState {
+            hdr_supported: hdr.0,
+            hdr_enabled: hdr.1,
+            wcg_supported: hdr.0,
+            wcg_enabled: hdr.1,
+            encoding: Some(ColorEncoding::Rgb),
+            link_bpc: Some(if hdr.1 { 10 } else { s.bpc }),
+            sdr_white_nits: hdr.1.then_some(240.0),
+            max_nits: Some(if hdr.0 { 600.0 } else { 350.0 }),
+            ..ColorState::default()
+        },
+        edid_raw: Some(raw),
+        edid: parsed,
+    }
+}
+
+/// Five monitors: a 4K primary, an ultrawide, a portrait screen, a laptop panel, and a
+/// projector mirroring the primary.
+pub fn monitors() -> Vec<Monitor> {
+    let primary = Spec {
+        pnp: "DEL",
+        product: 0xD271,
+        serial: 0x0000_1001,
+        name: "DELL U27 4K",
+        year: 33,
+        native: (3840, 2160, 60),
+        size_mm: (597, 336),
+        bpc: 10,
+        output: OutputTech::DisplayPort,
+    };
+    let wide = Spec {
+        pnp: "GSM",
+        product: 0x7734,
+        serial: 0x0000_2002,
+        name: "LG WIDE 34",
+        year: 32,
+        native: (3440, 1440, 144),
+        size_mm: (800, 335),
+        bpc: 8,
+        output: OutputTech::Hdmi,
+    };
+    let portrait = Spec {
+        pnp: "BNQ",
+        product: 0x8270,
+        serial: 0x0000_3003,
+        name: "BenQ PD27",
+        year: 31,
+        native: (2560, 1440, 75),
+        size_mm: (597, 336),
+        bpc: 8,
+        output: OutputTech::DisplayPort,
+    };
+    let laptop = Spec {
+        pnp: "SHP",
+        product: 0x1515,
+        serial: 0,
+        name: "",
+        year: 33,
+        native: (2256, 1504, 60),
+        size_mm: (285, 190),
+        bpc: 8,
+        output: OutputTech::Internal,
+    };
+    let projector = Spec {
+        pnp: "EPS",
+        product: 0x0A11,
+        serial: 0x0000_5005,
+        name: "EPSON PROJ",
+        year: 30,
+        native: (1920, 1080, 60),
+        size_mm: (0, 0),
+        bpc: 8,
+        output: OutputTech::Hdmi,
+    };
+    let mut list = vec![
+        monitor(
+            &primary,
+            1,
+            IRect::new(0, 0, 3840, 2160),
+            Rotation::Landscape,
+            60_000,
+            150,
+            (true, true),
+        ),
+        monitor(
+            &wide,
+            2,
+            IRect::new(3840, 360, 3440, 1440),
+            Rotation::Landscape,
+            143_981,
+            100,
+            (true, false),
+        ),
+        monitor(
+            &portrait,
+            3,
+            IRect::new(-1440, -200, 1440, 2560),
+            Rotation::Portrait,
+            74_973,
+            100,
+            (false, false),
+        ),
+        monitor(
+            &laptop,
+            4,
+            IRect::new(800, 2160, 2256, 1504),
+            Rotation::Landscape,
+            60_000,
+            150,
+            (false, false),
+        ),
+    ];
+    // The projector clones display 1's desktop: same source, same GDI name.
+    let mut proj = monitor(
+        &projector,
+        1,
+        IRect::new(0, 0, 3840, 2160),
+        Rotation::Landscape,
+        60_000,
+        150,
+        (false, false),
+    );
+    proj.target.source_id = 0;
+    proj.target.target_id = 105;
+    proj.key = MonitorKey::new("EPS", 0x0A11, Some(0x5005), None, "");
+    list.push(proj);
+    list.sort_by_key(|m| (m.number, m.target.target_id));
+    assign_mirrors(&mut list);
+    list
+}
+
+/// Audio: the ultrawide's speakers are the output, plus laptop speakers and headphones.
+pub fn audio(monitors: &[Monitor]) -> AudioState {
+    let wide = monitors.iter().find(|m| m.number == 2);
+    let output = |id: &str, name: &str, adapter: &str, kind, container| AudioOutput {
+        id: id.to_owned(),
+        friendly: format!("{name} ({adapter})"),
+        name: name.to_owned(),
+        adapter: adapter.to_owned(),
+        kind,
+        container_id: container,
+    };
+    AudioState {
+        outputs: vec![
+            output(
+                "demo-wide",
+                "LG WIDE 34",
+                "Display Audio",
+                OutputKind::Display,
+                wide.and_then(|m| m.container_id),
+            ),
+            output(
+                "demo-speakers",
+                "Speakers",
+                "Realtek(R) Audio",
+                OutputKind::Speakers,
+                None,
+            ),
+            output(
+                "demo-headphones",
+                "Headphones",
+                "USB Audio",
+                OutputKind::Headphones,
+                None,
+            ),
+        ],
+        default_id: Some("demo-wide".to_owned()),
+        volume: 0.65,
+        muted: false,
+        playing: true,
+    }
+}
+
+/// DDC/CI: the external monitors answer; the laptop panel and projector don't.
+pub fn ddc(monitors: &[Monitor]) -> Vec<(String, DdcState)> {
+    let vcp = |current, max| Some(Vcp { current, max });
+    monitors
+        .iter()
+        .map(|m| {
+            let s = match m.number {
+                1 => DdcState {
+                    brightness: vcp(65, 100),
+                    contrast: vcp(75, 100),
+                    input: Some(0x0F),
+                    inputs: vec![0x0F, 0x11, 0x1B],
+                    mccs: Some("2.2".into()),
+                    model: Some("U27 4K".into()),
+                },
+                2 => DdcState {
+                    brightness: vcp(80, 100),
+                    contrast: vcp(70, 100),
+                    input: Some(0x11),
+                    inputs: vec![0x11, 0x12, 0x0F],
+                    mccs: Some("2.1".into()),
+                    model: None,
+                },
+                3 => DdcState {
+                    brightness: vcp(40, 100),
+                    contrast: vcp(50, 100),
+                    input: Some(0x0F),
+                    inputs: vec![0x0F, 0x11],
+                    mccs: Some("2.2".into()),
+                    model: None,
+                },
+                _ => DdcState::default(),
+            };
+            (m.key.id(), s)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_monitors_are_sane() {
+        let ms = monitors();
+        assert_eq!(ms.len(), 5);
+        assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
+        let proj = ms.iter().find(|m| m.key.pnp_id == "EPS").unwrap();
+        assert_eq!(proj.mirror_of, Some(1));
+        for m in &ms {
+            let e = m.edid.as_ref().expect("demo EDIDs parse");
+            assert!(e.checksum_ok, "{}", m.full_model());
+        }
+        let rects: Vec<IRect> = ms
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.rect)
+            .collect();
+        for (i, a) in rects.iter().enumerate() {
+            let others: Vec<&IRect> = rects
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(_, r)| r)
+                .collect();
+            assert!(others.iter().all(|o| !o.overlaps(a)), "{a:?} overlaps");
+            assert!(
+                others.iter().any(|o| crate::layout::touches(o, a)),
+                "{a:?} floats"
+            );
+        }
+        assert_eq!(
+            audio(&ms).default_output().unwrap().kind,
+            OutputKind::Display
+        );
+    }
+}

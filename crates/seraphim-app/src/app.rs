@@ -137,6 +137,8 @@ pub struct Startup {
     pub settings_load: String,
     /// Values fixed while reading it.
     pub settings_fixes: Vec<String>,
+    /// `--demo`: made-up monitors, nothing read from or done to the system.
+    pub demo: Option<crate::demo::DemoRun>,
 }
 
 /// What the display watcher last said.
@@ -190,6 +192,8 @@ pub struct SeraphimApp {
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
     pub staged_open: bool,
+    /// `--demo --screenshots`: the walk through the views.
+    pub shots: Option<crate::demo::Shots>,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
     /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
@@ -241,20 +245,31 @@ impl SeraphimApp {
             seraphim_win::shell::exclude_from_capture(hwnd);
         }
 
-        let tray = Tray::new(ctx, &i18n)
-            .inspect_err(|e| tracing::warn!("no tray icon: {e:#}"))
-            .ok();
+        let demo = startup.demo.is_some();
+        // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs, and there's
+        // no tray icon or global shortcuts.
+        let tray = (!demo)
+            .then(|| {
+                Tray::new(ctx, &i18n)
+                    .inspect_err(|e| tracing::warn!("no tray icon: {e:#}"))
+                    .ok()
+            })
+            .flatten();
 
         let (tx, reports) = channel();
         let repaint = ctx.clone();
-        let watcher = Watcher::start(move |report| {
-            let _ = tx.send(report);
-            repaint.request_repaint();
-        })
-        .inspect_err(|e| tracing::error!("display watcher: {e}"))
-        .ok();
+        let watcher = (!demo)
+            .then(|| {
+                Watcher::start(move |report| {
+                    let _ = tx.send(report);
+                    repaint.request_repaint();
+                })
+                .inspect_err(|e| tracing::error!("display watcher: {e}"))
+                .ok()
+            })
+            .flatten();
 
-        if settings.window.start_with_windows {
+        if settings.window.start_with_windows && !demo {
             // Refresh the Run entry in case the exe moved (PLAN.md §11.3).
             seraphim_win::shell::set_autostart(true);
         }
@@ -277,7 +292,7 @@ impl SeraphimApp {
             settings.safety.history_size as usize,
         );
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
-        Self {
+        let mut app = Self {
             saved,
             settings,
             settings_path,
@@ -291,7 +306,8 @@ impl SeraphimApp {
             hidden: false,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
-            displays: if watcher.is_some() {
+            // The demo fills this in right after.
+            displays: if demo || watcher.is_some() {
                 Displays::Reading
             } else {
                 Displays::Failed("display watcher didn't start".into())
@@ -301,21 +317,29 @@ impl SeraphimApp {
             reports,
             hwnd,
             self_rect: None,
-            previews: Previews::new(ctx),
-            audio: {
-                let repaint = ctx.clone();
-                seraphim_win::audio::Audio::start(move || repaint.request_repaint())
-                    .inspect_err(|e| tracing::error!("audio thread: {e}"))
-                    .ok()
+            previews: if demo {
+                Previews::still()
+            } else {
+                Previews::new(ctx)
             },
+            audio: (!demo)
+                .then(|| {
+                    let repaint = ctx.clone();
+                    seraphim_win::audio::Audio::start(move || repaint.request_repaint())
+                        .inspect_err(|e| tracing::error!("audio thread: {e}"))
+                        .ok()
+                })
+                .flatten(),
             audio_state: None,
             audio_seen: None,
-            ddc: {
-                let repaint = ctx.clone();
-                seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
-                    .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
-                    .ok()
-            },
+            ddc: (!demo)
+                .then(|| {
+                    let repaint = ctx.clone();
+                    seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
+                        .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
+                        .ok()
+                })
+                .flatten(),
             ddc_state: std::collections::HashMap::new(),
             profiles: loaded_profiles,
             profile_store,
@@ -325,14 +349,19 @@ impl SeraphimApp {
             pattern_rx,
             pattern_image: None,
             pattern_image_tried: false,
-            hotkeys: crate::hotkeys::Hotkeys::new(ctx)
-                .inspect_err(|e| tracing::warn!("no global shortcuts: {e}"))
-                .ok(),
+            hotkeys: (!demo)
+                .then(|| {
+                    crate::hotkeys::Hotkeys::new(ctx)
+                        .inspect_err(|e| tracing::warn!("no global shortcuts: {e}"))
+                        .ok()
+                })
+                .flatten(),
             locate_flash: None,
             profiles_open: false,
             save_as_open: false,
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
+            shots: None,
             #[cfg(feature = "apply")]
             pending: None,
             history,
@@ -340,7 +369,32 @@ impl SeraphimApp {
             staged_profile: None,
             #[cfg(feature = "apply")]
             apply_error: None,
+        };
+        if demo {
+            crate::demo::load(&mut app, ctx);
         }
+        app
+    }
+
+    /// Running with `--demo`.
+    pub fn is_demo(&self) -> bool {
+        self.startup.demo.is_some()
+    }
+
+    /// Demo mode: puts made-up monitors, audio and DDC/CI values in place.
+    pub fn set_demo_state(
+        &mut self,
+        monitors: Vec<Monitor>,
+        audio: seraphim_core::audio::AudioState,
+        ddc: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
+    ) {
+        self.staging = seraphim_core::staging::Staging::new(&monitors);
+        self.selected = monitors.iter().find(|m| m.primary).map(|m| m.key.clone());
+        self.displays = Displays::Ready(monitors);
+        self.reapply_prefs();
+        self.audio_state = Some(audio.clone());
+        self.audio_seen = Some(audio);
+        self.ddc_state = ddc;
     }
 
     pub fn monitors(&self) -> &[Monitor] {
@@ -413,6 +467,12 @@ impl SeraphimApp {
             }
             Command::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
             Command::Select(key) => self.selected = Some(key),
+            Command::Identify if self.is_demo() => {
+                tracing::info!("demo: Identify skipped (the monitors are made up)");
+            }
+            Command::ShowPattern { .. } if self.is_demo() => {
+                tracing::info!("demo: test patterns skipped (the monitors are made up)");
+            }
             Command::Identify => {
                 let monitors = self.monitors();
                 let labels = monitors
@@ -449,7 +509,9 @@ impl SeraphimApp {
                 self.changelog_open = false;
             }
             Command::UpdateSettings(new) => {
-                if new.window.start_with_windows != self.settings.window.start_with_windows {
+                if new.window.start_with_windows != self.settings.window.start_with_windows
+                    && !self.is_demo()
+                {
                     seraphim_win::shell::set_autostart(new.window.start_with_windows);
                 }
                 let history_size = new.safety.history_size as usize;
@@ -931,6 +993,10 @@ impl SeraphimApp {
     /// Applies the staged setup and starts the keep-or-revert countdown.
     #[cfg(feature = "apply")]
     fn apply_staged(&mut self) {
+        if self.is_demo() {
+            tracing::info!("demo: Apply skipped (the monitors are made up)");
+            return;
+        }
         let monitors = self.monitors().to_vec();
         let changes = self.staging.changes(&monitors);
         if changes.is_empty() || self.pending.is_some() {
@@ -1515,6 +1581,16 @@ impl eframe::App for SeraphimApp {
         if self.equalizer_visible(ctx) {
             // The activity equalizer animates.
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        if self.is_demo() {
+            // Still pictures, no capture; Seraphim's own window isn't on the made-up screens.
+            self.self_rect = None;
+            if let Some(mut shots) = self.shots.take() {
+                if !shots.step(self, ctx) {
+                    self.shots = Some(shots);
+                }
+            }
+            return;
         }
         self.self_rect = if self.hidden {
             None

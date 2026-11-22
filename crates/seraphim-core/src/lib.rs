@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod ddc;
+pub mod demo;
 pub mod edid;
 pub mod gamut;
 pub mod history;

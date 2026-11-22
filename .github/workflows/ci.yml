@@ -83,6 +83,29 @@ jobs:
           key: ${{ matrix.target }}
       - run: cargo build --release --locked -p seraphim-app --target ${{ matrix.target }}
 
+      # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
+      # through its main views and saves a PNG of each. Never fails the build: a runner
+      # without a usable GPU adapter just yields no pictures.
+      - name: Screenshots (demo mode)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "screenshots"
+          $exe = "target/${{ matrix.target }}/release/seraphim.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
+          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
+          Get-ChildItem $out -ErrorAction SilentlyContinue | Format-Table Name, Length
+          # The demo's log, for when there are no pictures.
+          Get-ChildItem "$env:TEMP/seraphim-demo-*/logs/*" -ErrorAction SilentlyContinue | Get-Content -Tail 60
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'x64'
+        with:
+          name: screenshots-${{ github.sha }}
+          path: screenshots
+          if-no-files-found: warn
+
       # The zip is made here, so the file people download from a run and from a release is
       # the same one, with the same SHA-256.
       - name: Package and hash
