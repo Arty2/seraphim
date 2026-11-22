@@ -113,6 +113,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Pixels / Physical:** one button in the canvas corner whose label and icon alternate
   (Carbon `thumbnail--2` for Pixels, `ruler--alt` for Physical), like Graphical / Tabular. It is always shown in the canvas's bottom-left corner in the
   Graphical view.
+- **Tabular toolbar:** Interactive, frame rate and the sidebar toggle are hidden (not greyed);
+  the toolbar reads Tabular │ Preview · ⚙. The copy-all icon sits in the table's first header
+  cell.
 - **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
   blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
   Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.

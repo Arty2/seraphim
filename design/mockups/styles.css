@@ -317,3 +317,7 @@ table.sp th:last-child{width:44px}
 .adot{opacity:.7}
 .adot.hl{opacity:1;box-shadow:0 0 0 4px rgba(69,137,255,.3)}
 .amute.hl{border-color:var(--acc) !important;color:var(--acc) !important;box-shadow:0 0 0 3px rgba(69,137,255,.25)}
+table.sp td.snd{color:var(--acc);width:52px;text-align:center}
+table.sp th:last-child{width:auto}
+table.sp th,table.sp td{padding-left:7px;padding-right:7px}
+table.sp td.snd{width:44px}

@@ -20,12 +20,12 @@ const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'
  <div class="btn ${nar}" title="Switch view">${o.table?I('table--split'):I('container-software')}${L(o.table?'Tabular':'Graphical')}</div>
  <div class="vd"></div>
  <div class="btn tbtog ${o.pv?'on':''} ${nar}" title="Show previews">${o.pv?I('image'):I('no-image')}${L('Preview')}</div>
- <div class="btn tbtog ${o.ia&&!o.table?'on':''} ${o.pv&&!o.table?'':'dis'} ${nar}" title="Interact through previews">${I('cursor--1')}${L('Interactive')}</div>
- <div class="btn ${o.pv&&!o.table?'':'dis'}" title="${o.table?'Thumbnails update at 1 fps':'Preview frame rate'}">${I('video')}${L(o.table?'1 fps':'30 fps')}<span class="cv">${I('chevron--down','i s')}</span></div>
+ ${o.table?`<div class="btn ico q" title="Settings">${I('settings')}</div><div class="sp"></div></div>`:`<div class="btn tbtog ${o.ia?'on':''} ${o.pv?'':'dis'} ${nar}" title="Interact through previews">${I('cursor--1')}${L('Interactive')}</div>
+ <div class="btn ${o.pv?'':'dis'}" title="Preview frame rate">${I('video')}${L('30 fps')}<span class="cv">${I('chevron--down','i s')}</span></div>
  <div class="sp"></div>
- <div class="btn ico q" title="Settings">${I('settings')}</div></div>
+ <div class="btn ico q" title="Settings">${I('settings')}</div></div>`}
  <div style="width:${pw+1}px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px">
- <div class="btn ico ${o.panel?'on':'q'} ${o.table?'dis':''}" title="Inspector">${I('right-panel--open')}</div>
+ ${o.table?'':`<div class="btn ico ${o.panel?'on':'q'}" title="Inspector">${I('right-panel--open')}</div>`}
  <div class="sp"></div>${CLOSEQ?`<div class="btn ico q" title="Widget mode">${I('shrink-screen')}</div><div class="vd"></div>`:''}<div class="btn ico q" title="Minimize">${I('subtract')}</div>${MAXD?`<div class="btn ico q" title="Restore">${I('copy')}</div>`:`<div class="btn ico q" title="Maximize">${I('square--outline')}</div>`}${CLOSEQ?`<div class="btn ico q" title="Quit">${I('close')}</div>`:`<div class="btn ico q" title="Widget mode (close button)">${I('shrink-screen')}</div>`}</div></div>`};
 const dd=(t)=>`<div class="dd">${t}${I('chevron--down','i s')}</div>`;
 const tabs=(on)=>`<div class="tabs"><div class="tab ${on=='s'?'on':''}">Settings</div><div class="tab ${on=='i'?'on':''}">Specs</div>${on=='i'?`<div class="sp"></div><div class="btn tcopy" title="Copy all specs as text">${I('copy','i s')}Copy</div>`:''}</div>`;
@@ -213,12 +213,12 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 
 
 } else if(V=='u'){
- const th=['','#','','Model','Brand','Size','','Resolution','Refresh','Scale','Orientation','HDR','Bit Depth','Brightness','Contrast','Port','Graphics Card'];
+ const th=['','#','','Model','Brand','Size','','Resolution','Refresh','Scale','Orientation','HDR','Bit Depth','Brightness','Contrast','Port','Graphics Card','Sound'];
  const tn=(n)=>`<span class="thumb" style="${n==3?'width:14px;height:24px;margin-left:13px':''}"><span style="position:absolute;inset:0;${scr[n]}">${wins(n)}</span>${n==2?'<span class="bo"></span>':''}</span>`;
  const ey=(n)=>`<td style="width:30px;padding:0 4px"><span class="eye ${n==2?'on':''}" style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:${n==2?'var(--acc)':'var(--tx3)'}" title="${n==2?'Show this monitor':'Black out this monitor'}">${I(n==2?'view--off':'view','i s')}</span></td>`;
  const pm=(n)=>`<td style="width:22px;padding:0 2px">${D[n].p?`<span style="display:inline-flex;color:var(--tx)" title="Primary display">${I('star--filled','i s')}</span>`:`<span style="display:inline-flex;color:var(--tx3)" title="Make primary display">${I('checkbox','i s')}</span>`}</td>`;
- const R=(n,c,o={})=>{const [brand,size,port,gpu]=D[n].hw.split(' · ');return `<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td>${pm(n)}<td>${D[n].model}<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></td><td class="m">${brand}</td><td class="m">${size}</td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}<td class="m">${port=='DP'?'DisplayPort':port}</td><td class="m">${gpu}</td></tr>`};
- const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c;position:relative"><span class="btn ico q" title="Copy specs of all monitors" style="position:absolute;right:8px;top:6px;width:30px;height:30px">${I('copy','i s')}</span><table class="sp"><tr>${th.map(x=>`<th>${x}</th>`).join('')}<th style="width:40px"></th></tr>
+ const R=(n,c,o={})=>{const [brand,size,port,gpu]=D[n].hw.split(' · ');return `<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td>${pm(n)}<td>${D[n].model}<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></td><td class="m">${brand}</td><td class="m">${size}</td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}<td class="m">${port=='DP'?'DisplayPort':port}</td><td class="m">${gpu}</td><td class="snd">${String(n)==OUT?`<span title="Sound output${MUTE?' (muted)':''}">${I(MUTE?'volume--mute':'volume--up','i s')}</span>`:''}</td></tr>`};
+ const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c;position:relative"><table class="sp"><tr>${th.map((x,i)=>i==0?`<th style="padding:4px 0 4px 8px"><span class="btn ico q" title="Copy specs of all monitors" style="width:30px;height:30px">${I('copy','i s')}</span></th>`:`<th>${x}</th>`).join('')}</tr>
  ${R(1,['3840 × 2160','<span class="ch">120 Hz</span>','150%','Landscape','On','10-bit','65','75'],{sel:1})}
  ${R(2,['2560 × 1440',`<span class="ed">165 Hz${I('chevron--down','i xs')}</span>`,'100%','Landscape','Off','8-bit','80','70'])}
  ${R(3,['1080 × 1920','60 Hz','100%','Portrait','Off','8-bit','50','50'])}</table></div>`;
