@@ -154,7 +154,7 @@ oculi/
 ├─ PLAN.md
 ├─ design/mockups/            # visual reference (HTML + PNG)
 ├─ assets/
-│  ├─ icons/carbon/*.svg      # only the icons we use + Apache-2.0 licence
+│  ├─ icons/carbon/          # the Carbon SVGs the UI uses + Apache-2.0 licence (present)
 │  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
 │  └─ icon/                  # ꙮ app icon: seraphim.svg (glyph), seraphim-app.svg (tile), seraphim.ico (16–256 px)
 ├─ crates/
@@ -420,3 +420,20 @@ can be tested on its own.
    and the capture frame-rate limit.
 5. **Blackout in the Tabular view:** an eye column after the display name, the same
    toggle as on the canvas and in widget mode.
+
+---
+
+## 12. Starting development
+
+Everything needed is in this repository:
+
+- **Design reference:** `design/mockups/` — open `seraphim.html` with the query strings in its
+  README, or look at `png/`. `styles.css` holds the theme tokens to port into `theme.rs`.
+- **Icons:** `assets/icons/carbon/` (every Carbon SVG the UI uses, plus licence) and the ꙮ app
+  icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
+- **Decisions:** section 11 above, and the feature notes in section 1.
+
+Suggested first session: milestone M0 — create the Cargo workspace from section 3, the
+chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,
+Carbon icon loading, `seraphim.conf` load/validate/save, the tray icon, logging, and CI
+(`windows-latest` build + `ubuntu-latest` tests for `seraphim-core`).
