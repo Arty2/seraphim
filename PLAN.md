@@ -1,0 +1,332 @@
+# Oculi — technical plan
+
+Oculi is a small, floating Rust app for Windows 11. It shows live previews of every
+connected monitor, shows what each monitor reports about itself, and lets you arrange,
+tune, black out and save display setups. Through the previews you can also focus, move
+and maximize windows.
+
+The UI is specified by the mockups in [`design/mockups/`](design/mockups/README.md).
+This document covers how to build it.
+
+---
+
+## 1. Scope
+
+### In v1
+- **Views:** a Graphical canvas (monitors drawn to scale in pixels or physical size) and
+  a Tabular view. Specs are always visible, and live previews can be toggled.
+- **Previews:** live per-monitor previews with an adjustable frame rate. They are
+  hidden from Oculi's own capture, and HDR screens are tone-mapped so they display correctly.
+- **Inspector sidebar:**
+  - *Settings tab:* connection, mode, colour and monitor hardware.
+  - *Info tab:* identity, panel, colour capability, connection and raw EDID.
+- **Editing:**
+  - *Staged, then Apply with a 15 s keep-or-revert countdown:* layout, primary display,
+    resolution, refresh rate, orientation, scale and HDR.
+  - *Live:* monitor brightness, contrast and input via DDC/CI, and SDR brightness.
+- **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
+  a before → after preview of Apply, and undo history.
+- **Profiles:** save, load and manage. Monitors are matched by EDID identity. Profiles
+  include brightness and contrast, plus input if you opt in.
+- **Interactive mode:** hover highlights a window, click focuses it, drag moves it (also
+  across monitors), and double-click maximizes or restores it.
+- **Blackout:** a per-monitor black overlay. Clicks pass through it, Oculi stays above it,
+  and it is hidden from Oculi's capture.
+- **Identify:** shows a large number on each screen.
+- **Widget mode:** previews only, no taskbar button. Interactive, pin and per-monitor
+  blackout controls appear on hover.
+- **Window:** custom chrome (no standard title bar), pin on top, always-on tray icon,
+  global shortcuts.
+- **App info:** Settings window, changelog popover and About page.
+
+### Not in v1
+- Typing or clicking *inside* other apps through the preview (remote control).
+- Mirroring/clone topologies beyond what CCD (Windows' display-configuration API) gives
+  for free, colour calibration and ICC profiles.
+- Starting or stopping display drivers, and reprogramming DDC/CI beyond the VCP codes
+  listed below.
+
+---
+
+## 2. Platform and toolchain
+
+| | |
+|---|---|
+| OS | Windows 11 22H2 or later. Some features detect 24H2 at runtime (HDR state API, capture `MinUpdateInterval`). |
+| Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
+| Rust | Latest stable (edition 2024) |
+| DPI | Per-monitor-v2 awareness, declared in the app manifest |
+| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build. Plus `ubuntu-latest` for `oculi-core` tests. |
+
+### Crates
+
+| Purpose | Crate |
+|---|---|
+| UI | `eframe` / `egui` with the `wgpu` backend; `egui_extras` with `svg` and `image` for Carbon icons |
+| Windows APIs | `windows` (Win32 Devices.Display, Graphics.Dxgi/Direct3D11/Dwm/Gdi, UI.WindowsAndMessaging, UI.HiDpi, Graphics.Capture WinRT) |
+| Tray / global shortcuts | `tray-icon`, `global-hotkey` |
+| Persistence | `serde`, `serde_json`, `directories` |
+| Markdown (changelog) | `egui_commonmark` |
+| Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Oculi\logs`) |
+| Build resources | `winresource` (icon, version info, manifest) |
+| Tests | `insta` (snapshots for EDID decoding), `proptest` (layout maths) |
+
+EDID decoding is our own small module (base block, CTA-861 HDR static metadata, DisplayID
+size). It is easier to fuzz and test than an external crate, and we only need a subset.
+
+---
+
+## 3. Repository layout
+
+```
+oculi/
+├─ Cargo.toml                 # workspace
+├─ CHANGELOG.md               # compiled into the app (include_str!)
+├─ PLAN.md
+├─ design/mockups/            # visual reference (HTML + PNG)
+├─ assets/
+│  ├─ icons/carbon/*.svg      # only the icons we use + Apache-2.0 licence
+│  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
+│  └─ oculi.ico
+├─ crates/
+│  ├─ oculi-core/             # pure Rust, no Windows deps, builds and tests on any OS
+│  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
+│  │  ├─ edid.rs              # EDID parser
+│  │  ├─ layout.rs            # snapping, touch constraint, normalisation, guides, physical scale
+│  │  ├─ staging.rs           # diffing current vs target, change list, "Apply will change"
+│  │  ├─ profiles.rs          # matching, partial matches, serialisation (versioned schema)
+│  │  ├─ history.rs           # undo snapshots
+│  │  └─ settings.rs
+│  ├─ oculi-win/              # every unsafe Windows call lives here
+│  │  ├─ topology.rs          # CCD query/apply/validate, change notifications
+│  │  ├─ identity.rs          # target names, EDID from registry, DXGI adapter + output desc
+│  │  ├─ color.rs             # advanced colour / HDR get+set, SDR white level
+│  │  ├─ scale.rs             # undocumented DPI-scale get/set (isolated, feature-flagged)
+│  │  ├─ ddc.rs               # DDC/CI via dxva2 on a worker thread
+│  │  ├─ capture.rs           # Windows.Graphics.Capture sessions + GPU downscale/tonemap
+│  │  ├─ windows_ops.rs       # window enumeration, hit-test, move, focus, maximize
+│  │  ├─ overlay.rs           # blackout + identify overlay windows
+│  │  └─ shell.rs             # taskbar visibility, topmost, DWM corners, affinity
+│  └─ oculi-app/              # egui UI + app state machine (binary "oculi")
+│     ├─ main.rs
+│     ├─ app.rs               # top-level state, command dispatch
+│     ├─ theme.rs             # tokens from design/mockups/styles.css
+│     ├─ chrome.rs            # custom title bar, resize edges, toolbar
+│     ├─ views/{canvas,table,inspector,bottom_bar,widget}.rs
+│     ├─ dialogs/{settings,profiles,changelog}.rs
+│     └─ icons.rs             # Carbon SVGs via include_bytes!
+└─ .github/workflows/ci.yml
+```
+
+All Windows FFI lives in `oculi-win`. This keeps `unsafe` code in one place, and
+`oculi-core` (the logic most worth unit-testing) builds and tests on Linux CI too.
+
+---
+
+## 4. Architecture
+
+```
+            ┌───────────────────────── oculi-app (UI thread, egui) ─────────────────────────┐
+            │  AppState { topology, monitors, staged, history, profiles, settings, ui }     │
+            │        ▲ events                                        │ commands             │
+            └────────┼────────────────────────────────────────────────┼─────────────────────┘
+                     │ crossbeam channels                             ▼
+ ┌───────────────────┴──────┐  ┌───────────────────┐  ┌──────────────────────┐  ┌───────────────┐
+ │ Display watcher          │  │ Capture workers   │  │ DDC worker           │  │ Overlay thread│
+ │ WM_DISPLAYCHANGE,        │  │ one WGC session   │  │ serial I²C calls     │  │ blackout +    │
+ │ monitor device arrival → │  │ per monitor; GPU  │  │ (~40–60 ms each),    │  │ identify      │
+ │ re-query CCD + identity  │  │ downscale → frame │  │ debounced slider     │  │ windows, own  │
+ └──────────────────────────┘  │ slot (latest-wins)│  │ writes               │  │ message loop  │
+                               └───────────────────┘  └──────────────────────┘  └───────────────┘
+```
+
+- **UI thread:** runs egui, owns `AppState`, and never blocks on I/O.
+- **Commands** (`ApplyStaged`, `SetBrightness(..)`, `MoveWindow(..)`, …) go to the
+  workers. Results come back as **events**.
+- **Frames:** each capture worker writes its newest downscaled frame into a single
+  "latest wins" slot. The UI uploads it to an egui texture once per UI frame, so a stalled
+  capture never blocks the UI.
+- **Topology refresh:** on any display change, the watcher rebuilds the `Monitor` list
+  and reconciles it with staged changes. Staged changes for a monitor that disappeared are
+  dropped, with a notice in the bottom bar.
+
+### Core types (sketch)
+
+```rust
+pub struct MonitorKey { mfg: [u8;3], product: u16, serial: Option<u32>, serial_str: Option<String> }
+pub struct Monitor {
+    key: MonitorKey,            // stable across reboots/ports; fallback: device path
+    number: u8,                 // Windows "Display N"
+    target: TargetRef,          // adapter LUID + target id (volatile)
+    source: SourceRef,
+    friendly_name: String, brand: String, model: String,
+    adapter_name: String,       // "NVIDIA GeForce RTX 4070"
+    output: OutputTech,         // DisplayPort / HDMI / Internal / …
+    rect: IRect, primary: bool, orientation: Rotation, mode: Mode, scale_pct: u16,
+    color: ColorState,          // HDR supported/enabled, bpc, encoding, luminance, primaries, SDR white
+    physical_mm: Option<(u16,u16)>,
+    ddc: Option<DdcState>,      // brightness, contrast, input, MCCS version
+    edid: Option<Vec<u8>>,
+}
+pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Scale{..}, Hdr{..}, Enabled{..} }
+```
+
+---
+
+## 5. Feature → Windows API
+
+| Feature | Implementation |
+|---|---|
+| Enumerate displays | `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for paths and modes. `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME` and `GET_TARGET_NAME` gives the friendly name, EDID manufacturer and product IDs, the monitor device path and `outputTechnology` (the port). |
+| EDID | Map the target's `monitorDevicePath` to its device instance (SetupAPI, `GUID_DEVINTERFACE_MONITOR`), then read `Device Parameters\EDID` from the registry. Parse in `oculi-core::edid`. |
+| Graphics card | Adapter LUID → `IDXGIFactory6::EnumAdapterByLuid` → `DXGI_ADAPTER_DESC1.Description` |
+| Colour info | `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2` on 24H2, otherwise `…_INFO`. `IDXGIOutput6::GetDesc1` gives bits per colour, colour space, primaries, and min/max/full-frame luminance. |
+| HDR on/off | `DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE` on 24H2, otherwise `SET_ADVANCED_COLOR_STATE` |
+| SDR brightness | Read with `GET_SDR_WHITE_LEVEL`. Writing has no documented API (see risks): ship it read-only unless the undocumented setter passes the test matrix. |
+| Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
+| Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
+| Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
+| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` on 24H2, frame dropping otherwise. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
+| Hide Oculi from its own previews | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs |
+| Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
+| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Oculi re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
+| Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Oculi and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
+| Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Oculi received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target monitor). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
+| Pin on top | `SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)` |
+| Widget mode | Resize to widget layout. Remove the taskbar button with `ITaskbarList::DeleteTab` (or toggle `WS_EX_TOOLWINDOW` with a hide/show). Restore on exit. |
+| Tray | `tray-icon`, always visible. Left-click restores or focuses the full window. |
+| Custom chrome | eframe `ViewportBuilder::with_decorations(false)`. The title strip uses `ViewportCommand::StartDrag` and the edges `BeginResize`. Rounded corners via `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)`. Double-click on the strip maximizes. |
+| Display change detection | `WM_DISPLAYCHANGE` plus `WM_DEVICECHANGE` for monitor interfaces → debounce 300 ms → re-query |
+
+---
+
+## 6. Key flows
+
+### Apply with keep-or-revert
+1. Snapshot the current CCD config (`paths`, `modes`) plus the HDR and scale state.
+2. Compute the target from `staged`. Run `SDC_VALIDATE` and, on failure, show the reason
+   next to the offending chip.
+3. Apply in this order: CCD topology and modes → HDR → scale. Capture sessions are
+   recreated automatically on the display-change event.
+4. Show the countdown bar (length set in Settings → Safety). **Keep** → save to the
+   database and push the snapshot to history. **Revert** or timeout → reapply the snapshot.
+5. If Oculi crashes mid-countdown, Windows has not saved to its database, so the next
+   reboot or display re-detection restores the previous config. The snapshot is also written
+   to disk and offered for restore on next launch.
+
+### Layout maths (`oculi-core::layout`, fully unit-tested)
+- **The desktop is continuous:** a dropped monitor snaps so it shares an edge segment with
+  at least one other monitor. Overlaps are resolved by pushing along the drag axis.
+- **Alignment guides:** edges and centres within a snap threshold (in screen px, from
+  Settings → Canvas). No distance readouts.
+- **Arrow keys:** slide along the shared edge, 1 px per press (Shift: 10 px).
+- **Normalise:** translate so the primary display is at (0,0).
+- **Physical scale:** size each monitor from EDID mm, keep each monitor's own pixel layout
+  relationships, and add a header/specs gutter between rows. The canvas is only
+  approximately to scale vertically.
+
+### Profiles
+- JSON in `%APPDATA%\Oculi\profiles\*.json`, with `schema_version`.
+- **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
+  (default) or "Model only".
+- **Missing monitors:** the profile is shown as "N missing". Loading applies what matches.
+- **Loading** stages the display settings. DDC brightness and contrast (and input, if
+  stored) apply live after **Keep**.
+- **Import/export:** single-file profile bundles.
+
+### History and undo
+Each **Keep** pushes `{time, description, before_snapshot}`. Undo reapplies the snapshot
+through the same Apply and countdown flow. The history size is set in Settings → Safety.
+
+---
+
+## 7. UI implementation notes
+
+- **Theme tokens** come straight from `design/mockups/styles.css`:
+  - Backgrounds `#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636` / `#444`.
+  - Text `#e4e4e4` / `#a8a8a8` / `#7a7a7a`, accent `#4589ff`.
+  - Buttons: radius 6, height 34, icon-only buttons 34 × 34.
+  - Monitors, number badges and tooltips: radius 0.
+- **Fonts:** Segoe UI Variable, loaded from `C:\Windows\Fonts` at startup, with bundled
+  Inter as the fallback. Cascadia Mono / Consolas for the version label, EDID hex and
+  shortcuts.
+- **Icons:** Carbon SVGs rasterised at the needed size for the display's scale, and
+  tinted at draw time (grey, text colour or accent).
+- **Responsive rules:**
+  - The toolbar's right group always matches the sidebar width, so the sidebar toggle
+    never moves.
+  - Below a width threshold, toolbar and bottom-bar labels collapse to icons.
+  - Monitor titles and subtitles cut off with "…", and the full text shows on hover.
+- **Version** comes from `env!("CARGO_PKG_VERSION")`. Clicking it opens the
+  `CHANGELOG.md` popover. A blue dot appears on first run after an update.
+- **About** shows the title, version, the two-line description, `https://heracl.es/oculi`,
+  changelog, licences and the credit line.
+
+---
+
+## 8. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | **Scaffold** | Workspace, CI, chromeless window with toolbar and bottom bar, theme, Carbon icons, settings persistence, tray icon, logging |
+| M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Info tab, Identify. Hot-plug refresh. |
+| M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, HDR tone-map, Preview toggle |
+| M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
+| M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
+| M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
+| M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
+| M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
+| M8 | **Release** | Settings dialog complete, About, changelog, installer (MSIX or WiX via `cargo-wix`) plus a portable zip, signed build, v0.1.0 tag |
+
+M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
+can be tested on its own.
+
+---
+
+## 9. Testing
+
+- **`oculi-core` unit tests** on every OS:
+  - EDID fixtures: a corpus of real EDIDs, with snapshot tests of the decoded output.
+  - Property tests for layout (always touching, never overlapping, primary at the origin).
+  - Profile matching, staging diffs and history.
+- **`oculi-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
+  `--ignored`): enumerate, round-trip `SDC_VALIDATE`, start and stop capture, DDC read.
+- **Manual test matrix before each release:**
+  - Single laptop screen; laptop and dock; 3 mixed-DPI monitors; portrait.
+  - HDR + SDR mix; MST hub; DisplayLink/USB adapters.
+  - Hybrid GPU (iGPU + dGPU, as in the mockups).
+  - Remote Desktop session; sleep/wake; hot-plug during a staged change and during the
+    countdown.
+  - Elevated target windows; full-screen exclusive game; DRM video.
+
+---
+
+## 10. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| **Scale change uses an undocumented CCD call** | Could break in a Windows update | Isolated module, feature flag, version check, confirmation dialog, plain error and link to Windows Settings on failure |
+| **No documented API to set SDR white level** | Feature may be read-only | Ship read-only first. Enable writing only on builds where it's verified. |
+| **HDR API differs before/after 24H2** | Wrong toggle behaviour | Runtime detection, both paths, integration test on both builds |
+| **Borderless capture needs a one-time permission** | First run may show the yellow border | Request on first preview. Fall back to the bordered capture if declined. |
+| **DDC/CI is slow or unreliable** (docks, MST, DisplayLink, some TVs) | Sliders lag or fail | Worker thread, debounced writes, timeouts. Hide the hardware section when unsupported, with a reason in a tooltip. |
+| **Admin (elevated) windows can't be moved or focused** (Windows security) | Interactive fails on those windows | Detect and show "Requires administrator" in the tooltip. No auto-elevation. |
+| **Protected content** (DRM video, some games) captures black | Preview looks broken | Expected behaviour. Show a subtle "protected content" label when the frame is all black and the window is known. |
+| **Other always-on-top apps** fight Oculi or the overlays | Overlay could cover Oculi | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
+| **GPU / CPU cost of previews** | Battery drain | Frame-rate presets, background slowdown, pause when hidden, GPU downscale before readback |
+| **Hot-plug during the countdown** | Revert targets a missing monitor | Revert applies the snapshot with `SDC_ALLOW_CHANGES`. If it fails, fall back to `SDC_TOPOLOGY_EXTEND` and tell the user. |
+| **egui looks different from the mockups** (typography, AA) | Visual drift | Theme tokens in one module. Compare screenshots against `design/mockups/png/`. |
+
+---
+
+## 11. Open decisions
+
+1. **Check for updates:** keep the About-page button (opt-in request to GitHub Releases or
+   heracl.es), or never touch the network?
+2. **Licence** for Oculi itself (e.g. MIT, Apache-2.0, GPL).
+3. **Distribution:** MSIX (Store-friendly, sandbox caveats for overlays and global
+   shortcuts) or a signed MSI plus a portable zip.
+4. **Minimum Windows build:** 22H2 baseline with 24H2 extras (current plan), or 24H2 only
+   to drop the fallbacks.
+5. **Tabular view blackout column:** the eye toggle is on the canvas and widget today.
+   Should the table get it too?

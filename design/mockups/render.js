@@ -1,0 +1,18 @@
+// Renders every Oculi mockup state to ./png at 2x.  Usage: node render.js
+const {chromium}=require('playwright');const path=require('path');const fs=require('fs');
+const out=path.join(__dirname,'png');fs.mkdirSync(out,{recursive:true});
+const W=1176,H=716,F='file://'+path.join(__dirname,'oculi.html');
+const shots=[
+ ['01-graphical-interactive','v=j&bo=2'],['02-specs-only-info','v=k&bo=2'],['03-tabular','v=u'],
+ ['04-dragging-guides','v=r'],['05-physical-apply-preview','v=s'],['06-keep-or-revert','v=h'],
+ ['07-narrow-history','v=t',796,616],['08-changelog','v=n'],['09-manage-profiles','v=p'],
+ ['10-widget-mode','v=m',930,290],['11-tray','v=q',900,360],
+];
+const settings=['preview','canvas','safety','window','profiles','shortcuts','about'];
+(async()=>{const b=await chromium.launch();const p=await b.newPage({deviceScaleFactor:2});
+ p.on('pageerror',e=>console.log('ERR',e.message));
+ for(const [n,q,w=W,h=H] of shots){await p.setViewportSize({width:w,height:h});await p.goto(F+'?'+q);await p.screenshot({path:path.join(out,n+'.png')});}
+ await p.setViewportSize({width:W,height:H});
+ for(const [i,s] of settings.entries()){await p.goto(F+'?v=o&s='+s);const r=await p.$eval('.dlg',e=>{const b=e.getBoundingClientRect();return {x:b.x-1,y:b.y-1,width:b.width+2,height:b.height+2}});
+  await p.screenshot({path:path.join(out,`12-settings-${i+1}-${s}.png`),clip:r});}
+ await b.close();})();

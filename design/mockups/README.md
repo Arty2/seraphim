@@ -1,0 +1,56 @@
+# Oculi UI mockups
+
+HTML/CSS mockups of the Oculi GUI, agreed during design review. They are the visual
+reference for the egui implementation. They are not shipped code.
+
+| File | What it is |
+|---|---|
+| `oculi.html` | Every screen. Pick one with query parameters (see below). |
+| `styles.css` | Design tokens and component styles. |
+| `icons.js` | IBM Carbon icon paths used by the mockups (32 px set). |
+| `render.js` | Renders every screen to `png/` with Playwright at 2× scale. |
+| `png/` | The rendered screens. |
+| `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |
+
+## Screens
+
+| PNG | Query |
+|---|---|
+| 01 Graphical view, Interactive on, display 2 blacked out | `?v=j&bo=2` |
+| 02 Previews off (specs inside boxes), Info tab, no profiles saved | `?v=k&bo=2` |
+| 03 Tabular view | `?v=u` |
+| 04 Dragging with alignment guides, Pixels/Physical switch, shortcut tooltip | `?v=r` |
+| 05 Physical scale, before → after preview on Apply | `?v=s` |
+| 06 Keep-or-revert countdown | `?v=h` |
+| 07 Narrow window (icon-only buttons) and history | `?v=t` |
+| 08 Changelog | `?v=n` |
+| 09 Manage profiles | `?v=p` |
+| 10 Widget mode, idle and on hover | `?v=m` |
+| 11 Widget mode and the tray | `?v=q` |
+| 12 Settings: preview, canvas, safety, window, profiles, shortcuts, about | `?v=o&s=<section>` |
+
+Re-render after editing: `node render.js`. It needs Node and Playwright with Chromium.
+
+## Design rules captured in the mockups
+
+- **Theme:** dark neutral greys (`#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636`). The
+  only colour is the accent `#4589ff`, used for selection, active toggles, staged values,
+  the primary button and focus outlines.
+- **Icons:** IBM Carbon throughout. The view button uses `screen-map` (Graphical) and
+  `data-table` (Tabular). Preview uses `image`, Interactive `cursor--1`, frame rate `video`,
+  Identify `workspace`, Blackout `view` / `view--off`, Widget mode `shrink-screen`,
+  Pin `pin--filled`, Sidebar `right-panel--open`, History `recently-viewed`, and live
+  (instant-apply) settings `flash`.
+- **Shapes:**
+  - Rounded: buttons, menus, dialogs and the window.
+  - Square (sharp corners): monitors, monitor number badges and tooltips.
+  - Icon-only buttons are 34 × 34 px.
+- **Active toggle:** 1 px accent outline, a faint accent fill, and accent-coloured icon and text.
+- **Monitor header:** above the preview. Square number badge, ★ for the primary display
+  (in the title colour), the model as title, and a subtitle of
+  `brand · size · port · graphics card`. Title and subtitle cut off with "…" and show
+  the full text in a tooltip. The blackout eye button sits at the right, centred on the badge.
+- **Specs:** always shown, below the preview (or inside the box when previews are off).
+- **Staged vs live:** layout, mode, orientation, scale and HDR are staged, then go through
+  Apply and a 15 s keep-or-revert countdown. Monitor brightness and contrast (DDC/CI)
+  and SDR brightness apply live.
