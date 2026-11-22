@@ -52,7 +52,7 @@ This document covers how to build it.
 
 | | |
 |---|---|
-| OS | Windows 11 22H2 or later. Some features detect 24H2 at runtime (HDR state API, capture `MinUpdateInterval`). |
+| OS | Windows 11 24H2 or later (includes 25H2). Checked at startup with a plain message on older builds. |
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Latest stable (edition 2024) |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
@@ -180,13 +180,13 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
 | Enumerate displays | `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for paths and modes. `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME` and `GET_TARGET_NAME` gives the friendly name, EDID manufacturer and product IDs, the monitor device path and `outputTechnology` (the port). |
 | EDID | Map the target's `monitorDevicePath` to its device instance (SetupAPI, `GUID_DEVINTERFACE_MONITOR`), then read `Device Parameters\EDID` from the registry. Parse in `oculi-core::edid`. |
 | Graphics card | Adapter LUID → `IDXGIFactory6::EnumAdapterByLuid` → `DXGI_ADAPTER_DESC1.Description` |
-| Colour info | `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2` on 24H2, otherwise `…_INFO`. `IDXGIOutput6::GetDesc1` gives bits per colour, colour space, primaries, and min/max/full-frame luminance. |
-| HDR on/off | `DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE` on 24H2, otherwise `SET_ADVANCED_COLOR_STATE` |
+| Colour info | `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2`. `IDXGIOutput6::GetDesc1` gives bits per colour, colour space, primaries, and min/max/full-frame luminance. |
+| HDR on/off | `DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE` |
 | SDR brightness | Read with `GET_SDR_WHITE_LEVEL`. Writing has no documented API (see risks): ship it read-only unless the undocumented setter passes the test matrix. |
 | Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
 | Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
-| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` on 24H2, frame dropping otherwise. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
+| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
 | Hide Oculi from its own previews | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
 | Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Oculi re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
@@ -278,7 +278,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
-| M8 | **Release** | Settings dialog complete, About, changelog, installer (MSIX or WiX via `cargo-wix`) plus a portable zip, signed build, v0.1.0 tag |
+| M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `oculi.exe` + licences) published as a GitHub release, v0.1.0 tag |
 
 M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
 can be tested on its own.
@@ -309,7 +309,6 @@ can be tested on its own.
 |---|---|---|
 | **Scale change uses an undocumented CCD call** | Could break in a Windows update | Isolated module, feature flag, version check, confirmation dialog, plain error and link to Windows Settings on failure |
 | **No documented API to set SDR white level** | Feature may be read-only | Ship read-only first. Enable writing only on builds where it's verified. |
-| **HDR API differs before/after 24H2** | Wrong toggle behaviour | Runtime detection, both paths, integration test on both builds |
 | **Borderless capture needs a one-time permission** | First run may show the yellow border | Request on first preview. Fall back to the bordered capture if declined. |
 | **DDC/CI is slow or unreliable** (docks, MST, DisplayLink, some TVs) | Sliders lag or fail | Worker thread, debounced writes, timeouts. Hide the hardware section when unsupported, with a reason in a tooltip. |
 | **Admin (elevated) windows can't be moved or focused** (Windows security) | Interactive fails on those windows | Detect and show "Requires administrator" in the tooltip. No auto-elevation. |
@@ -321,14 +320,23 @@ can be tested on its own.
 
 ---
 
-## 11. Open decisions
+## 11. Decisions
 
-1. **Check for updates:** keep the About-page button (opt-in request to GitHub Releases or
-   heracl.es), or never touch the network?
-2. **Licence** for Oculi itself (e.g. MIT, Apache-2.0, GPL).
-3. **Distribution:** MSIX (Store-friendly, sandbox caveats for overlays and global
-   shortcuts) or a signed MSI plus a portable zip.
-4. **Minimum Windows build:** 22H2 baseline with 24H2 extras (current plan), or 24H2 only
-   to drop the fallbacks.
-5. **Tabular view blackout column:** the eye toggle is on the canvas and widget today.
-   Should the table get it too?
+1. **No network access.** Oculi makes no network requests: no update check, telemetry or
+   crash upload. Links on the About page open in the user's browser. CI checks that no
+   HTTP client crate enters the dependency tree (`cargo deny` ban list).
+2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
+   (IBM Carbon icons: Apache-2.0; Inter font: OFL).
+3. **Distribution: portable zip only.** One `oculi.exe` (icon, manifest and version info
+   embedded) plus `LICENSE` and third-party notices. No installer and no MSIX.
+   - Settings and profiles go in `%APPDATA%\Oculi`. If a file named `portable` sits next to
+     `oculi.exe`, they go in a `data\` folder beside it instead.
+   - "Start with Windows" writes the exe's current path to
+     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and refreshes it if the exe moved.
+   - Removing Oculi = delete the folder (and the Run entry, which Settings removes when
+     you switch it off).
+4. **Minimum Windows: 11 24H2.** Microsoft has ended home and Pro support for 22H2 and
+   23H2, and 25H2 shares the 24H2 base. This removes the fallback code for the HDR toggle
+   and the capture frame-rate limit.
+5. **Blackout in the Tabular view:** an eye column after the display name, the same
+   toggle as on the canvas and in widget mode.

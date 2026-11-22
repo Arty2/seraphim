@@ -114,9 +114,9 @@ if(V=='n'){
      <div style="margin-top:18px;display:flex;flex-direction:column;gap:10px">
       <div style="display:flex;align-items:center;gap:8px;color:var(--acc)">${I('launch','i s')}heracl.es/oculi</div>
       <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('document','i s')}Changelog</div>
-      <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('information','i s')}Licences · IBM Carbon icons (Apache-2.0)</div></div>
+      <div style="display:flex;align-items:center;gap:8px;color:var(--tx2)">${I('information','i s')}MIT licence · IBM Carbon icons (Apache-2.0)</div></div>
      <div style="margin-top:30px;padding-top:14px;border-top:1px solid var(--ln);width:100%;color:var(--tx3);font-size:12px;font-style:italic">Dialectic Acheiropoieton of Heracles Papatheodorou and Claude</div></div>`};
-  const foot=SEC=='about'?`<div class="sp"></div><div class="btn">${I('renew')}Check for updates</div>`:`<span class="muted" style="font-size:12px">Changes save automatically</span><div class="sp"></div><div class="btn">${I('reset')}Reset section</div>`;
+  const foot=SEC=='about'?`<span class="muted" style="font-size:12px">Oculi never connects to the network.</span><div class="sp"></div>`:`<span class="muted" style="font-size:12px">Changes save automatically</span><div class="sp"></div><div class="btn">${I('reset')}Reset section</div>`;
   dlg=`<div class="dlg"><div class="dh">${I('settings')}Settings<div class="sp"></div><div class="btn ico q">${I('close')}</div></div><div class="db">
   <div class="nav">${nav.map(([id,i,t])=>`<div class="nv ${id==SEC?'on':''}">${I(i,'i s')}${t}</div>`).join('')}</div>
   <div class="dc">${body[SEC]}</div></div>
@@ -191,9 +191,10 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 
 
 } else if(V=='u'){
- const th=['','#','Display','Resolution','Refresh','Scale','Orientation','HDR','Bit depth','Brightness','Contrast','Connection'];
- const tn=(n)=>`<span class="thumb" style="${n==3?'width:14px;height:24px;margin-left:13px':''}"><span style="position:absolute;inset:0;${scr[n]}">${wins(n)}</span></span>`;
- const R=(n,c,o={})=>`<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td><td><span style="display:inline-flex;align-items:center;gap:6px">${D[n].p?I('star--filled','i xs'):''}${D[n].hw.split(' · ')[0]} ${D[n].model}</span></td>${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}</tr>`;
+ const th=['','#','Display','','Resolution','Refresh','Scale','Orientation','HDR','Bit depth','Brightness','Contrast','Connection'];
+ const tn=(n)=>`<span class="thumb" style="${n==3?'width:14px;height:24px;margin-left:13px':''}"><span style="position:absolute;inset:0;${scr[n]}">${wins(n)}</span>${n==2?'<span class="bo"></span>':''}</span>`;
+ const ey=(n)=>`<td style="width:30px;padding:0 4px"><span class="eye ${n==2?'on':''}" style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:${n==2?'var(--acc)':'var(--tx3)'}" title="${n==2?'Show this monitor':'Black out this monitor'}">${I(n==2?'view--off':'view','i s')}</span></td>`;
+ const R=(n,c,o={})=>`<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td><td><span style="display:inline-flex;align-items:center;gap:6px">${D[n].p?I('star--filled','i xs'):''}${D[n].hw.split(' · ')[0]} ${D[n].model}</span></td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}</tr>`;
  const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c"><table class="sp"><tr>${th.map(x=>`<th>${x}</th>`).join('')}</tr>
  ${R(1,['3840 × 2160','<span class="ch">120 Hz</span>','150%','Landscape','On','10-bit','65','75','~DisplayPort · RTX 4070'],{sel:1})}
  ${R(2,['2560 × 1440',`<span class="ed">165 Hz${I('chevron--down','i xs')}</span>`,'100%','Landscape','Off','8-bit','80','70','~HDMI · Intel UHD 770'])}
