@@ -77,10 +77,10 @@ pub fn controls(
             if room >= 330.0 {
                 volume_dropdown(ui, app, state, out);
             }
-            if room >= 450.0 {
-                if let Some(v) = slider(ui, state.volume, !state.muted, &app.i18n.t("volume-tip")) {
-                    out.push(Command::SetVolume(v));
-                }
+            if room >= 450.0
+                && let Some(v) = slider(ui, state.volume, !state.muted, &app.i18n.t("volume-tip"))
+            {
+                out.push(Command::SetVolume(v));
             }
         },
     );
@@ -178,10 +178,10 @@ fn volume_dropdown(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut
         .enabled(!state.muted)
         .tip(&app.i18n.t("volume-tip"))
         .show(ui);
-    if resp.has_focus() {
-        if let Some(v) = keyboard_step(ui, resp.id, state.volume) {
-            out.push(Command::SetVolume(v));
-        }
+    if resp.has_focus()
+        && let Some(v) = keyboard_step(ui, resp.id, state.volume)
+    {
+        out.push(Command::SetVolume(v));
     }
     egui::Popup::menu(&resp)
         .frame(popup_frame())

@@ -134,10 +134,10 @@ fn read(
         s.input = vcp(handle, 0x60).map(|v| (v.current & 0xFF) as u16);
         // Kept only once read: monitors often miss the first capabilities request, and an
         // empty result cached here would hide the inputs until the monitor reconnects.
-        if !caps.contains_key(&t.id) {
-            if let Some(text) = capabilities(handle) {
-                caps.insert(t.id.clone(), parse_capabilities(&text));
-            }
+        if !caps.contains_key(&t.id)
+            && let Some(text) = capabilities(handle)
+        {
+            caps.insert(t.id.clone(), parse_capabilities(&text));
         }
         if let Some(c) = caps.get(&t.id) {
             s.inputs.clone_from(&c.inputs);

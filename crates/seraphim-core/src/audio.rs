@@ -66,10 +66,10 @@ pub const SYSTEM_CONTAINER: u128 = 0x0000_0000_0000_0000_ffff_ffff_ffff_ffff;
 /// in one container); failing that, a display-audio endpoint whose name contains the
 /// monitor's EDID name.
 pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
-    if let Some(c) = output.container_id.filter(|&c| c != SYSTEM_CONTAINER) {
-        if let Some(m) = monitors.iter().find(|m| m.container_id == Some(c)) {
-            return Some(m);
-        }
+    if let Some(c) = output.container_id.filter(|&c| c != SYSTEM_CONTAINER)
+        && let Some(m) = monitors.iter().find(|m| m.container_id == Some(c))
+    {
+        return Some(m);
     }
     if output.kind != OutputKind::Display {
         return None;

@@ -298,10 +298,8 @@ impl Session {
         if let Err(e) = session.SetIsCursorCaptureEnabled(t.cursor) {
             tracing::debug!("capture {}: cursor setting: {e}", t.gdi_name);
         }
-        if borderless {
-            if let Err(e) = session.SetIsBorderRequired(false) {
-                tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
-            }
+        if borderless && let Err(e) = session.SetIsBorderRequired(false) {
+            tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
         }
         // Windows paces frames itself and always delivers the latest one. Only if it
         // refuses does the handler drop frames that come too soon (which can leave the
@@ -543,10 +541,11 @@ impl Processor {
         levels: u32,
         format: DXGI_FORMAT,
     ) -> windows::core::Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
-        if let Some((t, srv, key, f)) = &self.mips {
-            if *key == (w, h, levels) && *f == format {
-                return Ok((t.clone(), srv.clone()));
-            }
+        if let Some((t, srv, key, f)) = &self.mips
+            && *key == (w, h, levels)
+            && *f == format
+        {
+            return Ok((t.clone(), srv.clone()));
         }
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -587,10 +586,11 @@ impl Processor {
         h: u32,
         format: DXGI_FORMAT,
     ) -> windows::core::Result<ID3D11Texture2D> {
-        if let Some((t, size, f)) = &self.staging {
-            if *size == (w, h) && *f == format {
-                return Ok(t.clone());
-            }
+        if let Some((t, size, f)) = &self.staging
+            && *size == (w, h)
+            && *f == format
+        {
+            return Ok(t.clone());
         }
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,

@@ -348,10 +348,11 @@ impl ProfileStore {
                     // A file under another name (copied in by hand, older build) moves to
                     // the one Save and Delete use, unless that's taken.
                     let canonical = self.path_for(&p.name);
-                    if path != canonical && !canonical.exists() {
-                        if let Err(e) = fs::rename(&path, &canonical) {
-                            errors.push(format!("{}: not renamed: {e}", path.display()));
-                        }
+                    if path != canonical
+                        && !canonical.exists()
+                        && let Err(e) = fs::rename(&path, &canonical)
+                    {
+                        errors.push(format!("{}: not renamed: {e}", path.display()));
                     }
                     profiles.push(p);
                 }

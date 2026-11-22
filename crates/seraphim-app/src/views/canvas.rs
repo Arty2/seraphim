@@ -167,43 +167,43 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(drag_id()));
     }
     let drag: Option<Drag> = ui.ctx().data(|d| d.get_temp(drag_id()));
-    if let Some(d) = &drag {
-        if let Some(i) = monitors.iter().position(|m| m.key == d.key) {
-            let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
-            let delta = (pointer - d.grab) / scale.max(1e-6);
-            let proposed = IRect::new(
-                d.start.x + delta.x.round() as i32,
-                d.start.y + delta.y.round() as i32,
-                d.start.w,
-                d.start.h,
+    if let Some(d) = &drag
+        && let Some(i) = monitors.iter().position(|m| m.key == d.key)
+    {
+        let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
+        let delta = (pointer - d.grab) / scale.max(1e-6);
+        let proposed = IRect::new(
+            d.start.x + delta.x.round() as i32,
+            d.start.y + delta.y.round() as i32,
+            d.start.w,
+            d.start.h,
+        );
+        let others = app.staging.others(&d.key);
+        let threshold = if app.settings.canvas.snap {
+            (app.settings.canvas.snap_threshold_px as f32 / scale.max(1e-6)).round() as i32
+        } else {
+            0
+        };
+        let (live, _) = layout::snap_drop(&others, proposed, threshold);
+        let r0 = rects[i];
+        let moved = vec2(
+            (live.x - d.start.x) as f32 * scale,
+            (live.y - d.start.y) as f32 * scale,
+        );
+        rects[i] = r0.translate(moved).round_to_pixels(ppp);
+        if app.settings.canvas.guides {
+            // Desktop → canvas through the dragged tile's own frame.
+            let frame = Rect::from_min_size(
+                r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
+                vec2(scale, scale),
             );
-            let others = app.staging.others(&d.key);
-            let threshold = if app.settings.canvas.snap {
-                (app.settings.canvas.snap_threshold_px as f32 / scale.max(1e-6)).round() as i32
-            } else {
-                0
-            };
-            let (live, _) = layout::snap_drop(&others, proposed, threshold);
-            let r0 = rects[i];
-            let moved = vec2(
-                (live.x - d.start.x) as f32 * scale,
-                (live.y - d.start.y) as f32 * scale,
-            );
-            rects[i] = r0.translate(moved).round_to_pixels(ppp);
-            if app.settings.canvas.guides {
-                // Desktop → canvas through the dragged tile's own frame.
-                let frame = Rect::from_min_size(
-                    r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
-                    vec2(scale, scale),
-                );
-                guides = layout::guides_for(&others, &live)
-                    .into_iter()
-                    .map(|g| (frame, g))
-                    .collect();
-            }
-            ui.ctx()
-                .data_mut(|m| m.insert_temp(Id::unique("canvas_drop"), (live.x, live.y)));
+            guides = layout::guides_for(&others, &live)
+                .into_iter()
+                .map(|g| (frame, g))
+                .collect();
         }
+        ui.ctx()
+            .data_mut(|m| m.insert_temp(Id::unique("canvas_drop"), (live.x, live.y)));
     }
     // Tell the capture side how big each tile is, in physical pixels.
     let tile_px: HashMap<String, u32> = monitors
@@ -269,16 +269,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     for (m, r) in monitors.iter().zip(&rects) {
         let resp = tile(ui, app, m, *r, preview, &ia_map, out);
-        if pixels && resp.drag_started() {
-            if let Some(grab) = resp.interact_pointer_pos() {
-                let d = Drag {
-                    key: m.key.clone(),
-                    start: m.rect,
-                    grab,
-                };
-                ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
-                out.push(Command::Select(m.key.clone()));
-            }
+        if pixels
+            && resp.drag_started()
+            && let Some(grab) = resp.interact_pointer_pos()
+        {
+            let d = Drag {
+                key: m.key.clone(),
+                start: m.rect,
+                grab,
+            };
+            ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
+            out.push(Command::Select(m.key.clone()));
         }
         if resp.drag_stopped() {
             let drop: Option<(i32, i32)> = ui.ctx().data_mut(|x| {

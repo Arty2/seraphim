@@ -140,10 +140,10 @@ impl Staging {
         // what's connected rather than keep a mirror of a monitor that isn't there.
         let keys: Vec<MonitorKey> = self.target.iter().map(|t| t.key.clone()).collect();
         for t in &mut self.target {
-            if t.mirror_of.as_ref().is_some_and(|k| !keys.contains(k)) {
-                if let Some(m) = current.iter().find(|m| m.key == t.key) {
-                    *t = MonitorSetup::from_monitor(m, current);
-                }
+            if t.mirror_of.as_ref().is_some_and(|k| !keys.contains(k))
+                && let Some(m) = current.iter().find(|m| m.key == t.key)
+            {
+                *t = MonitorSetup::from_monitor(m, current);
             }
         }
         dropped
@@ -225,10 +225,10 @@ impl Staging {
                     to: t.scale_pct,
                 });
             }
-            if let (Some(on), Some(was)) = (t.hdr, now.hdr) {
-                if on != was {
-                    out.push(Change::Hdr { key: k(), on });
-                }
+            if let (Some(on), Some(was)) = (t.hdr, now.hdr)
+                && on != was
+            {
+                out.push(Change::Hdr { key: k(), on });
             }
         }
         out
@@ -341,10 +341,10 @@ impl Staging {
     }
 
     pub fn set_hdr(&mut self, key: &MonitorKey, on: bool) {
-        if let Some(t) = self.target_mut(key) {
-            if t.hdr.is_some() {
-                t.hdr = Some(on);
-            }
+        if let Some(t) = self.target_mut(key)
+            && t.hdr.is_some()
+        {
+            t.hdr = Some(on);
         }
     }
 
@@ -499,15 +499,15 @@ impl Staging {
                 };
                 self.set_mode(&key, mode);
             }
-            if s.scale {
-                if let Some(pct) = d.scale_pct {
-                    self.set_scale(&key, pct);
-                }
+            if s.scale
+                && let Some(pct) = d.scale_pct
+            {
+                self.set_scale(&key, pct);
             }
-            if s.hdr {
-                if let Some(on) = d.hdr {
-                    self.set_hdr(&key, on);
-                }
+            if s.hdr
+                && let Some(on) = d.hdr
+            {
+                self.set_hdr(&key, on);
             }
         }
         if s.layout {
@@ -521,11 +521,11 @@ impl Staging {
             }
             // Mirrors sit on their source.
             for i in 0..self.target.len() {
-                if let Some(src) = self.target[i].mirror_of.clone() {
-                    if let Some(r) = self.target(&src).map(|t| t.rect) {
-                        self.target[i].rect.x = r.x;
-                        self.target[i].rect.y = r.y;
-                    }
+                if let Some(src) = self.target[i].mirror_of.clone()
+                    && let Some(r) = self.target(&src).map(|t| t.rect)
+                {
+                    self.target[i].rect.x = r.x;
+                    self.target[i].rect.y = r.y;
                 }
             }
             if !self.target.iter().any(|t| t.primary) {
