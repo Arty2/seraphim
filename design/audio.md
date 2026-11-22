@@ -9,7 +9,7 @@ once the core app works.
   In the Tabular view the same controls get their own **Audio** bar above the profile bar,
   aligned to the right. The table also gains a last column, **Sound**, showing the
   accent-coloured activity equalizer (same as the canvas badge: animated while playing, flat
-  dots when silent; `volume--mute` when muted) in the row of the monitor that is the output, a grey `volume--up` for other monitors that have speakers, and nothing for
+  dots when silent; `volume--mute` when muted) in the row of the monitor that is the output, a grey `volume--mute` for other monitors that have speakers but are not the output, and nothing for
   monitors without audio.
   Not shown in widget mode.
 - **Controls, left to right:**
