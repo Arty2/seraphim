@@ -18,7 +18,9 @@ cargo build --release -p seraphim-app
 cargo test --workspace
 ```
 
-Seraphim is Windows-only: build and run it on Windows 11 24H2 or later.
+Seraphim is Windows-only: build and run it on Windows 11 24H2 or later. GitHub Actions
+also builds it on every push: download `seraphim.exe` (x64 or ARM64) from a run's
+**Artifacts** in the Actions tab, or from Releases for tagged versions.
 
 Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence
 

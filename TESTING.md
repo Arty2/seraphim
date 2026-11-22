@@ -6,6 +6,27 @@ the compiler and clippy for Windows, and the logic in `seraphim-core` is unit-te
 your display configuration; the only things it changes live are **audio volume, mute and
 the default sound output**, and **Start with Windows** (a registry entry) if you switch it on.
 
+## 0. Quickest: download a build from GitHub (no setup)
+
+GitHub Actions builds Seraphim on every push (`.github/workflows/ci.yml`), so you can test
+without installing anything:
+
+1. Open <https://github.com/Arty2/oculi/actions> (signed in to GitHub) and click the newest
+   **CI** run for branch `ccr-3af769a3-lrj76c` with a green tick. To build on demand: the
+   **CI** workflow → **Run workflow** → pick the branch.
+2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`
+   (or `…-arm64` on a Snapdragon PC). It's a zip: extract it anywhere.
+3. Run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
+   code-signed yet): **More info → Run anyway**.
+4. Go to section 4's checklist. The release build has no console; the log is in
+   `%LOCALAPPDATA%\Seraphim\logs`.
+
+Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) also
+publishes the zips as a GitHub Release.
+
+The **hardware tests** (section 2) and quick rebuilds after changes still need the local
+setup below; everything else can be tested from the CI build.
+
 ## 1. Set up the environment (once)
 
 You need a Windows 11 PC, about 10 GB of free disk space and roughly 30 minutes, most
