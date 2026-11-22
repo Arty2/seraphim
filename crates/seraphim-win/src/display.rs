@@ -387,9 +387,7 @@ fn apply_dxgi_color(o: &DXGI_OUTPUT_DESC1, c: &mut ColorState) {
     }
 }
 
-/// Reads `Device Parameters\EDID` for a monitor interface path like
-/// `\\?\DISPLAY#DEL41B5#5&2d5c1f2&0&UID4353#{e6f07b5f-…}` →
-/// `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\DEL41B5\5&2d5c1f2&0&UID4353`.
+/// Device instance id of a monitor interface path:
 /// `\\?\DISPLAY#DEL41B5#5&2d5c1f2&0&UID4353#{…}` → `DISPLAY\DEL41B5\5&2d5c1f2&0&UID4353`.
 fn instance_id(device_path: &str) -> Option<String> {
     let parts: Vec<&str> = device_path.trim_start_matches(r"\\?\").split('#').collect();
@@ -439,6 +437,8 @@ pub(crate) fn guid_bytes_to_u128(b: &[u8; 16]) -> u128 {
     windows::core::GUID::from_values(d1, d2, d3, d4).to_u128()
 }
 
+/// Reads the monitor's EDID from
+/// `HKLM\SYSTEM\CurrentControlSet\Enum\<instance id>\Device Parameters\EDID`.
 fn read_edid(device_path: &str) -> Option<Vec<u8>> {
     let id = instance_id(device_path)?;
     let subkey = HSTRING::from(format!(

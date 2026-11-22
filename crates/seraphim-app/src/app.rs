@@ -505,6 +505,26 @@ impl SeraphimApp {
             .collect()
     }
 
+    /// Whether an animated equalizer is on screen: the canvas badge (output isn't a
+    /// monitor) or the Tabular Sound cell (output is a monitor, not muted).
+    fn equalizer_visible(&self, ctx: &Context) -> bool {
+        let Some(s) = &self.audio_state else {
+            return false;
+        };
+        let Some(output) = s.default_output() else {
+            return false;
+        };
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        if !s.playing || self.hidden || minimized {
+            return false;
+        }
+        let on_monitor = seraphim_core::audio::monitor_for(output, self.monitors()).is_some();
+        match self.settings.ui.view {
+            View::Graphical => !on_monitor,
+            View::Tabular => on_monitor && !s.muted,
+        }
+    }
+
     pub fn settings_path(&self) -> &std::path::Path {
         &self.settings_path
     }
@@ -535,12 +555,7 @@ impl eframe::App for SeraphimApp {
                 self.audio_seen = s;
             }
         }
-        if self
-            .audio_state
-            .as_ref()
-            .is_some_and(|s| s.playing && s.default_output().is_some())
-            && !self.hidden
-        {
+        if self.equalizer_visible(ctx) {
             // The activity equalizer animates.
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }

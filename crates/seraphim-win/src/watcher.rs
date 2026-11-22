@@ -146,7 +146,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // Restarting the timer debounces bursts (a dock connecting sends dozens).
             // SAFETY: timer on our own window.
             unsafe { SetTimer(Some(hwnd), TIMER_ID, DEBOUNCE_MS, None) };
-            LRESULT(0)
+            if msg == WM_REFRESH {
+                return LRESULT(0);
+            }
+            // Broadcasts can be queries (e.g. "may this device be removed?"); the default
+            // handling answers them as "yes" instead of an accidental 0.
+            // SAFETY: default handling.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_TIMER if wparam.0 == TIMER_ID => {
             // SAFETY: timer on our own window.

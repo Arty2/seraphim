@@ -40,10 +40,18 @@ mod imp {
             ])
             .context("building tray menu")?;
 
-            let png = crate::APP_ICON_PNG;
-            let data = eframe::icon_data::from_png_bytes(png).context("decoding tray icon")?;
-            let icon = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
-                .context("tray icon")?;
+            // The exe's own icon (seraphim.ico, resource 1, embedded by build.rs) has the
+            // small sizes the tray uses; the 256 px PNG is only a fallback.
+            let icon = match tray_icon::Icon::from_resource(1, None) {
+                Ok(icon) => icon,
+                Err(_) => {
+                    let png = crate::APP_ICON_PNG;
+                    let data =
+                        eframe::icon_data::from_png_bytes(png).context("decoding tray icon")?;
+                    tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
+                        .context("tray icon")?
+                }
+            };
 
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(menu))

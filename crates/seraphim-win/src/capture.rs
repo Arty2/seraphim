@@ -303,11 +303,21 @@ impl Session {
                 tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
             }
         }
-        if let Err(e) = session.SetMinUpdateInterval(interval(t.interval_ms)) {
-            tracing::debug!("capture {}: update interval: {e}", t.gdi_name);
-        }
+        // Windows paces frames itself and always delivers the latest one. Only if it
+        // refuses does the handler drop frames that come too soon (which can leave the
+        // preview one change behind on a screen that then goes still).
+        let native_pacing = match session.SetMinUpdateInterval(interval(t.interval_ms)) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::debug!(
+                    "capture {}: update interval: {e}; pacing in-app",
+                    t.gdi_name
+                );
+                false
+            }
+        };
 
-        let processor = Arc::new(Mutex::new(Processor::new(t, size)));
+        let processor = Arc::new(Mutex::new(Processor::new(t, size, native_pacing)));
         let handler_proc = processor.clone();
         let handler_gpu = gpu.clone();
         let name = t.gdi_name.clone();
@@ -354,8 +364,13 @@ impl Session {
         if t.cursor != self.target.cursor {
             let _ = self.session.SetIsCursorCaptureEnabled(t.cursor);
         }
-        if t.interval_ms != self.target.interval_ms {
-            let _ = self.session.SetMinUpdateInterval(interval(t.interval_ms));
+        if t.interval_ms != self.target.interval_ms
+            && self
+                .session
+                .SetMinUpdateInterval(interval(t.interval_ms))
+                .is_err()
+        {
+            lock(&self.processor).native_pacing = false;
         }
         lock(&self.processor).retarget(t);
         self.target = t.clone();
@@ -386,6 +401,8 @@ fn interval(ms: u32) -> TimeSpan {
 struct Processor {
     width: u32,
     interval: Duration,
+    /// Windows applies `interval` (`MinUpdateInterval`); otherwise frames are dropped here.
+    native_pacing: bool,
     hdr: bool,
     tone_map: Option<ToneMap>,
     /// (white, peak) the tone map was built for.
@@ -409,10 +426,11 @@ type MipTexture = (
 unsafe impl Send for Processor {}
 
 impl Processor {
-    fn new(t: &Target, size: SizeInt32) -> Self {
+    fn new(t: &Target, size: SizeInt32, native_pacing: bool) -> Self {
         let mut p = Self {
             width: t.width,
             interval: Duration::from_millis(u64::from(t.interval_ms)),
+            native_pacing,
             hdr: t.hdr,
             tone_map: None,
             tone_params: (0.0, 0.0),
@@ -441,7 +459,7 @@ impl Processor {
         frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
     ) -> windows::core::Result<Option<Frame>> {
         let now = Instant::now();
-        if self.last.is_some_and(|l| now - l < self.interval) {
+        if !self.native_pacing && self.last.is_some_and(|l| now - l < self.interval) {
             return Ok(None);
         }
         let content = frame.ContentSize()?;
