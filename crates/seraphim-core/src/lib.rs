@@ -1,7 +1,7 @@
 //! Seraphim's logic without FFI: settings, layout maths, EDID, profiles.
 //!
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
-//! See `PLAN.md` §3 for how the modules fit together.
+//! See `docs/architecture.md` for how the modules fit together.
 
 pub mod audio;
 pub mod ddc;

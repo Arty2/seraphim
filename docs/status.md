@@ -1,0 +1,48 @@
+# Status
+
+Current handoff: what works, how it was checked, and what's next. Keep it current; history
+lives in Git and `CHANGELOG.md`.
+
+**Milestone:** v0.1.0 (M8), testing on Windows. Changing displays is still off.
+**Checkpoint:** branch `main` after PR #1, plus the "agent docs and safer saves" change.
+
+## Working
+
+| Milestone | State |
+| --- | --- |
+| M0 Scaffold | Done |
+| M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug) |
+| M2 Live previews | Done (WGC, rate/size control, HDR tone-map) |
+| M3 Editing | Staging, drag/snap/guides/nudge, inspector and table edits, history list and Undo (stages the earlier setup). **Apply and keep-or-revert are built but behind the app's `apply` feature, off by default**, untested on hardware. |
+| M4 Hardware | DDC/CI read-only. No DDC writes, no scale changes, SDR white level read-only. |
+| M5 / M5b | Profiles (save, load, manage, import/export), nicknames, size override, test patterns, cursor locator, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |
+| M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
+| M7 Interactive | Done in the Graphical view; not in the widget |
+| M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance. No code signing, no v0.1.0 tag yet. |
+| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`) |
+
+Saved files: `seraphim.conf` and `history.json` are never overwritten when they came from a
+newer version, were unreadable, or couldn't be moved aside (docs/architecture.md,
+"Persistence").
+
+## Verification
+
+- Development sessions run on Linux: `cargo test -p seraphim-core` and
+  `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc`
+  (with and without `--all-features`). The app and `seraphim-win` tests only run on Windows.
+- CI (windows-latest) runs fmt, clippy (both feature sets), all tests and `cargo deny`,
+  and on request builds the zip and demo-mode screenshots.
+- Not verified: anything on real monitors since the last Windows run — see
+  [`TESTING.md`](../TESTING.md).
+
+## Remaining
+
+- Test on Windows: demo mode first, then real monitors (TESTING.md checklist).
+- Then switch Apply on (`apply` feature) and test it with care; then scale and DDC/CI writes.
+- Move windows on apply; interactive mode in the widget; code signing; EDID corpus.
+- Later: automation and MCP (PLAN.md §8, M9).
+
+## Next action
+
+Run the TESTING.md checklist on a Windows 11 machine, starting with
+`seraphim.exe --demo`, and record results here.

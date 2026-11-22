@@ -1,5 +1,5 @@
 //! Every Windows API call Seraphim makes lives in this crate, so `unsafe` code stays in
-//! one place (PLAN.md §3). Seraphim is Windows-only.
+//! one place (docs/architecture.md). Seraphim is Windows-only.
 
 #[cfg(not(windows))]
 compile_error!("seraphim-win only builds for Windows targets");

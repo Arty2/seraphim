@@ -1,4 +1,4 @@
-//! What Seraphim knows about each connected monitor (PLAN.md §4 "Core types").
+//! What Seraphim knows about each connected monitor (docs/architecture.md; PLAN.md §1 for scope).
 //!
 //! `seraphim-win` fills these in from CCD, the registry (EDID) and DXGI; the UI only reads
 //! them. Everything here is plain data plus derived values (titles, sizes, densities).

@@ -111,6 +111,7 @@ This document covers how to build it.
 - **App info:** Settings window, changelog popover and About page.
 
 ### Not in v1
+- Automation: a CLI and an MCP server for agents (planned as M9, §8).
 - Typing or clicking *inside* other apps through the preview (remote control).
 - Mirroring/clone topologies beyond what CCD (Windows' display-configuration API) gives
   for free, colour calibration and ICC profiles.
@@ -125,7 +126,7 @@ This document covers how to build it.
 |---|---|
 | OS | Windows 11 24H2 or later (includes 25H2). Checked at startup with a plain message on older builds. |
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
-| Rust | Latest stable (edition 2024) |
+| Rust | Pinned in `rust-toolchain.toml` (edition 2024); CI uses the same toolchain |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
 | CI | GitHub Actions on `windows-latest`. Checks (`fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) only on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
 
@@ -139,10 +140,10 @@ This document covers how to build it.
 | Persistence | `serde`, `serde_json`, `directories` |
 | Localisation | `fluent-bundle`, `unic-langid` |
 | Images (test pattern) | `image` (PNG/JPEG/BMP/WebP decoding) |
-| Markdown (changelog) | `egui_commonmark` |
+| Markdown (changelog) | Own small renderer in `chrome.rs` |
 | Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Seraphim\logs`) |
 | Build resources | `winresource` (embeds `assets/icon/seraphim.ico`, version info, manifest) |
-| Tests | `insta` (snapshots for EDID decoding), `proptest` (layout maths) |
+| Tests | `proptest` (layout maths, settings validation) |
 
 EDID decoding is our own small module (base block, CTA-861 HDR static metadata, DisplayID
 size). It is easier to fuzz and test than an external crate, and we only need a subset.
@@ -151,98 +152,16 @@ size). It is easier to fuzz and test than an external crate, and we only need a 
 
 ## 3. Repository layout
 
-```
-oculi/
-├─ Cargo.toml                 # workspace
-├─ CHANGELOG.md               # compiled into the app (include_str!)
-├─ PLAN.md
-├─ design/mockups/            # visual reference (HTML + PNG)
-├─ assets/
-│  ├─ icons/carbon/          # the Carbon SVGs the UI uses + Apache-2.0 licence (present)
-│  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
-│  └─ icon/                  # ꙮ app icon: seraphim.svg (glyph), seraphim-app.svg (tile), seraphim.ico (16–256 px)
-├─ crates/
-│  ├─ seraphim-core/             # pure Rust logic, no Windows API calls
-│  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
-│  │  ├─ edid.rs              # EDID parser
-│  │  ├─ layout.rs            # snapping, touch constraint, normalisation, guides, physical scale
-│  │  ├─ staging.rs           # diffing current vs target, change list, "Apply will change"
-│  │  ├─ profiles.rs          # matching, partial matches, serialisation (versioned schema)
-│  │  ├─ history.rs           # undo snapshots
-│  │  └─ settings.rs
-│  ├─ seraphim-win/              # every unsafe Windows call lives here
-│  │  ├─ topology.rs          # CCD query/apply/validate, change notifications
-│  │  ├─ identity.rs          # target names, EDID from registry, DXGI adapter + output desc
-│  │  ├─ color.rs             # advanced colour / HDR get+set, SDR white level
-│  │  ├─ scale.rs             # undocumented DPI-scale get/set (isolated, feature-flagged)
-│  │  ├─ ddc.rs               # DDC/CI via dxva2 on a worker thread
-│  │  ├─ capture.rs           # Windows.Graphics.Capture sessions + GPU downscale/tonemap
-│  │  ├─ windows_ops.rs       # window enumeration, hit-test, move, focus, maximize
-│  │  ├─ overlay.rs           # blackout + identify overlay windows
-│  │  └─ shell.rs             # taskbar visibility, topmost, DWM corners, affinity
-│  └─ seraphim-app/              # egui UI + app state machine (binary "seraphim")
-│     ├─ main.rs
-│     ├─ app.rs               # top-level state, command dispatch
-│     ├─ theme.rs             # tokens from design/mockups/styles.css
-│     ├─ chrome.rs            # custom title bar, resize edges, toolbar
-│     ├─ views/{canvas,table,inspector,bottom_bar,widget}.rs
-│     ├─ dialogs/{settings,profiles,changelog}.rs
-│     └─ icons.rs             # Carbon SVGs via include_bytes!
-└─ .github/workflows/ci.yml
-```
-
-All Windows FFI lives in `seraphim-win`. This keeps `unsafe` code in one place, and
-`seraphim-core` (the logic most worth unit-testing) stays free of FFI.
+See [`docs/architecture.md`](docs/architecture.md): crates and what each may depend on, and
+the file map.
 
 ---
 
 ## 4. Architecture
 
-```
-            ┌───────────────────────── seraphim-app (UI thread, egui) ─────────────────────────┐
-            │  AppState { topology, monitors, staged, history, profiles, settings, ui }     │
-            │        ▲ events                                        │ commands             │
-            └────────┼────────────────────────────────────────────────┼─────────────────────┘
-                     │ crossbeam channels                             ▼
- ┌───────────────────┴──────┐  ┌───────────────────┐  ┌──────────────────────┐  ┌───────────────┐
- │ Display watcher          │  │ Capture workers   │  │ DDC worker           │  │ Overlay thread│
- │ WM_DISPLAYCHANGE,        │  │ one WGC session   │  │ serial I²C calls     │  │ blackout +    │
- │ monitor device arrival → │  │ per monitor; GPU  │  │ (~40–60 ms each),    │  │ identify      │
- │ re-query CCD + identity  │  │ downscale → frame │  │ debounced slider     │  │ windows, own  │
- └──────────────────────────┘  │ slot (latest-wins)│  │ writes               │  │ message loop  │
-                               └───────────────────┘  └──────────────────────┘  └───────────────┘
-```
-
-- **UI thread:** runs egui, owns `AppState`, and never blocks on I/O.
-- **Commands** (`ApplyStaged`, `SetBrightness(..)`, `MoveWindow(..)`, …) go to the
-  workers. Results come back as **events**.
-- **Frames:** each capture worker writes its newest downscaled frame into a single
-  "latest wins" slot. The UI uploads it to an egui texture once per UI frame, so a stalled
-  capture never blocks the UI.
-- **Topology refresh:** on any display change, the watcher rebuilds the `Monitor` list
-  and reconciles it with staged changes. Staged changes for a monitor that disappeared are
-  dropped, with a notice in the bottom bar.
-
-### Core types (sketch)
-
-```rust
-pub struct MonitorKey { mfg: [u8;3], product: u16, serial: Option<u32>, serial_str: Option<String> }
-pub struct Monitor {
-    key: MonitorKey,            // stable across reboots/ports; fallback: device path
-    number: u8,                 // Windows "Display N"
-    target: TargetRef,          // adapter LUID + target id (volatile)
-    source: SourceRef,
-    friendly_name: String, brand: String, model: String,
-    adapter_name: String,       // "NVIDIA GeForce RTX 4070"
-    output: OutputTech,         // DisplayPort / HDMI / Internal / …
-    rect: IRect, primary: bool, orientation: Rotation, mode: Mode, scale_pct: u16,
-    color: ColorState,          // HDR supported/enabled, bpc, encoding, luminance, primaries, SDR white
-    physical_mm: Option<(u16,u16)>,
-    ddc: Option<DdcState>,      // brightness, contrast, input, MCCS version
-    edid: Option<Vec<u8>>,
-}
-pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Scale{..}, Hdr{..}, Enabled{..} }
-```
+See [`docs/architecture.md`](docs/architecture.md): threads and state ownership, the files
+Seraphim writes, implementation notes, and where to start for common changes.
+`seraphim-core/src/model.rs` is the reference for the core types.
 
 ---
 
@@ -315,11 +234,16 @@ pub enum StagedChange { Position{..}, Primary{..}, Mode{..}, Orientation{..}, Sc
   range are clamped to the nearest bound (e.g. a revert countdown below 15 s becomes 15 s);
   unknown enum values and keys fall back to defaults; a file that doesn't parse is renamed to
   `seraphim.conf.bad` and defaults are used. Each fix is logged.
+- A file from a newer Seraphim (higher `schema_version`) is read for what's understood and
+  copied to `seraphim.conf.v<N>` before anything overwrites it. If a file can't be read, or
+  can't be moved or copied aside, changes last for the session only.
 - **Reset Defaults** rewrites the file with defaults (profiles are untouched).
 
 ### History and undo
 Each **Keep** pushes `{time, description, before_snapshot}`. Undo reapplies the snapshot
 through the same Apply and countdown flow. The history size is set in Settings → Safety.
+`history.json` is `{schema_version, entries}`; a broken or newer file is renamed
+`history.json.bad` rather than overwritten.
 
 ---
 
@@ -363,16 +287,45 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
+| M9 | **Automation (after v1)** | A headless `seraphim-cli` and an opt-in local MCP server over the same core operations (see below) |
 
 M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
 can be tested on its own.
+
+### M9: automation and MCP (later)
+
+Goal: let scripts and AI agents inspect and drive Seraphim through the same validated
+operations the UI uses, and let development sessions test the app without clicking.
+
+1. **Headless first.** A small `seraphim-cli` binary (or `seraphim.exe --cli …`):
+   `monitors` (JSON: stable keys, modes, rects, colour, DDC), `profiles`, `stage <profile>`
+   → the diff as JSON, `validate` (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON
+   output are the contract. No new behaviour: it calls `seraphim-core` and `seraphim-win`.
+2. **Operations in one place.** Before an MCP layer, gather what the UI does to staging,
+   profiles and blackouts into a typed operation enum in `seraphim-core`
+   (`Stage(Change)`, `LoadProfile`, `Blackout{key,on}`, …) with enablement + reason, so the
+   UI, CLI and MCP share one definition and tool schemas can be generated from it.
+3. **MCP server, opt-in.** Off by default; Settings → Advanced turns it on. A stdio MCP
+   server (`seraphim.exe --mcp`) for local agents, or a named pipe to the running app so it
+   sees live state. Tools: read monitors/profiles/staged changes/history, stage and discard
+   changes, load profiles, identify, blackout, test patterns, screenshot of the window
+   (demo data for CI). Applying stays behind the same keep-or-revert countdown, and the
+   user confirms in the UI; no tool applies silently.
+4. **Limits.** Local only (no TCP listener; a pipe with an owner-only ACL), bounded request
+   size, no file access except export/import paths the user picked, no shell or arbitrary
+   window input, every write logged in Settings → Debug. Versioned tool contract; invalid,
+   stale (revision mismatch) and duplicate requests are tested. `cargo deny` still bans
+   network crates.
+
+Reference: the PhotoCraft control protocol (authenticated local inspection, constrained
+file access) — the ideas, not its method names.
 
 ---
 
 ## 9. Testing
 
 - **`seraphim-core` unit tests** on every OS:
-  - EDID fixtures: a corpus of real EDIDs, with snapshot tests of the decoded output.
+  - EDID: synthetic fixtures in `edid.rs` tests (a corpus of real EDIDs is still to do).
   - Property tests for layout (always touching, never overlapping, primary at the origin).
   - Profile matching, staging diffs and history.
 - **`seraphim-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
@@ -440,79 +393,4 @@ Everything needed is in this repository:
 
 ### Status
 
-**M0, M1 and M2 done**, plus the Settings window (M8) early so Settings → Debug exists,
-and the `design/audio` branch: audio controls (`design/audio.md`), the Tabular column and
-toolbar changes, and read-only mirroring on the canvas.
-Seraphim is Windows-only: there is no Linux build or CI job.
-
-- `seraphim-core`: `settings.rs`, `paths.rs`, `shortcut.rs`; `model.rs` (Monitor, keys,
-  derived names/sizes/density, spec-search URL), `edid.rs` (base block, CTA-861 HDR static
-  metadata, colorimetry, HDMI Forum VRR; DisplayID is detected but not decoded),
-  `vendors.rs` (PNP ids), `gamut.rs` (xy coverage of sRGB/P3), `layout.rs` (physical layout
-  that never overlaps, canvas fit with header/spec bands; property-tested).
-- `seraphim-win`: `display.rs` (CCD paths/modes, target and source names, EDID from
-  `HKLM\…\Enum\DISPLAY\…\Device Parameters`, DXGI adapter names and `GetDesc1` colour,
-  `ADVANCED_COLOR_INFO_2` declared locally, SDR white level, `GetDpiForMonitor` scale),
-  `watcher.rs` (hidden window, 300 ms debounce, re-enumerates on its own thread),
-  `overlay.rs` (Identify), `shell.rs` (+ Start with Windows via HKCU Run).
-- `seraphim-app`: canvas tiles (header, spec lines, selection, compact header), Tabular
-  view, inspector tabs from `specs.rs` (shared with Copy), Identify, spec search, Settings
-  window with every section wired to `seraphim.conf`, Debug report (`debug.rs`).
-- Previews (M2): `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
-  monitor has a free-threaded WGC frame pool (BGRA8, or FP16 scRGB when HDR is on).
-  Frames are copied into a mip-mapped texture, downscaled with `GenerateMips` (no
-  shaders), read back from one small staging texture and converted on the CPU
-  (`seraphim-core/pixels.rs`: BGRA swizzle, f16 decode, LUT tone-map with a soft knee
-  above SDR white). Pacing uses `MinUpdateInterval` plus a per-session interval check;
-  borderless capture is requested once. The app picks rate and size per frame
-  (`previews.rs`): toolbar fps, Tabular 1 fps at 136 px, Settings → Preview background
-  rule and quality (tile width × 0.5 / 1 / 1.5). Upload is a CPU copy per new frame;
-  zero-copy into wgpu is still a later optimisation.
-- Self marker: egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
-  black or white depending on the preview's brightness under the window (a stand-in
-  for the inverted colours in §1).
-- Audio (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread, polls every 200 ms,
-  `IPolicyConfig` for the default output, isolated in a `policy` submodule);
-  `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
-  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
-  Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
-- Mirroring (read-only until editing): CCD paths sharing a source form a clone group
-  (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
-  gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
-  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
-- Profiles (M5) and extras (M5b) are in: `seraphim-core/profiles.rs` (JSON per profile,
-  matching by model+serial or model, import/export bundle), nicknames and size overrides in
-  `[monitors."<id>"]` of `seraphim.conf`, test patterns (`core/patterns.rs`,
-  `win/pattern.rs`) and the cursor locator (global hotkey).
-- M3, safe half: `core/layout.rs` (snap on drop, guides, contact-keeping nudge,
-  normalisation), `core/staging.rs` (target per monitor, diff → `Change` list with
-  per-change revert, reshape on rotation/resolution, positions compared after the shared
-  offset, profile staging), `core/history.rs`, supported modes via
-  `EnumDisplaySettingsEx` (read-only). Canvas drag/guides/nudge, inspector dropdowns, ☐ →
-  primary, Staged popover, Discard. `win/apply.rs` (snapshot, `SDC_VALIDATE`, apply,
-  restore, HDR) and the keep-or-revert countdown are built behind the app's `apply`
-  feature, **off by default**, until tested on hardware; mirroring (topology) changes
-  return "not supported yet" there.
-- Also in: History list and Undo (stages the earlier setup; `history.json`), table cell
-  editing, read-only DDC/CI (`core/ddc.rs` capabilities parser, `win/ddc.rs` worker,
-  never writes), widget mode (`views/widget.rs`, `ITaskbarList` for the taskbar button),
-  global shortcut editing.
-- Also in: blackout (`win/overlay.rs` `Blackout`, Task Manager check by window class),
-  interactive mode in the Graphical view (`win/winlist.rs`), mirroring changes in Apply
-  (clone groups rebuilt in `win/apply.rs`), demo mode (`--demo`, `--screenshots <dir>`;
-  `core/demo.rs`, `app/demo.rs`) with CI screenshots.
-- Not yet: Apply switched on (M3), scale changes, DDC/CI writes (M4), interactive mode
-  in the widget.
-- Inter isn't bundled after all: Windows 11 24H2+ always ships Segoe UI Variable and Segoe
-  UI, and egui's own fonts cover the rare case where neither loads.
-- The app can only be run and its tests executed on Windows; this repo's development
-  sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
-  `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
-
-Next: test on Windows (TESTING.md: demo mode first, then real monitors), then switch Apply
-on (the `apply` feature) and test it with care; then scale and DDC/CI writes.
-
-Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
-chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,
-Carbon icon loading, `seraphim.conf` load/validate/save, the tray icon, logging, and CI
-(`windows-latest`).
+See [`docs/status.md`](docs/status.md).

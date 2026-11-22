@@ -1,0 +1,59 @@
+# Agent instructions
+
+Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arranges and
+tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
+of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
+edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is specified by
+[`design/mockups/`](design/mockups/README.md).
+
+## Boundaries
+
+- `seraphim-core`: pure Rust, no FFI, builds on any OS. Domain types, maths, files.
+- `seraphim-win`: every Windows API call and all `unsafe`, behind safe functions.
+- `seraphim-app`: egui UI; owns `AppState` on the UI thread, never blocks on I/O.
+- Nothing changes the user's displays unless built with the app's `apply` feature
+  (off by default). Don't switch it on by default.
+- The only network request is the update check (WinHTTP). No HTTP/TLS crates
+  (`deny.toml`). No telemetry.
+- Find where to start for common changes in docs/architecture.md, "Where to start".
+
+## Data
+
+- User files: `seraphim.conf`, `profiles\*.json`, `history.json`. Write them only with
+  `settings::write_atomic`. Each has a `schema_version`.
+- Never overwrite a file the app couldn't read or understand: move or copy it aside
+  first, or don't save (`LoadOutcome::may_overwrite`, `history::Loaded`).
+- When a saved struct gains a field, update its writer, reader and round-trip test in the
+  same change. No compatibility with pre-v0.1.0 formats is needed yet.
+- Settings → Debug must leave out anything personal (names, serials, device ids, paths).
+
+## Work
+
+- `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
+  bug in a test before fixing it when you can.
+- Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
+- User-facing text goes in `assets/i18n/en/seraphim.ftl`. Visual tokens come from
+  `theme.rs`, shared controls from `widgets.rs`.
+- UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
+- Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
+
+## Verify
+
+Development sessions usually run on Linux, where only the core builds and tests natively:
+
+```
+cargo fmt --all --check
+cargo test -p seraphim-core --locked
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --all-features -- -D warnings
+```
+
+On Windows (and in CI): `cargo test --workspace --locked`, plus
+`cargo test -p seraphim-win -- --ignored` on real hardware. Report what you couldn't run;
+never call the app tested on Windows when only clippy ran.
+
+## Handoff
+
+Update docs/status.md (what works, evidence, what's left, next action) and any contract
+you changed (architecture, PLAN.md decisions) in the same change. Don't weaken tests or CI
+to get green.

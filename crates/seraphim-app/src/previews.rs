@@ -1,6 +1,6 @@
-//! Live previews on the UI side (PLAN.md §4 "Frames"): decides what each monitor should be
-//! captured at, uploads the newest frame per monitor to an egui texture once per UI frame,
-//! and remembers whether the area under Seraphim's own window is light or dark so its
+//! Live previews on the UI side (docs/architecture.md, "Threads and state"): decides
+//! what each monitor should be captured at, uploads the newest frame per monitor to an
+//! egui texture once per UI frame, and remembers whether the area under Seraphim's own window is light or dark so its
 //! marker can be drawn in a contrasting colour.
 
 use std::collections::HashMap;

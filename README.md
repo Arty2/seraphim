@@ -4,7 +4,9 @@
 computer, with a live picture of each one and the details each screen reports about
 itself. It can also arrange screens and save setups.
 
-Seraphim is being tested. Changing display settings is turned off for now.
+Seraphim is being tested. For now it doesn't change display settings (arranging and
+profiles only stage changes), doesn't change monitor brightness over DDC/CI, and doesn't
+change scaling. See [what works](docs/status.md).
 
 ## Use
 
@@ -18,6 +20,8 @@ versions, and this can be turned off.
 
 - [How to test it](TESTING.md)
 - [Plan](PLAN.md)
+- For contributors and coding agents: [AGENTS.md](AGENTS.md),
+  [architecture](docs/architecture.md)
 - [Project page](https://heracl.es/seraphim)
 
 MIT licence. *Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.*

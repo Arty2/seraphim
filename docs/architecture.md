@@ -1,0 +1,137 @@
+# Architecture
+
+How Seraphim's code fits together, and where to start for common changes. Scope and
+decisions are in [`PLAN.md`](../PLAN.md); what's done is in [`status.md`](status.md).
+
+## Crates
+
+```
+seraphim-app  (binary "seraphim": egui UI, AppState, startup)
+   ├──▶ seraphim-win   (every Windows API call; all `unsafe`)
+   │       └──▶ seraphim-core
+   └──▶ seraphim-core  (pure Rust logic, no FFI)
+```
+
+| Crate | Owns | Must not |
+| --- | --- | --- |
+| `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
+| `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
+| `seraphim-app` | `AppState` (`app.rs`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
+
+`unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`
+(`deny.toml`: no HTTP/TLS client crates, allowed licences).
+
+## Files
+
+```
+crates/
+├─ seraphim-core/src/
+│  ├─ model.rs      Monitor, MonitorKey, Mode, Rotation, mirrors, derived names/sizes
+│  ├─ edid.rs       EDID parser (base block, CTA-861 HDR, colorimetry, VRR)
+│  ├─ vendors.rs    PNP vendor ids          gamut.rs   sRGB/P3 coverage
+│  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)
+│  ├─ staging.rs    Staging (target per monitor) → Change list, per-change revert
+│  ├─ history.rs    undo entries; history.json
+│  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
+│  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
+│  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
+│  ├─ shortcut.rs   global-shortcut strings   ddc.rs  MCCS capabilities parser
+│  ├─ audio.rs      audio state, output↔monitor matching
+│  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA/f16 conversion, tone-map
+│  ├─ update.rs     release JSON parsing, version comparison
+│  └─ demo.rs       made-up monitors for --demo
+├─ seraphim-win/src/
+│  ├─ display.rs    CCD enumerate, names, EDID from registry, DXGI colour, DPI
+│  ├─ watcher.rs    display-change window, debounced re-enumeration
+│  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
+│  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
+│  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
+│  ├─ overlay.rs    Identify and blackout windows   pattern.rs  test patterns, locator
+│  ├─ winlist.rs    window enumeration, focus, move, maximize (interactive mode)
+│  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
+│  └─ update.rs     WinHTTP update check thread
+└─ seraphim-app/src/
+   ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
+   ├─ app.rs        AppState: owns everything below, update loop, persistence
+   ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget
+   ├─ dialogs/      settings, profiles, keep (keep-or-revert)
+   ├─ specs.rs      spec sections shared by the inspector and Copy
+   ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
+   ├─ theme.rs, widgets.rs, icons.rs, fonts.rs, chrome.rs (title bar, toolbar)
+   ├─ i18n.rs       Fluent; strings in assets/i18n/en/seraphim.ftl
+   ├─ tray.rs, hotkeys.rs, errors.rs
+   └─ demo.rs       demo-mode driver and CI screenshots
+```
+
+## Threads and state
+
+```
+UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Settings, view state
+   ▲ request_repaint() + shared "latest" slot / mpsc
+   │
+   ├─ watcher     display changes → re-enumerate (debounced 300 ms)
+   ├─ capture     one MTA thread, one WGC session per monitor; latest frame wins
+   ├─ ddc         serial I²C reads
+   ├─ audio       COM MTA, polls every 200 ms
+   ├─ overlays    Identify, blackout, test patterns, locator (own message loops)
+   └─ update      one request at start, then daily
+```
+
+- The UI thread owns all authoritative state and never blocks on I/O. Workers get
+  commands over `std::sync::mpsc`, publish results into a shared slot (or channel) and
+  call a repaint callback; the UI reads them on its next frame.
+- A display change re-enumerates monitors; `Staging::reconcile` drops staged changes for
+  monitors that left.
+- Staged edits never touch the system. Only `win/apply.rs` changes displays, and only in
+  builds with the app's `apply` feature (off by default).
+
+## Persistence
+
+| File | Owner | Format | On a bad or newer file |
+| --- | --- | --- | --- |
+| `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
+| `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer → refused (`ProfileError::Newer`), file untouched |
+| `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
+
+All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). There is no
+backwards compatibility for older formats before v0.1.0 ships.
+
+## Implementation notes
+
+- **Previews:** `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
+  monitor has a free-threaded WGC frame pool (BGRA8, or FP16 scRGB when HDR is on).
+  Frames are copied into a mip-mapped texture, downscaled with `GenerateMips` (no
+  shaders), read back from one small staging texture and converted on the CPU
+  (`seraphim-core/pixels.rs`: BGRA swizzle, f16 decode, LUT tone-map with a soft knee
+  above SDR white). Pacing uses `MinUpdateInterval` plus a per-session interval check;
+  borderless capture is requested once. The app picks rate and size per frame
+  (`previews.rs`): toolbar fps, Tabular 1 fps at 136 px, Settings → Preview background
+  rule and quality (tile width × 0.5 / 1 / 1.5). Upload is a CPU copy per new frame;
+  zero-copy into wgpu is still a later optimisation.
+- **Self marker:** egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
+  black or white depending on the preview's brightness under the window (a stand-in
+  for the inverted colours in PLAN.md §1).
+- **Audio** (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread, polls every 200 ms,
+  `IPolicyConfig` for the default output, isolated in a `policy` submodule);
+  `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
+  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
+  Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
+- **Mirroring:** CCD paths sharing a source form a clone group
+  (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
+  gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
+  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+- **Fonts:** Segoe UI Variable / Segoe UI from `C:\Windows\Fonts`; Inter isn't bundled
+  (Windows 11 24H2+ always ships them, and egui's own fonts cover the rare miss).
+
+## Where to start
+
+| To add… | Start in | Then | Tests |
+| --- | --- | --- | --- |
+| A setting | `core/settings.rs`: field + `visit` (range/options) | `dialogs/settings.rs` row; strings in `seraphim.ftl` | `settings.rs` tests (clamping, round-trip) |
+| A monitor fact | `core/model.rs` (`Monitor`), read in `win/display.rs` | `specs.rs` (inspector + Copy), `debug.rs` if not personal; `core/demo.rs` | `model.rs`/`edid.rs` tests |
+| A staged change kind | `core/staging.rs` (`Change`, setter, `changes`, `revert`) | `win/apply.rs`, inspector/table control, history description | `staging.rs` tests |
+| A profile field | `core/profiles.rs` (+ `PROFILE_SCHEMA` if meaning changes) | stage it in `Staging::stage_profile`; Manage Profiles checkbox | `profiles.rs` round-trip and matching tests |
+| A Windows call | a module in `seraphim-win` behind a safe API | caller in `app.rs` or a view | `#[ignore]` hardware test in that module |
+| A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
+| A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
+| A string | `assets/i18n/en/seraphim.ftl` | `i18n.t("id")` | `i18n.rs` test checks the file parses |
