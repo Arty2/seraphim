@@ -347,3 +347,4 @@ table.sp td.snd .sndav{color:var(--tx3)}
 @keyframes eqb{0%{transform:scaleY(.35)}100%{transform:scaleY(1)}}
 .eq{align-items:center}
 .eq i{transform-origin:center}
+table.sp td.snd .eq{display:inline-flex;height:16px;vertical-align:middle}
