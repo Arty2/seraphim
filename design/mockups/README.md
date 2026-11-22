@@ -74,8 +74,10 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
 - **Mirroring on the canvas:** the mirroring monitor keeps its full header (number badge,
   primary marker, name, subtitle and eye) floating above-left of the source monitor's header.
-  An accent "cable" (2.5 px, rounded, small square plugs at both ends) runs from the bottom
-  middle of its number badge to the left middle of the source's badge.
+  An accent "cable" (2.5 px, small square plugs at both ends) runs straight down from the
+  bottom middle of its number badge, turns through one smooth elliptical corner, and runs
+  straight across into the left middle of the source's badge. No stacked or ghost tile is
+  drawn for the mirroring monitor; the source tile's specs say "Mirrored on N".
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Set it with the label button (Carbon `tag`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
