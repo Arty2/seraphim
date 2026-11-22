@@ -22,6 +22,7 @@ once the core app works.
 - **Output link on the canvas:**
   - If the output is a **monitor**, a thin accent-coloured S-shaped Bézier curve runs from that
     monitor's number badge to the mute button, drawn *behind* the tiles.
+  - While **muted**, the curve or line is drawn dashed instead of solid.
   - If the output is **another device**, a round `volume--up--filled` badge, the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.
 - Mockups (`png/`):
@@ -30,6 +31,7 @@ once the core app works.
   - `13c-audio-output-menu` (`?v=j&out=open`)
   - `13d-audio-external-device` (`?v=j&outdev=hs`)
   - `13e-audio-tabular` (`?v=u`)
+  - `13f-audio-external-muted` (`?v=j&outdev=hs&mute=1`)
   - Every other Graphical screen shows the default: output = Display 1, curve visible.
 
 ## Behaviour

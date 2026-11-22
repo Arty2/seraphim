@@ -74,12 +74,12 @@ const OUTM=OUTO?`<div class="ddm outm"><div class="ddh">Monitors</div>${OUTS.sli
 const AUDCTL=(bar)=>`<div style="position:relative"><div class="btn outdd ${OUTO?'tbtog on':''}" title="Master audio output">${I(OUTCUR[1],'i s')}<span class="ot">${OUTCUR[2]}</span><span class="cv">${I('chevron--down','i s')}</span></div>${OUTM}</div>
  <div class="vsl ${MUTE?'dis':''}" tabindex="0" title="Volume · ← → or ↑ ↓ to adjust"><i style="width:${VOL}%"></i><b style="left:${VOL}%"></b></div>
  <div style="position:relative"><div class="btn ${MUTE?'dis':''} ${VOLO?'tbtog on':''}" title="Volume · ← → or ↑ ↓ to adjust">${VOL} %<span class="cv">${I('chevron--down','i s')}</span></div>${VOLM}</div>
- <div style="position:relative"><div class="btn ico tbtog ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})">${I('volume--up--filled','i s')}</div>`:''}</div>`;
+ <div style="position:relative"><div class="btn ico tbtog ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc ${MUTE?'muted':''}" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})">${I('volume--up--filled','i s')}</div>`:''}</div>`;
 const CVB=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
 const AUD=`<div class="audbtns">${AUDCTL(0)}</div>`;
 // S-curve from the output monitor's number badge to the mute button (behind tiles)
 const NUMPOS={1:[311,97],2:[55,147],3:[657,73]};
-const CURVE=()=>{if(!OUT.match(/^\d$/))return '';const [x1,y1]=NUMPOS[OUT];const x2=778,y2=502;const my=(y1+y2)/2;return `<svg class="acurve" width="809" height="560"><path d="M${x1},${y1+16} C${x1},${my} ${x2},${my} ${x2},${y2}"/></svg>`;};
+const CURVE=()=>{if(!OUT.match(/^\d$/))return '';const [x1,y1]=NUMPOS[OUT];const x2=778,y2=502;const my=(y1+y2)/2;return `<svg class="acurve ${MUTE?'muted':''}" width="809" height="560"><path d="M${x1},${y1+16} C${x1},${my} ${x2},${my} ${x2},${y2}"/></svg>`;};
 const win=(tbo,body0,ab,w=1120,h=660,extra='')=>{const body=(body0.includes('class="canvas"')&&!body0.includes('cvbtns'))?body0.replace('<div class="canvas">','<div class="canvas">'+CVB+AUD+CURVE()):body0;return `<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div>${tbo.table?`<div class="ab audbar"><span class="lab">Audio</span>${AUDCTL(1)}</div>`:''}<div class="ab">${ab}</div></div>`};
 let html='';
 if(V=='n'){

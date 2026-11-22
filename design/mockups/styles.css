@@ -304,3 +304,5 @@ table.sp th:last-child{width:44px}
 .extsrc{width:34px;height:34px;bottom:56px}
 .extsrc svg{width:18px;height:18px}
 .extsrc:after{height:22px}
+.acurve.muted path{stroke-dasharray:5 5}
+.extsrc.muted:after{background:none;width:0;border-left:1.5px dashed var(--acc)}
