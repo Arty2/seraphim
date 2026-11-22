@@ -1,21 +1,26 @@
 name: CI
 
-# Every push (any branch), pull request, version tag, or a manual "Run workflow" checks
-# the code and builds seraphim.exe for x64 and ARM64 Windows. The builds are attached to
-# the run as downloadable artifacts. A tag like v0.1.0 also publishes a GitHub Release
-# with the zips (PLAN.md §11.3: portable zip only).
+# Checks (fmt, clippy, tests, cargo deny) run on pull requests and pushes to main.
+# Builds of seraphim.exe (x64 and ARM64) only run when someone asks for one:
+#   - Actions → CI → "Run workflow" on a branch,
+#   - a pull request carrying the `build` label (and its later pushes while labelled),
+#   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
+#     (PLAN.md §11.3: portable zip only).
+# Pushes to other branches run nothing.
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
-# A newer push to the same branch cancels the older run.
+# New commits on a pull request cancel its older run. Nothing else cancels a run, so a
+# manual build or a release is never cut short (e.g. by someone adding another label).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 permissions:
   contents: read
@@ -27,6 +32,8 @@ env:
 jobs:
   check:
     name: Check (fmt, clippy, test, deny)
+    # Adding a label other than `build` changes nothing worth re-checking.
+    if: github.event.action != 'labeled' || github.event.label.name == 'build'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +53,10 @@ jobs:
   build:
     name: Build ${{ matrix.arch }}
     needs: check
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref_type == 'tag' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build'))
     runs-on: windows-latest
     strategy:
       fail-fast: false

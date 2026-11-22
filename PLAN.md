@@ -127,7 +127,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Latest stable (edition 2024) |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`, on every push, PR, tag and manual run: `fmt`, `clippy -D warnings`, `test`, `cargo deny`, then release builds for x64 and ARM64 (cross-compiled) uploaded as artifacts; `v*` tags publish a GitHub Release with the zips. Windows only. Code signing is still to do (M8). |
+| CI | GitHub Actions on `windows-latest`. Checks (`fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 and ARM64 (cross-compiled, uploaded as artifacts) only on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
 
 ### Crates
 

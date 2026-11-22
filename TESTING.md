@@ -8,12 +8,13 @@ the default sound output**, and **Start with Windows** (a registry entry) if you
 
 ## 0. Quickest: download a build from GitHub (no setup)
 
-GitHub Actions builds Seraphim on every push (`.github/workflows/ci.yml`), so you can test
-without installing anything:
+GitHub Actions can build Seraphim for you (`.github/workflows/ci.yml`), so you can test
+without installing anything. Builds don't run on every push, only when asked for:
 
-1. Open <https://github.com/Arty2/oculi/actions> (signed in to GitHub) and click the newest
-   **CI** run for branch `ccr-3af769a3-lrj76c` with a green tick. To build on demand: the
-   **CI** workflow → **Run workflow** → pick the branch.
+1. Start a build: <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to
+   GitHub) → **Run workflow** → branch `ccr-3af769a3-lrj76c` → **Run workflow**. (On a pull
+   request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
+   about 15 minutes for both jobs to get a green tick, then open the run.
 2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`
    (or `…-arm64` on a Snapdragon PC). It's a zip: extract it anywhere.
 3. Run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
@@ -21,8 +22,9 @@ without installing anything:
 4. Go to section 4's checklist. The release build has no console; the log is in
    `%LOCALAPPDATA%\Seraphim\logs`.
 
-Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) also
-publishes the zips as a GitHub Release.
+Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
+and publishes the zips as a GitHub Release. Pull requests and pushes to `main` run only the
+checks (format, clippy, tests, `cargo deny`), without building the exe.
 
 The **hardware tests** (section 2) and quick rebuilds after changes still need the local
 setup below; everything else can be tested from the CI build.
