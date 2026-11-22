@@ -38,6 +38,7 @@ reference for the egui implementation. They are not shipped code.
 | 13d Audio: output is a headset — badge above mute | `?v=j&outdev=hs` |
 | 13e Audio: Tabular view with its own Audio bar | `?v=u` |
 | 13f Audio: headset output, muted (dashed link) | `?v=j&outdev=hs&mute=1` |
+| 13g Audio: headset output, nothing playing (flat equalizer) | `?v=j&outdev=hs&idle=1` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |

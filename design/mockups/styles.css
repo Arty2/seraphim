@@ -332,3 +332,16 @@ table.sp td.snd{width:44px}
 .extsrc.muted:after{background:none;border-left-color:#5a5a5a}
 table.sp th svg{vertical-align:-3px;color:var(--tx3)}
 table.sp td.snd .sndav{color:var(--tx3)}
+/* activity equalizer in the external-output badge */
+.eq{display:flex;align-items:flex-end;gap:2px;height:14px}
+.eq i{width:3px;background:currentColor;border-radius:1px;animation:eqb 900ms ease-in-out infinite alternate}
+.eq i:nth-child(1){height:40%;animation-duration:700ms}
+.eq i:nth-child(2){height:100%;animation-duration:1100ms;animation-delay:-300ms}
+.eq i:nth-child(3){height:60%;animation-duration:800ms;animation-delay:-500ms}
+.eq i:nth-child(4){height:85%;animation-duration:1000ms;animation-delay:-150ms}
+.eq.idle i{height:3px !important;animation:none}
+@keyframes eqb{0%{transform:scaleY(.25)}100%{transform:scaleY(1)}}
+.eq i{transform-origin:bottom}
+.eq{height:18px;gap:3px}
+.eq i{width:3.5px}
+@keyframes eqb{0%{transform:scaleY(.35)}100%{transform:scaleY(1)}}

@@ -34,7 +34,7 @@ once the core app works.
     the accent outline (compare `01-graphical-interactive`, Display 1 selected, with
     `06f-cursor-locator`, Display 3 selected). The external-device badge stays grey.
   - While **muted**, the curve or line is drawn dashed instead of solid.
-  - If the output is **another device**, a round `volume--up--filled` badge, the same 34 px size as the square buttons, sits just above the
+  - If the output is **another device**, a round badge, the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.
 - Mockups (`png/`):
   - `13a-audio-muted` (`?v=j&mute=1`)
@@ -43,7 +43,13 @@ once the core app works.
   - `13d-audio-external-device` (`?v=j&outdev=hs`)
   - `13e-audio-tabular` (`?v=u`)
   - `13f-audio-external-muted` (`?v=j&outdev=hs&mute=1`)
+  - `13g-audio-external-idle` (`?v=j&outdev=hs&idle=1`)
   - Every other Graphical screen shows the default: output = Display 1, curve visible.
+
+- **Activity equalizer:** the external-output badge shows four small bars instead of a
+  speaker icon. While anything is playing on that device the bars bounce with a randomised,
+  decorative animation; when nothing is playing they sit flat as four dots. The bars do not
+  reflect actual levels.
 
 ## Behaviour
 
@@ -64,6 +70,7 @@ once the core app works.
 | List outputs | `IMMDeviceEnumerator::EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)` + `PKEY_Device_FriendlyName` |
 | Match an output to a monitor | endpoint's container ID / `PKEY_Device_ContainerId` vs the monitor's device container (display audio endpoints share it) |
 | Set master output | `IPolicyConfig::SetDefaultEndpoint` (undocumented COM interface used by Windows' own sound settings; isolated like the scale API) |
+| Is anything playing? (on/off only) | `IAudioSessionManager2::GetSessionEnumerator` on the output; any session in `AudioSessionStateActive` → animate. Watch with `IAudioSessionNotification` / `IAudioSessionEvents::OnStateChanged`. No level metering. |
 | Default device changed | `IMMDeviceEnumerator::RegisterEndpointNotificationCallback` → re-bind |
 
 All via the `windows` crate (`Win32_Media_Audio`, `Win32_Media_Audio_Endpoints`), in a new

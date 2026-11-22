@@ -74,7 +74,7 @@ const OUTM=OUTO?`<div class="ddm outm"><div class="ddh">Monitors</div>${OUTS.sli
 const AUDCTL=(bar)=>`<div class="vsl ${MUTE?'dis':''}" tabindex="0" title="Volume · ← → or ↑ ↓ to adjust"><i style="width:${VOL}%"></i><b style="left:${VOL}%"></b></div>
  <div style="position:relative"><div class="btn ${MUTE?'dis':''} ${VOLO?'tbtog on':''}" title="Volume · ← → or ↑ ↓ to adjust">${VOL} %<span class="cv">${I('chevron--down','i s')}</span></div>${VOLM}</div>
  <div style="position:relative"><div class="btn outdd ${OUTO?'tbtog on':''}" title="Master audio output">${I(OUTCUR[1],'i s')}<span class="ot">${OUTCUR[2]}</span><span class="cv">${I('chevron--down','i s')}</span></div>${OUTM}</div>
- <div style="position:relative"><div class="btn ico tbtog amute ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc ${MUTE?'muted':''}" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})">${I('volume--up--filled','i s')}</div>`:''}</div>`;
+ <div style="position:relative"><div class="btn ico tbtog amute ${MUTE?'on':''}" title="${MUTE?'Unmute':'Mute'}">${I(MUTE?'volume--mute':'volume--up')}</div>${(!bar&&!OUTCUR[0].match(/^\d$/))?`<div class="extsrc ${MUTE?'muted':''}" title="Output: ${OUTCUR[2]} (${OUTCUR[3]})"><span class="eq ${Q.get('idle')=='1'?'idle':''}"><i></i><i></i><i></i><i></i></span></div>`:''}</div>`;
 const CVB=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
 const AUD=`<div class="audbtns">${AUDCTL(0)}</div>`;
 // S-curve from the output monitor's number badge to the mute button (behind tiles)
