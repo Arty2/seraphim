@@ -348,3 +348,8 @@ table.sp td.snd .sndav{color:var(--tx3)}
 .eq{align-items:center}
 .eq i{transform-origin:center}
 table.sp td.snd .eq{display:inline-flex;height:16px;vertical-align:middle}
+.mbadge{position:absolute;z-index:3;width:30px;height:30px;background:var(--acc);border:1px solid var(--acc);color:#fff;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center}
+.mcable{position:absolute;left:0;top:0;z-index:2;pointer-events:none;overflow:visible}
+.mcable path{fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round}
+.mplug{position:absolute;z-index:3;width:8px;height:8px;background:var(--acc);border-radius:1px}
+table.sp td.ch{color:var(--acc)}

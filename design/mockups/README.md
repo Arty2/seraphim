@@ -24,7 +24,7 @@ reference for the egui implementation. They are not shipped code.
 | 06 Keep-or-revert countdown | `?v=h` |
 | 06c Staged rotation: tile reshaped, BEFORE outline, Orientation dropdown (0°/90°/180°/270°) | `?v=x` |
 | 06d Resolution dropdown: supported modes only, native marked | `?v=z` |
-| 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Mirror dropdown) | `?v=y` |
+| 06e Mirror: Display 2 staged to mirror 1 — its number badge floats above and a cable joins it to badge 1 | `?v=y` |
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
 | 06g Test pattern, full screen on one monitor (no on-screen text) | `?v=tp` |
 | 06h Specs tab: Connection + Link details, Copy Specs | `?v=ii` |
@@ -38,6 +38,7 @@ reference for the egui implementation. They are not shipped code.
 | 13d Audio: output is a headset — badge above mute | `?v=j&outdev=hs` |
 | 13e Audio: Tabular view with its own Audio bar | `?v=u` |
 | 13f Audio: headset output, muted (dashed link) | `?v=j&outdev=hs&mute=1` |
+| 13h Tabular: Name column (nickname or model) and Mirror column (Display 2 → 1) | `?v=u&mir=1` |
 | 13g Audio: headset output, nothing playing (flat equalizer) | `?v=j&outdev=hs&idle=1` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
@@ -71,6 +72,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
+- **Mirroring on the canvas:** the mirroring monitor's number badge sits just above-left of
+  the source monitor's badge, joined to it by a short accent "cable" (rounded 3 px line with
+  small square plugs at both ends).
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Set it with the label button (Carbon `tag`) next to the title in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
@@ -117,7 +121,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Tabular toolbar:** Interactive, frame rate and the sidebar toggle are hidden (not greyed);
   the toolbar reads Tabular │ Preview · ⚙. The copy-all icon sits in the table's first header
   cell.
-- **Tabular view:** columns are thumbnail, #, primary marker, Model, Brand, Size,
+- **Tabular view:** columns are thumbnail, #, primary marker, Name (nickname, else model;
+  model in the tooltip), Brand, Size,
   blackout, Resolution, Refresh, Scale, Orientation, HDR, Bit depth, Brightness, Contrast,
   Port and Graphics card. Interactive is off, and thumbnails update at a fixed 1 fps.
 - **Wordmark:** SERAPHIM in light-weight caps with wide letter-spacing, centred on the ꙮ logo.
