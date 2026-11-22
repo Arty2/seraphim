@@ -215,9 +215,15 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         width - 20.0,
     );
     let sub_rect = Rect::from_min_size(pos2(left, title_bottom + 1.0), sg.size());
+    // The icon's bottom sits on the subtitle's baseline.
+    let baseline = sg
+        .rows
+        .first()
+        .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
+        .map_or(sub_rect.bottom() - 3.0, |y| sub_rect.top() + y);
     ui.painter().galley(sub_rect.min, sg, theme::TEXT3);
     let link = Rect::from_min_size(
-        pos2(sub_rect.right() + 5.0, sub_rect.center().y - 7.0),
+        pos2(sub_rect.right() + 5.0, baseline - 13.0),
         egui::Vec2::splat(14.0),
     );
     let resp = ui.interact(link, Id::unique("spec_search"), Sense::click());

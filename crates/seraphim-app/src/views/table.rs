@@ -23,7 +23,8 @@ const SELECTED_ROW: Color32 = Color32::from_rgb(0x22, 0x28, 0x31);
 enum Head {
     Text(String),
     Icon(Icon, String),
-    CopyAll,
+    /// The last column's title, with the copy-all button at its right end.
+    TextAndCopyAll(String),
     Blank,
 }
 
@@ -72,8 +73,9 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.spacing_mut().item_spacing.x = 0.0;
 
     let headers = [
-        Head::CopyAll,
-        Head::Text("#".into()),
+        // The previews column: the toolbar's Preview icon.
+        Head::Icon(Icon::Image, app.i18n.t("preview")),
+        Head::Text(app.i18n.t("col-id")),
         Head::Blank,
         t("col-name"),
         t("col-mirror"),
@@ -91,7 +93,7 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         Head::Icon(Icon::Contrast, app.i18n.t("col-contrast")),
         t("col-port"),
         t("col-graphics-card"),
-        t("col-sound"),
+        Head::TextAndCopyAll(app.i18n.t("col-sound")),
     ];
     let mut builder = TableBuilder::new(ui)
         .striped(false)
@@ -139,30 +141,43 @@ fn header_cell(ui: &mut Ui, app: &SeraphimApp, h: &Head, out: &mut Vec<Command>)
             icon.paint(ui, r, theme::TEXT3);
             resp.on_hover_text(tip);
         }
-        Head::CopyAll => {
-            let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
-            let color = if resp.hovered() {
-                theme::TEXT
-            } else {
-                theme::TEXT3
-            };
-            Icon::Copy.paint(
-                ui,
-                Rect::from_center_size(r.center(), vec2(16.0, 16.0)),
-                color,
+        Head::TextAndCopyAll(text) => {
+            ui.label(
+                egui::RichText::new(text)
+                    .font(egui::FontId::proportional(12.5))
+                    .color(theme::TEXT3),
             );
-            let resp = resp.on_hover_text(app.i18n.t("copy-all-tip"));
-            if let Some(markdown) = crate::widgets::copy_format_menu(
-                &resp,
-                &app.i18n.t("copy-as-text"),
-                &app.i18n.t("copy-as-markdown"),
-            ) {
-                out.push(Command::CopyText(all_specs(app, markdown)));
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(4.0);
+                copy_all(ui, app, out);
+            });
         }
         Head::Blank => {}
     }
     ui.add_space(7.0);
+}
+
+/// Copies every monitor's specs (Text or Markdown).
+fn copy_all(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+    let color = if resp.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    Icon::Copy.paint(
+        ui,
+        Rect::from_center_size(r.center(), vec2(16.0, 16.0)),
+        color,
+    );
+    let resp = resp.on_hover_text(app.i18n.t("copy-all-tip"));
+    if let Some(markdown) = crate::widgets::copy_format_menu(
+        &resp,
+        &app.i18n.t("copy-as-text"),
+        &app.i18n.t("copy-as-markdown"),
+    ) {
+        out.push(Command::CopyText(all_specs(app, markdown)));
+    }
 }
 
 /// Every monitor's specs, for the copy-all button.
@@ -220,7 +235,7 @@ fn cells(
         } else {
             Sense::hover()
         };
-        let (r, resp) = ui.allocate_exact_size(vec2(30.0, ROW_H), sense);
+        let (r, resp) = ui.allocate_exact_size(vec2(30.0, ui.available_height()), sense);
         let ir = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
         let changed = m.primary != now.primary;
         if m.primary {
@@ -287,7 +302,7 @@ fn cells(
     row.col(|ui| text(ui, &specs::inches(m).unwrap_or_else(|| dash.into()), dim));
     // Blackout eye (PLAN.md "Blackout in the Tabular view").
     row.col(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(30.0, ROW_H), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(30.0, ui.available_height()), Sense::hover());
         let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         crate::widgets::blackout_eye(
             ui,
@@ -407,7 +422,7 @@ fn cells(
 
 /// The monitor's live thumbnail (1 fps), or an empty box in its shape.
 fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
-    let (cell, _) = ui.allocate_exact_size(vec2(86.0, ROW_H), Sense::hover());
+    let (cell, _) = ui.allocate_exact_size(vec2(86.0, ui.available_height()), Sense::hover());
     let max = vec2(68.0, 40.0);
     let aspect = m.mode.width.max(1) as f32 / m.mode.height.max(1) as f32;
     let size = if aspect >= max.x / max.y {

@@ -857,7 +857,7 @@ fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 }
 
 /// The current shape of a monitor whose staged shape or place differs: a dashed outline
-/// labelled BEFORE.
+/// with "PREVIOUS POSITION" in its middle.
 fn before_outline(ui: &Ui, r: Rect, label: &str) {
     let p = ui.painter();
     let c = [
@@ -873,13 +873,29 @@ fn before_outline(ui: &Ui, r: Rect, label: &str) {
         6.0,
         4.0,
     ));
-    p.text(
-        r.left_bottom() + vec2(6.0, -6.0),
-        Align2::LEFT_BOTTOM,
-        label,
-        theme::small(),
-        theme::TEXT3,
-    );
+    // "PREVIOUS / POSITION", centred both ways (one line per word).
+    let lines: Vec<&str> = label
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let line_h = 14.0;
+    let total = line_h * lines.len() as f32;
+    if r.height() < total + 8.0 || r.width() < 70.0 {
+        return;
+    }
+    for (i, line) in lines.iter().enumerate() {
+        p.text(
+            pos2(
+                r.center().x,
+                r.center().y - total / 2.0 + line_h * (i as f32 + 0.5),
+            ),
+            Align2::CENTER_CENTER,
+            *line,
+            egui::FontId::new(10.5, theme::semibold()),
+            theme::TEXT3,
+        );
+    }
 }
 
 /// An alignment guide while dragging: a dashed accent line across the aligned edges.

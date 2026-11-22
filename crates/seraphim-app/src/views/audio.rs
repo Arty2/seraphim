@@ -440,14 +440,21 @@ pub fn link(
         }
         None => {
             let center = pos2(top.x, top.y - BADGE_GAP - BADGE / 2.0);
+            // The cable ends in a closed arrowhead at the circle, as it does at a monitor.
+            let tip = pos2(top.x, center.y + BADGE / 2.0);
             draw_path(
                 p,
-                vec![pos2(top.x, center.y + BADGE / 2.0), top],
+                vec![pos2(top.x, tip.y + 8.0), top],
                 Stroke::new(1.5, LINK_GREY),
                 state.muted,
             );
             p.circle_filled(center, BADGE / 2.0, theme::BG);
             p.circle_stroke(center, BADGE / 2.0, Stroke::new(1.5, LINK_GREY));
+            p.add(Shape::convex_polygon(
+                arrowhead(tip, 0.0),
+                ARROW_GREY,
+                Stroke::NONE,
+            ));
             equalizer(p, center, theme::TEXT2, state.playing, playing_time);
         }
     }

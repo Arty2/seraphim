@@ -75,7 +75,8 @@ staged-hdr-on = Display { $n } → HDR on
 staged-hdr-off = Display { $n } → HDR off
 staged-mirror = Display { $n } → mirror of { $of }
 staged-extend = Display { $n } → extend
-before = BEFORE
+before = PREVIOUS
+    POSITION
 native = native
 scale-later-tip = Changing scale comes later; use Windows Settings for now.
 
@@ -116,6 +117,7 @@ col-scale = Scale
 col-orientation = Orientation
 col-hdr = HDR
 col-bit-depth = Bit Depth
+col-id = ID
 col-brightness = Brightness
 col-contrast = Contrast
 col-port = Port

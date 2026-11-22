@@ -9,7 +9,7 @@ use seraphim_core::staging::Change;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
+use crate::widgets::{Btn, Kind, menu_item, popup_frame};
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::bottom("bottom_bar")
@@ -33,8 +33,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     out.push(Command::Identify);
                 }
                 profile_controls(ui, app, narrow, out);
-                divider(ui);
                 if !narrow {
+                    ui.add_space(8.0);
                     status(ui, app);
                 }
 

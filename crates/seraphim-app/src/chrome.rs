@@ -65,7 +65,6 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             {
                 out.push(Command::ToggleView);
             }
-            divider(ui);
 
             let preview_icon = if s.preview {
                 Icon::Image
@@ -83,12 +82,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
-            // The warning sign sits left of the gear whichever way the row is laid out.
+            // The gear is the last button of the group, the warning sign just before it.
             let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
-                let rtl = ui.layout().main_dir() == egui::Direction::RightToLeft;
-                if !rtl {
-                    warning_button(ui, app, out);
-                }
+                warning_button(ui, app, out);
                 if Btn::icon(Icon::Settings)
                     .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
@@ -96,9 +92,6 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .clicked()
                 {
                     out.push(Command::OpenSettings(true));
-                }
-                if rtl {
-                    warning_button(ui, app, out);
                 }
             };
             if table {
@@ -132,10 +125,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(8.0);
-                settings_button(ui, out);
-            });
+            settings_button(ui, out);
         },
     );
 
