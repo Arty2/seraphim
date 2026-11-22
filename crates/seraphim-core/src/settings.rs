@@ -507,11 +507,23 @@ impl Settings {
             }
         };
         match Settings::from_toml(&text) {
-            Ok((settings, fixes)) => Loaded {
-                settings,
-                fixes,
-                outcome: LoadOutcome::Loaded,
-            },
+            Ok((settings, fixes)) => {
+                let outcome = match file_schema(&text) {
+                    // Saving would drop what this version doesn't understand: keep a copy
+                    // of the file as it was first.
+                    Some(version) if version > SCHEMA_VERSION => {
+                        let copy = newer_path(path, version);
+                        let backup = fs::copy(path, &copy).ok().map(|_| copy);
+                        LoadOutcome::Newer { version, backup }
+                    }
+                    _ => LoadOutcome::Loaded,
+                };
+                Loaded {
+                    settings,
+                    fixes,
+                    outcome,
+                }
+            }
             Err(e) => {
                 let bad = bad_path(path);
                 let backup = fs::rename(path, &bad).ok().map(|()| bad);
@@ -625,6 +637,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     })
 }
 
+/// The `schema_version` a settings file declares, if it parses and has one.
+fn file_schema(text: &str) -> Option<i64> {
+    text.parse::<Table>()
+        .ok()?
+        .get("schema_version")?
+        .as_integer()
+}
+
+/// `seraphim.conf` → `seraphim.conf.v2`: the copy of a newer version's file.
+fn newer_path(path: &Path, version: i64) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(format!(".v{version}"));
+    PathBuf::from(s)
+}
+
 fn bad_path(path: &Path) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(".bad");
@@ -652,6 +679,25 @@ pub enum LoadOutcome {
         error: String,
         backup: Option<PathBuf>,
     },
+    /// The file comes from a newer Seraphim (`schema_version` above ours). What was
+    /// understood is loaded; the file was first copied to `backup` if that worked.
+    Newer {
+        version: i64,
+        backup: Option<PathBuf>,
+    },
+}
+
+impl LoadOutcome {
+    /// Whether saving over the file is safe: it would lose nothing the user hasn't got a
+    /// copy of. False for a file that couldn't be read, or that couldn't be moved or
+    /// copied aside; the app then keeps changes for this session only.
+    pub fn may_overwrite(&self) -> bool {
+        match self {
+            Self::Loaded | Self::Missing => true,
+            Self::Unreadable(_) => false,
+            Self::Corrupt { backup, .. } | Self::Newer { backup, .. } => backup.is_some(),
+        }
+    }
 }
 
 /// One value fixed while loading.
@@ -1126,6 +1172,57 @@ mod tests {
         assert!(backup.exists());
         assert!(!path.exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newer_file_is_copied_before_it_can_be_overwritten() {
+        let dir = std::env::temp_dir().join(format!("seraphim-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        let text = "schema_version = 3\n[ui]\npinned = true\n[future]\nx = 1\n";
+        fs::write(&path, text).unwrap();
+
+        let loaded = Settings::load(&path);
+        assert!(loaded.settings.ui.pinned, "what's understood is read");
+        let LoadOutcome::Newer {
+            version: 3,
+            backup: Some(ref backup),
+        } = loaded.outcome
+        else {
+            panic!(
+                "expected a newer file with a copy, got {:?}",
+                loaded.outcome
+            );
+        };
+        assert_eq!(backup, &dir.join("seraphim.conf.v3"));
+        assert_eq!(fs::read_to_string(backup).unwrap(), text);
+        assert!(loaded.outcome.may_overwrite());
+
+        // Saving now replaces the file, but the newer one survives beside it.
+        loaded.settings.save(&path).unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), text);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn may_overwrite_only_what_is_kept_elsewhere() {
+        assert!(LoadOutcome::Loaded.may_overwrite());
+        assert!(LoadOutcome::Missing.may_overwrite());
+        assert!(!LoadOutcome::Unreadable("locked".into()).may_overwrite());
+        let corrupt = |backup| LoadOutcome::Corrupt {
+            error: String::new(),
+            backup,
+        };
+        assert!(corrupt(Some(PathBuf::from("x.bad"))).may_overwrite());
+        assert!(!corrupt(None).may_overwrite());
+        assert!(
+            !LoadOutcome::Newer {
+                version: 2,
+                backup: None
+            }
+            .may_overwrite()
+        );
     }
 
     mod prop {

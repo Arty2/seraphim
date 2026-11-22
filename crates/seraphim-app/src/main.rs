@@ -89,11 +89,13 @@ fn run(
         dirs.portable
     );
     let settings_path = dirs.settings_file();
-    let (settings, settings_load, settings_fixes) = load_settings(&settings_path);
+    let (settings, settings_load, settings_fixes, settings_writable) =
+        load_settings(&settings_path);
     let startup = app::Startup {
         dirs,
         settings_load,
         settings_fixes,
+        settings_writable,
         demo,
     };
 
@@ -164,9 +166,10 @@ fn data_dirs() -> Option<DataDirs> {
 }
 
 /// Loads `seraphim.conf`, logging what happened. Returns the settings, a one-line
-/// summary and the fixes, for Settings → Debug.
-fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
+/// summary and the fixes (for Settings → Debug), and whether saving over the file is safe.
+fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool) {
     let loaded = Settings::load(path);
+    let writable = loaded.outcome.may_overwrite();
     let summary = match &loaded.outcome {
         LoadOutcome::Loaded => "loaded".to_owned(),
         LoadOutcome::Missing => "not found; defaults".to_owned(),
@@ -178,6 +181,18 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
                 |b| b.display().to_string()
             ),
         ),
+        LoadOutcome::Newer { version, backup } => match backup {
+            Some(b) => format!(
+                "from a newer Seraphim (schema {version}); copied to {}",
+                b.display()
+            ),
+            None => format!("from a newer Seraphim (schema {version}); couldn't copy it aside"),
+        },
+    };
+    let summary = if writable {
+        summary
+    } else {
+        format!("{summary}; changes kept for this session only")
     };
     match &loaded.outcome {
         LoadOutcome::Loaded | LoadOutcome::Missing => {
@@ -190,7 +205,7 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
     for fix in &fixes {
         tracing::warn!("settings: {fix}");
     }
-    (loaded.settings, summary, fixes)
+    (loaded.settings, summary, fixes, writable)
 }
 
 /// Rolling daily log files (keeps a week), plus stderr in debug builds. Panics are logged.

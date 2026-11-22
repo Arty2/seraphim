@@ -1,4 +1,4 @@
-//! Top-level state and command dispatch (PLAN.md §4).
+//! Top-level state and command dispatch (docs/architecture.md, "Threads and state").
 //!
 //! Views never change state directly: they return [`Command`]s, which [`SeraphimApp`]
 //! applies after the frame is laid out. Settings are written to disk whenever they change.
@@ -149,6 +149,9 @@ pub struct Startup {
     pub settings_load: String,
     /// Values fixed while reading it.
     pub settings_fixes: Vec<String>,
+    /// False when saving would destroy a file Seraphim couldn't read or keep a copy of
+    /// (`LoadOutcome::may_overwrite`): settings then last for this session only.
+    pub settings_writable: bool,
     /// `--demo`: made-up monitors, nothing read from or done to the system.
     pub demo: Option<crate::demo::DemoRun>,
 }
@@ -313,10 +316,15 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
-        let history = seraphim_core::history::History::load(
-            &startup.dirs.history_file(),
-            settings.safety.history_size as usize,
-        );
+        let history = {
+            let path = startup.dirs.history_file();
+            let loaded =
+                seraphim_core::history::History::load(&path, settings.safety.history_size as usize);
+            if let Some(problem) = &loaded.problem {
+                tracing::warn!("history {}: {problem}", path.display());
+            }
+            loaded.history
+        };
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
         let mut app = Self {
             saved,
@@ -1673,14 +1681,14 @@ impl SeraphimApp {
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
-        if self.settings == self.saved {
+        if self.settings == self.saved || !self.startup.settings_writable {
             return;
         }
-        if let Some(ctx) = ctx {
-            if self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP) {
-                ctx.request_repaint_after(MIN_GAP);
-                return;
-            }
+        if let Some(ctx) = ctx
+            && self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP)
+        {
+            ctx.request_repaint_after(MIN_GAP);
+            return;
         }
         self.last_save = Some(std::time::Instant::now());
         match self.settings.save(&self.settings_path) {
@@ -1856,10 +1864,10 @@ impl eframe::App for SeraphimApp {
         if self.is_demo() {
             // Still pictures, no capture; Seraphim's own window isn't on the made-up screens.
             self.self_rect = None;
-            if let Some(mut shots) = self.shots.take() {
-                if !shots.step(self, ctx) {
-                    self.shots = Some(shots);
-                }
+            if let Some(mut shots) = self.shots.take()
+                && !shots.step(self, ctx)
+            {
+                self.shots = Some(shots);
             }
             return;
         }
