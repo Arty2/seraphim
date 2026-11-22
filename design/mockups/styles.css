@@ -330,3 +330,5 @@ table.sp td.snd{width:44px}
 .extsrc{border-color:#5a5a5a;color:var(--tx2)}
 .extsrc:after{background:#5a5a5a}
 .extsrc.muted:after{background:none;border-left-color:#5a5a5a}
+table.sp th svg{vertical-align:-3px;color:var(--tx3)}
+table.sp td.snd .sndav{color:var(--tx3)}

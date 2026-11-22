@@ -8,8 +8,9 @@ once the core app works.
 - **Where:** bottom-right corner of the Graphical canvas, opposite the Pixels / Physical button.
   In the Tabular view the same controls get their own **Audio** bar above the profile bar,
   aligned to the right. The table also gains a last column, **Sound**, showing the
-  `volume--up` icon (or `volume--mute` when muted) in the row of the monitor that is the
-  output; it is empty for the others and when the output is not a monitor.
+  accent `volume--up` icon (or `volume--mute` when muted) in the row of the monitor that is
+  the output, a grey `volume--up` for other monitors that have speakers, and nothing for
+  monitors without audio.
   Not shown in widget mode.
 - **Controls, left to right:**
   1. **Volume slider** (~90 px).
