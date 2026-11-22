@@ -62,19 +62,20 @@ This document covers how to build it.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Duplicate Of" dropdown)
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
-- **Test patterns:** from the sidebar, open a full-screen pattern on one monitor: solid
+- **Test patterns:** from the sidebar's Tools section, open a full-screen pattern on one monitor: solid
   colours (dead pixels), greyscale and colour gradients (banding), grid (geometry),
   uniformity. Arrow keys cycle, Esc closes. Topmost borderless window, excluded from capture.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
 - **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
   around the pointer on its screen for ~1 s and highlights that monitor's tile.
-- **Copy specs:** Info tab and Tabular view can copy all monitor details as plain text or
+- **Copy specs:** the sidebar Tools section, the top of the Info tab and an icon at the top
+  right of the Tabular view copy all monitor details as plain text or
   Markdown (one monitor or all).
 - **Link details** (Info tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
   bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
   `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
-- **Monitor nicknames:** rename a monitor in the sidebar header (e.g. "Left Dell"). Stored per
+- **Monitor nicknames:** rename a monitor with the pencil in the sidebar header (e.g. "Left Dell"). Stored per
   `MonitorKey` in `seraphim.conf`; shown as the title everywhere, with the model moving into
   the subtitle.
 - **Localisation-ready:** all UI text goes through Fluent (`fluent-bundle`) message files in

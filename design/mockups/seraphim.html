@@ -5,9 +5,9 @@ const I=(n,c='i')=>`<svg class="${c}" viewBox="0 0 32 32">${IC[n]}</svg>`;
 const scr={1:`background:linear-gradient(160deg,#0f3057,#00587a 60%,#008891);`,2:`background:linear-gradient(200deg,#3d1e6d,#8b2f97 70%,#cf56a1);`,3:`background:linear-gradient(180deg,#1d2b1f,#3f6b47);`};
 function wins(n){const a={1:[[6,8,55,62,'#1e1e1e','#2d2d2d'],[52,22,42,58,'#f3f3f3','#dcdcdc']],2:[[10,10,80,70,'#202124','#35363a']],3:[[8,12,84,30,'#111','#222'],[8,48,84,38,'#fafafa','#e5e5e5']]}[n];
  return a.map(([x,y,w,h,c,t])=>`<div style="position:absolute;left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${c};border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.5)"><div style="height:9%;min-height:3px;background:${t}"></div>${[0,1,2,3,4].map(i=>`<div style="margin:4% 6% 0;height:5%;width:${40+((i*37+n*13)%50)}%;background:${c[1]=='f'?'#cfcfcf':'#3b3b3b'};border-radius:2px"></div>`).join('')}</div>`).join('')+`<div style="position:absolute;left:0;right:0;bottom:0;height:5%;min-height:3px;background:rgba(20,20,20,.85)"></div>`+(n==1?`<div class="self" title="Seraphim"><svg viewBox="0 0 32 32">${IC['oculi']}</svg></div>`:'');}
-const D={1:{model:'U2723QE',hw:'Dell · 27″ · DisplayPort · RTX 4070',l1:'3840 × 2160 · 60 Hz · 150%',l2:'10-bit · HDR',br:65,ct:75,gpu:'NVIDIA RTX 4070',p:1},2:{model:'27GP850',hw:'LG · 27″ · HDMI · Intel UHD 770',l1:'2560 × 1440 · 165 Hz · 100%',l2:'8-bit · SDR',br:80,ct:70,gpu:'Intel UHD 770'},3:{model:'VA24',hw:'ASUS · 24″ · DP · RTX 4070',l1:'1080 × 1920 · 60 Hz',l2:'Portrait · 8-bit',br:50,ct:50,gpu:'NVIDIA RTX 4070'}};
+const D={1:{nick:'Left Dell',model:'U2723QE',hw:'Dell · 27″ · DisplayPort · RTX 4070',l1:'3840 × 2160 · 60 Hz · 150%',l2:'10-bit · HDR',br:65,ct:75,gpu:'NVIDIA RTX 4070',p:1},2:{model:'27GP850',hw:'LG · 27″ · HDMI · Intel UHD 770',l1:'2560 × 1440 · 165 Hz · 100%',l2:'8-bit · SDR',br:80,ct:70,gpu:'Intel UHD 770'},3:{model:'VA24',hw:'ASUS · 24″ · DP · RTX 4070',l1:'1080 × 1920 · 60 Hz',l2:'Portrait · 8-bit',br:50,ct:50,gpu:'NVIDIA RTX 4070'}};
 const BO=(Q.get('bo')||'').split(',');let OR='';
-const hd=(n,o={})=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.model}</div><div class="h" title="${d.hw}">${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
+const hd=(n,o={})=>{const d=D[n];const off=BO.includes(String(n));return `<div class="hd"><div class="n">${n}</div><div class="tx"><div class="m" title="${d.nick||d.model}">${d.p?`<span class="star" title="Primary display">${I('star--filled','i s')}</span>`:`<span class="star mk" title="Make primary display">${I('checkbox','i s')}</span>`}${d.nick||d.model}</div><div class="h" title="${d.nick?d.model+' · ':''}${d.hw}">${d.nick?d.model+' · ':''}${d.hw}</div></div><span class="eye ${off?'on':''}" title="${off?'Show this monitor':'Black out this monitor'}">${I(off?'view--off':'view')}</span></div>`};
 const SP=(d,o={})=>`<div class="spec"><div class="l">${o.l1||d.l1}</div><div class="l">${o.l2||d.l2} · <span class="si" title="Brightness">${I('light','i xs')}${d.br}%</span> · <span class="si" title="Contrast">${I('contrast','i xs')}${d.ct}%</span></div></div>`;
 function mon(n,x,y,w,h,o={}){const d=D[n];
  if(o.nopv) return `<div class="mon ${o.sel?'sel':''}" style="left:${x}px;top:${y}px;width:${w}px"><div class="tile" style="height:${h}px;${BO.includes(String(n))?'background:#0b0b0b':''}">${hd(n,o)}${SP(d,o)}</div></div>`;
@@ -29,7 +29,7 @@ const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'
  <div class="sp"></div><div class="btn ico q" title="Widget mode">${I('shrink-screen')}</div><div class="vd"></div><div class="btn ico q">${I('subtract')}</div><div class="btn ico q">${I('maximize')}</div><div class="btn ico q">${I('close')}</div></div></div>`};
 const dd=(t)=>`<div class="dd">${t}${I('chevron--down','i s')}</div>`;
 const tabs=(on)=>`<div class="tabs"><div class="tab ${on=='s'?'on':''}">Settings</div><div class="tab ${on=='i'?'on':''}">Info</div></div>`;
-const phead=`<div class="ph"><div class="hd" style="margin:0"><div class="n" style="background:var(--acc);border-color:var(--acc)">1</div><div style="min-width:0"><div class="m" style="font-size:15px"><span class="star">${I('star--filled','i s')}</span>U2723QE<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></div><div class="h">Dell U2723QE · 27″</div></div></div></div>`;
+const phead=`<div class="ph"><div class="hd" style="margin:0"><div class="n" style="background:var(--acc);border-color:var(--acc)">1</div><div style="min-width:0"><div class="m" style="font-size:15px"><span class="star">${I('star--filled','i s')}</span>Left Dell<span class="ext" title="Rename">${I('edit','i xs')}</span><span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></div><div class="h">Dell U2723QE · 27″</div></div></div></div>`;
 const settings=`<div class="sec"><h3>Connection</h3>
  <div class="row"><span class="k">Graphics Card</span><span class="v">NVIDIA GeForce RTX 4070</span></div>
  <div class="row"><span class="k">Output</span><span class="v">DisplayPort 1.4 · port 2</span></div></div>
@@ -37,7 +37,8 @@ const settings=`<div class="sec"><h3>Connection</h3>
  <div class="row"><span class="k">Resolution</span>${dd('3840 × 2160')}</div><div class="nat">Native 3840 × 2160 @ 60 Hz</div>
  <div class="row"><span class="k">Refresh Rate</span>${dd('60 Hz')}</div>
  <div class="row" style="position:relative"><span class="k">Orientation</span>${OR?`<div class="dd ch">${OR}${I('chevron--down','i s')}</div><div class="ddm">${['Landscape (0°)','Portrait (90°)','Landscape, Flipped (180°)','Portrait, Flipped (270°)'].map(x=>`<div class="ddi ${x.startsWith(OR)?'on':''}">${x.startsWith(OR)?I('checkmark','i s'):'<span style="width:14px"></span>'}${x}</div>`).join('')}</div>`:dd('Landscape')}</div>
- <div class="row"><span class="k">Scale</span>${dd('150 %')}</div></div>
+ <div class="row"><span class="k">Scale</span>${dd('150 %')}</div>
+ <div class="row"><span class="k">Duplicate Of</span>${dd('None')}</div></div>
  <div class="sec"><h3>Physical size</h3>
  <div class="row"><span class="k">Diagonal (in)</span><span class="psz"><span class="nin ph">27.0</span></span></div>
  <div class="row"><span class="k">Width × Height (cm)</span><span class="psz"><span class="nin ph">59.7</span><span class="lk" title="Linked to the diagonal (aspect ratio kept)">${I('link','i xs')}</span><span class="nin ph">33.6</span></span></div></div>
@@ -47,13 +48,15 @@ const settings=`<div class="sec"><h3>Connection</h3>
  <div class="sec"><h3>Monitor hardware</h3>
  <div class="row"><span class="k">Brightness<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:65%"></i><b style="left:65%"></b></div></div>
  <div class="row"><span class="k">Contrast<span class="flash">${I('flash','i xs')}</span></span><div class="sl"><i style="width:75%"></i><b style="left:75%"></b></div></div>
- <div class="row"><span class="k">Input</span>${dd('DisplayPort 1')}</div></div>`;
+ <div class="row"><span class="k">Input</span>${dd('DisplayPort 1')}</div></div>
+ <div class="sec"><h3>Tools</h3><div style="display:flex;gap:8px;margin:4px 0 10px"><div class="btn">${I('color-palette')}Test Pattern</div><div class="btn">${I('copy')}Copy Specs</div></div></div>`;
 const r=(k,v)=>`<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
-const info=`<div style="overflow:hidden">
+const info=`<div style="overflow:hidden"><div style="display:flex;justify-content:flex-end;padding:10px 14px 0"><div class="btn" style="height:28px">${I('copy','i s')}Copy Specs</div></div>
  <div class="sec"><h3>Identity</h3>${r('Manufacturer','Dell Inc. (DEL)')}${r('Model','DELL U2723QE')}${r('Product Code','0xA1D2')}${r('Serial','7F2K3J3')}${r('Manufactured','2023, week 14')}</div>
  <div class="sec"><h3>Panel</h3>${r('Size','27.0″ · 597 × 336 mm')}${r('Pixel Density','163 ppi · 16:9')}${r('Native Mode','3840 × 2160 @ 60 Hz')}${r('Refresh Range','24 – 60 Hz · no VRR')}</div>
  <div class="sec"><h3>Color capability</h3>${r('Bit Depth','10 bpc · RGB')}${r('Color Space','BT.2020 · PQ')}${r('Luminance','0.05 – 600 nits')}${r('Gamut','≈ 98% DCI-P3')}</div>
  <div class="sec"><h3>Connection</h3>${r('Output','DisplayPort')}${r('Adapter','NVIDIA RTX 4070')}${r('DDC/CI','MCCS 2.2')}${r('Device','\\\\.\\DISPLAY1')}</div>
+ <div class="sec"><h3>Link</h3>${r('Color Format','RGB 4:4:4')}${r('Bits per Channel','10')}${r('DSC','Off')}${r('Link Rate','HBR3 · 4 lanes')}</div>
  <div class="sec"><div class="coll">${I('chevron--down','i s')}<span style="flex:1">Raw EDID · 256 bytes · v1.4 + CTA-861</span><span class="btn ico q" style="height:26px;width:28px">${I('copy','i s')}</span></div>
  <div class="hex">00 FF FF FF FF FF FF 00 10 AC D2 A1<br>4C 33 32 37 0E 21 01 04 B5 3C 22 78<br>3A 1E 95 AF 4F 46 AE 26 0F 50 54 A5</div></div></div>`;
 const panel=(t)=>`<div class="panel">${phead}${tabs(t)}${t=='i'?info:settings}</div>`;
@@ -200,7 +203,7 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  const ey=(n)=>`<td style="width:30px;padding:0 4px"><span class="eye ${n==2?'on':''}" style="display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:${n==2?'var(--acc)':'var(--tx3)'}" title="${n==2?'Show this monitor':'Black out this monitor'}">${I(n==2?'view--off':'view','i s')}</span></td>`;
  const pm=(n)=>`<td style="width:22px;padding:0 2px">${D[n].p?`<span style="display:inline-flex;color:var(--tx)" title="Primary display">${I('star--filled','i s')}</span>`:`<span style="display:inline-flex;color:var(--tx3)" title="Make primary display">${I('checkbox','i s')}</span>`}</td>`;
  const R=(n,c,o={})=>{const [brand,size,port,gpu]=D[n].hw.split(' · ');return `<tr class="${o.sel?'sel':''}"><td style="width:40px;padding-right:0">${tn(n)}</td><td class="dn">${n}</td>${pm(n)}<td>${D[n].model}<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></td><td class="m">${brand}</td><td class="m">${size}</td>${ey(n)}${c.map(x=>`<td${x.startsWith('~')?' class="m"':''}>${x.replace(/^~/,'')}</td>`).join('')}<td class="m">${port=='DP'?'DisplayPort':port}</td><td class="m">${gpu}</td></tr>`};
- const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c"><table class="sp"><tr>${th.map(x=>`<th>${x}</th>`).join('')}</tr>
+ const t=`<div style="flex:1;overflow:hidden;background:#1c1c1c;position:relative"><span class="btn ico q" title="Copy specs of all monitors" style="position:absolute;right:8px;top:6px;width:30px;height:30px">${I('copy','i s')}</span><table class="sp"><tr>${th.map(x=>`<th>${x}</th>`).join('')}<th style="width:40px"></th></tr>
  ${R(1,['3840 × 2160','<span class="ch">120 Hz</span>','150%','Landscape','On','10-bit','65','75'],{sel:1})}
  ${R(2,['2560 × 1440',`<span class="ed">165 Hz${I('chevron--down','i xs')}</span>`,'100%','Landscape','Off','8-bit','80','70'])}
  ${R(3,['1080 × 1920','60 Hz','100%','Portrait','Off','8-bit','50','50'])}</table></div>`;
@@ -217,6 +220,34 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
  const OPEN=`<div class="row" style="position:relative"><span class="k">Orientation</span><div class="dd ch">Landscape${I('chevron--down','i s')}</div><div class="ddm">${['Landscape (0°)','Portrait (90°)','Landscape, Flipped (180°)','Portrait, Flipped (270°)'].map((x,i)=>`<div class="ddi ${i==0?'on':''}">${i==0?I('checkmark','i s'):'<span style="width:14px;display:inline-block"></span>'}${x}</div>`).join('')}</div></div>`;
  const pan=panel('s').replace(`<div class="row" style="position:relative"><span class="k">Orientation</span>${dd('Landscape')}</div>`,OPEN).replace(dd('150 %'),dd('100 %')).replace(`${dd('3840 × 2160')}</div><div class="nat">Native 3840 × 2160 @ 60 Hz</div>`,`<div class="dd ch">1920 × 1080${I('chevron--down','i s')}</div></div><div class="nat">Native 1080 × 1920 @ 60 Hz</div>`).replace(`<div class="row"><span class="k">HDR</span><div class="tog on"></div></div>`,`<div class="row"><span class="k">HDR</span><div class="tog" style="opacity:.4"></div></div>`).replace('<div class="m" style="font-size:15px"><span class="star">'+I('star--filled','i s')+'</span>U2723QE','<div class="m" style="font-size:15px"><span class="star" style="color:var(--tx3)">'+I('checkbox','i s')+'</span>VA24').replace('Dell U2723QE · 27″','ASUS VA24 · 24″').replace('<div class="n" style="background:var(--acc);border-color:var(--acc)">1</div>','<div class="n" style="background:var(--acc);border-color:var(--acc)">3</div>').replace('<div class="sec"><h3>Connection</h3>','<div style="display:none"><h3>x</h3>');
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${was}${mon(2,40,130,250,141)}${mon(1,296,80,340,191)}${mon(3,642,166,240,135,{sel:1,rot:1,l1:'<span style="color:var(--acc)">1920 × 1080</span> · 60 Hz',l2:'<span style="color:var(--acc)">Landscape</span> · 8-bit'})}</div>${pan}`,ab,1300,660);
+} else if(V=='y'){
+ // mirror: display 2 staged to duplicate display 1
+ const was=`<div class="was-hd" style="left:40px;top:130px;width:250px"><span class="wn">2</span><div style="min-width:0"><div class="wt">${I('checkbox','i s')}27GP850</div><div class="ws">LG · 27″ · HDMI · Intel UHD 770</div></div></div><div class="was" style="left:40px;top:170px;width:250px;height:141px"><span class="bf">BEFORE</span></div>`;
+ const back=`<div style="position:absolute;left:308px;top:132px;width:340px;height:191px;border:2px solid var(--acc);z-index:1;overflow:hidden;opacity:.9"><div style="position:absolute;inset:0;${scr[1]}">${wins(1)}</div></div><div class="mirt" style="left:622px;top:300px">2</div>`;
+ const pan=panel('s').replace('<div class="n" style="background:var(--acc);border-color:var(--acc)">1</div>','<div class="n" style="background:var(--acc);border-color:var(--acc)">2</div>').replace(`<span class="star">${I('star--filled','i s')}</span>Left Dell<span class="ext" title="Rename">${I('edit','i xs')}</span>`,`<span class="star" style="color:var(--tx3)">${I('checkbox','i s')}</span>27GP850<span class="ext" title="Rename">${I('edit','i xs')}</span>`).replace('Dell U2723QE · 27″','LG 27GP850 · 27″').replace(`<span class="k">Duplicate Of</span>${dd('None')}`,`<span class="k">Duplicate Of</span><div class="dd ch">1 · Left Dell${I('chevron--down','i s')}</div>`).replace('<div class="sec"><h3>Connection</h3>','<div style="display:none"><h3>x</h3>');
+ const ab=`${profile}${ABR(1)}`;
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${was}${back}${mon(1,296,80,340,191,{sel:0,l2:'10-bit · HDR · <span style="color:var(--acc)">Mirrored on 2</span>'})}${mon(3,642,56,135,240)}</div>${pan}`,ab);
+} else if(V=='z'){
+ // supported modes dropdown
+ const modes=[['3840 × 2160','Native'],['3008 × 1692',''],['2560 × 1440',''],['1920 × 1080',''],['1600 × 900',''],['1280 × 720','']];
+ const OPENR=`<div class="row" style="position:relative"><span class="k">Resolution</span><div class="dd ch">3840 × 2160${I('chevron--down','i s')}</div><div class="ddm" style="width:240px">${modes.map(([m,t],i)=>`<div class="ddi ${i==0?'on':''}">${i==0?I('checkmark','i s'):'<span style="width:14px;display:inline-block"></span>'}${m}<span style="margin-left:auto;color:var(--tx3);font-size:11.5px">${t}</span></div>`).join('')}</div></div>`;
+ const pan=panel('s').replace(`<div class="row"><span class="k">Resolution</span>${dd('3840 × 2160')}</div>`,OPENR).replace('<div class="sec"><h3>Connection</h3>','<div style="display:none"><h3>x</h3>');
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${pan}`,abIdle);
+} else if(V=='lc'){
+ // cursor locator
+ const ring=`<div style="position:absolute;left:714px;top:210px;width:56px;height:56px;margin:-28px;border-radius:50%;border:3px solid var(--acc);box-shadow:0 0 0 6px rgba(69,137,255,.25);z-index:5"></div><div style="position:absolute;left:708px;top:204px;z-index:6;color:#fff;filter:drop-shadow(0 1px 2px #000)">${I('cursor--1','i s')}</div>`;
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191)}${mon(3,642,56,135,240,{sel:1})}${ring}<div class="tip" style="left:930px;top:400px;transform:translateX(-100%)">Pointer is on Display 3 · Ctrl+Shift+L</div></div>${panel('s')}`,abIdle);
+} else if(V=='tp'){
+ // test pattern, full screen on one monitor
+ const bars=['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f','#000'];
+ html=`<div style="position:relative;width:960px;height:540px;margin:-28px;background:#000;overflow:hidden">
+  <div style="position:absolute;inset:0 0 35% 0;display:flex">${bars.map(c=>`<div style="flex:1;background:${c}"></div>`).join('')}</div>
+  <div style="position:absolute;left:0;right:0;top:65%;height:15%;background:linear-gradient(90deg,#000,#fff)"></div>
+  <div style="position:absolute;left:0;right:0;top:80%;bottom:0;background:repeating-linear-gradient(90deg,#000 0 1px,#fff 1px 2px)"></div>
+  <div style="position:absolute;left:16px;top:14px;background:rgba(20,20,20,.85);color:#ddd;font-size:12px;padding:6px 10px;line-height:1.6">Display 1 · Colour bars (2 / 6)<br><span style="color:#999">← → pattern · Esc close</span></div></div>`;
+} else if(V=='ii'){
+ const pan=panel('i').replace('<div class="sec"><h3>Identity</h3>','<div style="display:none"><h3>x</h3>').replace('<div class="sec"><h3>Panel</h3>','<div style="display:none"><h3>x</h3>');
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${pan}`,abIdle);
 } else if(V=='h'){
  const ab=`<div class="ring"><span>11</span></div><div style="line-height:1.35"><div style="font-weight:600">Keep these display settings?</div><div class="muted" style="font-size:12px">Reverting to previous layout in 11 s</div></div><div class="sp"></div><div class="btn">${I('undo')}Revert Now</div><div class="btn pri">${I('checkmark')}Keep</div>`;
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(1,296,40,340,191,{sel:1})}${mon(3,642,16,135,240)}${mon(2,330,330,250,141)}</div>${panel('s')}`,ab);

@@ -23,6 +23,11 @@ reference for the egui implementation. They are not shipped code.
 | 05 Physical scale, before → after preview on Apply | `?v=s` |
 | 06 Keep-or-revert countdown | `?v=h` |
 | 06c Staged rotation: tile reshaped, BEFORE outline, Orientation dropdown (0°/90°/180°/270°) | `?v=x` |
+| 06d Resolution dropdown: supported modes only, native marked | `?v=z` |
+| 06e Mirror: Display 2 staged as duplicate of 1 (stacked tile, Duplicate Of dropdown) | `?v=y` |
+| 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
+| 06g Test pattern, full screen on one monitor | `?v=tp` |
+| 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
@@ -51,6 +56,10 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Sidebar:** "Native W × H @ Hz" in grey under the Resolution dropdown. Physical
   Size labels carry their units: "Diagonal (in)", "Width × Height (cm)".
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
+- **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
+  starts with the model. Rename via the pencil (Carbon `edit`) in the sidebar header.
+- **Tools section** (sidebar Settings): Test Pattern, Copy Specs. Copy Specs also sits at the
+  top of the Info tab and as an icon at the top-right of the table.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.
