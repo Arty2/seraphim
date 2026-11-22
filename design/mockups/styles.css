@@ -301,3 +301,6 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 .audbar{height:52px !important;border-top:1px solid var(--ln)}
 .audbar .lab{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:600;margin-right:4px}
 table.sp th:last-child{width:44px}
+.extsrc{width:34px;height:34px;bottom:56px}
+.extsrc svg{width:18px;height:18px}
+.extsrc:after{height:22px}

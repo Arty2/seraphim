@@ -22,7 +22,7 @@ once the core app works.
 - **Output link on the canvas:**
   - If the output is a **monitor**, a thin accent-coloured S-shaped Bézier curve runs from that
     monitor's number badge to the mute button, drawn *behind* the tiles.
-  - If the output is **another device**, a small `volume--up--filled` badge sits just above the
+  - If the output is **another device**, a round `volume--up--filled` badge, the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.
 - Mockups (`png/`):
   - `13a-audio-muted` (`?v=j&mute=1`)
