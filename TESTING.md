@@ -228,7 +228,7 @@ Tick what works; note what doesn't.
 
 ### Nicknames, size, copy
 - [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it
-      shows on the canvas, in Tabular and in Identify-free places; empty + Enter clears it.
+      shows on the canvas, in Tabular and in Copy; empty + Enter clears it.
 - [ ] Physical Size: edit diagonal or width / height (they stay linked); the Physical
       canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
