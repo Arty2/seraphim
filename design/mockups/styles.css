@@ -277,3 +277,5 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 .ph .hd .h .ext{display:inline;vertical-align:baseline;margin-left:5px}
 .ph .hd .h .ext svg{display:inline;vertical-align:-1px}
 .tabs .tab{padding:7px 0 !important;margin-right:22px}
+.hd.cmp .tx{display:none}
+.hd.cmp{justify-content:space-between}

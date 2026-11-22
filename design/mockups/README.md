@@ -91,6 +91,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   Then the title (nickname or model) and a subtitle of
   `brand · size · port · graphics card`. Title and subtitle cut off with "…" and show
   the full text in a tooltip. The blackout eye button sits at the right, centred on the badge.
+  On tiles narrower than ~110 px the header collapses to the number badge and the eye; the
+  badge's tooltip carries the full name.
 - **Specs:** always shown, below the preview (or inside the box when previews are off).
 - **Bottom bar (right):** History · Discard · **Staged** (count badge; toggles the staged-changes
   popover) · Apply. While the popover is open, Apply reads **Confirm**. Each staged change
