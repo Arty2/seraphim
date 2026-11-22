@@ -63,7 +63,7 @@ This document covers how to build it.
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
-  opens a picker: None, Colour Bars, White, Black, Red, Green, Blue, Grey 50%, Gradient, Grid,
+  opens a picker: None, Colour Bars, White, Red, Green, Blue, Grey 50%, Gradient, Grid,
   Pixel Lines, and **Image**. Image uses a picture file (PNG, JPEG, BMP, WebP) chosen with
   **Choose…**, shown with **Fit** (whole image, letterboxed), **Cover** (cropped to fill) or **Repeat**
   (tiled at 1:1 pixels from the top-left). The chosen
