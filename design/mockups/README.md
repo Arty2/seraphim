@@ -47,11 +47,16 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   the primary button and focus outlines.
 - **App icon:** ꙮ (multiocular O), drawn as seven eyes in a 2–3–2 cluster. Source in
   [`assets/icon/`](../../assets/icon/). It replaces the eye in the toolbar, About page and tray.
-- **Icons:** IBM Carbon throughout. The view button uses `screen-map` (Graphical) and
-  `data-table` (Tabular). Preview uses `image`, Interactive `cursor--1`, frame rate `video`,
-  Identify `workspace`, Blackout `view` / `view--off`, Widget mode `shrink-screen`,
-  Pin `pin--filled`, Sidebar `right-panel--open`, History `recently-viewed`, and live
-  (instant-apply) settings `flash`.
+- **Icons:** IBM Carbon throughout.
+  - Toolbar: Graphical `container-software`, Tabular `table--split`, Preview `image`
+    (`no-image` when off), Interactive `cursor--1`, frame rate `video`, Widget mode
+    `shrink-screen`, Pin `pin--filled`, Sidebar `right-panel--open`.
+  - Bottom bar: Identify `data--reference`, Profile dropdown and Manage Profiles `template`,
+    History `recently-viewed`, Discard `row--delete`, Staged `list--checked`.
+  - Monitor headers: Blackout `view` / `view--off`, nickname `tag`, spec search `launch`.
+  - Test-pattern picker: Choose… `folder--add`, Folder (opens the saved patterns)
+    `folder--move-to`, Tile `grid`, Fit `fit-to-screen`, Cover `fit-to-height`.
+  - Live (instant-apply) settings `flash`; Pixels / Physical `screen` / `ruler`.
 - **Labels:** buttons, section names, field labels, table headers and checkbox labels use Title Case
   (e.g. "SDR Brightness", "Width × Height", "Bit Depth"). Short prepositions and
   articles stay lowercase unless first. Section headings stay uppercase.
