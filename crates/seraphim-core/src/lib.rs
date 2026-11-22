@@ -3,9 +3,14 @@
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
 //! See `PLAN.md` §3 for how the modules fit together.
 
+pub mod edid;
+pub mod gamut;
+pub mod layout;
+pub mod model;
 pub mod paths;
 pub mod settings;
 pub mod shortcut;
+pub mod vendors;
 
 /// The app's version, shown in the toolbar and on the About page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

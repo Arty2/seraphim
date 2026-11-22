@@ -1,0 +1,397 @@
+//! What Seraphim knows about each connected monitor (PLAN.md §4 "Core types").
+//!
+//! `seraphim-win` fills these in from CCD, the registry (EDID) and DXGI; the UI only reads
+//! them. Everything here is plain data plus derived values (titles, sizes, densities).
+
+use crate::edid::Edid;
+use crate::vendors;
+
+/// Stable identity of a physical monitor, from its EDID. Survives reboots and port
+/// changes. Two identical monitors without serial numbers fall back to the device path.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MonitorKey {
+    /// Three-letter PNP manufacturer id, e.g. `DEL`.
+    pub pnp_id: String,
+    pub product: u16,
+    pub serial: Option<u32>,
+    pub serial_str: Option<String>,
+    /// Only set when neither serial is present.
+    pub device_path: Option<String>,
+}
+
+impl MonitorKey {
+    /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
+    pub fn new(pnp_id: &str, product: u16, serial: Option<u32>, serial_str: Option<String>, device_path: &str) -> Self {
+        let has_serial = serial.is_some() || serial_str.is_some();
+        Self {
+            pnp_id: pnp_id.to_owned(),
+            product,
+            serial,
+            serial_str,
+            device_path: (!has_serial).then(|| device_path.to_ascii_lowercase()),
+        }
+    }
+}
+
+/// A rectangle in desktop pixels. `x`, `y` can be negative (left of / above the primary).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl IRect {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+    pub const fn right(&self) -> i32 {
+        self.x + self.w
+    }
+    pub const fn bottom(&self) -> i32 {
+        self.y + self.h
+    }
+    pub fn contains(&self, px: i32, py: i32) -> bool {
+        px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
+    }
+    pub fn overlaps(&self, o: &IRect) -> bool {
+        self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
+    }
+}
+
+/// `DISPLAYCONFIG_ROTATION`, the four orientations Windows supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Rotation {
+    #[default]
+    Landscape,
+    Portrait,
+    LandscapeFlipped,
+    PortraitFlipped,
+}
+
+impl Rotation {
+    pub const fn degrees(self) -> u16 {
+        match self {
+            Rotation::Landscape => 0,
+            Rotation::Portrait => 90,
+            Rotation::LandscapeFlipped => 180,
+            Rotation::PortraitFlipped => 270,
+        }
+    }
+    /// Whether the panel's native width runs vertically.
+    pub const fn is_portrait(self) -> bool {
+        matches!(self, Rotation::Portrait | Rotation::PortraitFlipped)
+    }
+}
+
+/// The connector, from `DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputTech {
+    Vga,
+    Dvi,
+    Hdmi,
+    DisplayPort,
+    /// eDP: a laptop panel.
+    DisplayPortEmbedded,
+    /// DisplayPort over USB-C / Thunderbolt.
+    DisplayPortUsb,
+    /// Other built-in panels (LVDS, internal).
+    Internal,
+    Miracast,
+    /// Indirect display drivers: DisplayLink and other USB adapters.
+    Indirect,
+    /// Virtual displays (IddCx virtual monitors, remote sessions).
+    Virtual,
+    Other,
+}
+
+impl OutputTech {
+    pub const fn is_internal(self) -> bool {
+        matches!(self, OutputTech::DisplayPortEmbedded | OutputTech::Internal)
+    }
+}
+
+/// A display mode as Windows reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    /// Refresh rate in millihertz (59 940 = 59.94 Hz).
+    pub refresh_mhz: u32,
+}
+
+impl Mode {
+    pub fn refresh_hz(&self) -> f64 {
+        f64::from(self.refresh_mhz) / 1000.0
+    }
+}
+
+/// Formats a refresh rate: whole numbers without decimals ("60 Hz"), others with two
+/// ("59.94 Hz"). Rates within 0.01 Hz of a whole number round to it.
+pub fn format_hz(mhz: u32) -> String {
+    let hz = f64::from(mhz) / 1000.0;
+    if (hz - hz.round()).abs() < 0.01 { format!("{} Hz", hz.round() as u32) } else { format!("{hz:.2} Hz") }
+}
+
+/// `DISPLAYCONFIG_COLOR_ENCODING`: the signal's pixel encoding on the cable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ColorEncoding {
+    Rgb,
+    YCbCr444,
+    YCbCr422,
+    YCbCr420,
+    Intensity,
+}
+
+impl ColorEncoding {
+    pub const fn label(self) -> &'static str {
+        match self {
+            ColorEncoding::Rgb => "RGB 4:4:4",
+            ColorEncoding::YCbCr444 => "YCbCr 4:4:4",
+            ColorEncoding::YCbCr422 => "YCbCr 4:2:2",
+            ColorEncoding::YCbCr420 => "YCbCr 4:2:0",
+            ColorEncoding::Intensity => "Intensity",
+        }
+    }
+    /// Short form for "10 bpc · RGB".
+    pub const fn short(self) -> &'static str {
+        match self {
+            ColorEncoding::Rgb => "RGB",
+            ColorEncoding::YCbCr444 | ColorEncoding::YCbCr422 | ColorEncoding::YCbCr420 => "YCbCr",
+            ColorEncoding::Intensity => "Intensity",
+        }
+    }
+}
+
+/// The output's colour space as DXGI reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ColorSpace {
+    /// sRGB / BT.709 primaries, gamma 2.2.
+    Srgb,
+    /// BT.2020 primaries, SMPTE ST 2084 (PQ): HDR10.
+    Bt2020Pq,
+    Other,
+}
+
+/// CIE 1931 xy chromaticity of a panel's primaries and white point.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Chromaticity {
+    pub red: (f32, f32),
+    pub green: (f32, f32),
+    pub blue: (f32, f32),
+    pub white: (f32, f32),
+}
+
+/// Colour state: what Windows has switched on, and what the panel can do.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ColorState {
+    pub hdr_supported: bool,
+    pub hdr_enabled: bool,
+    pub wcg_supported: bool,
+    pub wcg_enabled: bool,
+    /// Pixel encoding on the link.
+    pub encoding: Option<ColorEncoding>,
+    /// Bits per colour channel on the link.
+    pub link_bpc: Option<u8>,
+    /// SDR content brightness in HDR mode, in nits.
+    pub sdr_white_nits: Option<f32>,
+    /// From `IDXGIOutput6::GetDesc1`.
+    pub color_space: Option<ColorSpace>,
+    pub min_nits: Option<f32>,
+    pub max_nits: Option<f32>,
+    pub max_full_frame_nits: Option<f32>,
+    pub primaries: Option<Chromaticity>,
+}
+
+/// Volatile CCD reference to a path's target; changes with ports and reboots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TargetRef {
+    pub adapter_luid: i64,
+    pub target_id: u32,
+    pub source_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Monitor {
+    pub key: MonitorKey,
+    /// Windows' display number: `\\.\DISPLAY1` → 1.
+    pub number: u32,
+    /// GDI device name, `\\.\DISPLAY1`.
+    pub gdi_name: String,
+    pub target: TargetRef,
+    /// Friendly name from CCD (`monitorFriendlyDeviceName`), often the EDID name.
+    pub friendly_name: String,
+    /// `\\?\DISPLAY#…` interface path of the monitor device.
+    pub device_path: String,
+    /// "NVIDIA GeForce RTX 4070".
+    pub adapter_name: Option<String>,
+    pub output: OutputTech,
+    /// Desktop rectangle in physical pixels.
+    pub rect: IRect,
+    pub primary: bool,
+    pub rotation: Rotation,
+    /// Active mode: source size × target refresh.
+    pub mode: Mode,
+    /// Effective scale in percent (100, 125, 150 …).
+    pub scale_pct: Option<u16>,
+    pub color: ColorState,
+    /// Raw EDID as read from the registry.
+    pub edid_raw: Option<Vec<u8>>,
+    pub edid: Option<Edid>,
+}
+
+impl Monitor {
+    /// Short brand name: "Dell".
+    pub fn brand(&self) -> String {
+        vendors::short_name(&self.key.pnp_id).map_or_else(|| self.key.pnp_id.clone(), str::to_owned)
+    }
+
+    /// Full manufacturer: "Dell Inc. (DEL)".
+    pub fn manufacturer(&self) -> String {
+        match vendors::long_name(&self.key.pnp_id) {
+            Some(name) => format!("{name} ({})", self.key.pnp_id),
+            None => self.key.pnp_id.clone(),
+        }
+    }
+
+    /// The name the monitor gives itself: EDID name, else CCD friendly name, else the
+    /// product code.
+    pub fn full_model(&self) -> String {
+        self.edid
+            .as_ref()
+            .and_then(|e| e.name.clone())
+            .filter(|n| !n.is_empty())
+            .or_else(|| Some(self.friendly_name.clone()).filter(|n| !n.is_empty()))
+            .unwrap_or_else(|| format!("{} {:04X}", self.key.pnp_id, self.key.product))
+    }
+
+    /// Model without the brand prefix: "DELL U2723QE" → "U2723QE".
+    pub fn model(&self) -> String {
+        let full = self.full_model();
+        let brand = self.brand();
+        let mut candidates = vec![brand.as_str(), self.key.pnp_id.as_str()];
+        if let Some(long) = vendors::long_name(&self.key.pnp_id) {
+            candidates.push(long);
+        }
+        for prefix in candidates {
+            if full.len() > prefix.len() + 1
+                && full[..prefix.len()].eq_ignore_ascii_case(prefix)
+                && full.as_bytes()[prefix.len()] == b' '
+            {
+                return full[prefix.len() + 1..].trim().to_owned();
+            }
+        }
+        full
+    }
+
+    /// Panel size in mm, in the panel's native (unrotated) orientation.
+    pub fn native_size_mm(&self) -> Option<(f64, f64)> {
+        self.edid.as_ref().and_then(Edid::size_mm)
+    }
+
+    /// Size in mm as the monitor currently stands (swapped when rotated to portrait).
+    pub fn size_mm(&self) -> Option<(f64, f64)> {
+        self.native_size_mm().map(|(w, h)| if self.rotation.is_portrait() { (h, w) } else { (w, h) })
+    }
+
+    pub fn diagonal_in(&self) -> Option<f64> {
+        self.native_size_mm().map(|(w, h)| (w * w + h * h).sqrt() / 25.4)
+    }
+
+    /// Pixels per inch along the diagonal, from the active mode.
+    pub fn ppi(&self) -> Option<f64> {
+        let d = self.diagonal_in()?;
+        let (w, h) = (f64::from(self.mode.width), f64::from(self.mode.height));
+        Some((w * w + h * h).sqrt() / d)
+    }
+
+    /// Native mode: EDID preferred timing.
+    pub fn native_mode(&self) -> Option<Mode> {
+        self.edid.as_ref().and_then(|e| e.preferred).map(|t| Mode {
+            width: t.width,
+            height: t.height,
+            refresh_mhz: t.refresh_mhz,
+        })
+    }
+
+    /// Search query for the spec link: brand + model + "specifications".
+    pub fn spec_search_url(&self) -> String {
+        let q = format!("{} {} specifications", self.brand(), self.model());
+        let encoded: String = q
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                b' ' => "+".to_owned(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        format!("https://duckduckgo.com/?q={encoded}")
+    }
+}
+
+/// Reduces `w:h` to a common aspect ratio label: 16:9, 16:10, 21:9, 32:9, 4:3, 5:4, 3:2.
+pub fn aspect_label(w: u32, h: u32) -> String {
+    if w == 0 || h == 0 {
+        return String::new();
+    }
+    let (long, short, portrait) = if w >= h { (w, h, false) } else { (h, w, true) };
+    let r = f64::from(long) / f64::from(short);
+    const KNOWN: &[(f64, u32, u32)] = &[
+        (16.0 / 9.0, 16, 9),
+        (16.0 / 10.0, 16, 10),
+        (64.0 / 27.0, 21, 9),
+        (43.0 / 18.0, 21, 9),
+        (12.0 / 5.0, 21, 9),
+        (32.0 / 9.0, 32, 9),
+        (4.0 / 3.0, 4, 3),
+        (5.0 / 4.0, 5, 4),
+        (3.0 / 2.0, 3, 2),
+        (1.0, 1, 1),
+    ];
+    let best = KNOWN.iter().min_by(|a, b| (a.0 - r).abs().total_cmp(&(b.0 - r).abs())).expect("non-empty");
+    let (a, b) = if (best.0 - r).abs() / r < 0.02 {
+        (best.1, best.2)
+    } else {
+        let g = gcd(long, short);
+        (long / g, short / g)
+    };
+    if portrait { format!("{b}:{a}") } else { format!("{a}:{b}") }
+}
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hz_formatting() {
+        assert_eq!(format_hz(60_000), "60 Hz");
+        assert_eq!(format_hz(59_996), "60 Hz");
+        assert_eq!(format_hz(59_940), "59.94 Hz");
+        assert_eq!(format_hz(143_912), "143.91 Hz");
+    }
+
+    #[test]
+    fn aspect_labels() {
+        assert_eq!(aspect_label(3840, 2160), "16:9");
+        assert_eq!(aspect_label(1920, 1200), "16:10");
+        assert_eq!(aspect_label(3440, 1440), "21:9");
+        assert_eq!(aspect_label(2560, 1080), "21:9");
+        assert_eq!(aspect_label(5120, 1440), "32:9");
+        assert_eq!(aspect_label(1080, 1920), "9:16");
+        assert_eq!(aspect_label(1280, 1024), "5:4");
+        assert_eq!(aspect_label(2256, 1504), "3:2");
+    }
+
+    #[test]
+    fn key_keeps_path_only_without_serial() {
+        let k = MonitorKey::new("DEL", 0xA1D2, Some(7), None, r"\\?\DISPLAY#DEL41B5");
+        assert_eq!(k.device_path, None);
+        let k = MonitorKey::new("DEL", 0xA1D2, None, None, r"\\?\DISPLAY#DEL41B5");
+        assert_eq!(k.device_path.as_deref(), Some(r"\\?\display#del41b5"));
+    }
+}
