@@ -1,0 +1,8 @@
+//! The main window's regions. Each `show` lays out its part and pushes [`Command`]s.
+//!
+//! [`Command`]: crate::app::Command
+
+pub mod bottom_bar;
+pub mod canvas;
+pub mod inspector;
+pub mod table;

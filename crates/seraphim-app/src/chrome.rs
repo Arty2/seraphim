@@ -1,0 +1,472 @@
+//! Custom window chrome (PLAN.md §5 "Custom chrome", mockups `.tb`): the toolbar doubles
+//! as the title bar, plus resize edges and the changelog popover.
+
+use egui::text::{LayoutJob, TextFormat};
+use egui::{
+    Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel,
+    Rect, ResizeDirection, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+};
+use seraphim_core::settings::{PREVIEW_FPS, View};
+
+use crate::app::{Command, SeraphimApp};
+use crate::icons::Icon;
+use crate::theme;
+use crate::widgets::{Btn, Kind, divider};
+
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
+pub fn toolbar(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    Panel::top("toolbar")
+        .exact_size(theme::TOOLBAR_H)
+        .resizable(false)
+        .frame(Frame::new().fill(theme::BG2))
+        .show(ui, |ui| toolbar_contents(ui, app, out));
+}
+
+fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let rect = ui.max_rect();
+    // Empty toolbar space is the title bar: drag to move, double-click to maximize.
+    // Registered first so every button above it wins.
+    let strip = ui.interact(rect, Id::unique("title_strip"), Sense::click_and_drag());
+    if strip.drag_started() {
+        out.push(Command::StartWindowDrag);
+    }
+    if strip.double_clicked() {
+        out.push(Command::ToggleMaximize);
+    }
+
+    let t = |id: &str| app.i18n.t(id);
+    let s = &app.settings.ui;
+    let narrow = rect.width() < theme::NARROW_W;
+    let table = s.view == View::Tabular;
+
+    // The right group always matches the inspector's width, so its toggle never moves.
+    let right_w = theme::INSPECTOR_W + 1.0;
+    let left_rect = Rect::from_min_max(rect.min, pos2(rect.right() - right_w, rect.bottom()));
+    let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
+
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(left_rect.with_min_x(left_rect.min.x + 14.0))
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            brand(ui, app, out);
+
+            let (view_icon, view_label) = if table {
+                (Icon::TableSplit, t("view-tabular"))
+            } else {
+                (Icon::ContainerSoftware, t("view-graphical"))
+            };
+            if Btn::new(view_icon, &view_label)
+                .tip(&t("view-switch-tip"))
+                .icon_only(narrow)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::ToggleView);
+            }
+            divider(ui);
+
+            let preview_icon = if s.preview {
+                Icon::Image
+            } else {
+                Icon::NoImage
+            };
+            let preview = t("preview");
+            if Btn::new(preview_icon, &preview)
+                .on(s.preview)
+                .tip(&t("preview-tip"))
+                .icon_only(narrow)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::TogglePreview);
+            }
+
+            let live = s.preview && !table;
+            let interactive = t("interactive");
+            let r = Btn::new(Icon::Cursor1, &interactive)
+                .on(s.interactive && !table)
+                .enabled(live)
+                .tip(&t("interactive-tip"))
+                .icon_only(narrow)
+                .show(ui);
+            if r.clicked() {
+                out.push(Command::ToggleInteractive);
+            }
+
+            let fps = if table { 1 } else { s.fps };
+            let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
+            let fps_tip = if table {
+                t("fps-table-tip")
+            } else {
+                t("fps-tip")
+            };
+            let mut fps_btn = Btn::new(Icon::Video, &fps_label)
+                .enabled(live)
+                .tip(&fps_tip);
+            fps_btn = if narrow {
+                fps_btn.icon_only(true)
+            } else {
+                fps_btn.chevron()
+            };
+            let r = fps_btn.show(ui);
+            fps_menu(app, &r, out);
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(8.0);
+                if Btn::icon(Icon::Settings)
+                    .kind(Kind::Quiet)
+                    .tip(&t("settings-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    // The Settings window arrives in M8; settings already persist.
+                    tracing::info!("settings window not built yet");
+                }
+            });
+        },
+    );
+
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(right_rect.shrink2(vec2(8.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            let r = Btn::icon(Icon::RightPanelOpen)
+                .kind(if s.inspector && !table {
+                    Kind::Normal
+                } else {
+                    Kind::Quiet
+                })
+                .on(s.inspector && !table)
+                .enabled(!table)
+                .tip(&t("inspector-tip"))
+                .show(ui);
+            if r.clicked() {
+                out.push(Command::ToggleInspector);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                window_controls(ui, app, out)
+            });
+        },
+    );
+}
+
+/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog).
+fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+    Icon::Seraphim.paint(ui, r, theme::TEXT);
+    ui.add_space(0.0);
+
+    let mut job = LayoutJob::default();
+    let font = theme::wordmark();
+    job.append(
+        "SERAPHIM",
+        0.0,
+        TextFormat {
+            font_id: font.clone(),
+            color: theme::TEXT,
+            extra_letter_spacing: font.size * 0.16,
+            ..Default::default()
+        },
+    );
+    let galley = ui.painter().layout_job(job);
+    let (wr, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    ui.painter().galley(wr.min, galley, theme::TEXT);
+
+    let version = format!("v{}", seraphim_core::VERSION);
+    let g = ui
+        .painter()
+        .layout_no_wrap(version, theme::mono_small(), theme::TEXT3);
+    let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
+    let open = app.changelog_open;
+    if open || resp.hovered() {
+        ui.painter()
+            .rect_filled(vr, CornerRadius::same(5), theme::HOVER);
+    }
+    let color = if open || resp.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    ui.painter().galley(
+        Align2::CENTER_CENTER.anchor_size(vr.center(), g.size()).min,
+        g,
+        color,
+    );
+    let resp = resp
+        .on_hover_text(app.i18n.t("version-tip"))
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        out.push(Command::ToggleChangelog(!open));
+    }
+    ui.memory_mut(|m| m.data.insert_temp(Id::unique("version_rect"), vr));
+    ui.add_space(10.0);
+}
+
+fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
+    egui::Popup::menu(button)
+        .frame(popup_frame())
+        .align(egui::RectAlign::BOTTOM_START)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(120.0);
+            for &fps in PREVIEW_FPS {
+                let label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
+                let selected = fps == app.settings.ui.fps;
+                if menu_item(ui, &label, selected).clicked() {
+                    out.push(Command::SetFps(fps));
+                    ui.close();
+                }
+            }
+        });
+}
+
+/// A menu row (`.mi`): check mark column, label, highlight on hover.
+fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
+    }
+    if selected {
+        let r = Rect::from_center_size(
+            pos2(rect.left() + 19.0, rect.center().y),
+            Vec2::splat(theme::ICON_SMALL),
+        );
+        Icon::Checkmark.paint(ui, r, theme::ACCENT);
+    }
+    ui.painter().text(
+        pos2(rect.left() + 38.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::body(),
+        theme::TEXT,
+    );
+    resp
+}
+
+pub fn popup_frame() -> Frame {
+    Frame::new()
+        .fill(theme::POPUP)
+        .stroke(Stroke::new(1.0, theme::LINE2))
+        .corner_radius(CornerRadius::same(theme::MENU_RADIUS))
+        .inner_margin(Margin::same(6))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 12],
+            blur: 30,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        })
+}
+
+/// Minimize · maximize/restore · close slot. The close slot is the widget button unless
+/// Close Button = Quit, in which case it's a real × and the widget button sits left of a
+/// divider. Laid out right to left.
+fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
+    if app.close_quits() {
+        if quiet(Icon::Close).tip(&t("quit")).show(ui).clicked() {
+            out.push(Command::Quit);
+        }
+    } else if quiet(Icon::ShrinkScreen)
+        .tip(&t("widget-mode-close-tip"))
+        .show(ui)
+        .clicked()
+    {
+        out.push(Command::WidgetMode);
+    }
+    let (icon, tip) = if app.maximized {
+        (Icon::Copy, t("restore"))
+    } else {
+        (Icon::SquareOutline, t("maximize"))
+    };
+    if quiet(icon).tip(&tip).show(ui).clicked() {
+        out.push(Command::ToggleMaximize);
+    }
+    if quiet(Icon::Subtract).tip(&t("minimize")).show(ui).clicked() {
+        out.push(Command::Minimize);
+    }
+    if app.close_quits() {
+        divider(ui);
+        if quiet(Icon::ShrinkScreen)
+            .tip(&t("widget-mode"))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::WidgetMode);
+        }
+    }
+}
+
+/// Invisible grab zones along the window edges for resizing a borderless window.
+pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
+    const EDGE: f32 = 5.0;
+    const CORNER: f32 = 12.0;
+    let r = ui.ctx().content_rect();
+    use ResizeDirection as D;
+    let zones = [
+        (
+            D::NorthWest,
+            Rect::from_min_size(r.left_top(), Vec2::splat(CORNER)),
+            CursorIcon::ResizeNorthWest,
+        ),
+        (
+            D::NorthEast,
+            Rect::from_min_size(pos2(r.right() - CORNER, r.top()), Vec2::splat(CORNER)),
+            CursorIcon::ResizeNorthEast,
+        ),
+        (
+            D::SouthWest,
+            Rect::from_min_size(pos2(r.left(), r.bottom() - CORNER), Vec2::splat(CORNER)),
+            CursorIcon::ResizeSouthWest,
+        ),
+        (
+            D::SouthEast,
+            Rect::from_min_size(r.right_bottom() - Vec2::splat(CORNER), Vec2::splat(CORNER)),
+            CursorIcon::ResizeSouthEast,
+        ),
+        (
+            D::North,
+            Rect::from_min_max(r.left_top(), pos2(r.right(), r.top() + EDGE)),
+            CursorIcon::ResizeNorth,
+        ),
+        (
+            D::South,
+            Rect::from_min_max(pos2(r.left(), r.bottom() - EDGE), r.right_bottom()),
+            CursorIcon::ResizeSouth,
+        ),
+        (
+            D::West,
+            Rect::from_min_max(r.left_top(), pos2(r.left() + EDGE, r.bottom())),
+            CursorIcon::ResizeWest,
+        ),
+        (
+            D::East,
+            Rect::from_min_max(pos2(r.right() - EDGE, r.top()), r.right_bottom()),
+            CursorIcon::ResizeEast,
+        ),
+    ];
+    for (dir, zone, cursor) in zones {
+        let resp = ui.interact(zone, Id::unique(("resize", dir as u8)), Sense::drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        if resp.drag_started() {
+            out.push(Command::BeginResize(dir));
+        }
+    }
+}
+
+/// The window's 1 px outline (`.win`). On Windows 11 DWM draws the border and rounds the
+/// corners itself, so this only draws elsewhere (development builds).
+pub fn window_border(ui: &Ui) {
+    if cfg!(windows) {
+        return;
+    }
+    let r = ui.ctx().content_rect();
+    ui.ctx()
+        .layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("border")))
+        .rect_stroke(
+            r,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, theme::WINDOW_BORDER),
+            StrokeKind::Inside,
+        );
+}
+
+/// The "what's new" popover under the version label (mockup `.clog`): the newest release
+/// from `CHANGELOG.md`.
+pub fn changelog(ui: &Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let ctx = ui.ctx();
+    let anchor: Option<Rect> = ctx.memory(|m| m.data.get_temp(Id::unique("version_rect")));
+    let pos = anchor.map_or(pos2(92.0, 46.0), |r| {
+        pos2(r.left() - 8.0, theme::TOOLBAR_H - 4.0)
+    });
+    let area = egui::Area::new(Id::unique("changelog"))
+        .order(Order::Foreground)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            popup_frame()
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    ui.set_width(388.0);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    render_latest_release(ui);
+                    ui.add_space(6.0);
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter()
+                        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(app.i18n.t("changelog-older"))
+                                .font(theme::body())
+                                .color(theme::TEXT3),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (r, _) = ui.allocate_exact_size(
+                                Vec2::splat(theme::ICON_SMALL),
+                                Sense::hover(),
+                            );
+                            Icon::ChevronRight.paint(ui, r, theme::TEXT3);
+                        });
+                    });
+                });
+        });
+    // Close on a click anywhere else (the version label toggles it itself).
+    let clicked_elsewhere = ctx.input(|i| i.pointer.any_click())
+        && !area.response.contains_pointer()
+        && !anchor.is_some_and(|r| ctx.pointer_latest_pos().is_some_and(|p| r.contains(p)));
+    if clicked_elsewhere {
+        out.push(Command::ToggleChangelog(false));
+    }
+}
+
+/// Draws the first `## ` section of the changelog: version heading, `### ` tags, bullets.
+fn render_latest_release(ui: &mut Ui) {
+    let mut in_release = false;
+    for line in CHANGELOG.lines() {
+        if let Some(h) = line.strip_prefix("## ") {
+            if in_release {
+                break;
+            }
+            in_release = true;
+            let (version, rest) = h.split_once(" · ").unwrap_or((h, ""));
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold())),
+                );
+                if !rest.is_empty() {
+                    ui.label(
+                        egui::RichText::new(format!("· {rest}"))
+                            .font(theme::small())
+                            .color(theme::TEXT3),
+                    );
+                }
+            });
+        } else if !in_release {
+            continue;
+        } else if let Some(tag) = line.strip_prefix("### ") {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(tag.to_uppercase())
+                    .font(egui::FontId::new(10.0, theme::semibold()))
+                    .color(theme::TEXT3),
+            );
+        } else if let Some(item) = line.strip_prefix("- ") {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(format!("•  {item}"))
+                        .font(egui::FontId::new(12.5, egui::FontFamily::Proportional))
+                        .color(theme::TEXT2),
+                );
+            });
+        }
+    }
+}

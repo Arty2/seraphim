@@ -433,7 +433,33 @@ Everything needed is in this repository:
   icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
 - **Decisions:** section 11 above, and the feature notes in section 1.
 
-Suggested first session: milestone M0 — create the Cargo workspace from section 3, the
+### Status
+
+**M0 done.** What exists, and where it differs from the sketch above:
+
+- Workspace as in §3. `seraphim-core` has `settings.rs` (lenient load: clamp / default /
+  ignore with a logged fix per value; `.bad` rename; atomic save), `paths.rs` (portable
+  mode) and `shortcut.rs`. Other core modules arrive with their milestones.
+- `seraphim-win` has `os.rs` (24H2 check via `RtlGetVersion`) and `shell.rs` (DWM corners,
+  capture exclusion, topmost, on-screen check, message box, `ShellExecuteW`). On other OSes
+  it compiles to no-op stubs, so the UI can be run and screenshotted on Linux.
+- `seraphim-app`: chromeless window (drag strip, double-click maximize, resize edges),
+  toolbar and bottom bar from the mockups, Graphical/Tabular switch, inspector tabs,
+  Pixels/Physical switch, fps menu, changelog popover, in-app shortcuts, tray (Windows),
+  rolling logs, Fluent text in `assets/i18n/en/seraphim.ftl`. Toolbar state persists in
+  `seraphim.conf` under `[ui]`; window geometry is written on exit only.
+- Icons: `build.rs` generates a typed `Icon` enum from every SVG in `assets/icons/carbon/`,
+  recoloured white so they tint at draw time.
+- Not yet: Inter fallback font (egui's default font is the fallback for now), the Settings
+  window (M8; the gear button is inert), widget mode (M6; until then the widget button
+  hides the window to the tray). Bottom-bar controls are laid out but disabled until their
+  milestones.
+- CI: `.github/workflows/ci.yml` (Windows fmt/clippy/test/release build, Linux core tests,
+  `cargo deny` with the no-network ban list in `deny.toml`).
+
+Next session: milestone M1 (read-only inspector).
+
+Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,
 Carbon icon loading, `seraphim.conf` load/validate/save, the tray icon, logging, and CI
 (`windows-latest` build + `ubuntu-latest` tests for `seraphim-core`).

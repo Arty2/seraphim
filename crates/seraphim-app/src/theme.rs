@@ -1,0 +1,132 @@
+//! Design tokens from `design/mockups/styles.css` (PLAN.md §7) and the egui style built
+//! from them. Change colours and sizes here, nowhere else.
+
+use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, Style, Visuals};
+
+// Backgrounds
+pub const BG: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
+pub const BG2: Color32 = Color32::from_rgb(0x23, 0x23, 0x23);
+pub const BG3: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
+/// Canvas behind the monitors, and its dot grid.
+pub const CANVAS: Color32 = Color32::from_rgb(0x18, 0x18, 0x18);
+pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x2c);
+/// Menus and popovers.
+pub const POPUP: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+pub const HOVER: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+
+// Lines
+pub const LINE: Color32 = Color32::from_rgb(0x36, 0x36, 0x36);
+pub const LINE2: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
+/// The window's outer border.
+pub const WINDOW_BORDER: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+
+// Text
+pub const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe4);
+pub const TEXT2: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
+pub const TEXT3: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
+
+/// The only colour: selection, active toggles, staged values, primary button, focus.
+pub const ACCENT: Color32 = Color32::from_rgb(0x45, 0x89, 0xff);
+/// Fill of an active toggle: accent at 10 %.
+pub const ACCENT_FAINT: Color32 = Color32::from_rgba_premultiplied(7, 14, 26, 26);
+
+// Sizes (logical px)
+pub const TOOLBAR_H: f32 = 50.0;
+pub const BOTTOM_BAR_H: f32 = 60.0;
+pub const INSPECTOR_W: f32 = 310.0;
+pub const BUTTON_H: f32 = 34.0;
+pub const BUTTON_PAD_X: f32 = 12.0;
+pub const BUTTON_GAP: f32 = 8.0;
+pub const BUTTON_RADIUS: u8 = 6;
+pub const ICON: f32 = 18.0;
+pub const ICON_SMALL: f32 = 14.0;
+pub const MENU_RADIUS: u8 = 8;
+/// Below this window width, toolbar and bottom-bar labels collapse to icons.
+pub const NARROW_W: f32 = 980.0;
+/// Opacity of disabled controls.
+pub const DISABLED_ALPHA: f32 = 0.35;
+
+// Type
+pub fn body() -> FontId {
+    FontId::new(13.0, FontFamily::Proportional)
+}
+pub fn small() -> FontId {
+    FontId::new(11.5, FontFamily::Proportional)
+}
+/// Uppercase section labels (`.lab`, table headers, `h3`).
+pub fn label_caps() -> FontId {
+    FontId::new(10.5, semibold())
+}
+/// Primary button label.
+pub fn button_strong() -> FontId {
+    FontId::new(13.0, semibold())
+}
+pub fn mono_small() -> FontId {
+    FontId::new(11.5, FontFamily::Monospace)
+}
+pub fn wordmark() -> FontId {
+    FontId::new(15.0, light())
+}
+
+pub fn semibold() -> FontFamily {
+    FontFamily::Name(crate::fonts::SEMIBOLD.into())
+}
+pub fn light() -> FontFamily {
+    FontFamily::Name(crate::fonts::LIGHT.into())
+}
+
+/// Multiplies a colour's alpha, for disabled controls.
+pub fn faded(c: Color32, alpha: f32) -> Color32 {
+    c.gamma_multiply(alpha)
+}
+
+/// The egui style for built-in widgets (menus, tooltips, scroll bars, text edits).
+/// Most of Seraphim's chrome is painted by hand in `widgets.rs`.
+pub fn apply(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style: &mut Style| {
+        let mut v = Visuals::dark();
+        v.override_text_color = Some(TEXT);
+        v.panel_fill = BG;
+        v.window_fill = POPUP;
+        v.window_stroke = Stroke::new(1.0, LINE2);
+        v.window_corner_radius = CornerRadius::same(MENU_RADIUS);
+        // Tooltips are square (PLAN.md §7); egui draws them with the menu radius.
+        v.menu_corner_radius = CornerRadius::ZERO;
+        v.extreme_bg_color = BG;
+        v.faint_bg_color = BG2;
+        v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
+        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.hyperlink_color = ACCENT;
+        for w in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            w.corner_radius = CornerRadius::same(BUTTON_RADIUS);
+        }
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT2);
+        v.widgets.inactive.weak_bg_fill = BG3;
+        v.widgets.inactive.bg_fill = BG3;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
+        v.widgets.hovered.weak_bg_fill = HOVER;
+        v.widgets.hovered.bg_fill = HOVER;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, LINE2);
+        v.widgets.active.weak_bg_fill = HOVER;
+        v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+        style.visuals = v;
+
+        style.text_styles.insert(egui::TextStyle::Body, body());
+        style.text_styles.insert(egui::TextStyle::Button, body());
+        style.text_styles.insert(egui::TextStyle::Small, small());
+        style
+            .text_styles
+            .insert(egui::TextStyle::Monospace, mono_small());
+        style.spacing.item_spacing = egui::vec2(BUTTON_GAP, 6.0);
+        style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        style.spacing.menu_margin = egui::Margin::same(6);
+        style.interaction.tooltip_delay = 0.4;
+    });
+}
