@@ -29,6 +29,7 @@ reference for the egui implementation. They are not shipped code.
 | 06g Test pattern, full screen on one monitor | `?v=tp` |
 | 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |
 | 06i Sidebar header with a test pattern running (swatch shows the pattern) | `?v=w&pat=1` |
+| 06j Test-pattern picker: pattern grid, Image with Choose… and Fit / Cover | `?v=ps&pat=img` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |

@@ -30,7 +30,7 @@ const tb=(o)=>{const L=(t)=>o.narrow?'':t;const pw=o.pw||PW;const nar=o.narrow?'
 const dd=(t)=>`<div class="dd">${t}${I('chevron--down','i s')}</div>`;
 const tabs=(on)=>`<div class="tabs"><div class="tab ${on=='s'?'on':''}">Settings</div><div class="tab ${on=='i'?'on':''}">Info</div></div>`;
 const PAT=Q.get('pat');
-const swatch=()=>`<span class="pat ${PAT?'on':''}" title="${PAT?'Test pattern: Colour Bars (click to close)':'Show a test pattern'}">${PAT?`<span class="bars">${['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f','#000'].map(c=>`<i style="background:${c}"></i>`).join('')}</span>`:`<svg viewBox="0 0 24 24" preserveAspectRatio="none"><line x1="0" y1="0" x2="24" y2="24"/><line x1="24" y1="0" x2="0" y2="24"/></svg>`}</span>`;
+const swatch=()=>`<span class="pat ${PAT?'on':''}" title="${PAT?'Test pattern: Colour Bars (click to close)':'Show a test pattern'}">${PAT=='img'?`<span class="bars" style="background:linear-gradient(180deg,#f4b26b,#c85a6e 55%,#3a2c5a)"></span>`:PAT?`<span class="bars">${['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f','#000'].map(c=>`<i style="background:${c}"></i>`).join('')}</span>`:`<svg viewBox="0 0 24 24" preserveAspectRatio="none"><line x1="0" y1="0" x2="24" y2="24"/><line x1="24" y1="0" x2="0" y2="24"/></svg>`}</span>`;
 const phead=`<div class="ph"><div class="hd" style="margin:0"><div class="n" style="background:var(--acc);border-color:var(--acc)">1</div><div class="tx"><div class="m" style="font-size:15px"><span class="star">${I('star--filled','i s')}</span>Left Dell<span class="ext" title="Set a nickname">${I('tag','i xs')}</span></div><div class="h">Dell U2723QE · 27″<span class="ext" title="Search specifications on DuckDuckGo">${I('launch','i xs')}</span></div></div><span class="eye" title="Black out this monitor">${I('view')}</span>${swatch()}</div></div>`;
 const settings=`<div class="sec"><h3>Connection</h3>
  <div class="row"><span class="k">Graphics Card</span><span class="v">NVIDIA GeForce RTX 4070</span></div>
@@ -250,6 +250,21 @@ const body=(hov)=>`${m(2,14,96,140,79,hov,0)}${m(1,158,74,186,105,hov,0)}${m(3,3
 } else if(V=='ii'){
  const pan=panel('i').replace('<div class="sec"><h3>Identity</h3>','<div style="display:none"><h3>x</h3>').replace('<div class="sec"><h3>Panel</h3>','<div style="display:none"><h3>x</h3>');
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${pan}`,abIdle);
+} else if(V=='ps'){
+ const X=`<svg viewBox="0 0 24 24" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;stroke:#555;stroke-width:1;fill:none"><line x1="0" y1="0" x2="24" y2="24"/><line x1="24" y1="0" x2="0" y2="24"/></svg>`;
+ const bars=`<div style="display:flex;position:absolute;inset:0">${['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f','#000'].map(c=>`<i style="flex:1;background:${c}"></i>`).join('')}</div>`;
+ const P=[['None',X],['Colour Bars',bars],['White','<div style="position:absolute;inset:0;background:#fff"></div>'],['Black','<div style="position:absolute;inset:0;background:#000"></div>'],
+  ['Red','<div style="position:absolute;inset:0;background:#f00"></div>'],['Green','<div style="position:absolute;inset:0;background:#0f0"></div>'],['Blue','<div style="position:absolute;inset:0;background:#00f"></div>'],['Grey 50%','<div style="position:absolute;inset:0;background:#808080"></div>'],
+  ['Gradient','<div style="position:absolute;inset:0;background:linear-gradient(90deg,#000,#fff)"></div>'],['Grid','<div style="position:absolute;inset:0;background:#000;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:8px 8px"></div>'],
+  ['Pixel Lines','<div style="position:absolute;inset:0;background:repeating-linear-gradient(90deg,#000 0 1px,#fff 1px 2px)"></div>'],['Image','<div style="position:absolute;inset:0;background:linear-gradient(180deg,#f4b26b,#c85a6e 55%,#3a2c5a)"></div><div style="position:absolute;left:0;right:0;bottom:0;height:35%;background:#2a2040;clip-path:polygon(0 60%,30% 10%,55% 55%,75% 25%,100% 70%,100% 100%,0 100%)"></div>']];
+ const sel='Image';
+ const grid=P.map(([n,c])=>`<div class="pt ${n==sel?'on':''}"><div class="pti">${c}</div><span>${n}</span></div>`).join('');
+ const pop=`<div class="ppop"><h5>Test Pattern · Display 1</h5><div class="pgrid">${grid}</div>
+  <div class="imgrow"><div class="pti" style="width:64px;height:36px;flex:none">${P[11][1]}</div><div style="min-width:0;flex:1"><div style="color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sunset-calibration.png</div><div style="color:var(--tx3);font-size:11px">3840 × 2160 · kept in Seraphim's folder</div></div>
+  <div class="btn" style="height:28px">${I('folder--open','i s')}Choose…</div></div>
+  <div class="imgrow" style="border:0;padding-top:0"><span style="color:var(--tx2)">Image Scaling</span><div class="sp"></div><div class="btn tbtog on" style="height:28px">${I('fit-to-screen','i s')}Fit</div><div class="btn tbtog" style="height:28px">${I('maximize','i s')}Cover</div></div>
+  <div style="color:var(--tx3);font-size:11.5px;margin-top:2px">Opens full screen on Display 1 · ← → cycles · Esc closes</div></div>`;
+ html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle,1120,660,pop);
 } else if(V=='h'){
  const ab=`<div class="ring"><span>11</span></div><div style="line-height:1.35"><div style="font-weight:600">Keep these display settings?</div><div class="muted" style="font-size:12px">Reverting to previous layout in 11 s</div></div><div class="sp"></div><div class="btn">${I('undo')}Revert Now</div><div class="btn pri">${I('checkmark')}Keep</div>`;
  html=win({pv:1,sp:1,panel:1},`<div class="canvas">${mon(1,296,40,340,191,{sel:1})}${mon(3,642,16,135,240)}${mon(2,330,330,250,141)}</div>${panel('s')}`,ab);

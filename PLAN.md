@@ -63,10 +63,14 @@ This document covers how to build it.
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
-  opens a full-screen pattern on that monitor; it shows a miniature of the running pattern, or
-  an empty square crossed by both diagonals when none is shown. Patterns: solid
-  colours (dead pixels), greyscale and colour gradients (banding), grid (geometry),
-  uniformity. Arrow keys cycle, Esc closes. Topmost borderless window, excluded from capture.
+  opens a picker: None, Colour Bars, White, Black, Red, Green, Blue, Grey 50%, Gradient, Grid,
+  Pixel Lines, and **Image**. Image uses a picture file (PNG, JPEG, BMP, WebP) chosen with
+  **Choose…**, scaled with **Fit** (letterboxed) or **Cover** (cropped to fill). The chosen
+  file is copied to `%APPDATA%\Seraphim\images\` (or `data\images\` in portable mode), remembered
+  app-wide in `seraphim.conf` along with Fit/Cover, and is not stored in profiles. The swatch
+  shows a miniature of the active pattern or image, or an empty square crossed by both
+  diagonals when none is shown. The pattern opens as a borderless, topmost, capture-excluded
+  window on that monitor; ← → cycle, Esc closes.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
 - **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
@@ -127,6 +131,7 @@ This document covers how to build it.
 | Tray / global shortcuts | `tray-icon`, `global-hotkey` |
 | Persistence | `serde`, `serde_json`, `directories` |
 | Localisation | `fluent-bundle`, `unic-langid` |
+| Images (test pattern) | `image` (PNG/JPEG/BMP/WebP decoding) |
 | Markdown (changelog) | `egui_commonmark` |
 | Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Seraphim\logs`) |
 | Build resources | `winresource` (embeds `assets/icon/seraphim.ico`, version info, manifest) |
