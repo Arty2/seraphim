@@ -51,6 +51,16 @@ pub enum Command {
     Open(String),
     CopyText(String),
     OpenSettings(bool),
+    /// Interactive mode: bring a window to the front.
+    FocusWindow(isize),
+    /// Interactive mode: maximize or restore a window.
+    MaximizeWindow(isize),
+    /// Interactive mode: move a window by (dx, dy) desktop pixels.
+    MoveWindow {
+        hwnd: isize,
+        dx: i32,
+        dy: i32,
+    },
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
@@ -199,6 +209,9 @@ pub struct SeraphimApp {
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
+    /// Other apps' windows, topmost first, for Interactive mode (refreshed while it's on).
+    pub windows: Vec<seraphim_win::winlist::TopWindow>,
+    windows_at: Option<std::time::Instant>,
     /// `--demo --screenshots`: the walk through the views.
     pub shots: Option<crate::demo::Shots>,
     #[cfg(feature = "apply")]
@@ -369,6 +382,8 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
             shots: None,
+            windows: Vec::new(),
+            windows_at: None,
             blackouts: std::collections::HashMap::new(),
             task_manager: false,
             task_manager_checked: None,
@@ -460,6 +475,35 @@ impl SeraphimApp {
             Command::Minimize if self.minimize_blocked() => {}
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
+            Command::FocusWindow(hwnd) => {
+                if self.is_demo() {
+                    // Bring it to the front of the made-up list.
+                    if let Some(i) = self.windows.iter().position(|w| w.hwnd == hwnd) {
+                        let w = self.windows.remove(i);
+                        self.windows.insert(0, w);
+                    }
+                } else {
+                    seraphim_win::winlist::focus(hwnd);
+                }
+                self.windows_at = None;
+            }
+            Command::MaximizeWindow(hwnd) => {
+                if !self.is_demo() {
+                    seraphim_win::winlist::toggle_maximize(hwnd);
+                }
+                self.windows_at = None;
+            }
+            Command::MoveWindow { hwnd, dx, dy } => {
+                if self.is_demo() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                        w.rect.x += dx;
+                        w.rect.y += dy;
+                    }
+                } else {
+                    seraphim_win::winlist::move_by(hwnd, dx, dy);
+                }
+                self.windows_at = None;
+            }
             Command::ToggleMaximize => {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
             }
@@ -1291,6 +1335,26 @@ impl SeraphimApp {
         tracing::info!("full window");
     }
 
+    /// Interactive mode is on and has previews to work on (Graphical view, not the widget).
+    pub fn interactive_active(&self) -> bool {
+        let ui = &self.settings.ui;
+        ui.interactive && ui.preview && ui.view == View::Graphical && self.widget.is_none()
+    }
+
+    /// Re-reads other apps' windows every 250 ms while Interactive mode is on.
+    fn refresh_windows(&mut self) {
+        if !self.interactive_active() || self.is_demo() {
+            return;
+        }
+        let due = self
+            .windows_at
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250));
+        if due {
+            self.windows = seraphim_win::winlist::top_windows();
+            self.windows_at = Some(std::time::Instant::now());
+        }
+    }
+
     /// Blackout on or off for one monitor (mirrors share their source's screen).
     fn toggle_blackout(&mut self, ctx: &Context, gdi: String) {
         if self.blackouts.remove(&gdi).is_some() {
@@ -1666,6 +1730,7 @@ impl eframe::App for SeraphimApp {
         }
         self.poll_displays();
         self.watch_task_manager();
+        self.refresh_windows();
         #[cfg(feature = "apply")]
         if let Some(p) = &self.pending {
             if std::time::Instant::now() >= p.deadline {

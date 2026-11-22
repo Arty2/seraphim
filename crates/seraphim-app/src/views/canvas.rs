@@ -57,6 +57,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
                 None => tiles(ui, app, rect, out),
             }
+            if app.interactive_active() {
+                interactive_hints(ui, app, rect);
+            }
             units_button(ui, app, rect, out);
         });
 }
@@ -254,8 +257,18 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         }
     }
 
+    // Interactive mode: preview areas and the desktop rects they show (tiles whose staged
+    // shape differs from now are left out: their picture is turned or stretched).
+    let ia_map: Vec<(Rect, IRect)> = monitors
+        .iter()
+        .zip(&rects)
+        .filter_map(|(m, r)| {
+            let now = current.iter().find(|c| c.key == m.key)?;
+            (now.rect.w == m.rect.w && now.rect.h == m.rect.h).then(|| (r.shrink(2.0), now.rect))
+        })
+        .collect();
     for (m, r) in monitors.iter().zip(&rects) {
-        let resp = tile(ui, app, m, *r, preview, out);
+        let resp = tile(ui, app, m, *r, preview, &ia_map, out);
         if pixels && resp.drag_started() {
             if let Some(grab) = resp.interact_pointer_pos() {
                 let d = Drag {
@@ -279,6 +292,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     for (frame, g) in &guides {
         draw_guide(ui, *frame, g);
+    }
+    if app.interactive_active() {
+        window_drag_ghost(ui, &ia_map);
     }
     for m in all.iter().filter(|m| m.mirror_of.is_some()) {
         if let Some(i) = monitors.iter().position(|t| Some(t.number) == m.mirror_of) {
@@ -394,6 +410,7 @@ fn tile(
     m: &Monitor,
     r: Rect,
     preview: bool,
+    ia_map: &[(Rect, IRect)],
     out: &mut Vec<Command>,
 ) -> egui::Response {
     let selected = app.selected.as_ref() == Some(&m.key);
@@ -463,6 +480,11 @@ fn tile(
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     } else if resp.hovered() && sense.senses_drag() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    // Interactive mode takes the preview area (added after, so it gets the pointer there);
+    // the header and specs still drag the monitor.
+    if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some() {
+        interactive(ui, app, now, r.shrink(2.0), ia_map, out);
     }
     header(ui, app, m, header_rect, selected, out);
     // New values in the accent colour (PLAN.md §1 shape preview).
@@ -635,6 +657,22 @@ fn header(
     }
 }
 
+/// The gestures, top-left of the canvas while Interactive mode is on (mockup 01).
+fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
+    for (i, id) in ["hint-drag", "hint-click", "hint-double-click"]
+        .iter()
+        .enumerate()
+    {
+        ui.painter().text(
+            pos2(rect.left() + 14.0, rect.top() + 14.0 + i as f32 * 20.0),
+            Align2::LEFT_TOP,
+            app.i18n.t(id),
+            theme::small(),
+            theme::TEXT3,
+        );
+    }
+}
+
 fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let (icon, label) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
@@ -660,6 +698,162 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
     if clicked {
         out.push(Command::ToggleUnits);
     }
+}
+
+/// A window being dragged in Interactive mode.
+#[derive(Clone)]
+struct WinDrag {
+    hwnd: isize,
+    /// Desktop point grabbed, and the window's bounds then.
+    grab: (i32, i32),
+    rect: IRect,
+    /// The pointer's last desktop point over a preview.
+    last: (i32, i32),
+}
+
+fn win_drag_id() -> Id {
+    Id::unique("interactive_drag")
+}
+
+/// A canvas point over a preview → desktop pixels.
+fn to_desktop(map: &[(Rect, IRect)], p: egui::Pos2) -> Option<(i32, i32)> {
+    map.iter().find(|(t, _)| t.contains(p)).map(|(t, m)| {
+        (
+            m.x + ((p.x - t.left()) / t.width() * m.w as f32) as i32,
+            m.y + ((p.y - t.top()) / t.height() * m.h as f32) as i32,
+        )
+    })
+}
+
+/// The part of desktop rect `r` on monitor `m`, drawn in preview `t`.
+fn to_canvas(t: Rect, m: IRect, r: IRect) -> Option<Rect> {
+    let v = previews::intersect(r, m)?;
+    let (sx, sy) = (
+        t.width() / m.w.max(1) as f32,
+        t.height() / m.h.max(1) as f32,
+    );
+    Some(Rect::from_min_size(
+        pos2(
+            t.left() + (v.x - m.x) as f32 * sx,
+            t.top() + (v.y - m.y) as f32 * sy,
+        ),
+        vec2(v.w as f32 * sx, v.h as f32 * sy),
+    ))
+}
+
+fn contains(r: &IRect, (x, y): (i32, i32)) -> bool {
+    (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y)
+}
+
+/// Interactive mode over one preview (PLAN.md §1, mockup 01): hover outlines the window
+/// under the pointer and names it, click focuses it, double-click maximizes or restores
+/// it, drag moves it (to another monitor too).
+fn interactive(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    now: &Monitor,
+    inner: Rect,
+    map: &[(Rect, IRect)],
+    out: &mut Vec<Command>,
+) {
+    if !map.iter().any(|(t, _)| *t == inner) {
+        return;
+    }
+    let resp = ui.interact(
+        inner,
+        Id::unique(("interactive", &now.key)),
+        Sense::click_and_drag(),
+    );
+    let drag: Option<WinDrag> = ui.ctx().data(|d| d.get_temp(win_drag_id()));
+    if resp.drag_stopped() {
+        if let Some(d) = drag {
+            let (dx, dy) = (d.last.0 - d.grab.0, d.last.1 - d.grab.1);
+            if dx != 0 || dy != 0 {
+                out.push(Command::MoveWindow {
+                    hwnd: d.hwnd,
+                    dx,
+                    dy,
+                });
+            }
+        }
+        ui.ctx().data_mut(|d| d.remove::<WinDrag>(win_drag_id()));
+        return;
+    }
+    if drag.is_some() {
+        return;
+    }
+    let Some(p) = resp.hover_pos() else { return };
+    let Some(at) = to_desktop(map, p) else { return };
+    let Some(w) = app.windows.iter().find(|w| contains(&w.rect, at)) else {
+        return;
+    };
+    if let Some(hl) = to_canvas(inner, now.rect, w.rect) {
+        ui.painter().with_clip_rect(inner).rect_stroke(
+            hl,
+            CornerRadius::ZERO,
+            Stroke::new(2.0, theme::ACCENT),
+            StrokeKind::Inside,
+        );
+    }
+    let tip = if w.elevated {
+        app.i18n
+            .t_args("window-admin-tip", &[("title", w.title.clone().into())])
+    } else {
+        w.title.clone()
+    };
+    let resp = resp.on_hover_text_at_pointer(tip);
+    if resp.double_clicked() {
+        out.push(Command::MaximizeWindow(w.hwnd));
+    } else if resp.clicked() {
+        out.push(Command::FocusWindow(w.hwnd));
+    }
+    if resp.drag_started() {
+        let d = WinDrag {
+            hwnd: w.hwnd,
+            grab: at,
+            rect: w.rect,
+            last: at,
+        };
+        ui.ctx().data_mut(|x| x.insert_temp(win_drag_id(), d));
+    }
+}
+
+/// While a window is dragged: its outline at the new place, on every preview it touches.
+fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
+    let Some(mut d) = ui.ctx().data(|x| x.get_temp::<WinDrag>(win_drag_id())) else {
+        return;
+    };
+    if !ui.input(|i| i.pointer.any_down()) {
+        ui.ctx().data_mut(|x| x.remove::<WinDrag>(win_drag_id()));
+        return;
+    }
+    if let Some(at) = ui
+        .ctx()
+        .pointer_latest_pos()
+        .and_then(|p| to_desktop(map, p))
+    {
+        d.last = at;
+    }
+    let moved = IRect::new(
+        d.rect.x + d.last.0 - d.grab.0,
+        d.rect.y + d.last.1 - d.grab.1,
+        d.rect.w,
+        d.rect.h,
+    );
+    for (t, m) in map {
+        if let Some(r) = to_canvas(*t, *m, moved) {
+            let p = ui.painter().with_clip_rect(*t);
+            p.rect_filled(r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.18));
+            p.rect_stroke(
+                r,
+                CornerRadius::ZERO,
+                Stroke::new(2.0, theme::ACCENT),
+                StrokeKind::Inside,
+            );
+        }
+    }
+    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    ui.ctx().data_mut(|x| x.insert_temp(win_drag_id(), d));
 }
 
 /// The current shape of a monitor whose staged shape or place differs: a dashed outline

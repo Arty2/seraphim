@@ -35,6 +35,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
         );
         app.previews.set_still(&m.gdi_name, tex);
     }
+    app.windows = windows(&monitors);
     app.set_demo_state(monitors, audio, ddc);
     let dir = app
         .startup
@@ -48,6 +49,46 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
         app.shots = Some(Shots::new(dir));
     }
     tracing::info!("demo mode");
+}
+
+/// The drawn desktops' windows, as Interactive mode sees them (front ones first).
+fn window_fractions(portrait: bool) -> [(f32, f32, f32, f32); 2] {
+    if portrait {
+        [(0.08, 0.06, 0.92, 0.48), (0.12, 0.54, 0.88, 0.88)]
+    } else {
+        [(0.06, 0.08, 0.58, 0.78), (0.46, 0.22, 0.94, 0.86)]
+    }
+}
+
+fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
+    const TITLES: [[&str; 2]; 4] = [
+        ["Notes", "Terminal"],
+        ["Mail", "Music"],
+        ["Documents", "Calendar"],
+        ["Browser", "Chat"],
+    ];
+    let mut out = Vec::new();
+    for m in monitors.iter().filter(|m| m.mirror_of.is_none()) {
+        let fr = window_fractions(m.rect.h > m.rect.w);
+        // The second window is drawn on top.
+        for i in [1usize, 0] {
+            let (x0, y0, x1, y1) = fr[i];
+            let r = &m.rect;
+            out.push(seraphim_win::winlist::TopWindow {
+                hwnd: (m.number as isize) * 10 + i as isize,
+                title: TITLES[(m.number as usize - 1) % 4][i].to_owned(),
+                rect: seraphim_core::model::IRect::new(
+                    r.x + (x0 * r.w as f32) as i32,
+                    r.y + (y0 * r.h as f32) as i32,
+                    ((x1 - x0) * r.w as f32) as i32,
+                    ((y1 - y0) * r.h as f32) as i32,
+                ),
+                maximized: false,
+                elevated: false,
+            });
+        }
+    }
+    out
 }
 
 /// A made-up desktop: a gradient wallpaper, a couple of windows and a taskbar.
@@ -79,13 +120,8 @@ fn desktop(m: &Monitor) -> ColorImage {
             }
         }
     };
-    let portrait = m.rotation == Rotation::Portrait || m.rect.h > m.rect.w;
     // Windows: body, then a title bar.
-    let windows: &[(f32, f32, f32, f32)] = if portrait {
-        &[(0.08, 0.06, 0.92, 0.48), (0.12, 0.54, 0.88, 0.88)]
-    } else {
-        &[(0.06, 0.08, 0.58, 0.78), (0.46, 0.22, 0.94, 0.86)]
-    };
+    let windows = window_fractions(m.rect.h > m.rect.w);
     for (i, &(x0, y0, x1, y1)) in windows.iter().enumerate() {
         let body = if i == 0 {
             Color32::from_rgb(0xf3, 0xf3, 0xf3)
@@ -135,14 +171,18 @@ const SCENES: &[Scene] = &[
         ui.inspector_tab = InspectorTab::Settings;
         ui.canvas_units = CanvasUnits::Pixels;
     }),
-    ("02-physical", |app, _, _| {
+    ("02-interactive", |app, _, _| {
+        app.settings.ui.interactive = true;
+    }),
+    ("03-physical", |app, _, _| {
+        app.settings.ui.interactive = false;
         app.settings.ui.canvas_units = CanvasUnits::Physical;
     }),
-    ("03-specs", |app, _, _| {
+    ("04-specs", |app, _, _| {
         app.settings.ui.canvas_units = CanvasUnits::Pixels;
         app.settings.ui.inspector_tab = InspectorTab::Specs;
     }),
-    ("04-staged", |app, ctx, frame| {
+    ("05-staged", |app, ctx, frame| {
         if frame != 0 {
             return;
         }
@@ -164,20 +204,20 @@ const SCENES: &[Scene] = &[
         }
         app.dispatch(ctx, Command::OpenStaged(true));
     }),
-    ("05-tabular", |app, ctx, frame| {
+    ("06-tabular", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenStaged(false));
             app.settings.ui.view = View::Tabular;
         }
     }),
-    ("06-settings", |app, ctx, frame| {
+    ("07-settings", |app, ctx, frame| {
         if frame == 0 {
             app.settings.ui.view = View::Graphical;
             app.dispatch(ctx, Command::DiscardStaged);
             app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::Preview));
         }
     }),
-    ("07-debug", |app, ctx, frame| {
+    ("08-debug", |app, ctx, frame| {
         // Closed for a frame, so Settings reopens at Debug.
         if frame == 0 {
             app.dispatch(ctx, Command::OpenSettings(false));
@@ -185,7 +225,7 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::Debug));
         }
     }),
-    ("08-profiles", |app, ctx, frame| {
+    ("09-profiles", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenSettings(false));
             app.dispatch(ctx, Command::SaveProfileAs("Desk — Docked".into()));
@@ -193,13 +233,13 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenProfiles(true));
         }
     }),
-    ("09-history", |app, ctx, frame| {
+    ("10-history", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenProfiles(false));
             app.dispatch(ctx, Command::OpenHistory(true));
         }
     }),
-    ("10-widget", |app, ctx, frame| {
+    ("11-widget", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenHistory(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).

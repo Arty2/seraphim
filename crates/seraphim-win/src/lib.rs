@@ -14,6 +14,7 @@ pub mod overlay;
 pub mod pattern;
 pub mod shell;
 pub mod watcher;
+pub mod winlist;
 
 /// A native window handle, as an integer so callers don't need the `windows` crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
