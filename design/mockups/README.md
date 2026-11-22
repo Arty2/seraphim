@@ -60,8 +60,9 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Rename via the pencil (Carbon `edit`) in the sidebar header.
 - **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
-  · test-pattern swatch · blackout eye. The swatch is an empty rounded square when no pattern
-  is shown and a miniature of the pattern (blue outline) while one is running.
+  · blackout eye · test-pattern swatch. The swatch is a sharp-cornered square: crossed by
+  both diagonals when no pattern is shown, a miniature of the pattern (blue outline) while one
+  is running.
 - **Native mode** is shown under the Resolution dropdown as plain "3840 × 2160 @ 60 Hz".
 - **Tools section** (sidebar Settings): Copy Specs. Copy Specs also sits at the
   top of the Info tab and as an icon at the top-right of the table.

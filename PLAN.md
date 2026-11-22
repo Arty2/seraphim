@@ -62,9 +62,9 @@ This document covers how to build it.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Duplicate Of" dropdown)
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
-- **Test patterns:** a square swatch button in the sidebar header (next to the blackout eye)
+- **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
   opens a full-screen pattern on that monitor; it shows a miniature of the running pattern, or
-  is empty when none is shown. Patterns: solid
+  an empty square crossed by both diagonals when none is shown. Patterns: solid
   colours (dead pixels), greyscale and colour gradients (banding), grid (geometry),
   uniformity. Arrow keys cycle, Esc closes. Topmost borderless window, excluded from capture.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
