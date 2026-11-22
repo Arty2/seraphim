@@ -20,7 +20,7 @@ cargo test --workspace
 
 Seraphim is Windows-only: build and run it on Windows 11 24H2 or later. GitHub Actions
 builds it on request (Actions → CI → Run workflow, or a PR labelled `build`): download
-`seraphim.exe` (x64 or ARM64) from the run's **Artifacts**, or from Releases for tagged
+`seraphim.exe` (x64) from the run's **Artifacts**, or from Releases for tagged
 versions.
 
 Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence

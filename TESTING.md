@@ -16,7 +16,7 @@ without installing anything. Builds don't run on every push, only when asked for
    request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
    about 15 minutes for both jobs to get a green tick, then open the run.
 2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`
-   (or `…-arm64` on a Snapdragon PC). It's a zip: extract it anywhere.
+   It's a zip: extract it anywhere. (CI builds x64 only; on an ARM64 PC, build locally.)
 3. Run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
    code-signed yet): **More info → Run anyway**.
 4. Go to section 4's checklist. The release build has no console; the log is in

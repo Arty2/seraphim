@@ -1,7 +1,7 @@
 name: CI
 
 # Checks (fmt, clippy, tests, cargo deny) run on pull requests and pushes to main.
-# Builds of seraphim.exe (x64 and ARM64) only run when someone asks for one:
+# Builds of seraphim.exe (x64) only run when someone asks for one:
 #   - Actions → CI → "Run workflow" on a branch,
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
@@ -64,9 +64,6 @@ jobs:
         include:
           - arch: x64
             target: x86_64-pc-windows-msvc
-          # Cross-compiled on the x64 runner (its Visual Studio has the ARM64 tools).
-          - arch: arm64
-            target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
