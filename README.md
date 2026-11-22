@@ -17,8 +17,7 @@ cargo build --release -p seraphim-app
 cargo test --workspace
 ```
 
-Seraphim targets Windows. The UI also builds and runs on Linux for development (no tray,
-no Windows calls); `seraphim-core` tests run anywhere.
+Seraphim is Windows-only: build and run it on Windows 11 24H2 or later.
 
 Windows 11 24H2 or later · portable, no installer · never connects to the network · MIT licence
 

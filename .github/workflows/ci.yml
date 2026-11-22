@@ -28,15 +28,6 @@ jobs:
           name: seraphim-windows-x64
           path: target/release/seraphim.exe
 
-  core-linux:
-    name: seraphim-core on Linux
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p seraphim-core
-
   deny:
     name: No network crates, licences
     runs-on: ubuntu-latest

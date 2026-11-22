@@ -17,8 +17,6 @@ pub const HOVER: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 // Lines
 pub const LINE: Color32 = Color32::from_rgb(0x36, 0x36, 0x36);
 pub const LINE2: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
-/// The window's outer border.
-pub const WINDOW_BORDER: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
 
 // Text
 pub const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe4);

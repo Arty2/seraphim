@@ -1,4 +1,5 @@
 //! Seraphim: see every connected monitor live, with what each one reports about itself.
+//! Windows 11 24H2 or later only.
 
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -77,7 +78,7 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
         viewport = viewport
             .with_inner_size([g.width as f32, g.height as f32])
             .with_maximized(g.maximized);
-        if seraphim_win::shell::is_on_screen(g.x, g.y, g.width, g.height) {
+        if seraphim_win::shell::is_on_screen(g.x, g.y, g.width) {
             viewport = viewport.with_position([g.x as f32, g.y as f32]);
         }
     }

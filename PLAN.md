@@ -123,7 +123,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Latest stable (edition 2024) |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build. Plus `ubuntu-latest` for `seraphim-core` tests. |
+| CI | GitHub Actions on `windows-latest`: `fmt`, `clippy -D warnings`, `test`, release build, `cargo deny`. Windows only; there is no Linux build. |
 
 ### Crates
 
@@ -158,7 +158,7 @@ oculi/
 │  ├─ fonts/                  # Inter (OFL) fallback if Segoe UI Variable is missing
 │  └─ icon/                  # ꙮ app icon: seraphim.svg (glyph), seraphim-app.svg (tile), seraphim.ico (16–256 px)
 ├─ crates/
-│  ├─ seraphim-core/             # pure Rust, no Windows deps, builds and tests on any OS
+│  ├─ seraphim-core/             # pure Rust logic, no Windows API calls
 │  │  ├─ model.rs             # Monitor, Mode, Topology, MonitorKey, StagedChange, Profile
 │  │  ├─ edid.rs              # EDID parser
 │  │  ├─ layout.rs            # snapping, touch constraint, normalisation, guides, physical scale
@@ -188,7 +188,7 @@ oculi/
 ```
 
 All Windows FFI lives in `seraphim-win`. This keeps `unsafe` code in one place, and
-`seraphim-core` (the logic most worth unit-testing) builds and tests on Linux CI too.
+`seraphim-core` (the logic most worth unit-testing) stays free of FFI.
 
 ---
 
@@ -441,8 +441,7 @@ Everything needed is in this repository:
   ignore with a logged fix per value; `.bad` rename; atomic save), `paths.rs` (portable
   mode) and `shortcut.rs`. Other core modules arrive with their milestones.
 - `seraphim-win` has `os.rs` (24H2 check via `RtlGetVersion`) and `shell.rs` (DWM corners,
-  capture exclusion, topmost, on-screen check, message box, `ShellExecuteW`). On other OSes
-  it compiles to no-op stubs, so the UI can be run and screenshotted on Linux.
+  capture exclusion, topmost, on-screen check, message box, `ShellExecuteW`).
 - `seraphim-app`: chromeless window (drag strip, double-click maximize, resize edges),
   toolbar and bottom bar from the mockups, Graphical/Tabular switch, inspector tabs,
   Pixels/Physical switch, fps menu, changelog popover, in-app shortcuts, tray (Windows),
@@ -454,7 +453,7 @@ Everything needed is in this repository:
   window (M8; the gear button is inert), widget mode (M6; until then the widget button
   hides the window to the tray). Bottom-bar controls are laid out but disabled until their
   milestones.
-- CI: `.github/workflows/ci.yml` (Windows fmt/clippy/test/release build, Linux core tests,
+- CI: `.github/workflows/ci.yml` (Windows fmt/clippy/test/release build,
   `cargo deny` with the no-network ban list in `deny.toml`).
 
 Next session: milestone M1 (read-only inspector).
@@ -462,4 +461,4 @@ Next session: milestone M1 (read-only inspector).
 Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,
 Carbon icon loading, `seraphim.conf` load/validate/save, the tray icon, logging, and CI
-(`windows-latest` build + `ubuntu-latest` tests for `seraphim-core`).
+(`windows-latest`).

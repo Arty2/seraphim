@@ -1,6 +1,6 @@
 [package]
 name = "seraphim-win"
-description = "Every Windows API call Seraphim makes. Builds as no-op stubs on other OSes."
+description = "Every Windows API call Seraphim makes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ rust-version.workspace = true
 [dependencies]
 tracing.workspace = true
 
-[target.'cfg(windows)'.dependencies.windows]
+[dependencies.windows]
 version = "0.62"
 features = [
     "Wdk_System_SystemServices",

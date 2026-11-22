@@ -4,7 +4,7 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel,
-    Rect, ResizeDirection, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+    Rect, ResizeDirection, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use seraphim_core::settings::{PREVIEW_FPS, View};
 
@@ -359,23 +359,6 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
             out.push(Command::BeginResize(dir));
         }
     }
-}
-
-/// The window's 1 px outline (`.win`). On Windows 11 DWM draws the border and rounds the
-/// corners itself, so this only draws elsewhere (development builds).
-pub fn window_border(ui: &Ui) {
-    if cfg!(windows) {
-        return;
-    }
-    let r = ui.ctx().content_rect();
-    ui.ctx()
-        .layer_painter(egui::LayerId::new(Order::Foreground, Id::unique("border")))
-        .rect_stroke(
-            r,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, theme::WINDOW_BORDER),
-            StrokeKind::Inside,
-        );
 }
 
 /// The "what's new" popover under the version label (mockup `.clog`): the newest release

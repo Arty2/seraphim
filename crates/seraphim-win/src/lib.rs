@@ -1,8 +1,8 @@
 //! Every Windows API call Seraphim makes lives in this crate, so `unsafe` code stays in
-//! one place (PLAN.md §3).
-//!
-//! On other operating systems the same functions exist as harmless stubs, so the UI crate
-//! can be built and looked at anywhere. Only Windows builds are shipped.
+//! one place (PLAN.md §3). Seraphim is Windows-only.
+
+#[cfg(not(windows))]
+compile_error!("seraphim-win only builds for Windows targets");
 
 pub mod os;
 pub mod shell;

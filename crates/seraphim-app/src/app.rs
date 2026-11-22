@@ -258,7 +258,6 @@ impl eframe::App for SeraphimApp {
         }
         if !self.maximized {
             chrome::resize_edges(ui, &mut cmds);
-            chrome::window_border(ui);
         }
 
         for cmd in cmds {

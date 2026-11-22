@@ -26,14 +26,8 @@ directories = "6"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 raw-window-handle = "0.6"
-
-# The tray needs a native menu; it's only built on Windows (the shipped target). Other OSes
-# get a stub so the UI can still be developed there.
-[target.'cfg(windows)'.dependencies]
 tray-icon = "0.26"
 
-[target.'cfg(not(windows))'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["wayland", "x11"] }
 
 [build-dependencies]
 winresource = "0.1"

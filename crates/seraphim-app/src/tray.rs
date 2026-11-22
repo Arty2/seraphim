@@ -4,21 +4,14 @@
 //! Tray events arrive on another thread; they're queued here and the UI is woken so
 //! [`Tray::poll`] sees them even while the window is hidden.
 
-#[cfg(not(windows))]
-use crate::i18n::I18n;
-
-// Only constructed by the Windows tray.
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     Open,
     Exit,
 }
 
-#[cfg(windows)]
 pub use imp::Tray;
 
-#[cfg(windows)]
 mod imp {
     use std::sync::mpsc::{Receiver, channel};
 
@@ -89,20 +82,5 @@ mod imp {
         pub fn poll(&self) -> Vec<TrayAction> {
             self.rx.try_iter().collect()
         }
-    }
-}
-
-/// Off Windows there's no tray; the widget button minimizes instead.
-#[cfg(not(windows))]
-pub struct Tray;
-
-#[cfg(not(windows))]
-impl Tray {
-    pub fn new(_ctx: &egui::Context, _i18n: &I18n) -> anyhow::Result<Self> {
-        anyhow::bail!("the tray icon is only built on Windows")
-    }
-
-    pub fn poll(&self) -> Vec<TrayAction> {
-        Vec::new()
     }
 }
