@@ -32,6 +32,8 @@ reference for the egui implementation. They are not shipped code.
 | 06j Test-pattern picker: pattern grid, Image with Choose… and Tile / Fit / Cover | `?v=ps&pat=img` |
 | 06k Toolbar with Close Button set to Quit (and window maximized): separate widget button, restore icon, real × | `?v=j&close=quit&max=1` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
+| 13a Audio: muted (bottom-right of canvas) — see `design/audio.md` | `?v=j&mute=1` |
+| 13b Audio: volume dropdown open | `?v=j&vol=open` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |

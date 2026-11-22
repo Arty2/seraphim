@@ -4,7 +4,7 @@ const out=path.join(__dirname,'png');fs.mkdirSync(out,{recursive:true});
 const W=1176,H=716,F='file://'+path.join(__dirname,'seraphim.html');
 const shots=[
  ['01-graphical-interactive','v=j&bo=2'],['02-specs-only-info','v=k&bo=2'],['03-tabular','v=u'],
- ['04-dragging-guides','v=r'],['05-physical-apply-preview','v=s'],['06-keep-or-revert','v=h'],['06b-physical-size-setting','v=w'],['06c-staged-rotation','v=x',1356,716],['06d-supported-modes','v=z'],['06e-mirror','v=y'],['06f-cursor-locator','v=lc'],['06g-test-pattern','v=tp',904,484],['06h-info-link-copy','v=ii'],['06i-pattern-on','v=w&pat=1'],['06j-pattern-picker','v=ps&pat=img'],['06k-close-set-to-quit','v=j&close=quit&max=1'],
+ ['04-dragging-guides','v=r'],['05-physical-apply-preview','v=s'],['06-keep-or-revert','v=h'],['06b-physical-size-setting','v=w'],['06c-staged-rotation','v=x',1356,716],['06d-supported-modes','v=z'],['06e-mirror','v=y'],['06f-cursor-locator','v=lc'],['06g-test-pattern','v=tp',904,484],['06h-info-link-copy','v=ii'],['06i-pattern-on','v=w&pat=1'],['06j-pattern-picker','v=ps&pat=img'],['06k-close-set-to-quit','v=j&close=quit&max=1'],['13a-audio-muted','v=j&mute=1'],['13b-audio-volume-menu','v=j&vol=open'],
  ['07-narrow-history','v=t',796,616],['08-changelog','v=n'],['09-manage-profiles','v=p'],
  ['10-widget-mode','v=m',930,290],['11-tray','v=q',900,480],
 ];
