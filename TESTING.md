@@ -361,7 +361,7 @@ Tick what works; note what doesn't.
 ### Demo mode
 - [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
-- [ ] `seraphim.exe --screenshots C:\temp\shots`: eleven PNGs appear, then it quits.
+- [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 
 ### Blackout
 - [ ] Eye on a canvas header (or inspector, table, widget): that monitor goes black; clicks
