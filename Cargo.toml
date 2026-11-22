@@ -12,7 +12,6 @@ rust-version = "1.85"
 [workspace.dependencies]
 seraphim-core = { path = "crates/seraphim-core" }
 seraphim-win = { path = "crates/seraphim-win" }
-serde = { version = "1", features = ["derive"] }
 toml = "1"
 thiserror = "2"
 tracing = "0.1"

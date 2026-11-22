@@ -3306,10 +3306,8 @@ name = "seraphim-core"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "serde",
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
- "tracing",
 ]
 
 [[package]]

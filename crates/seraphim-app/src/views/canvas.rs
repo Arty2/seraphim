@@ -143,7 +143,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         let o = s.default_output()?;
         let m = seraphim_core::audio::monitor_for(o, all)?;
         // A mirroring monitor's sound comes from the tile it mirrors.
-        let shown = m.mirror_of.map_or(m.number, |n| n);
+        let shown = m.mirror_of.unwrap_or(m.number);
         monitors
             .iter()
             .position(|t| t.number == shown)
