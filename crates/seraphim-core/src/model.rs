@@ -58,7 +58,7 @@ impl MonitorKey {
 }
 
 /// A rectangle in desktop pixels. `x`, `y` can be negative (left of / above the primary).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct IRect {
     pub x: i32,
     pub y: i32,

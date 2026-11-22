@@ -56,6 +56,11 @@ impl DataDirs {
     pub fn images(&self) -> PathBuf {
         self.root.join("images")
     }
+
+    /// Applied changes kept for Undo.
+    pub fn history_file(&self) -> PathBuf {
+        self.root.join("history.json")
+    }
 }
 
 #[cfg(test)]

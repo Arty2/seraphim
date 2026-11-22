@@ -11,7 +11,7 @@ use crate::profiles::{Profile, match_monitors};
 use crate::settings::MatchBy;
 
 /// What one monitor should become.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MonitorSetup {
     pub key: MonitorKey,
     pub number: u32,
@@ -379,6 +379,40 @@ impl Staging {
         }
     }
 
+    /// Stages a whole earlier setup (History → Undo) for the monitors still connected.
+    /// Returns how many monitors in it aren't connected.
+    pub fn stage_setup(&mut self, setup: &[MonitorSetup]) -> usize {
+        let mut missing = 0;
+        for s in setup {
+            match self.target_mut(&s.key) {
+                Some(t) => {
+                    let number = t.number;
+                    *t = s.clone();
+                    t.number = number;
+                }
+                None => missing += 1,
+            }
+        }
+        // A source that isn't connected leaves its mirror extended.
+        let keys: Vec<MonitorKey> = self.target.iter().map(|t| t.key.clone()).collect();
+        for t in &mut self.target {
+            if t.mirror_of.as_ref().is_some_and(|k| !keys.contains(k)) {
+                t.mirror_of = None;
+            }
+        }
+        if self.target.iter().filter(|t| t.primary).count() != 1 {
+            let first = self.target.iter().position(|t| t.primary).unwrap_or(0);
+            for (i, t) in self.target.iter_mut().enumerate() {
+                t.primary = i == first;
+            }
+        }
+        let keys: Vec<MonitorKey> = self.target.iter().map(|t| t.key.clone()).collect();
+        for k in &keys {
+            self.resolve(k);
+        }
+        missing
+    }
+
     /// The monitors as they'd be with the staged settings, for drawing.
     pub fn overlay(&self, current: &[Monitor]) -> Vec<Monitor> {
         current
@@ -658,6 +692,18 @@ mod tests {
         );
         s.revert(&changes[0], &cur);
         assert!(s.is_empty(&cur));
+    }
+
+    #[test]
+    fn undo_stages_an_earlier_setup() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let before = s.targets().to_vec();
+        s.set_rotation(&cur[1].key, Rotation::Portrait);
+        s.set_primary(&cur[1].key);
+        assert!(!s.is_empty(&cur));
+        assert_eq!(s.stage_setup(&before), 0);
+        assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
     }
 
     #[test]

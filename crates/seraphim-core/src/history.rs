@@ -3,10 +3,12 @@
 //! The size comes from Settings → Safety.
 
 use std::collections::VecDeque;
+use std::io;
+use std::path::Path;
 
 use crate::staging::MonitorSetup;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     /// Seconds since the Unix epoch.
     pub when: u64,
@@ -65,6 +67,32 @@ impl History {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
+
+    /// Reads `history.json`; a missing or unreadable file gives an empty history (it's
+    /// only a convenience, never worth failing over).
+    pub fn load(path: &Path, max: usize) -> Self {
+        let mut h = Self::new(max);
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if let Ok(list) = serde_json::from_str::<Vec<Entry>>(&text) {
+                h.entries = list.into();
+                h.entries.truncate(max);
+            }
+        }
+        h
+    }
+
+    /// Writes `history.json` atomically, or removes it when empty.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if self.entries.is_empty() {
+            return match std::fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        let list: Vec<&Entry> = self.entries.iter().collect();
+        let text = serde_json::to_string_pretty(&list).map_err(io::Error::other)?;
+        crate::settings::write_atomic(path, text.as_bytes())
+    }
 }
 
 #[cfg(test)]
@@ -91,5 +119,20 @@ mod tests {
         assert!(h.is_empty());
         h.push(e(9));
         assert!(h.is_empty(), "max 0 keeps nothing");
+    }
+
+    #[test]
+    fn saves_and_loads() {
+        let path =
+            std::env::temp_dir().join(format!("seraphim-history-{}.json", std::process::id()));
+        let mut h = History::new(5);
+        h.push(e(1));
+        h.push(e(2));
+        h.save(&path).unwrap();
+        let back = History::load(&path, 1);
+        assert_eq!(back.iter().map(|x| x.when).collect::<Vec<_>>(), vec![2]);
+        h.clear();
+        h.save(&path).unwrap();
+        assert!(!path.exists());
     }
 }

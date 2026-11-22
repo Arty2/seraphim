@@ -84,10 +84,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::DiscardStaged);
                     }
-                    Btn::icon(Icon::RecentlyViewed)
+                    let history = Btn::icon(Icon::RecentlyViewed)
                         .tip(&t("history"))
-                        .enabled(false)
+                        .on(app.history_open)
                         .show(ui);
+                    if history.clicked() {
+                        out.push(Command::OpenHistory(!app.history_open));
+                    }
+                    history_list(ui, app, &history, out);
                 });
             });
         });
@@ -357,5 +361,112 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
         Change::Hdr { on: false, .. } => arg("staged-hdr-off", &[]),
         Change::Mirror { of: Some(of), .. } => arg("staged-mirror", &[("of", name(of))]),
         Change::Mirror { of: None, .. } => arg("staged-extend", &[]),
+    }
+}
+
+/// The History popover: applied changes, newest first, each with Undo (which stages the
+/// setup from before it).
+fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
+    if !app.history_open {
+        return;
+    }
+    let t = |id: &str| app.i18n.t(id);
+    let today = seraphim_win::os::local_time(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    );
+    let shown = egui::Popup::from_response(button)
+        .open(true)
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .frame(popup_frame())
+        .align(egui::RectAlign::TOP_START)
+        .gap(6.0)
+        .show(|ui| {
+            ui.set_width(400.0);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(t("history"))
+                        .font(egui::FontId::new(13.0, theme::semibold()))
+                        .color(theme::TEXT),
+                );
+            });
+            ui.add_space(4.0);
+            if app.history.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(t("history-empty"))
+                                .font(theme::body())
+                                .color(theme::TEXT3),
+                        )
+                        .wrap(),
+                    );
+                });
+            }
+            for (i, e) in app.history.iter().enumerate() {
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 32.0),
+                    egui::Sense::hover(),
+                );
+                let when = seraphim_win::os::local_time(e.when).map_or_else(String::new, |lt| {
+                    let same_day = today
+                        .is_some_and(|d| (d.year, d.month, d.day) == (lt.year, lt.month, lt.day));
+                    if same_day {
+                        format!("{:02}:{:02}", lt.hour, lt.minute)
+                    } else {
+                        format!("{}-{:02}-{:02}", lt.year, lt.month, lt.day)
+                    }
+                });
+                let p = ui.painter();
+                p.text(
+                    egui::pos2(rect.left() + 8.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    &when,
+                    egui::FontId::monospace(11.5),
+                    theme::TEXT3,
+                );
+                let undo_w = 74.0;
+                let g = crate::widgets::truncated(
+                    ui,
+                    &e.description,
+                    theme::body(),
+                    theme::TEXT,
+                    rect.width() - 96.0 - undo_w,
+                );
+                ui.painter().galley(
+                    egui::pos2(rect.left() + 88.0, rect.center().y - g.size().y / 2.0),
+                    g,
+                    theme::TEXT,
+                );
+                let undo = egui::Rect::from_min_size(
+                    egui::pos2(rect.right() - undo_w - 4.0, rect.center().y - 13.0),
+                    egui::vec2(undo_w, 26.0),
+                );
+                let label = t("undo");
+                let tip = t("undo-tip");
+                let clicked = ui
+                    .scope_builder(egui::UiBuilder::new().max_rect(undo), |ui| {
+                        Btn::new(Icon::Undo, &label).tip(&tip).show(ui).clicked()
+                    })
+                    .inner;
+                if clicked {
+                    out.push(Command::UndoHistory(i));
+                }
+            }
+            ui.add_space(4.0);
+        });
+    let popup = shown.map(|r| r.response.rect);
+    let clicked_outside = ui.input(|i| {
+        i.pointer.any_click()
+            && i.pointer
+                .interact_pos()
+                .is_some_and(|p| !button.rect.contains(p) && popup.is_none_or(|r| !r.contains(p)))
+    });
+    if clicked_outside {
+        out.push(Command::OpenHistory(false));
     }
 }

@@ -107,6 +107,9 @@ pub enum Command {
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
+    OpenHistory(bool),
+    /// History → Undo: stages the setup from before entry `n` (0 = newest).
+    UndoHistory(usize),
     /// Keep the applied setup (countdown dialog).
     #[cfg(feature = "apply")]
     KeepApplied,
@@ -182,8 +185,11 @@ pub struct SeraphimApp {
     pub staged_open: bool,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
-    #[cfg(feature = "apply")]
+    /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
     pub history: seraphim_core::history::History,
+    pub history_open: bool,
+    /// The profile whose settings are staged, for the History description.
+    staged_profile: Option<String>,
     /// Why the last Apply failed, shown in the Staged list.
     #[cfg(feature = "apply")]
     pub apply_error: Option<String>,
@@ -255,8 +261,10 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
-        #[cfg(feature = "apply")]
-        let history_size = settings.safety.history_size as usize;
+        let history = seraphim_core::history::History::load(
+            &startup.dirs.history_file(),
+            settings.safety.history_size as usize,
+        );
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
         Self {
             saved,
@@ -307,8 +315,9 @@ impl SeraphimApp {
             staged_open: false,
             #[cfg(feature = "apply")]
             pending: None,
-            #[cfg(feature = "apply")]
-            history: seraphim_core::history::History::new(history_size),
+            history,
+            history_open: false,
+            staged_profile: None,
             #[cfg(feature = "apply")]
             apply_error: None,
         }
@@ -415,8 +424,14 @@ impl SeraphimApp {
                 if new.window.start_with_windows != self.settings.window.start_with_windows {
                     seraphim_win::shell::set_autostart(new.window.start_with_windows);
                 }
+                let history_size = new.safety.history_size as usize;
                 self.settings = *new;
                 self.reapply_prefs();
+                let trimmed = history_size < self.history.len();
+                self.history.set_max(history_size);
+                if trimmed {
+                    self.save_history();
+                }
             }
             Command::SetVolume(v) => {
                 if let Some(a) = &self.audio {
@@ -584,8 +599,33 @@ impl SeraphimApp {
             Command::DiscardStaged => {
                 self.staging = seraphim_core::staging::Staging::new(self.monitors());
                 self.staged_open = false;
+                self.staged_profile = None;
             }
-            Command::OpenStaged(open) => self.staged_open = open,
+            Command::OpenStaged(open) => {
+                self.staged_open = open;
+                if open {
+                    self.history_open = false;
+                }
+            }
+            Command::OpenHistory(open) => {
+                self.history_open = open;
+                if open {
+                    self.staged_open = false;
+                }
+            }
+            Command::UndoHistory(n) => {
+                if let Some(e) = self.history.iter().nth(n) {
+                    let before = e.before.clone();
+                    let missing = self.staging.stage_setup(&before);
+                    tracing::info!(
+                        "undo staged: {} ({missing} display(s) missing)",
+                        e.description
+                    );
+                    self.staged_profile = None;
+                    self.history_open = false;
+                    self.staged_open = true;
+                }
+            }
             #[cfg(feature = "apply")]
             Command::Apply => self.apply_staged(),
             #[cfg(not(feature = "apply"))]
@@ -608,6 +648,8 @@ impl SeraphimApp {
                         description: p.description,
                         before: p.before,
                     });
+                    self.save_history();
+                    self.staged_profile = None;
                 }
             }
             #[cfg(feature = "apply")]
@@ -854,7 +896,7 @@ impl SeraphimApp {
                         .targets()
                         .to_vec(),
                     deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
-                    description: crate::views::bottom_bar::change_label(self, &changes[0]),
+                    description: self.staged_description(&changes),
                 });
                 self.apply_error = None;
                 self.staged_open = false;
@@ -879,6 +921,37 @@ impl SeraphimApp {
         }
     }
 
+    fn save_history(&self) {
+        if let Err(e) = self.history.save(&self.startup.dirs.history_file()) {
+            tracing::error!("saving history: {e}");
+        }
+    }
+
+    /// "Display 2 → Portrait", "Display 2 → Portrait · +2 more" or "Loaded profile “Desk”".
+    #[cfg(feature = "apply")]
+    fn staged_description(&self, changes: &[seraphim_core::staging::Change]) -> String {
+        if let Some(name) = &self.staged_profile {
+            return self
+                .i18n
+                .t_args("history-profile", &[("name", name.clone().into())]);
+        }
+        let first = changes
+            .first()
+            .map(|c| crate::views::bottom_bar::change_label(self, c))
+            .unwrap_or_default();
+        if changes.len() > 1 {
+            self.i18n.t_args(
+                "history-more",
+                &[
+                    ("first", first.into()),
+                    ("count", (changes.len() - 1).to_string().into()),
+                ],
+            )
+        } else {
+            first
+        }
+    }
+
     /// Stages the profile's settings for the connected monitors it knows (Apply then
     /// applies them, once applying is switched on).
     fn load_profile(&mut self, name: &str) {
@@ -892,6 +965,7 @@ impl SeraphimApp {
         let missing = self
             .staging
             .stage_profile(p, monitors, self.settings.profiles.match_by);
+        self.staged_profile = Some(name.to_owned());
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
@@ -975,6 +1049,17 @@ impl SeraphimApp {
                 }
             }
         });
+        // Ctrl+Enter and Ctrl+Z belong to a text field while one is being typed in.
+        if !ctx.egui_wants_keyboard_input() {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
+                    out.push(Command::Apply);
+                }
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Z)) {
+                    out.push(Command::UndoHistory(0));
+                }
+            });
+        }
         // Arrow keys nudge the selected monitor on the Pixels canvas (Shift: the
         // Settings → Canvas step), unless a text field has the keyboard.
         let ui = &self.settings.ui;
@@ -1001,6 +1086,9 @@ impl SeraphimApp {
         }
         if self.staged_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             out.push(Command::OpenStaged(false));
+        }
+        if self.history_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            out.push(Command::OpenHistory(false));
         }
         if self.changelog_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             out.push(Command::ToggleChangelog(false));
@@ -1345,6 +1433,10 @@ impl eframe::App for SeraphimApp {
             None
         };
         self.persist(None);
+        if self.settings.safety.clear_history_on_exit {
+            self.history.clear();
+            self.save_history();
+        }
         tracing::info!("exit");
     }
 
