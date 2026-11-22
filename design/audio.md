@@ -5,15 +5,32 @@ once the core app works.
 
 ## UI
 
-- **Where:** bottom-right corner of the Graphical canvas, mirroring the Pixels / Physical button
-  in the bottom-left. Not shown in Tabular view or widget mode.
-- **Mute toggle:** icon-only button, 34 × 34. Carbon `volume--up` when sound is on,
-  `volume--mute` with the active (accent outline) style when muted.
-- **Volume dropdown:** shows the current level, e.g. `65 %`. Opens upwards with 100 % … 0 %
-  in 10 % steps; the current value is ticked and listed even if it isn't a multiple of 10.
-  Greyed out (but still showing the level) while muted.
-- Mockups: `png/13a-audio-muted.png` (`?v=j&mute=1`) and `png/13b-audio-volume-menu.png`
-  (`?v=j&vol=open`); every other Graphical screen shows the unmuted default.
+- **Where:** bottom-right corner of the Graphical canvas, opposite the Pixels / Physical button.
+  In the Tabular view the same controls get their own **Audio** bar above the profile bar.
+  Not shown in widget mode.
+- **Controls, left to right:**
+  1. **Output dropdown** — the master (default) audio output. Grouped into *Monitors*
+     (monitors with HDMI / DisplayPort audio, listed by number and name) and *Other Devices*
+     (speakers, headsets, Bluetooth…), each with a Carbon icon and a grey subtitle
+     (`screen`, `audio-console`, `headphones`, `bluetooth`).
+  2. **Volume slider** (~90 px).
+  3. **Volume dropdown** — e.g. `65 %`; opens upwards with 100 % … 0 % in 10 % steps.
+  4. **Mute toggle** — Carbon `volume--up`; `volume--mute` with the active outline when muted.
+     Muting greys out the slider and dropdown.
+- **Keyboard:** with the slider or volume dropdown focused, ← → or ↑ ↓ change the volume
+  (1 % per press, 10 % with Shift).
+- **Output link on the canvas:**
+  - If the output is a **monitor**, a thin accent-coloured S-shaped Bézier curve runs from that
+    monitor's number badge to the mute button, drawn *behind* the tiles.
+  - If the output is **another device**, a small `volume--up--filled` badge sits just above the
+    mute button, joined to it by a short vertical line, showing that sound goes elsewhere.
+- Mockups (`png/`):
+  - `13a-audio-muted` (`?v=j&mute=1`)
+  - `13b-audio-volume-menu` (`?v=j&vol=open`)
+  - `13c-audio-output-menu` (`?v=j&out=open`)
+  - `13d-audio-external-device` (`?v=j&outdev=hs`)
+  - `13e-audio-tabular` (`?v=u`)
+  - Every other Graphical screen shows the default: output = Display 1, curve visible.
 
 ## Behaviour
 
@@ -31,6 +48,9 @@ once the core app works.
 | Read / set volume | `IAudioEndpointVolume::GetMasterVolumeLevelScalar` / `SetMasterVolumeLevelScalar` |
 | Read / set mute | `IAudioEndpointVolume::GetMute` / `SetMute` |
 | Follow external changes | `IAudioEndpointVolume::RegisterControlChangeNotify` (callback → UI event) |
+| List outputs | `IMMDeviceEnumerator::EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)` + `PKEY_Device_FriendlyName` |
+| Match an output to a monitor | endpoint's container ID / `PKEY_Device_ContainerId` vs the monitor's device container (display audio endpoints share it) |
+| Set master output | `IPolicyConfig::SetDefaultEndpoint` (undocumented COM interface used by Windows' own sound settings; isolated like the scale API) |
 | Default device changed | `IMMDeviceEnumerator::RegisterEndpointNotificationCallback` → re-bind |
 
 All via the `windows` crate (`Win32_Media_Audio`, `Win32_Media_Audio_Endpoints`), in a new
@@ -38,8 +58,6 @@ All via the `windows` crate (`Win32_Media_Audio`, `Win32_Media_Audio_Endpoints`)
 
 ## Possible follow-ups
 
-- Per-monitor audio: monitors with speakers (HDMI / DisplayPort audio) could show a small
-  speaker icon in their header and a "Make Default Output" action.
 - Scroll-wheel over the volume button to step ±5 %.
 - Include the default output device in profiles (e.g. "Gaming" switches to the monitor's
   speakers).

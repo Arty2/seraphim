@@ -34,6 +34,9 @@ reference for the egui implementation. They are not shipped code.
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 13a Audio: muted (bottom-right of canvas) — see `design/audio.md` | `?v=j&mute=1` |
 | 13b Audio: volume dropdown open | `?v=j&vol=open` |
+| 13c Audio: master output menu (monitors + other devices), S-curve to Display 1 | `?v=j&out=open` |
+| 13d Audio: output is a headset — badge above mute | `?v=j&outdev=hs` |
+| 13e Audio: Tabular view with its own Audio bar | `?v=u` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
 | 09 Manage profiles | `?v=p` |
