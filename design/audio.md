@@ -10,14 +10,14 @@ once the core app works.
   aligned to the right.
   Not shown in widget mode.
 - **Controls, left to right:**
-  1. **Output dropdown** — the master (default) audio output. Grouped into *Monitors*
+  1. **Volume slider** (~90 px).
+  2. **Volume dropdown** — e.g. `65 %`; opens upwards with 100 % … 0 % in 10 % steps.
+  3. **Output dropdown** — the master (default) audio output. Grouped into *Monitors*
      (monitors with HDMI / DisplayPort audio, listed by number and name) and *Other Devices*
      (speakers, headsets, Bluetooth…), each with a Carbon icon and a grey subtitle
-     (`screen`, `audio-console`, `headphones`, `bluetooth`).
-  2. **Volume slider** (~90 px).
-  3. **Volume dropdown** — e.g. `65 %`; opens upwards with 100 % … 0 % in 10 % steps.
+     (`screen`, `audio-console`, `headphones`, `bluetooth`). Opens upwards, right-aligned.
   4. **Mute toggle** — Carbon `volume--up`; `volume--mute` with the active outline when muted.
-     Muting greys out the slider and dropdown.
+     Muting greys out the slider and volume dropdown.
 - **Keyboard:** with the slider or volume dropdown focused, ← → or ↑ ↓ change the volume
   (1 % per press, 10 % with Shift).
 - **Output link on the canvas:**
