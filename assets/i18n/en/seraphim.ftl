@@ -46,10 +46,23 @@ confirm = Confirm
 units-pixels = Pixels
 units-physical = Physical
 units-tip = Draw monitors by pixels or by physical size
-canvas-empty = Monitor detection comes in the next build.
+canvas-reading = Reading displays…
+canvas-none = No active displays found.
+canvas-error = Couldn't read the displays: { $error }
 tab-settings = Settings
 tab-specs = Specs
 inspector-empty = Select a monitor to see its settings.
+copy = Copy
+copy-specs-tip = Copy all specs as text
+copied = Copied
+spec-search-tip = Search specifications on DuckDuckGo
+primary-tip = Primary display
+make-primary-tip = Not the primary display
+status-no-profiles = No saved profiles yet
+status-displays = { $count ->
+    [one] 1 display
+   *[other] { $count } displays
+}
 
 col-model = Model
 col-brand = Brand
@@ -64,6 +77,157 @@ col-brightness = Brightness
 col-contrast = Contrast
 col-port = Port
 col-graphics-card = Graphics Card
+
+## Inspector: Settings tab
+
+sec-connection = Connection
+sec-mode = Mode
+sec-physical-size = Physical Size
+sec-color = Color
+k-graphics-card = Graphics Card
+k-output = Output
+k-resolution = Resolution
+k-refresh-rate = Refresh Rate
+k-orientation = Orientation
+k-scale = Scale
+k-diagonal-in = Diagonal (in)
+k-width-height-cm = Width × Height (cm)
+k-hdr = HDR
+k-sdr-brightness = SDR Brightness
+
+## Inspector: Specs tab
+
+sec-identity = Identity
+sec-panel = Panel
+sec-color-capability = Color Capability
+sec-link = Link
+k-manufacturer = Manufacturer
+k-model = Model
+k-product-code = Product Code
+k-serial = Serial
+k-manufactured = Manufactured
+k-size = Size
+k-pixel-density = Pixel Density
+k-native-mode = Native Mode
+k-refresh-range = Refresh Range
+k-bit-depth = Bit Depth
+k-panel-bit-depth = Panel Bit Depth
+k-color-space = Color Space
+k-luminance = Luminance
+k-gamut = Gamut
+k-hdr-formats = HDR Formats
+k-adapter = Adapter
+k-device = Device
+k-color-format = Color Format
+k-bits-per-channel = Bits per Channel
+k-dsc = DSC
+raw-edid = Raw EDID · { $bytes } bytes · v{ $version }
+raw-edid-cta = Raw EDID · { $bytes } bytes · v{ $version } + CTA-861
+raw-edid-none = No EDID available
+manufactured-week = { $year }, week { $week }
+model-year = Model year { $year }
+not-reported = Not reported
+unknown = Unknown
+on = On
+off = Off
+not-supported = Not supported
+vrr = VRR { $range }
+
+orientation-landscape = Landscape
+orientation-portrait = Portrait
+orientation-landscape-flipped = Landscape (Flipped)
+orientation-portrait-flipped = Portrait (Flipped)
+
+output-vga = VGA
+output-dvi = DVI
+output-hdmi = HDMI
+output-displayport = DisplayPort
+output-edp = Built-in (eDP)
+output-usb-c = USB-C DisplayPort
+output-internal = Built-in
+output-miracast = Miracast
+output-indirect = USB / Indirect
+output-virtual = Virtual
+output-other = Other
+
+## Settings window
+
+settings-title = Settings
+settings-saved = Changes save automatically
+reset-defaults = Reset Defaults
+close = Close
+nav-preview = Preview
+nav-canvas = Canvas
+nav-safety = Safety
+nav-window = Window & Tray
+nav-profiles = Profiles
+nav-shortcuts = Shortcuts
+nav-about = About
+nav-debug = Debug
+
+set-background = When Seraphim Is in the Background
+set-background-sub = Not focused or covered by other windows
+bg-keep = Keep Frame Rate
+bg-drop = Drop to 1 fps
+bg-pause = Pause
+set-pause-hidden = Pause When Minimized or in Tray
+set-quality = Preview Quality
+set-quality-sub = Higher costs more GPU
+quality-low = Low
+quality-balanced = Balanced
+quality-high = High
+set-show-cursor = Show Mouse Cursor in Previews
+set-widget-fps = Widget Mode Frame Rate
+set-snap = Snap to Edges and Centres
+set-snap-sub = Monitors always touch; this aligns them
+set-guides = Show Alignment Guides While Dragging
+set-nudge = Nudge Step with Shift
+set-nudge-sub = Arrow keys move 1 px
+px-value = { $px } px
+set-countdown = Keep-or-Revert Countdown
+set-countdown-sub = 15 s minimum
+seconds-value = { $s } s
+set-confirm-scale = Confirm Before Changing Scale
+set-confirm-scale-sub = Uses an undocumented Windows API
+set-confirm-disable = Confirm Before Disabling a Display
+set-history = Keep Applied Changes for Undo
+history-last = Last { $n }
+history-off = Off
+set-clear-history = Clear History on Exit
+set-autostart = Start with Windows
+set-remember-geometry = Remember Size and Position
+set-close-button = Close Button
+close-widget = Widget Mode
+close-quit = Quit
+set-folder = Settings Folder
+set-folder-sub = seraphim.conf and profiles\
+open-folder = Open Folder
+import = Import…
+export-all = Export All…
+set-store-ddc = Store Monitor Brightness & Contrast
+set-store-ddc-sub = Default for new profiles
+set-store-input = Store Monitor Input
+set-match-by = Match Monitors By
+match-model-serial = Model + Serial
+match-model = Model Only
+shortcuts-global = Global
+shortcuts-app = In Seraphim
+sc-toggle-widget = Toggle Widget Mode
+sc-identify = Identify Displays
+sc-cursor-locator = Cursor Locator
+sc-view = Graphical / Tabular
+sc-preview = Toggle Previews
+sc-interactive = Toggle Interactive
+sc-inspector = Toggle Inspector
+sc-pin = Pin on Top
+sc-apply = Apply Staged Changes
+sc-undo = Undo Last Applied Change
+about-changelog = Changelog
+about-licences = MIT Licence · IBM Carbon Icons (Apache-2.0)
+about-offline = Seraphim never connects to the network.
+about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
+debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
+debug-copy-tip = Copy debug information
 
 ## Changelog
 

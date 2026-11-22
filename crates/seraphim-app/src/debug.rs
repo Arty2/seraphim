@@ -1,0 +1,180 @@
+//! The Settings → Debug report: everything useful for development and bug reports, as
+//! plain text. Built from data already in memory; nothing here touches the network.
+
+use std::fmt::Write as _;
+
+use egui::Context;
+use seraphim_core::edid::hex_dump;
+use seraphim_core::model::Monitor;
+
+use crate::app::{Displays, SeraphimApp};
+
+pub fn report(app: &SeraphimApp, ctx: &Context) -> String {
+    let mut s = String::new();
+    let _ = write_report(&mut s, app, ctx);
+    s
+}
+
+fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::Result {
+    let build = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    writeln!(
+        s,
+        "Seraphim {} ({build}, {})",
+        seraphim_core::VERSION,
+        std::env::consts::ARCH
+    )?;
+    writeln!(
+        s,
+        "Windows build {}",
+        seraphim_win::os::windows_build().map_or_else(|| "unknown".into(), |b| b.to_string())
+    )?;
+    if let Ok(exe) = std::env::current_exe() {
+        writeln!(s, "Exe: {}", exe.display())?;
+    }
+
+    let d = &app.startup.dirs;
+    writeln!(s, "\n[Files]")?;
+    writeln!(
+        s,
+        "Data folder: {} (portable: {})",
+        d.root.display(),
+        d.portable
+    )?;
+    writeln!(
+        s,
+        "Settings: {} — {}",
+        app.settings_path().display(),
+        app.startup.settings_load
+    )?;
+    for fix in &app.startup.settings_fixes {
+        writeln!(s, "  fixed on load: {fix}")?;
+    }
+    writeln!(s, "Logs: {}", d.logs.display())?;
+
+    writeln!(s, "\n[Window]")?;
+    let (outer, ppp, native_ppp) = ctx.input(|i| {
+        (
+            i.viewport().outer_rect,
+            i.pixels_per_point,
+            i.viewport().native_pixels_per_point,
+        )
+    });
+    if let Some(r) = outer {
+        writeln!(
+            s,
+            "Outer rect: {:.0},{:.0} {:.0}×{:.0} (points)",
+            r.min.x,
+            r.min.y,
+            r.width(),
+            r.height()
+        )?;
+    }
+    writeln!(s, "Pixels per point: {ppp} (native {native_ppp:?})")?;
+    writeln!(s, "Maximized: {}", app.maximized)?;
+    let u = &app.settings.ui;
+    writeln!(
+        s,
+        "UI: view={:?} preview={} interactive={} fps={} inspector={} tab={:?} pinned={} units={:?}",
+        u.view,
+        u.preview,
+        u.interactive,
+        u.fps,
+        u.inspector,
+        u.inspector_tab,
+        u.pinned,
+        u.canvas_units
+    )?;
+
+    writeln!(s, "\n[Displays]")?;
+    match &app.displays {
+        Displays::Reading => writeln!(s, "Still reading.")?,
+        Displays::Failed(e) => writeln!(s, "Failed: {e}")?,
+        Displays::Ready(monitors) => {
+            writeln!(s, "{} active", monitors.len())?;
+            for m in monitors {
+                monitor(s, m)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn monitor(s: &mut String, m: &Monitor) -> std::fmt::Result {
+    writeln!(
+        s,
+        "\n#{} {}{}",
+        m.number,
+        m.gdi_name,
+        if m.primary { " (primary)" } else { "" }
+    )?;
+    writeln!(
+        s,
+        "  Name: {} | model {} | brand {} | friendly \"{}\"",
+        m.full_model(),
+        m.model(),
+        m.brand(),
+        m.friendly_name
+    )?;
+    writeln!(s, "  Key: {:?}", m.key)?;
+    writeln!(s, "  Device path: {}", m.device_path)?;
+    writeln!(
+        s,
+        "  Target: adapter LUID {:#x}, target {}, source {} | adapter {}",
+        m.target.adapter_luid,
+        m.target.target_id,
+        m.target.source_id,
+        m.adapter_name.as_deref().unwrap_or("?")
+    )?;
+    writeln!(
+        s,
+        "  Output: {:?} | rotation {:?} ({}°)",
+        m.output,
+        m.rotation,
+        m.rotation.degrees()
+    )?;
+    writeln!(
+        s,
+        "  Rect: {},{} {}×{}",
+        m.rect.x, m.rect.y, m.rect.w, m.rect.h
+    )?;
+    writeln!(
+        s,
+        "  Mode: {}×{} @ {} mHz | scale {:?}%",
+        m.mode.width, m.mode.height, m.mode.refresh_mhz, m.scale_pct
+    )?;
+    writeln!(
+        s,
+        "  Size: native {:?} mm, current {:?} mm, diagonal {:?} in, ppi {:?}",
+        m.native_size_mm(),
+        m.size_mm(),
+        m.diagonal_in(),
+        m.ppi()
+    )?;
+    writeln!(s, "  Color: {:?}", m.color)?;
+    match (&m.edid, &m.edid_raw) {
+        (Some(e), Some(raw)) => {
+            writeln!(
+                s,
+                "  EDID: {} bytes, checksum {}",
+                raw.len(),
+                if e.checksum_ok { "ok" } else { "BAD" }
+            )?;
+            writeln!(s, "  EDID decoded: {e:?}")?;
+            for line in hex_dump(raw).lines() {
+                writeln!(s, "    {line}")?;
+            }
+        }
+        (None, Some(raw)) => {
+            writeln!(s, "  EDID: {} bytes, not decodable", raw.len())?;
+            for line in hex_dump(raw).lines() {
+                writeln!(s, "    {line}")?;
+            }
+        }
+        _ => writeln!(s, "  EDID: none")?,
+    }
+    Ok(())
+}

@@ -55,6 +55,10 @@ pub fn small() -> FontId {
 pub fn label_caps() -> FontId {
     FontId::new(10.5, semibold())
 }
+/// Monitor titles.
+pub fn title() -> FontId {
+    FontId::new(14.0, semibold())
+}
 /// Primary button label.
 pub fn button_strong() -> FontId {
     FontId::new(13.0, semibold())

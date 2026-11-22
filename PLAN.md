@@ -46,7 +46,9 @@ This document covers how to build it.
 - **Seraphim in its own previews:** Seraphim's windows are always excluded from capture
   (no setting). Where they are, the preview draws an outline and a centred ꙮ icon in inverted colours (difference blend over the capture), so they stay visible on any background.
 - **Settings window:** one scrolling page; the left-hand list (Preview, Canvas, Safety,
-  Window & Tray, Profiles, Shortcuts, About) jumps to each section. Footer: **Reset
+  Window & Tray, Profiles, Shortcuts, About, Debug) jumps to each section. **Debug** holds a
+  read-only report (version, Windows build, paths, settings load result, window state, and
+  every display's raw data with EDID hex) and a Copy button at the field's top right. Footer: **Reset
   Defaults** on the left, "Changes save automatically" on the right. Anything that already
   has a button in the main UI (Pixels/Physical, frame rate, pin, preview, interactive, view)
   is not repeated as a setting; Seraphim remembers that toolbar state between runs instead.
@@ -435,28 +437,30 @@ Everything needed is in this repository:
 
 ### Status
 
-**M0 done.** What exists, and where it differs from the sketch above:
+**M0 and M1 done**, plus the Settings window (M8) early so Settings → Debug exists.
+Seraphim is Windows-only: there is no Linux build or CI job.
 
-- Workspace as in §3. `seraphim-core` has `settings.rs` (lenient load: clamp / default /
-  ignore with a logged fix per value; `.bad` rename; atomic save), `paths.rs` (portable
-  mode) and `shortcut.rs`. Other core modules arrive with their milestones.
-- `seraphim-win` has `os.rs` (24H2 check via `RtlGetVersion`) and `shell.rs` (DWM corners,
-  capture exclusion, topmost, on-screen check, message box, `ShellExecuteW`).
-- `seraphim-app`: chromeless window (drag strip, double-click maximize, resize edges),
-  toolbar and bottom bar from the mockups, Graphical/Tabular switch, inspector tabs,
-  Pixels/Physical switch, fps menu, changelog popover, in-app shortcuts, tray (Windows),
-  rolling logs, Fluent text in `assets/i18n/en/seraphim.ftl`. Toolbar state persists in
-  `seraphim.conf` under `[ui]`; window geometry is written on exit only.
-- Icons: `build.rs` generates a typed `Icon` enum from every SVG in `assets/icons/carbon/`,
-  recoloured white so they tint at draw time.
-- Not yet: Inter fallback font (egui's default font is the fallback for now), the Settings
-  window (M8; the gear button is inert), widget mode (M6; until then the widget button
-  hides the window to the tray). Bottom-bar controls are laid out but disabled until their
-  milestones.
-- CI: `.github/workflows/ci.yml` (Windows fmt/clippy/test/release build,
-  `cargo deny` with the no-network ban list in `deny.toml`).
+- `seraphim-core`: `settings.rs`, `paths.rs`, `shortcut.rs`; `model.rs` (Monitor, keys,
+  derived names/sizes/density, spec-search URL), `edid.rs` (base block, CTA-861 HDR static
+  metadata, colorimetry, HDMI Forum VRR; DisplayID is detected but not decoded),
+  `vendors.rs` (PNP ids), `gamut.rs` (xy coverage of sRGB/P3), `layout.rs` (physical layout
+  that never overlaps, canvas fit with header/spec bands; property-tested).
+- `seraphim-win`: `display.rs` (CCD paths/modes, target and source names, EDID from
+  `HKLM\…\Enum\DISPLAY\…\Device Parameters`, DXGI adapter names and `GetDesc1` colour,
+  `ADVANCED_COLOR_INFO_2` declared locally, SDR white level, `GetDpiForMonitor` scale),
+  `watcher.rs` (hidden window, 300 ms debounce, re-enumerates on its own thread),
+  `overlay.rs` (Identify), `shell.rs` (+ Start with Windows via HKCU Run).
+- `seraphim-app`: canvas tiles (header, spec lines, selection, compact header), Tabular
+  view, inspector tabs from `specs.rs` (shared with Copy), Identify, spec search, Settings
+  window with every section wired to `seraphim.conf`, Debug report (`debug.rs`).
+- Not yet: live previews (M2: boxes are plain), editing (M3: Settings tab is read-only),
+  DDC/CI (M4: brightness/contrast show "—"), profiles (M5), nicknames and extras (M5b),
+  blackout and widget mode (M6), shortcut editing, Inter fallback font.
+- The app can only be run and its tests executed on Windows; this repo's development
+  sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
+  `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
 
-Next session: milestone M1 (read-only inspector).
+Next: milestone M2 (live previews).
 
 Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,

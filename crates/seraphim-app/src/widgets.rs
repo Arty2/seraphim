@@ -1,8 +1,11 @@
 //! Hand-painted controls matching the mockups' `.btn`, `.vd` and `.cnt` styles.
 
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align2, Color32, CornerRadius, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, FontId, Frame, Galley, Margin, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::icons::Icon;
@@ -293,4 +296,193 @@ pub fn divider(ui: &mut Ui) {
         rect.y_range(),
         Stroke::new(1.0, theme::LINE),
     );
+}
+
+/// A menu row (`.mi`): check mark column, label, highlight on hover.
+pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
+    }
+    if selected {
+        let r = Rect::from_center_size(
+            pos2(rect.left() + 19.0, rect.center().y),
+            Vec2::splat(theme::ICON_SMALL),
+        );
+        Icon::Checkmark.paint(ui, r, theme::ACCENT);
+    }
+    ui.painter().text(
+        pos2(rect.left() + 38.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::body(),
+        theme::TEXT,
+    );
+    resp
+}
+
+pub fn popup_frame() -> Frame {
+    Frame::new()
+        .fill(theme::POPUP)
+        .stroke(Stroke::new(1.0, theme::LINE2))
+        .corner_radius(CornerRadius::same(theme::MENU_RADIUS))
+        .inner_margin(Margin::same(6))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 12],
+            blur: 30,
+            spread: 0,
+            color: Color32::from_black_alpha(140),
+        })
+}
+
+/// One line of text cut off with "…" to fit `max_width`.
+pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping {
+        max_width: max_width.max(1.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    ui.painter().layout_job(job)
+}
+
+/// An on/off switch (`.tog`), 34 × 18.
+pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), sense);
+    let t = ui.ctx().animate_bool(resp.id, on);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let track = if on {
+        theme::ACCENT
+    } else {
+        Color32::from_rgb(0x45, 0x45, 0x45)
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(9), track.gamma_multiply(a));
+    let knob = Color32::from_rgb(0xbb, 0xbb, 0xbb).lerp_to_gamma(Color32::WHITE, t);
+    let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
+    ui.painter()
+        .circle_filled(pos2(x, rect.center().y), 7.0, knob.gamma_multiply(a));
+    let enabled_ = enabled;
+    resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled_, on, ""));
+    resp
+}
+
+/// A dropdown (`.dd`): shows `current`'s label, opens a menu of `options`, returns the
+/// newly picked value.
+pub fn dropdown<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+) -> Option<T> {
+    let label = options
+        .iter()
+        .find(|(v, _)| *v == current)
+        .map_or("", |(_, l)| l.as_str());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    let p = ui.painter();
+    let fill = if resp.hovered() {
+        theme::HOVER
+    } else {
+        theme::BG3
+    };
+    p.rect_filled(rect, CornerRadius::same(5), fill);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(5),
+        Stroke::new(1.0, theme::LINE),
+        StrokeKind::Inside,
+    );
+    let g = truncated(ui, label, theme::body(), theme::TEXT, width - 36.0);
+    p.galley(
+        pos2(rect.left() + 9.0, rect.center().y - g.size().y / 2.0),
+        g,
+        theme::TEXT,
+    );
+    let chev = Rect::from_center_size(
+        pos2(rect.right() - 13.0, rect.center().y),
+        Vec2::splat(theme::ICON_SMALL),
+    );
+    Icon::ChevronDown.paint(ui, chev, theme::TEXT3);
+
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .frame(popup_frame())
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(width.max(160.0));
+            for (value, label) in options {
+                if menu_item(ui, label, *value == current).clicked() {
+                    picked = Some(*value);
+                    ui.close();
+                }
+            }
+        });
+    picked.filter(|v| *v != current)
+}
+
+/// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
+pub fn caps_heading(ui: &mut Ui, text: &str) {
+    let mut job = LayoutJob::default();
+    let font = theme::label_caps();
+    job.append(
+        &text.to_uppercase(),
+        0.0,
+        TextFormat {
+            font_id: font.clone(),
+            color: theme::TEXT3,
+            extra_letter_spacing: font.size * 0.07,
+            ..Default::default()
+        },
+    );
+    let g = ui.painter().layout_job(job);
+    ui.add_space(6.0);
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
+    ui.painter()
+        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+}
+
+/// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
+/// (full text on hover).
+pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let kg = ui
+        .painter()
+        .layout_no_wrap(key.to_owned(), theme::body(), theme::TEXT2);
+    let key_w = kg.size().x;
+    ui.painter().galley(
+        pos2(rect.left(), rect.center().y - kg.size().y / 2.0),
+        kg,
+        theme::TEXT2,
+    );
+    let vg = truncated(
+        ui,
+        value,
+        theme::body(),
+        theme::TEXT,
+        rect.width() - key_w - 16.0,
+    );
+    let elided = vg.elided;
+    ui.painter().galley(
+        pos2(
+            rect.right() - vg.size().x,
+            rect.center().y - vg.size().y / 2.0,
+        ),
+        vg,
+        theme::TEXT,
+    );
+    if elided {
+        resp.on_hover_text(value)
+    } else {
+        resp
+    }
 }

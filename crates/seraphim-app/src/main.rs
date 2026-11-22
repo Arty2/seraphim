@@ -6,9 +6,12 @@
 
 mod app;
 mod chrome;
+mod debug;
+mod dialogs;
 mod fonts;
 mod i18n;
 mod icons;
+mod specs;
 mod theme;
 mod tray;
 mod views;
@@ -61,7 +64,12 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
         dirs.portable
     );
     let settings_path = dirs.settings_file();
-    let settings = load_settings(&settings_path);
+    let (settings, settings_load, settings_fixes) = load_settings(&settings_path);
+    let startup = app::Startup {
+        dirs,
+        settings_load,
+        settings_fixes,
+    };
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(i18n.t("app-name"))
@@ -96,6 +104,7 @@ fn run(dirs: Option<DataDirs>, i18n: i18n::I18n) -> anyhow::Result<()> {
                 cc,
                 settings,
                 settings_path,
+                startup,
                 i18n,
             )))
         }),
@@ -112,27 +121,28 @@ fn data_dirs() -> Option<DataDirs> {
     DataDirs::resolve(&exe_dir, roaming.as_deref(), local.as_deref())
 }
 
-fn load_settings(path: &std::path::Path) -> Settings {
+/// Loads `seraphim.conf`, logging what happened. Returns the settings, a one-line
+/// summary and the fixes, for Settings → Debug.
+fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
     let loaded = Settings::load(path);
-    match &loaded.outcome {
-        LoadOutcome::Loaded => tracing::info!("settings loaded from {}", path.display()),
-        LoadOutcome::Missing => tracing::info!("no settings file yet; using defaults"),
-        LoadOutcome::Unreadable(e) => {
-            tracing::warn!("couldn't read {}: {e}; using defaults", path.display())
-        }
-        LoadOutcome::Corrupt { error, backup } => tracing::warn!(
-            "{} isn't valid TOML ({error}); moved to {}; using defaults",
-            path.display(),
+    let summary = match &loaded.outcome {
+        LoadOutcome::Loaded => "loaded".to_owned(),
+        LoadOutcome::Missing => "not found; defaults".to_owned(),
+        LoadOutcome::Unreadable(e) => format!("unreadable ({e}); defaults"),
+        LoadOutcome::Corrupt { error, backup } => format!(
+            "not valid TOML ({error}); moved to {}; defaults",
             backup.as_ref().map_or_else(
                 || "nowhere (rename failed)".into(),
                 |b| b.display().to_string()
             ),
         ),
-    }
-    for fix in &loaded.fixes {
+    };
+    tracing::info!("settings {}: {summary}", path.display());
+    let fixes: Vec<String> = loaded.fixes.iter().map(ToString::to_string).collect();
+    for fix in &fixes {
         tracing::warn!("settings: {fix}");
     }
-    loaded.settings
+    (loaded.settings, summary, fixes)
 }
 
 /// Rolling daily log files (keeps a week), plus stderr in debug builds. Panics are logged.

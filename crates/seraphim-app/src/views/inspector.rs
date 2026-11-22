@@ -1,11 +1,18 @@
-//! The inspector sidebar (mockup `.panel`): Settings and Specs tabs for the selected
-//! monitor. Content arrives with monitors in M1.
+//! The inspector sidebar (mockup `.panel`): the selected monitor's header, then the
+//! Settings and Specs tabs. Read-only in M1; the Settings tab's values become dropdowns
+//! when editing arrives in M3. Specs has a Copy button and the raw EDID.
 
-use egui::{Align2, CornerRadius, Frame, Id, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{
+    Align2, CornerRadius, Frame, Id, Margin, Panel, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2,
+};
+use seraphim_core::edid::hex_dump;
+use seraphim_core::model::Monitor;
 use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
-use crate::theme;
+use crate::icons::Icon;
+use crate::widgets::{Btn, Kind, caps_heading, kv_row, truncated};
+use crate::{specs, theme};
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::right("inspector")
@@ -13,51 +20,262 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .resizable(false)
         .frame(Frame::new().fill(theme::BG2))
         .show(ui, |ui| {
-            let rect = ui.max_rect();
-            let tabs_top = rect.top() + 8.0;
-            let tab_h = 32.0;
-            let mut x = rect.left() + 8.0;
-            for (tab, id) in [
-                (InspectorTab::Settings, "tab-settings"),
-                (InspectorTab::Specs, "tab-specs"),
-            ] {
-                let label = app.i18n.t(id);
-                let g = ui
-                    .painter()
-                    .layout_no_wrap(label, theme::body(), theme::TEXT);
-                let r = Rect::from_min_size(pos2(x, tabs_top), vec2(g.size().x + 20.0, tab_h));
-                let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
-                let on = app.settings.ui.inspector_tab == tab;
-                let color = if on || resp.hovered() {
-                    theme::TEXT
-                } else {
-                    theme::TEXT3
-                };
-                ui.painter().galley(
-                    Align2::CENTER_CENTER.anchor_size(r.center(), g.size()).min,
-                    g,
-                    color,
+            let Some(m) = app.selected_monitor() else {
+                let rect = ui.max_rect();
+                ui.painter().text(
+                    pos2(rect.center().x, rect.top() + 60.0),
+                    Align2::CENTER_CENTER,
+                    app.i18n.t("inspector-empty"),
+                    theme::body(),
+                    theme::TEXT3,
                 );
-                if on {
-                    let underline =
-                        Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.right_bottom());
-                    ui.painter()
-                        .rect_filled(underline, CornerRadius::ZERO, theme::ACCENT);
-                }
-                if resp.clicked() {
-                    out.push(Command::SetInspectorTab(tab));
-                }
-                x = r.right();
-            }
-            let line_y = tabs_top + tab_h;
-            ui.painter()
-                .hline(rect.x_range(), line_y, Stroke::new(1.0, theme::LINE));
-            ui.painter().text(
-                pos2(rect.center().x, line_y + 40.0),
-                Align2::CENTER_CENTER,
-                app.i18n.t("inspector-empty"),
-                theme::body(),
-                theme::TEXT3,
-            );
+                return;
+            };
+            header(ui, app, m, out);
+            tabs(ui, app, m, out);
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                Frame::new()
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 14,
+                        top: 4,
+                        bottom: 14,
+                    })
+                    .show(ui, |ui| {
+                        let sections = match app.settings.ui.inspector_tab {
+                            InspectorTab::Settings => specs::settings_sections(&app.i18n, m),
+                            InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
+                        };
+                        for s in &sections {
+                            caps_heading(ui, &s.title);
+                            for (k, v) in &s.rows {
+                                kv_row(ui, k, v);
+                            }
+                            ui.add_space(8.0);
+                        }
+                        if app.settings.ui.inspector_tab == InspectorTab::Specs {
+                            raw_edid(ui, app, m, out);
+                        }
+                    });
+            });
         });
+}
+
+/// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`).
+fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
+    let rect = rect.shrink2(vec2(14.0, 0.0));
+    let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
+    let p = ui.painter();
+    p.rect_filled(badge, CornerRadius::ZERO, theme::ACCENT);
+    p.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        m.number.to_string(),
+        egui::FontId::new(16.0, theme::semibold()),
+        egui::Color32::WHITE,
+    );
+
+    let left = badge.right() + 10.0;
+    let width = rect.right() - left;
+    let marker = Rect::from_min_size(
+        pos2(left, badge.top() + 2.0),
+        egui::Vec2::splat(theme::ICON_SMALL),
+    );
+    if m.primary {
+        Icon::StarFilled.paint(ui, marker, theme::TEXT);
+    } else {
+        Icon::Checkbox.paint(ui, marker, theme::TEXT3);
+    }
+    let title = specs::title(m);
+    let tg = truncated(
+        ui,
+        &title,
+        egui::FontId::new(15.0, theme::semibold()),
+        theme::TEXT,
+        width - 20.0,
+    );
+    let title_bottom = badge.top() + tg.size().y;
+    ui.painter().galley(
+        pos2(marker.right() + 6.0, badge.top() - 1.0),
+        tg,
+        theme::TEXT,
+    );
+
+    let mut sub = vec![format!("{} {}", m.brand(), m.model())];
+    sub.extend(specs::inches(m));
+    let sub = sub.join(" · ");
+    let sg = truncated(
+        ui,
+        &sub,
+        egui::FontId::proportional(12.0),
+        theme::TEXT3,
+        width - 20.0,
+    );
+    let sub_rect = Rect::from_min_size(pos2(left, title_bottom + 1.0), sg.size());
+    ui.painter().galley(sub_rect.min, sg, theme::TEXT3);
+    let link = Rect::from_min_size(
+        pos2(sub_rect.right() + 5.0, sub_rect.center().y - 7.0),
+        egui::Vec2::splat(14.0),
+    );
+    let resp = ui.interact(link, Id::unique("spec_search"), Sense::click());
+    Icon::Launch.paint(
+        ui,
+        link.shrink(1.0),
+        if resp.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT3
+        },
+    );
+    if resp
+        .on_hover_text(app.i18n.t("spec-search-tip"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        out.push(Command::Open(m.spec_search_url()));
+    }
+}
+
+/// Settings · Specs, and the Copy button while Specs is open.
+fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+    let mut x = row.left() + 8.0;
+    for (tab, id) in [
+        (InspectorTab::Settings, "tab-settings"),
+        (InspectorTab::Specs, "tab-specs"),
+    ] {
+        let g = ui
+            .painter()
+            .layout_no_wrap(app.i18n.t(id), theme::body(), theme::TEXT);
+        let r = Rect::from_min_max(
+            pos2(x, row.top()),
+            pos2(x + g.size().x + 20.0, row.bottom()),
+        );
+        let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
+        let on = app.settings.ui.inspector_tab == tab;
+        let color = if on || resp.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT3
+        };
+        ui.painter().galley(
+            Align2::CENTER_CENTER.anchor_size(r.center(), g.size()).min,
+            g,
+            color,
+        );
+        if on {
+            ui.painter().rect_filled(
+                Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.right_bottom()),
+                CornerRadius::ZERO,
+                theme::ACCENT,
+            );
+        }
+        if resp.clicked() {
+            out.push(Command::SetInspectorTab(tab));
+        }
+        x = r.right();
+    }
+    ui.painter()
+        .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
+
+    if app.settings.ui.inspector_tab == InspectorTab::Specs {
+        let copy = app.i18n.t("copy");
+        let tip = app.i18n.t("copy-specs-tip");
+        let r = Rect::from_min_size(
+            pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
+            vec2(84.0, 32.0),
+        );
+        let clicked = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(r)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    Btn::new(Icon::Copy, &copy).tip(&tip).show(ui).clicked()
+                },
+            )
+            .inner;
+        if clicked {
+            let heading = format!("{} {} — {}", m.number, specs::title(m), m.gdi_name);
+            let mut text = specs::to_text(&heading, &specs::spec_sections(&app.i18n, m));
+            if let Some(raw) = &m.edid_raw {
+                text.push_str(&format!(
+                    "\n{}\n{}\n",
+                    specs::edid_heading(&app.i18n, m),
+                    hex_dump(raw)
+                ));
+            }
+            out.push(Command::CopyText(text));
+        }
+    }
+}
+
+/// Collapsible raw EDID hex with its own copy icon (mockup `.coll` + `.hex`).
+fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let id = Id::unique("raw_edid_open");
+    let open = ui
+        .memory(|mem| mem.data.get_temp::<bool>(id))
+        .unwrap_or(false);
+    let Some(raw) = &m.edid_raw else {
+        kv_row(ui, &app.i18n.t("raw-edid-none"), "");
+        return;
+    };
+    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    let chev = Rect::from_min_size(
+        pos2(row.left(), row.center().y - 7.0),
+        egui::Vec2::splat(14.0),
+    );
+    (if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    })
+    .paint(ui, chev, theme::TEXT2);
+    let heading = specs::edid_heading(&app.i18n, m);
+    let g = truncated(
+        ui,
+        &heading,
+        theme::body(),
+        theme::TEXT2,
+        row.width() - 60.0,
+    );
+    ui.painter().galley(
+        pos2(chev.right() + 6.0, row.center().y - g.size().y / 2.0),
+        g,
+        theme::TEXT2,
+    );
+    let hex = hex_dump(raw);
+    let copy_rect =
+        Rect::from_min_size(pos2(row.right() - 28.0, row.top() + 1.0), vec2(28.0, 26.0));
+    let copy_clicked = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(copy_rect), |ui| {
+            Btn::icon(Icon::Copy)
+                .kind(Kind::Quiet)
+                .tip(&app.i18n.t("copy"))
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if copy_clicked {
+        out.push(Command::CopyText(hex.clone()));
+    } else if resp.clicked() {
+        ui.memory_mut(|mem| mem.data.insert_temp(id, !open));
+    }
+    if open {
+        Frame::new()
+            .fill(egui::Color32::from_rgb(0x1a, 0x1a, 0x1a))
+            .stroke(Stroke::new(1.0, theme::LINE))
+            .corner_radius(CornerRadius::same(5))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    egui::RichText::new(hex)
+                        .font(egui::FontId::monospace(11.0))
+                        .color(theme::TEXT2),
+                );
+            });
+    }
 }

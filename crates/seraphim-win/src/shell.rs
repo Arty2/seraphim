@@ -113,3 +113,47 @@ pub fn open(target: &str) {
         tracing::warn!("ShellExecuteW({target}) failed with code {}", r.0 as isize);
     }
 }
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "Seraphim";
+
+/// Settings → Start with Windows: writes or removes `HKCU\…\Run\Seraphim`, pointing at the
+/// running exe (so calling it at startup refreshes a moved exe's path).
+pub fn set_autostart(enabled: bool) {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
+    };
+
+    let key = HSTRING::from(RUN_KEY);
+    let name = HSTRING::from(RUN_VALUE);
+    let r = if enabled {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let command: Vec<u16> = format!("\"{}\"", exe.display())
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        // SAFETY: `command` is a NUL-terminated UTF-16 buffer of the given byte length.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                &name,
+                REG_SZ.0,
+                Some(command.as_ptr().cast()),
+                (command.len() * 2) as u32,
+            )
+        }
+    } else {
+        // SAFETY: plain registry call with valid strings.
+        match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name) } {
+            ERROR_FILE_NOT_FOUND => ERROR_SUCCESS,
+            r => r,
+        }
+    };
+    if r.is_err() {
+        tracing::warn!("set_autostart({enabled}) failed: {r:?}");
+    }
+}

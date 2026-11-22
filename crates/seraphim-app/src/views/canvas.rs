@@ -1,15 +1,30 @@
-//! The Graphical canvas (mockup `.canvas`): monitors drawn to scale on a dot grid, with the
-//! Pixels / Physical switch in the bottom-left corner. Monitors arrive in M1.
+//! The Graphical canvas (mockup `.canvas`): monitors drawn to scale on a dot grid, each
+//! with a header above (number, primary marker, title, subtitle) and spec lines below,
+//! or everything inside the box when previews are off. Pixels / Physical sits in the
+//! bottom-left corner. Live previews arrive in M2; until then the box is plain.
 
-use egui::{Align2, CentralPanel, Frame, Rect, Ui, pos2, vec2};
+use egui::emath::GuiRounding as _;
+use egui::{
+    Align2, CentralPanel, CornerRadius, Frame, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+use seraphim_core::layout::{self, Bands, RectF};
+use seraphim_core::model::Monitor;
 use seraphim_core::settings::CanvasUnits;
 
-use crate::app::{Command, SeraphimApp};
+use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
-use crate::theme;
-use crate::widgets::Btn;
+use crate::widgets::{Btn, truncated};
+use crate::{specs, theme};
 
 const GRID: f32 = 16.0;
+const HEADER_H: f32 = 34.0;
+const HEADER_GAP: f32 = 6.0;
+const SPEC_LINE_H: f32 = 17.0;
+const SPEC_GAP: f32 = 7.0;
+/// Below this tile width the header collapses to the number badge (tooltip has the name).
+const COMPACT_W: f32 = 110.0;
+/// Fill of a monitor box while there's no live preview.
+const BOX_FILL: egui::Color32 = egui::Color32::from_rgb(0x26, 0x26, 0x2a);
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
@@ -18,39 +33,253 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let rect = ui.max_rect();
             dot_grid(ui, rect);
 
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                app.i18n.t("canvas-empty"),
-                theme::body(),
-                theme::TEXT3,
-            );
-
-            let (icon, label) = match app.settings.ui.canvas_units {
-                CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
-                CanvasUnits::Physical => (Icon::RulerAlt, app.i18n.t("units-physical")),
+            let message = match &app.displays {
+                Displays::Reading => Some(app.i18n.t("canvas-reading")),
+                Displays::Failed(e) => Some(
+                    app.i18n
+                        .t_args("canvas-error", &[("error", e.clone().into())]),
+                ),
+                Displays::Ready(m) if m.is_empty() => Some(app.i18n.t("canvas-none")),
+                Displays::Ready(_) => None,
             };
-            let corner = Rect::from_min_size(
-                pos2(rect.left() + 12.0, rect.bottom() - 12.0 - theme::BUTTON_H),
-                vec2(200.0, theme::BUTTON_H),
-            );
-            let clicked = ui
-                .scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(corner)
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    |ui| {
-                        Btn::new(icon, &label)
-                            .tip(&app.i18n.t("units-tip"))
-                            .show(ui)
-                            .clicked()
-                    },
-                )
-                .inner;
-            if clicked {
-                out.push(Command::ToggleUnits);
+            match message {
+                Some(text) => {
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        text,
+                        theme::body(),
+                        theme::TEXT3,
+                    );
+                }
+                None => tiles(ui, app, rect, out),
             }
+            units_button(ui, app, rect, out);
         });
+}
+
+fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let monitors = app.monitors();
+    let preview = app.settings.ui.preview;
+    let (world, max_scale) = match app.settings.ui.canvas_units {
+        CanvasUnits::Pixels => (
+            monitors
+                .iter()
+                .map(|m| RectF::from(m.rect))
+                .collect::<Vec<_>>(),
+            0.3,
+        ),
+        CanvasUnits::Physical => {
+            let input: Vec<_> = monitors.iter().map(|m| (m.rect, m.size_mm())).collect();
+            (layout::physical(&input), 1.2)
+        }
+    };
+    let bands = if preview {
+        Bands {
+            header: f64::from(HEADER_H + HEADER_GAP),
+            footer: f64::from(SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0),
+            margin: 28.0,
+            max_scale,
+        }
+    } else {
+        Bands {
+            header: 0.0,
+            footer: 0.0,
+            margin: 28.0,
+            max_scale,
+        }
+    };
+    // Keep the Pixels / Physical button's corner clear.
+    let area = RectF::new(
+        f64::from(rect.left()),
+        f64::from(rect.top()),
+        f64::from(rect.width()),
+        f64::from(rect.height() - theme::BUTTON_H - 12.0).max(1.0),
+    );
+    let fitted = layout::fit(&world, area, bands);
+    for (m, r) in monitors.iter().zip(&fitted.rects) {
+        let r = Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32));
+        tile(
+            ui,
+            app,
+            m,
+            r.round_to_pixels(ui.pixels_per_point()),
+            preview,
+            out,
+        );
+    }
+}
+
+fn tile(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    r: Rect,
+    preview: bool,
+    out: &mut Vec<Command>,
+) {
+    let selected = app.selected.as_ref() == Some(&m.key);
+    let border = if selected {
+        theme::ACCENT
+    } else {
+        theme::LINE2
+    };
+    let (line1, line2) = specs::tile_lines(&app.i18n, m);
+
+    let (header_rect, specs_top, hit) = if preview {
+        let header = Rect::from_min_size(
+            pos2(r.left(), r.top() - HEADER_GAP - HEADER_H),
+            vec2(r.width(), HEADER_H),
+        );
+        let specs_top = r.bottom() + SPEC_GAP;
+        let hit = header.union(r).union(Rect::from_min_size(
+            pos2(r.left(), specs_top),
+            vec2(r.width(), 2.0 * SPEC_LINE_H),
+        ));
+        (header, specs_top, hit)
+    } else {
+        let inner = r.shrink2(vec2(12.0, 10.0));
+        let header = Rect::from_min_size(inner.min, vec2(inner.width(), HEADER_H));
+        (header, header.bottom() + 8.0, r)
+    };
+
+    let p = ui.painter();
+    p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+    p.rect_stroke(
+        r,
+        CornerRadius::ZERO,
+        Stroke::new(2.0, border),
+        StrokeKind::Inside,
+    );
+
+    let resp = ui.interact(hit, Id::unique(("tile", &m.key)), Sense::click());
+    if resp.clicked() {
+        out.push(Command::Select(m.key.clone()));
+    }
+    header(ui, app, m, header_rect, selected);
+
+    // Spec lines, clipped to the box when drawn inside it.
+    let clip = if preview {
+        ui.clip_rect()
+    } else {
+        r.shrink(2.0)
+    };
+    let painter = ui.painter().with_clip_rect(clip);
+    for (i, line) in [line1, line2].iter().enumerate() {
+        let g = truncated(ui, line, theme::small(), theme::TEXT2, r.width() - 4.0);
+        painter.galley(
+            pos2(r.left() + 2.0, specs_top + i as f32 * SPEC_LINE_H),
+            g,
+            theme::TEXT2,
+        );
+    }
+}
+
+/// Number badge, primary marker, title and subtitle (mockup `.hd`).
+fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, selected: bool) {
+    let p = ui.painter();
+    let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
+    let (fill, stroke) = if selected {
+        (theme::ACCENT, theme::ACCENT)
+    } else {
+        (
+            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
+            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
+        )
+    };
+    p.rect_filled(badge, CornerRadius::ZERO, fill);
+    p.rect_stroke(
+        badge,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, stroke),
+        StrokeKind::Inside,
+    );
+    p.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        m.number.to_string(),
+        egui::FontId::new(16.0, theme::semibold()),
+        egui::Color32::WHITE,
+    );
+
+    let title = specs::title(m);
+    let subtitle = specs::subtitle(&app.i18n, m);
+    let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::hover());
+    if rect.width() < COMPACT_W {
+        badge_resp.on_hover_text(format!("{title} · {subtitle}"));
+        return;
+    }
+
+    let text_left = badge.right() + 9.0;
+    let text_w = rect.right() - text_left;
+    let marker = Rect::from_min_size(
+        pos2(text_left, rect.top() + 2.0),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
+    let (icon, color, tip) = if m.primary {
+        (Icon::StarFilled, theme::TEXT, app.i18n.t("primary-tip"))
+    } else {
+        (Icon::Checkbox, theme::TEXT3, app.i18n.t("make-primary-tip"))
+    };
+    icon.paint(ui, marker, color);
+    ui.interact(marker, Id::unique(("marker", &m.key)), Sense::hover())
+        .on_hover_text(tip);
+
+    let tg = truncated(
+        ui,
+        &title,
+        theme::title(),
+        theme::TEXT,
+        text_w - theme::ICON_SMALL - 6.0,
+    );
+    let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, rect.top()), tg.size());
+    let t_elided = tg.elided;
+    ui.painter().galley(t_rect.min, tg, theme::TEXT);
+    let sg = truncated(
+        ui,
+        &subtitle,
+        egui::FontId::new(11.0, egui::FontFamily::Proportional),
+        theme::TEXT3,
+        text_w,
+    );
+    let s_rect = Rect::from_min_size(pos2(text_left, t_rect.bottom() + 1.0), sg.size());
+    let s_elided = sg.elided;
+    ui.painter().galley(s_rect.min, sg, theme::TEXT3);
+    if t_elided {
+        ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::hover())
+            .on_hover_text(&title);
+    }
+    if s_elided {
+        ui.interact(s_rect, Id::unique(("subtitle", &m.key)), Sense::hover())
+            .on_hover_text(&subtitle);
+    }
+}
+
+fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let (icon, label) = match app.settings.ui.canvas_units {
+        CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
+        CanvasUnits::Physical => (Icon::RulerAlt, app.i18n.t("units-physical")),
+    };
+    let corner = Rect::from_min_size(
+        pos2(rect.left() + 12.0, rect.bottom() - 12.0 - theme::BUTTON_H),
+        vec2(200.0, theme::BUTTON_H),
+    );
+    let clicked = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(corner)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                Btn::new(icon, &label)
+                    .tip(&app.i18n.t("units-tip"))
+                    .show(ui)
+                    .clicked()
+            },
+        )
+        .inner;
+    if clicked {
+        out.push(Command::ToggleUnits);
+    }
 }
 
 /// 1 px dots every 16 px (`radial-gradient(circle, #2c2c2c 1px, transparent 1px) 0 0/16px 16px`).

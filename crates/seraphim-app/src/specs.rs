@@ -1,0 +1,368 @@
+//! Turns a [`Monitor`] into the labelled rows the inspector shows, so the same text feeds
+//! the Settings tab, the Specs tab, the Copy button and the canvas spec lines.
+
+use seraphim_core::edid::Edid;
+use seraphim_core::gamut;
+use seraphim_core::model::{ColorSpace, Monitor, OutputTech, Rotation, aspect_label, format_hz};
+
+use crate::i18n::I18n;
+
+/// A titled group of key/value rows.
+pub struct Section {
+    pub title: String,
+    pub rows: Vec<(String, String)>,
+}
+
+impl Section {
+    fn new(i18n: &I18n, title_id: &str) -> Self {
+        Self {
+            title: i18n.t(title_id),
+            rows: Vec::new(),
+        }
+    }
+    fn row(&mut self, i18n: &I18n, key_id: &str, value: impl Into<String>) {
+        self.rows.push((i18n.t(key_id), value.into()));
+    }
+}
+
+/// Plain-text rendering, used by the Copy button.
+pub fn to_text(heading: &str, sections: &[Section]) -> String {
+    let mut out = format!("{heading}\n");
+    for s in sections {
+        out.push_str(&format!("\n{}\n", s.title.to_uppercase()));
+        for (k, v) in &s.rows {
+            out.push_str(&format!("{k}: {v}\n"));
+        }
+    }
+    out
+}
+
+pub fn output_label(i18n: &I18n, o: OutputTech) -> String {
+    i18n.t(match o {
+        OutputTech::Vga => "output-vga",
+        OutputTech::Dvi => "output-dvi",
+        OutputTech::Hdmi => "output-hdmi",
+        OutputTech::DisplayPort => "output-displayport",
+        OutputTech::DisplayPortEmbedded => "output-edp",
+        OutputTech::DisplayPortUsb => "output-usb-c",
+        OutputTech::Internal => "output-internal",
+        OutputTech::Miracast => "output-miracast",
+        OutputTech::Indirect => "output-indirect",
+        OutputTech::Virtual => "output-virtual",
+        OutputTech::Other => "output-other",
+    })
+}
+
+pub fn orientation_label(i18n: &I18n, r: Rotation) -> String {
+    i18n.t(match r {
+        Rotation::Landscape => "orientation-landscape",
+        Rotation::Portrait => "orientation-portrait",
+        Rotation::LandscapeFlipped => "orientation-landscape-flipped",
+        Rotation::PortraitFlipped => "orientation-portrait-flipped",
+    })
+}
+
+/// "NVIDIA GeForce RTX 4070" → "RTX 4070" for the tight subtitle; full name elsewhere.
+pub fn short_adapter(name: &str) -> String {
+    let mut s = name.trim();
+    for prefix in [
+        "NVIDIA ",
+        "GeForce ",
+        "AMD ",
+        "Radeon(TM) ",
+        "Intel(R) ",
+        "Intel ",
+    ] {
+        s = s.strip_prefix(prefix).unwrap_or(s);
+    }
+    s.replace("(R)", "").replace("(TM)", "").trim().to_owned()
+}
+
+/// `27″` from the diagonal.
+pub fn inches(m: &Monitor) -> Option<String> {
+    m.diagonal_in()
+        .map(|d| format!("{}″", (d * 10.0).round() / 10.0).replace(".0″", "″"))
+}
+
+/// The title: nickname (M5b) or model.
+pub fn title(m: &Monitor) -> String {
+    m.model()
+}
+
+/// Header subtitle: `brand · size · port · graphics card`.
+pub fn subtitle(i18n: &I18n, m: &Monitor) -> String {
+    let mut parts = vec![m.brand()];
+    parts.extend(inches(m));
+    parts.push(output_label(i18n, m.output));
+    parts.extend(m.adapter_name.as_deref().map(short_adapter));
+    parts.join(" · ")
+}
+
+/// The two spec lines under a tile: mode, then colour.
+pub fn tile_lines(i18n: &I18n, m: &Monitor) -> (String, String) {
+    let mut l1 = vec![
+        format!("{} × {}", m.mode.width, m.mode.height),
+        format_hz(m.mode.refresh_mhz),
+    ];
+    l1.extend(m.scale_pct.map(|s| format!("{s}%")));
+    let mut l2 = Vec::new();
+    if m.rotation != Rotation::Landscape {
+        l2.push(orientation_label(i18n, m.rotation));
+    }
+    l2.extend(bit_depth(m).map(|b| format!("{b}-bit")));
+    l2.push(if m.color.hdr_enabled {
+        "HDR".to_owned()
+    } else {
+        "SDR".to_owned()
+    });
+    (l1.join(" · "), l2.join(" · "))
+}
+
+/// Bits per channel: the link's, else the panel's from EDID.
+fn bit_depth(m: &Monitor) -> Option<u8> {
+    m.color
+        .link_bpc
+        .or_else(|| m.edid.as_ref().and_then(|e| e.bit_depth))
+}
+
+fn mode_text(w: u32, h: u32, mhz: u32) -> String {
+    format!("{w} × {h} @ {}", format_hz(mhz))
+}
+
+/// Settings tab (read-only until M3 makes the mode editable).
+pub fn settings_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
+    let unknown = || i18n.t("unknown");
+    let mut conn = Section::new(i18n, "sec-connection");
+    conn.row(
+        i18n,
+        "k-graphics-card",
+        m.adapter_name.clone().unwrap_or_else(unknown),
+    );
+    conn.row(i18n, "k-output", output_label(i18n, m.output));
+
+    let mut mode = Section::new(i18n, "sec-mode");
+    mode.row(
+        i18n,
+        "k-resolution",
+        format!("{} × {}", m.mode.width, m.mode.height),
+    );
+    if let Some(n) = m.native_mode() {
+        mode.row(
+            i18n,
+            "k-native-mode",
+            mode_text(n.width, n.height, n.refresh_mhz),
+        );
+    }
+    mode.row(i18n, "k-refresh-rate", format_hz(m.mode.refresh_mhz));
+    mode.row(i18n, "k-orientation", orientation_label(i18n, m.rotation));
+    mode.row(
+        i18n,
+        "k-scale",
+        m.scale_pct.map_or_else(unknown, |s| format!("{s} %")),
+    );
+
+    let mut size = Section::new(i18n, "sec-physical-size");
+    match m.native_size_mm() {
+        Some((w, h)) => {
+            size.row(
+                i18n,
+                "k-diagonal-in",
+                format!("{:.1}", m.diagonal_in().unwrap_or(0.0)),
+            );
+            size.row(
+                i18n,
+                "k-width-height-cm",
+                format!("{:.1} × {:.1}", w / 10.0, h / 10.0),
+            );
+        }
+        None => size.row(i18n, "k-diagonal-in", i18n.t("not-reported")),
+    }
+
+    let mut color = Section::new(i18n, "sec-color");
+    let hdr = if !m.color.hdr_supported {
+        i18n.t("not-supported")
+    } else if m.color.hdr_enabled {
+        i18n.t("on")
+    } else {
+        i18n.t("off")
+    };
+    color.row(i18n, "k-hdr", hdr);
+    if m.color.hdr_enabled {
+        if let Some(n) = m.color.sdr_white_nits {
+            color.row(i18n, "k-sdr-brightness", format!("{n:.0} nits"));
+        }
+    }
+    vec![conn, mode, size, color]
+}
+
+/// Specs tab: identity, panel, colour capability, connection and link.
+pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
+    let nr = || i18n.t("not-reported");
+    let e: Option<&Edid> = m.edid.as_ref();
+
+    let mut id = Section::new(i18n, "sec-identity");
+    id.row(i18n, "k-manufacturer", m.manufacturer());
+    id.row(i18n, "k-model", m.full_model());
+    id.row(i18n, "k-product-code", format!("0x{:04X}", m.key.product));
+    let serial = m
+        .key
+        .serial_str
+        .clone()
+        .or_else(|| m.key.serial.map(|s| s.to_string()));
+    id.row(i18n, "k-serial", serial.unwrap_or_else(nr));
+    let made = e.and_then(|e| match (e.year, e.week, e.is_model_year) {
+        (Some(y), _, true) => Some(i18n.t_args("model-year", &[("year", y.into())])),
+        (Some(y), Some(w), false) => Some(i18n.t_args(
+            "manufactured-week",
+            &[("year", y.into()), ("week", w.into())],
+        )),
+        (Some(y), None, false) => Some(y.to_string()),
+        _ => None,
+    });
+    id.row(i18n, "k-manufactured", made.unwrap_or_else(nr));
+
+    let mut panel = Section::new(i18n, "sec-panel");
+    let size = match (m.diagonal_in(), m.native_size_mm()) {
+        (Some(d), Some((w, h))) => format!("{d:.1}″ · {w:.0} × {h:.0} mm"),
+        _ => nr(),
+    };
+    panel.row(i18n, "k-size", size);
+    let native = m.native_mode();
+    let density = match (m.ppi(), native) {
+        (Some(ppi), Some(n)) => format!("{ppi:.0} ppi · {}", aspect_label(n.width, n.height)),
+        (Some(ppi), None) => format!("{ppi:.0} ppi"),
+        (None, Some(n)) => aspect_label(n.width, n.height),
+        (None, None) => nr(),
+    };
+    panel.row(i18n, "k-pixel-density", density);
+    panel.row(
+        i18n,
+        "k-native-mode",
+        native.map_or_else(nr, |n| mode_text(n.width, n.height, n.refresh_mhz)),
+    );
+    let mut range = e
+        .and_then(|e| e.range)
+        .map(|r| format!("{} – {} Hz", r.min_v_hz, r.max_v_hz));
+    if let Some((lo, hi)) = e.and_then(|e| e.vrr_hz) {
+        let vrr = i18n.t_args("vrr", &[("range", format!("{lo} – {hi} Hz").into())]);
+        range = Some(range.map_or(vrr.clone(), |r| format!("{r} · {vrr}")));
+    }
+    panel.row(i18n, "k-refresh-range", range.unwrap_or_else(nr));
+
+    let mut cap = Section::new(i18n, "sec-color-capability");
+    let depth = match (m.color.link_bpc, m.color.encoding) {
+        (Some(b), Some(enc)) => format!("{b} bpc · {}", enc.short()),
+        (Some(b), None) => format!("{b} bpc"),
+        _ => nr(),
+    };
+    cap.row(i18n, "k-bit-depth", depth);
+    if let Some(b) = e.and_then(|e| e.bit_depth) {
+        cap.row(i18n, "k-panel-bit-depth", format!("{b} bpc"));
+    }
+    let space = match m.color.color_space {
+        Some(ColorSpace::Bt2020Pq) => "BT.2020 · PQ".to_owned(),
+        Some(ColorSpace::Srgb) => "sRGB".to_owned(),
+        Some(ColorSpace::Other) | None => nr(),
+    };
+    cap.row(i18n, "k-color-space", space);
+    let hdr_meta = e.and_then(|e| e.hdr);
+    let lum = match (m.color.min_nits, m.color.max_nits) {
+        (Some(lo), Some(hi)) => Some((lo, hi)),
+        _ => hdr_meta.and_then(|h| Some((h.min_nits.unwrap_or(0.0), h.max_nits?))),
+    };
+    cap.row(
+        i18n,
+        "k-luminance",
+        lum.map_or_else(nr, |(lo, hi)| format!("{} – {hi:.0} nits", trim_nits(lo))),
+    );
+    let primaries = m.color.primaries.or_else(|| e.map(|e| e.chromaticity));
+    let gamut = primaries
+        .and_then(|p| gamut::summary(&p))
+        .map(|(c, name)| format!("≈ {:.0}% {name}", c * 100.0));
+    cap.row(i18n, "k-gamut", gamut.unwrap_or_else(nr));
+    if let Some(h) = hdr_meta {
+        let mut formats = Vec::new();
+        if h.eotf_pq {
+            formats.push("HDR10 (PQ)");
+        }
+        if h.eotf_hlg {
+            formats.push("HLG");
+        }
+        if !formats.is_empty() {
+            cap.row(i18n, "k-hdr-formats", formats.join(" · "));
+        }
+    }
+
+    let mut conn = Section::new(i18n, "sec-connection");
+    conn.row(i18n, "k-output", output_label(i18n, m.output));
+    conn.row(i18n, "k-adapter", m.adapter_name.clone().unwrap_or_else(nr));
+    conn.row(i18n, "k-device", m.gdi_name.clone());
+
+    let mut link = Section::new(i18n, "sec-link");
+    link.row(
+        i18n,
+        "k-color-format",
+        m.color.encoding.map_or_else(nr, |e| e.label().to_owned()),
+    );
+    link.row(
+        i18n,
+        "k-bits-per-channel",
+        m.color.link_bpc.map_or_else(nr, |b| b.to_string()),
+    );
+    // Windows has no public API for the DSC state.
+    link.row(i18n, "k-dsc", nr());
+
+    vec![id, panel, cap, conn, link]
+}
+
+/// "0.05", "0.4", "1" — luminance minimums span decades.
+fn trim_nits(v: f32) -> String {
+    if v >= 1.0 {
+        format!("{v:.0}")
+    } else if v >= 0.1 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}").trim_end_matches('0').to_owned()
+    }
+}
+
+/// The Raw EDID heading.
+pub fn edid_heading(i18n: &I18n, m: &Monitor) -> String {
+    match (&m.edid_raw, &m.edid) {
+        (Some(raw), Some(e)) => {
+            let version = format!("{}.{}", e.version.0, e.version.1);
+            let id = if e.has_cta {
+                "raw-edid-cta"
+            } else {
+                "raw-edid"
+            };
+            i18n.t_args(
+                id,
+                &[("bytes", raw.len().into()), ("version", version.into())],
+            )
+        }
+        _ => i18n.t("raw-edid-none"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_names() {
+        assert_eq!(short_adapter("NVIDIA GeForce RTX 4070"), "RTX 4070");
+        assert_eq!(
+            short_adapter("Intel(R) UHD Graphics 770"),
+            "UHD Graphics 770"
+        );
+        assert_eq!(short_adapter("AMD Radeon(TM) RX 7900 XTX"), "RX 7900 XTX");
+    }
+
+    #[test]
+    fn nits() {
+        assert_eq!(trim_nits(0.05), "0.05");
+        assert_eq!(trim_nits(0.4), "0.4");
+        assert_eq!(trim_nits(600.0), "600");
+    }
+}

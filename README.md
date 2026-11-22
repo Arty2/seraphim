@@ -3,8 +3,8 @@
 See every connected monitor live, with what each one reports about itself.
 Arrange, tune and save display setups — a small Rust app for Windows 11.
 
-Status: milestone M0 (scaffold) — the window, toolbar, bottom bar, settings, tray and
-logging are in place; monitors are read from M1 on. See [PLAN.md §8](PLAN.md#8-milestones).
+Status: milestone M1 — reads every monitor and shows its layout and specs (read-only).
+Live previews and editing come next. See [PLAN.md §8](PLAN.md#8-milestones).
 
 - [Technical plan](PLAN.md)
 - [UI mockups](design/mockups/README.md)

@@ -3,15 +3,15 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel,
-    Rect, ResizeDirection, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Align2, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel, Rect,
+    ResizeDirection, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use seraphim_core::settings::{PREVIEW_FPS, View};
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, divider};
+use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
@@ -121,8 +121,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .show(ui)
                     .clicked()
                 {
-                    // The Settings window arrives in M8; settings already persist.
-                    tracing::info!("settings window not built yet");
+                    out.push(Command::OpenSettings(true));
                 }
             });
         },
@@ -221,45 +220,6 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
                 }
             }
         });
-}
-
-/// A menu row (`.mi`): check mark column, label, highlight on hover.
-fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
-    }
-    if selected {
-        let r = Rect::from_center_size(
-            pos2(rect.left() + 19.0, rect.center().y),
-            Vec2::splat(theme::ICON_SMALL),
-        );
-        Icon::Checkmark.paint(ui, r, theme::ACCENT);
-    }
-    ui.painter().text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
-    resp
-}
-
-pub fn popup_frame() -> Frame {
-    Frame::new()
-        .fill(theme::POPUP)
-        .stroke(Stroke::new(1.0, theme::LINE2))
-        .corner_radius(CornerRadius::same(theme::MENU_RADIUS))
-        .inner_margin(Margin::same(6))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 12],
-            blur: 30,
-            spread: 0,
-            color: Color32::from_black_alpha(140),
-        })
 }
 
 /// Minimize · maximize/restore · close slot. The close slot is the widget button unless

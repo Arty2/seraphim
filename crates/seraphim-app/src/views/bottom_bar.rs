@@ -8,7 +8,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind, divider};
 
-pub fn show(ui: &mut Ui, app: &SeraphimApp, _out: &mut Vec<Command>) {
+pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::bottom("bottom_bar")
         .exact_size(theme::BOTTOM_BAR_H)
         .resizable(false)
@@ -21,13 +21,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, _out: &mut Vec<Command>) {
             let narrow = ui.max_rect().width() < theme::NARROW_W;
             let t = |id: &str| app.i18n.t(id);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                // Identify, profiles and staging arrive in M1, M5 and M3; the controls are
-                // here so the layout is final, and stay disabled until then.
-                Btn::new(Icon::DataReference, &t("identify"))
+                let identify = Btn::new(Icon::DataReference, &t("identify"))
                     .tip(&t("identify-tip"))
                     .icon_only(narrow)
-                    .enabled(false)
+                    .enabled(!app.monitors().is_empty())
                     .show(ui);
+                if identify.clicked() {
+                    out.push(Command::Identify);
+                }
+                // Profiles and staging arrive in M5 and M3; the controls are here so the
+                // layout is final, and stay disabled until then.
                 // With no saved profiles: a greyed "Profile" placeholder and Save, with no
                 // + and no dropdown arrow.
                 Btn::new(Icon::Template, &t("profile-placeholder"))
@@ -42,6 +45,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, _out: &mut Vec<Command>) {
                     .enabled(false)
                     .show(ui);
                 divider(ui);
+                if !narrow {
+                    status(ui, app);
+                }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     Btn::new(Icon::Checkmark, &t("apply"))
@@ -64,4 +70,22 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, _out: &mut Vec<Command>) {
                 });
             });
         });
+}
+
+/// Muted status text: profile state and how many displays are connected.
+fn status(ui: &mut Ui, app: &SeraphimApp) {
+    let count = app.monitors().len();
+    let text = format!(
+        "{} · {}",
+        app.i18n.t("status-no-profiles"),
+        app.i18n
+            .t_args("status-displays", &[("count", count.into())])
+    );
+    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), egui::Sense::hover());
+    Icon::Checkmark.paint(ui, r, theme::TEXT3);
+    ui.label(
+        egui::RichText::new(text)
+            .font(theme::body())
+            .color(theme::TEXT3),
+    );
 }
