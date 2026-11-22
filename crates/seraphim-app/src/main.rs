@@ -145,7 +145,13 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
             ),
         ),
     };
-    tracing::info!("settings {}: {summary}", path.display());
+    match &loaded.outcome {
+        LoadOutcome::Loaded | LoadOutcome::Missing => {
+            tracing::info!("settings {}: {summary}", path.display());
+        }
+        // Worth the toolbar's warning sign: the user's settings were replaced.
+        _ => tracing::warn!("settings {}: {summary}", path.display()),
+    }
     let fixes: Vec<String> = loaded.fixes.iter().map(ToString::to_string).collect();
     for fix in &fixes {
         tracing::warn!("settings: {fix}");
