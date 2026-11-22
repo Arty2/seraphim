@@ -353,3 +353,6 @@ table.sp td.snd .eq{display:inline-flex;height:16px;vertical-align:middle}
 .mcable path{fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round}
 .mplug{position:absolute;z-index:3;width:8px;height:8px;background:var(--acc);border-radius:1px}
 table.sp td.ch{color:var(--acc)}
+.mhd{position:absolute;z-index:3}
+.mhd .hd{margin:0}
+.mcable path{stroke-width:2.5}
