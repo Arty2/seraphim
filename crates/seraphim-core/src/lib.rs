@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod edid;
 pub mod gamut;
+pub mod history;
 pub mod layout;
 pub mod model;
 pub mod paths;
@@ -14,6 +15,7 @@ pub mod pixels;
 pub mod profiles;
 pub mod settings;
 pub mod shortcut;
+pub mod staging;
 pub mod vendors;
 
 /// The app's version, shown in the toolbar and on the About page.
