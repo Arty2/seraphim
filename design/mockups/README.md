@@ -30,6 +30,7 @@ reference for the egui implementation. They are not shipped code.
 | 06h Specs tab: Connection + Link details, Copy Specs | `?v=ii` |
 | 06i Sidebar header with a test pattern running (swatch shows the pattern) | `?v=w&pat=1` |
 | 06j Test-pattern picker: pattern grid, Image with Choose… and Tile / Fit / Cover | `?v=ps&pat=img` |
+| 06k Toolbar with Close Button set to Quit: separate widget button, real × | `?v=j&close=quit` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
@@ -75,6 +76,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Profiles in the bottom bar:** with no saved profiles there is only a greyed "Profile"
   placeholder and **Save** (no + and no dropdown arrow). The + (Save As) appears once a
   profile exists, and the dropdown arrow only when there is more than one.
+- **Window controls:** default is minimize · maximize · widget (the widget button takes the
+  close slot). With Close Button = Quit: widget │ minimize · maximize · ×.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
   - Square (sharp corners): monitors, monitor number badges and tooltips.

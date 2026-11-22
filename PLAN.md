@@ -50,8 +50,10 @@ This document covers how to build it.
   Defaults** on the left, "Changes save automatically" on the right. Anything that already
   has a button in the main UI (Pixels/Physical, frame rate, pin, preview, interactive, view)
   is not repeated as a setting; Seraphim remembers that toolbar state between runs instead.
-- **Close button and tray:** × switches to widget mode by default (Settings → Window & Tray
-  → Close Button: Widget Mode / Quit). The tray icon's right-click menu has **Open
+- **Close button and tray:** by default the window's close slot (far right) *is* the widget
+  button (Carbon `shrink-screen`), and there is no separate × or widget button. If Settings →
+  Window & Tray → Close Button is set to **Quit**, the far-right button becomes a real ×
+  and the widget button reappears on its own, left of a divider before minimize. The tray icon's right-click menu has **Open
   Seraphim** and **Exit**.
 - **Always a way out:** if a blackout covers the monitor Seraphim's window is on, minimizing
   is disabled. While Task Manager (`taskmgr.exe`) is open, all blackout overlays are hidden
