@@ -11,7 +11,7 @@ use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
-use crate::widgets::{Btn, Kind, caps_heading, kv_row, truncated};
+use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, truncated};
 use crate::{specs, theme};
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -50,8 +50,19 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         };
                         for s in &sections {
                             caps_heading(ui, &s.title);
+                            let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
                             if s.id == "sec-physical-size" {
                                 physical_size(ui, app, m, out);
+                            } else if editing && s.id == "sec-mode" {
+                                mode_editor(ui, app, m, out);
+                            } else if editing && s.id == "sec-color" {
+                                for (i, (k, v)) in s.rows.iter().enumerate() {
+                                    if i == 0 && m.color.hdr_supported {
+                                        hdr_row(ui, app, m, k, out);
+                                    } else {
+                                        kv_row(ui, k, v);
+                                    }
+                                }
                             } else {
                                 for (k, v) in &s.rows {
                                     kv_row(ui, k, v);
@@ -440,4 +451,186 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
     if let Some(size) = change {
         out.push(Command::SetPhysicalSize(m.key.clone(), size));
     }
+}
+
+/// A settings row with a control at the right; the label turns accent when staged.
+fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    let color = if changed { theme::ACCENT } else { theme::TEXT2 };
+    ui.painter().text(
+        pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        key,
+        theme::body(),
+        color,
+    );
+    let control = Rect::from_min_max(pos2(rect.left() + 110.0, rect.top()), rect.max);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(control)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        add,
+    );
+}
+
+/// Mode section with dropdowns that stage changes (PLAN.md §1 Editing). Scale is shown
+/// but not editable yet.
+fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    use seraphim_core::model::{Mode, Rotation, format_hz};
+    let i18n = &app.i18n;
+    let Some(t) = app.staging.target(&m.key) else {
+        return;
+    };
+    const W: f32 = 170.0;
+    let key = &m.key;
+
+    let res = (t.mode.width, t.mode.height);
+    let opts: Vec<((u32, u32), String)> = m
+        .resolutions(t.rotation)
+        .into_iter()
+        .map(|(w, h)| {
+            let mut label = format!("{w} × {h}");
+            if m.is_native(t.rotation, w, h) {
+                label.push_str(&format!(" · {}", i18n.t("native")));
+            }
+            ((w, h), label)
+        })
+        .collect();
+    let now = |r: Rotation| -> (u32, u32) {
+        if r.is_portrait() == m.rotation.is_portrait() {
+            (m.mode.width, m.mode.height)
+        } else {
+            (m.mode.height, m.mode.width)
+        }
+    };
+    edit_row(ui, &i18n.t("k-resolution"), res != now(t.rotation), |ui| {
+        if let Some((w, h)) = dropdown(ui, res, &opts, W) {
+            let rates = m.refresh_rates(t.rotation, w, h);
+            // Keep the rate if the new resolution offers it, else the highest.
+            let rate = rates
+                .iter()
+                .copied()
+                .find(|&r| seraphim_core::model::same_rate(r, t.mode.refresh_mhz))
+                .or(rates.first().copied())
+                .unwrap_or(t.mode.refresh_mhz);
+            out.push(Command::StageMode(
+                key.clone(),
+                Mode {
+                    width: w,
+                    height: h,
+                    refresh_mhz: rate,
+                },
+            ));
+        }
+    });
+    if let Some(n) = m.native_mode() {
+        kv_row(
+            ui,
+            &i18n.t("k-native-mode"),
+            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
+
+    let rate_opts: Vec<(u32, String)> = m
+        .refresh_rates(t.rotation, res.0, res.1)
+        .into_iter()
+        .map(|r| (r, format_hz(r)))
+        .collect();
+    edit_row(
+        ui,
+        &i18n.t("k-refresh-rate"),
+        t.mode.refresh_mhz != m.mode.refresh_mhz,
+        |ui| {
+            if let Some(r) = dropdown(ui, t.mode.refresh_mhz, &rate_opts, W) {
+                out.push(Command::StageMode(
+                    key.clone(),
+                    Mode {
+                        refresh_mhz: r,
+                        ..t.mode
+                    },
+                ));
+            }
+        },
+    );
+
+    let rot_opts: Vec<(Rotation, String)> = [
+        Rotation::Landscape,
+        Rotation::Portrait,
+        Rotation::LandscapeFlipped,
+        Rotation::PortraitFlipped,
+    ]
+    .into_iter()
+    .map(|r| (r, specs::orientation_label(i18n, r)))
+    .collect();
+    edit_row(
+        ui,
+        &i18n.t("k-orientation"),
+        t.rotation != m.rotation,
+        |ui| {
+            if let Some(r) = dropdown(ui, t.rotation, &rot_opts, W) {
+                out.push(Command::StageRotation(key.clone(), r));
+            }
+        },
+    );
+
+    kv_row(
+        ui,
+        &i18n.t("k-scale"),
+        &m.scale_pct
+            .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
+    )
+    .on_hover_text(i18n.t("scale-later-tip"));
+
+    // Mirror: none, or any other monitor that isn't itself mirroring.
+    let sources: Vec<&Monitor> = app
+        .monitors()
+        .iter()
+        .filter(|o| {
+            o.key != m.key
+                && app
+                    .staging
+                    .target(&o.key)
+                    .is_some_and(|ot| ot.mirror_of.is_none())
+        })
+        .collect();
+    let current_ix = t
+        .mirror_of
+        .as_ref()
+        .and_then(|k| sources.iter().position(|o| &o.key == k));
+    let mut mirror_opts: Vec<(Option<usize>, String)> = vec![(None, i18n.t("mirror-none"))];
+    mirror_opts.extend(
+        sources
+            .iter()
+            .enumerate()
+            .map(|(i, o)| (Some(i), format!("{} · {}", o.number, specs::title(o)))),
+    );
+    let now_mirror = m
+        .mirror_of
+        .and_then(|n| {
+            app.monitors()
+                .iter()
+                .find(|o| o.number == n && o.mirror_of.is_none())
+        })
+        .map(|o| o.key.clone());
+    edit_row(ui, &i18n.t("k-mirror"), t.mirror_of != now_mirror, |ui| {
+        if let Some(pick) = dropdown(ui, current_ix, &mirror_opts, W) {
+            out.push(Command::StageMirror(
+                key.clone(),
+                pick.map(|i| sources[i].key.clone()),
+            ));
+        }
+    });
+}
+
+/// HDR on/off, staged.
+fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut Vec<Command>) {
+    let Some(on) = app.staging.target(&m.key).and_then(|t| t.hdr) else {
+        kv_row(ui, label, &app.i18n.t("not-supported"));
+        return;
+    };
+    edit_row(ui, label, on != m.color.hdr_enabled, |ui| {
+        if crate::widgets::toggle(ui, on, true).clicked() {
+            out.push(Command::StageHdr(m.key.clone(), !on));
+        }
+    });
 }

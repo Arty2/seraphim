@@ -479,14 +479,28 @@ Seraphim is Windows-only: there is no Linux build or CI job.
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
   gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
   header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
-- Not yet: interactive (M7), editing (M3: Settings tab is read-only),
-  DDC/CI (M4: brightness/contrast show "—"), profiles (M5), nicknames and extras (M5b),
-  blackout and widget mode (M6), shortcut editing, Inter fallback font.
+- Profiles (M5) and extras (M5b) are in: `seraphim-core/profiles.rs` (JSON per profile,
+  matching by model+serial or model, import/export bundle), nicknames and size overrides in
+  `[monitors."<id>"]` of `seraphim.conf`, test patterns (`core/patterns.rs`,
+  `win/pattern.rs`) and the cursor locator (global hotkey).
+- M3, safe half: `core/layout.rs` (snap on drop, guides, contact-keeping nudge,
+  normalisation), `core/staging.rs` (target per monitor, diff → `Change` list with
+  per-change revert, reshape on rotation/resolution, positions compared after the shared
+  offset, profile staging), `core/history.rs`, supported modes via
+  `EnumDisplaySettingsEx` (read-only). Canvas drag/guides/nudge, inspector dropdowns, ☐ →
+  primary, Staged popover, Discard. `win/apply.rs` (snapshot, `SDC_VALIDATE`, apply,
+  restore, HDR) and the keep-or-revert countdown are built behind the app's `apply`
+  feature, **off by default**, until tested on hardware; mirroring (topology) changes
+  return "not supported yet" there.
+- Not yet: Apply switched on (M3), scale changes, table cell editing and the History
+  list (M3), interactive (M7), DDC/CI (M4: brightness/contrast show "—"), blackout and
+  widget mode (M6), shortcut editing, Inter fallback font.
 - The app can only be run and its tests executed on Windows; this repo's development
   sessions verify with `cargo clippy --target x86_64-pc-windows-msvc` and core tests.
   `seraphim-win` has `#[ignore]` integration tests (`cargo test -p seraphim-win -- --ignored`).
 
-Next: milestone M3 (editing: staging, drag/snap, mode changes, apply with keep-or-revert).
+Next: test M3's safe half on Windows (TESTING.md), then switch Apply on (the `apply`
+feature) and test it with care; then scale, History/undo UI and table editing.
 
 Original suggestion for the first session: milestone M0 — create the Cargo workspace from section 3, the
 chromeless eframe window with the toolbar and bottom bar from the mockups, theme tokens,

@@ -91,6 +91,37 @@ pub enum Command {
     ChoosePatternImage,
     OpenImagesFolder,
     SetImageFit(seraphim_core::settings::ImageFit),
+    /// Canvas drop: a monitor's new desktop position (already snapped).
+    StageMove(MonitorKey, i32, i32),
+    /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
+    Nudge(i32, i32),
+    StagePrimary(MonitorKey),
+    StageMode(MonitorKey, seraphim_core::model::Mode),
+    StageRotation(MonitorKey, seraphim_core::model::Rotation),
+    StageHdr(MonitorKey, bool),
+    /// Mirror onto another monitor, or extend again with `None`.
+    StageMirror(MonitorKey, Option<MonitorKey>),
+    /// Removes one staged change (× in the Staged list).
+    Unstage(seraphim_core::staging::Change),
+    DiscardStaged,
+    OpenStaged(bool),
+    /// Apply / Confirm. Only does anything with the `apply` feature.
+    Apply,
+    /// Keep the applied setup (countdown dialog).
+    #[cfg(feature = "apply")]
+    KeepApplied,
+    /// Put the previous setup back (countdown dialog, or when it runs out).
+    #[cfg(feature = "apply")]
+    RevertApplied,
+}
+
+/// An applied setup waiting for Keep or Revert.
+#[cfg(feature = "apply")]
+pub struct Pending {
+    snapshot: seraphim_win::apply::Snapshot,
+    before: Vec<seraphim_core::staging::MonitorSetup>,
+    pub deadline: std::time::Instant,
+    pub description: String,
 }
 
 /// Facts from startup, shown in Settings → Debug.
@@ -146,6 +177,16 @@ pub struct SeraphimApp {
     pub locate_flash: Option<(String, (i32, i32), std::time::Instant)>,
     pub profiles_open: bool,
     pub save_as_open: bool,
+    /// What the canvas and inspector edit; diffed against the monitors for Apply.
+    pub staging: seraphim_core::staging::Staging,
+    pub staged_open: bool,
+    #[cfg(feature = "apply")]
+    pub pending: Option<Pending>,
+    #[cfg(feature = "apply")]
+    pub history: seraphim_core::history::History,
+    /// Why the last Apply failed, shown in the Staged list.
+    #[cfg(feature = "apply")]
+    pub apply_error: Option<String>,
     pub displays: Displays,
     pub selected: Option<MonitorKey>,
     /// Kept alive for its thread; dropped on exit.
@@ -214,6 +255,8 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
+        #[cfg(feature = "apply")]
+        let history_size = settings.safety.history_size as usize;
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
         Self {
             saved,
@@ -260,6 +303,14 @@ impl SeraphimApp {
             locate_flash: None,
             profiles_open: false,
             save_as_open: false,
+            staging: seraphim_core::staging::Staging::default(),
+            staged_open: false,
+            #[cfg(feature = "apply")]
+            pending: None,
+            #[cfg(feature = "apply")]
+            history: seraphim_core::history::History::new(history_size),
+            #[cfg(feature = "apply")]
+            apply_error: None,
         }
     }
 
@@ -488,6 +539,79 @@ impl SeraphimApp {
                 let _ = std::fs::create_dir_all(&dir);
                 seraphim_win::shell::open(&dir.display().to_string());
             }
+            Command::StageMove(key, x, y) => self.staging.set_position(&key, x, y),
+            Command::Nudge(dx, dy) => {
+                if let Some(key) = self.selected.clone() {
+                    self.staging.nudge(&key, dx, dy);
+                }
+            }
+            Command::StagePrimary(key) => self.staging.set_primary(&key),
+            Command::StageMode(key, mode) => self.staging.set_mode(&key, mode),
+            Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
+            Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
+            Command::StageMirror(key, of) => {
+                // Only onto a monitor that isn't itself mirroring.
+                let ok = of.as_ref().is_none_or(|o| {
+                    o != &key
+                        && self
+                            .staging
+                            .target(o)
+                            .is_some_and(|t| t.mirror_of.is_none())
+                });
+                if ok {
+                    // Anything mirroring this one now mirrors the new source.
+                    let followers: Vec<MonitorKey> = self
+                        .staging
+                        .targets()
+                        .iter()
+                        .filter(|t| t.mirror_of.as_ref() == Some(&key))
+                        .map(|t| t.key.clone())
+                        .collect();
+                    for f in followers {
+                        let to = of.clone().filter(|o| o != &f);
+                        self.staging.set_mirror(&f, to);
+                    }
+                    self.staging.set_mirror(&key, of);
+                }
+            }
+            Command::Unstage(change) => {
+                let monitors = match &self.displays {
+                    Displays::Ready(m) => m.as_slice(),
+                    _ => &[],
+                };
+                self.staging.revert(&change, monitors);
+            }
+            Command::DiscardStaged => {
+                self.staging = seraphim_core::staging::Staging::new(self.monitors());
+                self.staged_open = false;
+            }
+            Command::OpenStaged(open) => self.staged_open = open,
+            #[cfg(feature = "apply")]
+            Command::Apply => self.apply_staged(),
+            #[cfg(not(feature = "apply"))]
+            Command::Apply => {
+                // Without the `apply` feature nothing here changes the displays.
+                tracing::info!(
+                    "Apply is switched off in this build; {} staged change(s) kept",
+                    self.staging.changes(self.monitors()).len()
+                );
+            }
+            #[cfg(feature = "apply")]
+            Command::KeepApplied => {
+                if let Some(p) = self.pending.take() {
+                    self.history
+                        .set_max(self.settings.safety.history_size as usize);
+                    self.history.push(seraphim_core::history::Entry {
+                        when: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_secs()),
+                        description: p.description,
+                        before: p.before,
+                    });
+                }
+            }
+            #[cfg(feature = "apply")]
+            Command::RevertApplied => self.revert_applied(),
             Command::SetImageFit(fit) => {
                 self.settings.test_pattern.fit = fit;
                 self.reopen_image_patterns(ctx);
@@ -693,8 +817,79 @@ impl SeraphimApp {
 
     /// Loading stages the profile's display settings; staging and Apply arrive with
     /// editing (M3).
+    /// Applies the staged setup and starts the keep-or-revert countdown.
+    #[cfg(feature = "apply")]
+    fn apply_staged(&mut self) {
+        let monitors = self.monitors().to_vec();
+        let changes = self.staging.changes(&monitors);
+        if changes.is_empty() || self.pending.is_some() {
+            return;
+        }
+        let targets: Vec<_> = self
+            .staging
+            .normalized()
+            .into_iter()
+            .filter_map(|t| {
+                monitors
+                    .iter()
+                    .find(|m| m.key == t.key)
+                    .map(|m| (m.target, t))
+            })
+            .collect();
+        let result = seraphim_win::apply::snapshot()
+            .and_then(|snapshot| seraphim_win::apply::apply(&targets).map(|()| snapshot));
+        match result {
+            Ok(snapshot) => {
+                tracing::info!("applied {} change(s)", changes.len());
+                let secs = u64::from(self.settings.safety.revert_seconds.max(5));
+                self.pending = Some(Pending {
+                    snapshot,
+                    before: seraphim_core::staging::Staging::new(&monitors)
+                        .targets()
+                        .to_vec(),
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
+                    description: crate::views::bottom_bar::change_label(self, &changes[0]),
+                });
+                self.apply_error = None;
+                self.staged_open = false;
+            }
+            Err(e) => {
+                tracing::error!("apply: {e}");
+                self.apply_error = Some(e.to_string());
+            }
+        }
+    }
+
+    #[cfg(feature = "apply")]
+    fn revert_applied(&mut self) {
+        if let Some(p) = self.pending.take() {
+            match seraphim_win::apply::restore(&p.snapshot) {
+                Ok(()) => tracing::info!("reverted"),
+                Err(e) => {
+                    tracing::error!("revert: {e}");
+                    self.apply_error = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    /// Stages the profile's settings for the connected monitors it knows (Apply then
+    /// applies them, once applying is switched on).
     fn load_profile(&mut self, name: &str) {
-        tracing::info!("profile {name} selected");
+        let Some(p) = self.profiles.iter().find(|p| p.name == name) else {
+            return;
+        };
+        let monitors = match &self.displays {
+            Displays::Ready(m) => m.as_slice(),
+            _ => &[],
+        };
+        let missing = self
+            .staging
+            .stage_profile(p, monitors, self.settings.profiles.match_by);
+        tracing::info!(
+            "profile {name} staged: {} change(s), {missing} display(s) missing",
+            self.staging.changes(monitors).len()
+        );
     }
 
     fn import_profiles(&mut self) {
@@ -774,6 +969,33 @@ impl SeraphimApp {
                 }
             }
         });
+        // Arrow keys nudge the selected monitor on the Pixels canvas (Shift: the
+        // Settings → Canvas step), unless a text field has the keyboard.
+        let ui = &self.settings.ui;
+        if ui.view == View::Graphical
+            && ui.canvas_units == CanvasUnits::Pixels
+            && !self.changelog_open
+            && !ctx.egui_wants_keyboard_input()
+            && self.selected.is_some()
+        {
+            let step = self.settings.canvas.nudge_shift_px as i32;
+            ctx.input(|i| {
+                let n = if i.modifiers.shift { step } else { 1 };
+                for (key, d) in [
+                    (Key::ArrowLeft, (-n, 0)),
+                    (Key::ArrowRight, (n, 0)),
+                    (Key::ArrowUp, (0, -n)),
+                    (Key::ArrowDown, (0, n)),
+                ] {
+                    if i.key_pressed(key) {
+                        out.push(Command::Nudge(d.0, d.1));
+                    }
+                }
+            });
+        }
+        if self.staged_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            out.push(Command::OpenStaged(false));
+        }
         if self.changelog_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             out.push(Command::ToggleChangelog(false));
         }
@@ -810,6 +1032,14 @@ impl SeraphimApp {
                         .find(|m| m.primary)
                         .or(monitors.first())
                         .map(|m| m.key.clone());
+                }
+                match &self.displays {
+                    Displays::Ready(prev) => {
+                        for k in self.staging.reconcile(prev, &monitors) {
+                            tracing::info!("staged changes for {} dropped: disconnected", k.id());
+                        }
+                    }
+                    _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
                 }
                 self.displays = Displays::Ready(monitors);
             }
@@ -982,6 +1212,14 @@ impl eframe::App for SeraphimApp {
             self.dispatch(ctx, cmd);
         }
         self.poll_displays();
+        #[cfg(feature = "apply")]
+        if let Some(p) = &self.pending {
+            if std::time::Instant::now() >= p.deadline {
+                self.revert_applied();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
         self.track_window(ctx);
         for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
             match e {
@@ -1064,6 +1302,10 @@ impl eframe::App for SeraphimApp {
         }
         if self.save_as_open {
             dialogs::profiles::save_as(ui, self, &mut cmds);
+        }
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            dialogs::keep::show(ui, self, &mut cmds);
         }
         if !self.maximized {
             chrome::resize_edges(ui, &mut cmds);

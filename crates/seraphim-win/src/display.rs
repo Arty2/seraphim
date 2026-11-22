@@ -51,7 +51,7 @@ pub fn enumerate() -> Result<Vec<Monitor>, DisplayError> {
 
 /// `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)`, retrying if the topology changes between
 /// sizing and reading.
-fn query_config()
+pub(crate) fn query_config()
 -> Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>), DisplayError> {
     for _ in 0..5 {
         let (mut np, mut nm) = (0u32, 0u32);
@@ -86,7 +86,7 @@ fn query_config()
     Err(DisplayError::Query(ERROR_INSUFFICIENT_BUFFER))
 }
 
-fn luid_i64(l: LUID) -> i64 {
+pub(crate) fn luid_i64(l: LUID) -> i64 {
     (i64::from(l.HighPart) << 32) | i64::from(l.LowPart)
 }
 

@@ -11,7 +11,7 @@ use egui::{
     Vec2, pos2, vec2,
 };
 use seraphim_core::layout::{self, Bands, RectF};
-use seraphim_core::model::Monitor;
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::settings::CanvasUnits;
 
 use crate::app::{Command, Displays, SeraphimApp};
@@ -61,17 +61,51 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
+/// A tile being dragged on the Pixels canvas: where it started (desktop px) and where
+/// the pointer grabbed it.
+#[derive(Clone)]
+struct Drag {
+    key: MonitorKey,
+    start: IRect,
+    grab: egui::Pos2,
+}
+
+fn drag_id() -> Id {
+    Id::unique("canvas_drag")
+}
+
 fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    let all = app.monitors();
+    let current = app.monitors();
+    // Tiles show the staged setup; what's connected now shows as BEFORE outlines.
+    let staged = app.staging.overlay(current);
+    let all: &[Monitor] = &staged;
     // Mirroring monitors get no tile of their own: their header floats above the
     // source's, joined by a cable (mockup 06e).
     let monitors: Vec<&Monitor> = all.iter().filter(|m| m.mirror_of.is_none()).collect();
     let preview = app.settings.ui.preview;
+    let pixels = app.settings.ui.canvas_units == CanvasUnits::Pixels;
+    // Monitors whose shape or place differs from now (Pixels only).
+    let shift = app.staging.shift(current);
+    let before: Vec<IRect> = if pixels {
+        monitors
+            .iter()
+            .filter_map(|m| {
+                let c = current
+                    .iter()
+                    .find(|c| c.key == m.key && c.mirror_of.is_none())?;
+                let r = IRect::new(c.rect.x + shift.0, c.rect.y + shift.1, c.rect.w, c.rect.h);
+                (r != m.rect).then_some(r)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
                 .iter()
                 .map(|m| RectF::from(m.rect))
+                .chain(before.iter().map(|r| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
@@ -110,7 +144,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     );
     let fitted = layout::fit(&world, area, bands);
     let ppp = ui.pixels_per_point();
-    let rects: Vec<Rect> = fitted
+    let mut rects: Vec<Rect> = fitted
         .rects
         .iter()
         .map(|r| {
@@ -118,6 +152,56 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .round_to_pixels(ppp)
         })
         .collect();
+    let before_rects = rects.split_off(monitors.len());
+    for r in &before_rects {
+        before_outline(ui, *r, &app.i18n.t("before"));
+    }
+    let scale = fitted.scale as f32;
+    // Dragging (Pixels only): the tile follows the pointer, snapped to touch the others.
+    let mut guides: Vec<(Rect, layout::Guide)> = Vec::new();
+    // A drag left over from a release this view didn't see (view switched mid-drag).
+    if !ui.input(|i| i.pointer.any_down()) {
+        ui.ctx().data_mut(|d| d.remove::<Drag>(drag_id()));
+    }
+    let drag: Option<Drag> = ui.ctx().data(|d| d.get_temp(drag_id()));
+    if let Some(d) = &drag {
+        if let Some(i) = monitors.iter().position(|m| m.key == d.key) {
+            let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
+            let delta = (pointer - d.grab) / scale.max(1e-6);
+            let proposed = IRect::new(
+                d.start.x + delta.x.round() as i32,
+                d.start.y + delta.y.round() as i32,
+                d.start.w,
+                d.start.h,
+            );
+            let others = app.staging.others(&d.key);
+            let threshold = if app.settings.canvas.snap {
+                (app.settings.canvas.snap_threshold_px as f32 / scale.max(1e-6)).round() as i32
+            } else {
+                0
+            };
+            let (live, _) = layout::snap_drop(&others, proposed, threshold);
+            let r0 = rects[i];
+            let moved = vec2(
+                (live.x - d.start.x) as f32 * scale,
+                (live.y - d.start.y) as f32 * scale,
+            );
+            rects[i] = r0.translate(moved).round_to_pixels(ppp);
+            if app.settings.canvas.guides {
+                // Desktop → canvas through the dragged tile's own frame.
+                let frame = Rect::from_min_size(
+                    r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
+                    vec2(scale, scale),
+                );
+                guides = layout::guides_for(&others, &live)
+                    .into_iter()
+                    .map(|g| (frame, g))
+                    .collect();
+            }
+            ui.ctx()
+                .data_mut(|m| m.insert_temp(Id::unique("canvas_drop"), (live.x, live.y)));
+        }
+    }
     // Tell the capture side how big each tile is, in physical pixels.
     let tile_px: HashMap<String, u32> = monitors
         .iter()
@@ -171,7 +255,30 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
 
     for (m, r) in monitors.iter().zip(&rects) {
-        tile(ui, app, m, *r, preview, out);
+        let resp = tile(ui, app, m, *r, preview, out);
+        if pixels && resp.drag_started() {
+            if let Some(grab) = resp.interact_pointer_pos() {
+                let d = Drag {
+                    key: m.key.clone(),
+                    start: m.rect,
+                    grab,
+                };
+                ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
+                out.push(Command::Select(m.key.clone()));
+            }
+        }
+        if resp.drag_stopped() {
+            let drop: Option<(i32, i32)> = ui.ctx().data_mut(|x| {
+                x.remove::<Drag>(drag_id());
+                x.remove_temp(Id::unique("canvas_drop"))
+            });
+            if let Some((x, y)) = drop.filter(|&(x, y)| (x, y) != (m.rect.x, m.rect.y)) {
+                out.push(Command::StageMove(m.key.clone(), x, y));
+            }
+        }
+    }
+    for (frame, g) in &guides {
+        draw_guide(ui, *frame, g);
     }
     for m in all.iter().filter(|m| m.mirror_of.is_some()) {
         if let Some(i) = monitors.iter().position(|t| Some(t.number) == m.mirror_of) {
@@ -250,7 +357,7 @@ fn mirror_header(
     if resp.clicked() {
         out.push(Command::Select(m.key.clone()));
     }
-    header(ui, app, m, rect, selected);
+    header(ui, app, m, rect, selected, out);
 
     // The cable: straight down, one smooth elliptical corner, straight across.
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
@@ -288,7 +395,7 @@ fn tile(
     r: Rect,
     preview: bool,
     out: &mut Vec<Command>,
-) {
+) -> egui::Response {
     let selected = app.selected.as_ref() == Some(&m.key);
     let border = if selected {
         theme::ACCENT
@@ -296,6 +403,9 @@ fn tile(
         theme::LINE2
     };
     let (line1, line2) = specs::tile_lines(&app.i18n, m);
+    // The monitor as it is now (the tile shows the staged setup).
+    let now = app.monitors().iter().find(|c| c.key == m.key).unwrap_or(m);
+    let reshaped = now.mode != m.mode || now.rotation != m.rotation;
 
     let (header_rect, specs_top, hit) = if preview {
         let header = Rect::from_min_size(
@@ -318,9 +428,12 @@ fn tile(
     p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
     let inner = r.shrink(2.0);
     if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        p.image(tex.id(), inner, uv, Color32::WHITE);
-        self_marker(ui, app, m, inner);
+        // A staged rotation turns the current picture into the new shape.
+        let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
+        rotated_image(p, tex.id(), inner, turns as usize);
+        if turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h {
+            self_marker(ui, app, now, inner);
+        }
     }
     let p = ui.painter();
     p.rect_stroke(
@@ -330,13 +443,29 @@ fn tile(
         StrokeKind::Inside,
     );
 
-    locate_flash(ui, app, m, r);
+    locate_flash(ui, app, now, r);
 
-    let resp = ui.interact(hit, Id::unique(("tile", &m.key)), Sense::click());
+    let sense = if app.settings.ui.canvas_units == CanvasUnits::Pixels {
+        Sense::click_and_drag()
+    } else {
+        Sense::click()
+    };
+    let resp = ui.interact(hit, Id::unique(("tile", &m.key)), sense);
     if resp.clicked() {
         out.push(Command::Select(m.key.clone()));
     }
-    header(ui, app, m, header_rect, selected);
+    if resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if resp.hovered() && sense.senses_drag() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    header(ui, app, m, header_rect, selected, out);
+    // New values in the accent colour (PLAN.md §1 shape preview).
+    let spec_color = if reshaped {
+        theme::ACCENT
+    } else {
+        theme::TEXT2
+    };
 
     // Spec lines, clipped to the box when drawn inside it.
     let clip = if preview {
@@ -347,10 +476,10 @@ fn tile(
     let painter = ui.painter().with_clip_rect(clip);
     let mut line2_end = r.left();
     for (i, line) in [line1, line2].iter().enumerate() {
-        let g = truncated(ui, line, theme::small(), theme::TEXT2, r.width() - 4.0);
+        let g = truncated(ui, line, theme::small(), spec_color, r.width() - 4.0);
         let pos = pos2(r.left() + 2.0, specs_top + i as f32 * SPEC_LINE_H);
         line2_end = pos.x + g.size().x;
-        painter.galley(pos, g, theme::TEXT2);
+        painter.galley(pos, g, spec_color);
     }
     // "· Mirrored on N" in the accent colour after the second line (mockup 06e).
     let mirrors: Vec<String> = app
@@ -376,10 +505,18 @@ fn tile(
         );
         painter.galley(pos2(x, y), g, theme::ACCENT);
     }
+    resp
 }
 
 /// Number badge, primary marker, title and subtitle (mockup `.hd`).
-fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, selected: bool) {
+fn header(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    rect: Rect,
+    selected: bool,
+    out: &mut Vec<Command>,
+) {
     let p = ui.painter();
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     let (fill, stroke) = if selected {
@@ -424,9 +561,23 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, selected: boo
     } else {
         (Icon::Checkbox, theme::TEXT3, app.i18n.t("make-primary-tip"))
     };
+    // ☐ stages this monitor as primary (mirrors can't be).
+    let can_stage = !m.primary && m.mirror_of.is_none();
+    let sense = if can_stage {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let resp = ui.interact(marker, Id::unique(("marker", &m.key)), sense);
+    let color = if can_stage && resp.hovered() {
+        theme::TEXT
+    } else {
+        color
+    };
     icon.paint(ui, marker, color);
-    ui.interact(marker, Id::unique(("marker", &m.key)), Sense::hover())
-        .on_hover_text(tip);
+    if resp.on_hover_text(tip).clicked() {
+        out.push(Command::StagePrimary(m.key.clone()));
+    }
 
     let tg = truncated(
         ui,
@@ -483,6 +634,79 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
     if clicked {
         out.push(Command::ToggleUnits);
     }
+}
+
+/// The current shape of a monitor whose staged shape or place differs: a dashed outline
+/// labelled BEFORE.
+fn before_outline(ui: &Ui, r: Rect, label: &str) {
+    let p = ui.painter();
+    let c = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ];
+    p.extend(egui::Shape::dashed_line(
+        &c,
+        Stroke::new(1.5, theme::TEXT3),
+        6.0,
+        4.0,
+    ));
+    p.text(
+        r.left_bottom() + vec2(6.0, -6.0),
+        Align2::LEFT_BOTTOM,
+        label,
+        theme::small(),
+        theme::TEXT3,
+    );
+}
+
+/// An alignment guide while dragging: a dashed accent line across the aligned edges.
+fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {
+    let map = |x: i32, y: i32| {
+        pos2(
+            frame.left() + x as f32 * frame.width(),
+            frame.top() + y as f32 * frame.height(),
+        )
+    };
+    let (a, b) = if g.horizontal {
+        (map(g.from, g.at), map(g.to, g.at))
+    } else {
+        (map(g.at, g.from), map(g.at, g.to))
+    };
+    ui.painter().extend(egui::Shape::dashed_line(
+        &[a, b],
+        Stroke::new(1.0, theme::ACCENT),
+        4.0,
+        3.0,
+    ));
+}
+
+/// The preview turned by quarter turns clockwise to fill `r` (a staged rotation).
+fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize) {
+    let uv = [
+        pos2(0.0, 0.0),
+        pos2(1.0, 0.0),
+        pos2(1.0, 1.0),
+        pos2(0.0, 1.0),
+    ];
+    let corners = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+    ];
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for (i, c) in corners.iter().enumerate() {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: *c,
+            uv: uv[(i + 4 - turns % 4) % 4],
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(egui::Shape::mesh(mesh));
 }
 
 /// 1 px dots every 16 px (`radial-gradient(circle, #2c2c2c 1px, transparent 1px) 0 0/16px 16px`).

@@ -3,6 +3,16 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Editing (staged): drag monitors on the Pixels canvas, snapping to touch the others with alignment guides; arrow keys nudge the selected monitor (Shift for a bigger step)
+- Inspector dropdowns for resolution (native marked), refresh rate, orientation and mirroring, an HDR switch, and a click on ☐ makes a monitor primary; changed values show in the accent colour
+- Staged changes reshape their tiles at once (the preview turns with a rotation) and leave a dashed BEFORE outline
+- Staged list with a count: each change can be removed on its own; Discard drops them all; Apply becomes Confirm while it's open
+- Loading a profile stages its settings for the connected monitors it knows
+- Profiles: save, save as, load, and Manage Profiles (rename, duplicate, delete, choose stored settings, update from current, import / export)
+- Monitor nicknames, shown instead of the model everywhere
+- Physical size override (diagonal or width × height, linked) for the Physical canvas and pixel density
+- Copy specs as text or Markdown
+- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture), and a cursor locator shortcut
 - Audio controls: volume slider and menu, sound output menu (monitor speakers and other devices), mute; follows changes made elsewhere in Windows
 - On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
 - Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there
@@ -22,6 +32,7 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Known issues
-- Editing, profiles and DDC/CI aren't built yet; their controls are shown disabled
+- Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
+- Scale can't be changed yet; DDC/CI and blackout aren't built yet
 - Interactive mode isn't built yet
 - Widget mode isn't built yet: the widget button hides the window to the tray

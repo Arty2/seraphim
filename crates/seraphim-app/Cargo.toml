@@ -12,6 +12,11 @@ build = "build.rs"
 name = "seraphim"
 path = "src/main.rs"
 
+[features]
+# Apply staged display changes (SetDisplayConfig + keep-or-revert countdown). Off until it
+# has been tested on real hardware: without it nothing in Seraphim changes the displays.
+apply = []
+
 [dependencies]
 seraphim-core.workspace = true
 seraphim-win.workspace = true

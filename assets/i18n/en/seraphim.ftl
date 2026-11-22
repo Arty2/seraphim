@@ -39,6 +39,29 @@ discard = Discard
 staged = Staged
 apply = Apply
 confirm = Confirm
+apply-tip = Apply the staged changes; you'll have a few seconds to keep or revert them
+keep-title = Keep these display settings?
+keep-body = Reverting to the previous settings in { $seconds } s.
+keep = Keep Changes
+revert = Revert
+apply-off-tip = Applying is switched off in this build until it has been tested on real hardware. Staged changes are only previewed.
+staged-tip = Review staged changes
+discard-tip = Discard all staged changes
+apply-will-change = Apply will change
+staged-empty = Nothing staged
+unstage-tip = Remove this change
+staged-position = Display { $n } → position { $x }, { $y }
+staged-primary = Display { $n } → primary display
+staged-mode = Display { $n } → { $mode }
+staged-orientation = Display { $n } → { $orientation }
+staged-scale = Display { $n } → { $scale } %
+staged-hdr-on = Display { $n } → HDR on
+staged-hdr-off = Display { $n } → HDR off
+staged-mirror = Display { $n } → mirror of { $of }
+staged-extend = Display { $n } → extend
+before = BEFORE
+native = native
+scale-later-tip = Changing scale comes later; use Windows Settings for now.
 
 ## Canvas, table and inspector
 

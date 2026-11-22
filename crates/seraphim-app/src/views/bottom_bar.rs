@@ -3,6 +3,9 @@
 
 use egui::{Align, Frame, Layout, Margin, Panel, Ui};
 
+use seraphim_core::model::MonitorKey;
+use seraphim_core::staging::Change;
+
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
@@ -35,20 +38,52 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     status(ui, app);
                 }
 
+                let changes = app.staging.changes(app.monitors());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    Btn::new(Icon::Checkmark, &t("apply"))
+                    // Apply becomes Confirm while the Staged list is open. Applying stays
+                    // switched off until it has been tested on real hardware.
+                    let apply_label = if app.staged_open {
+                        t("confirm")
+                    } else {
+                        t("apply")
+                    };
+                    let can_apply = cfg!(feature = "apply");
+                    let apply_tip = if can_apply {
+                        t("apply-tip")
+                    } else {
+                        t("apply-off-tip")
+                    };
+                    if Btn::new(Icon::Checkmark, &apply_label)
                         .kind(Kind::Primary)
-                        .enabled(false)
-                        .show(ui);
-                    Btn::new(Icon::ListChecked, &t("staged"))
-                        .count(0)
+                        .tip(&apply_tip)
+                        .enabled(can_apply && !changes.is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::Apply);
+                    }
+                    let staged_tip = t("staged-tip");
+                    let staged = Btn::new(Icon::ListChecked, &t("staged"))
+                        .count(changes.len())
                         .icon_only(narrow)
-                        .enabled(false)
+                        .on(app.staged_open)
+                        .tip(&staged_tip)
+                        .enabled(!changes.is_empty() || app.staged_open)
                         .show(ui);
-                    Btn::new(Icon::RowDelete, &t("discard"))
+                    if staged.clicked() {
+                        out.push(Command::OpenStaged(!app.staged_open));
+                    }
+                    staged_list(ui, app, &changes, &staged, out);
+                    let discard_tip = t("discard-tip");
+                    if Btn::new(Icon::RowDelete, &t("discard"))
                         .icon_only(narrow)
-                        .enabled(false)
-                        .show(ui);
+                        .tip(&discard_tip)
+                        .enabled(!changes.is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::DiscardStaged);
+                    }
                     Btn::icon(Icon::RecentlyViewed)
                         .tip(&t("history"))
                         .enabled(false)
@@ -168,4 +203,159 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         )
         .truncate(),
     );
+}
+
+/// The Staged popover above its button: one row per change with × to remove it.
+fn staged_list(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    changes: &[Change],
+    button: &egui::Response,
+    out: &mut Vec<Command>,
+) {
+    if !app.staged_open {
+        return;
+    }
+    let shown = egui::Popup::from_response(button)
+        .open(true)
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .frame(popup_frame())
+        .align(egui::RectAlign::TOP_END)
+        .gap(6.0)
+        .show(|ui| {
+            ui.set_min_width(320.0);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(app.i18n.t("apply-will-change"))
+                        .font(theme::body())
+                        .color(theme::TEXT2),
+                );
+            });
+            ui.add_space(4.0);
+            #[cfg(feature = "apply")]
+            if let Some(e) = &app.apply_error {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(e)
+                            .font(theme::body())
+                            .color(egui::Color32::from_rgb(0xff, 0x99, 0xa4)),
+                    );
+                });
+            }
+            if changes.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(app.i18n.t("staged-empty"))
+                            .font(theme::body())
+                            .color(theme::TEXT3),
+                    );
+                });
+            }
+            for c in changes {
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 30.0),
+                    egui::Sense::hover(),
+                );
+                let text = change_label(app, c);
+                let g = crate::widgets::truncated(
+                    ui,
+                    &text,
+                    theme::body(),
+                    theme::TEXT,
+                    rect.width() - 48.0,
+                );
+                ui.painter().galley(
+                    egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
+                    g,
+                    theme::TEXT,
+                );
+                let x = egui::Rect::from_center_size(
+                    egui::pos2(rect.right() - 16.0, rect.center().y),
+                    egui::Vec2::splat(24.0),
+                );
+                let resp = ui
+                    .interact(
+                        x,
+                        ui.scope_id().with(("unstage", c.key(), text.as_str())),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(app.i18n.t("unstage-tip"));
+                if resp.hovered() {
+                    ui.painter()
+                        .rect_filled(x, egui::CornerRadius::same(4), theme::LINE);
+                }
+                let icon =
+                    egui::Rect::from_center_size(x.center(), egui::Vec2::splat(theme::ICON_SMALL));
+                Icon::Close.paint(ui, icon, theme::TEXT2);
+                if resp.clicked() {
+                    out.push(Command::Unstage(c.clone()));
+                }
+            }
+            ui.add_space(4.0);
+        });
+    // A click anywhere outside the list and its button closes it.
+    let popup = shown.map(|r| r.response.rect);
+    let clicked_outside = ui.input(|i| {
+        i.pointer.any_click()
+            && i.pointer
+                .interact_pos()
+                .is_some_and(|p| !button.rect.contains(p) && popup.is_none_or(|r| !r.contains(p)))
+    });
+    if clicked_outside {
+        out.push(Command::OpenStaged(false));
+    }
+}
+
+/// "Display 2 → Portrait".
+pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
+    use seraphim_core::model::format_hz;
+    let i18n = &app.i18n;
+    let monitors = app.monitors();
+    let name = |k: &MonitorKey| {
+        monitors
+            .iter()
+            .find(|m| &m.key == k)
+            .map_or_else(|| k.id(), |m| m.number.to_string())
+    };
+    let n = name(c.key());
+    let arg = |id: &str, args: &[(&str, String)]| {
+        let mut all: Vec<(&str, fluent_bundle::FluentValue)> = vec![("n", n.clone().into())];
+        all.extend(args.iter().map(|(k, v)| (*k, v.clone().into())));
+        i18n.t_args(id, &all)
+    };
+    match c {
+        Change::Position { to, .. } => arg(
+            "staged-position",
+            &[("x", to.0.to_string()), ("y", to.1.to_string())],
+        ),
+        Change::Primary { .. } => arg("staged-primary", &[]),
+        Change::Mode { to, .. } => arg(
+            "staged-mode",
+            &[(
+                "mode",
+                format!(
+                    "{} × {} @ {}",
+                    to.width,
+                    to.height,
+                    format_hz(to.refresh_mhz)
+                ),
+            )],
+        ),
+        Change::Orientation { to, .. } => arg(
+            "staged-orientation",
+            &[("orientation", crate::specs::orientation_label(i18n, *to))],
+        ),
+        Change::Scale { to, .. } => arg(
+            "staged-scale",
+            &[("scale", to.map_or_else(String::new, |s| s.to_string()))],
+        ),
+        Change::Hdr { on: true, .. } => arg("staged-hdr-on", &[]),
+        Change::Hdr { on: false, .. } => arg("staged-hdr-off", &[]),
+        Change::Mirror { of: Some(of), .. } => arg("staged-mirror", &[("of", name(of))]),
+        Change::Mirror { of: None, .. } => arg("staged-extend", &[]),
+    }
 }

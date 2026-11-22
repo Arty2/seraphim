@@ -7,6 +7,8 @@
 
 use crate::layout::{normalize, snap_drop};
 use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation};
+use crate::profiles::{Profile, match_monitors};
+use crate::settings::MatchBy;
 
 /// What one monitor should become.
 #[derive(Debug, Clone, PartialEq)]
@@ -151,6 +153,7 @@ impl Staging {
 
     /// Everything that differs from `current`, monitor by monitor.
     pub fn changes(&self, current: &[Monitor]) -> Vec<Change> {
+        let shift = self.shift(current);
         let mut out = Vec::new();
         for m in current {
             let Some(t) = self.target(&m.key) else {
@@ -167,11 +170,12 @@ impl Staging {
                     of: t.mirror_of.clone(),
                 });
             }
-            if (t.rect.x, t.rect.y) != (now.rect.x, now.rect.y) && t.mirror_of.is_none() {
+            let to = (t.rect.x - shift.0, t.rect.y - shift.1);
+            if to != (now.rect.x, now.rect.y) && t.mirror_of.is_none() {
                 out.push(Change::Position {
                     key: k(),
                     from: (now.rect.x, now.rect.y),
-                    to: (t.rect.x, t.rect.y),
+                    to,
                 });
             }
             if t.rotation != now.rotation {
@@ -215,16 +219,71 @@ impl Staging {
         out
     }
 
+    /// Windows only cares where monitors sit relative to each other, so positions are
+    /// compared after the offset most monitors share (the current primary's on a tie):
+    /// dragging one monitor lists just that one as moved.
+    pub fn shift(&self, current: &[Monitor]) -> (i32, i32) {
+        let mut counts: Vec<((i32, i32), usize, bool)> = Vec::new();
+        for m in current.iter().filter(|m| m.mirror_of.is_none()) {
+            let Some(t) = self.target(&m.key).filter(|t| t.mirror_of.is_none()) else {
+                continue;
+            };
+            let d = (t.rect.x - m.rect.x, t.rect.y - m.rect.y);
+            match counts.iter_mut().find(|c| c.0 == d) {
+                Some(c) => {
+                    c.1 += 1;
+                    c.2 |= m.primary;
+                }
+                None => counts.push((d, 1, m.primary)),
+            }
+        }
+        counts
+            .iter()
+            .max_by_key(|c| (c.1, c.2))
+            .map_or((0, 0), |c| c.0)
+    }
+
     pub fn is_empty(&self, current: &[Monitor]) -> bool {
         self.changes(current).is_empty()
     }
 
-    /// Moves a monitor (already snapped by the canvas).
+    /// Moves a monitor (already snapped by the canvas); its mirrors go with it.
     pub fn set_position(&mut self, key: &MonitorKey, x: i32, y: i32) {
-        if let Some(t) = self.target_mut(key) {
-            t.rect.x = x;
-            t.rect.y = y;
+        for t in &mut self.target {
+            if &t.key == key || t.mirror_of.as_ref() == Some(key) {
+                t.rect.x = x;
+                t.rect.y = y;
+            }
         }
+    }
+
+    /// Moves a monitor by arrow keys, staying in contact (PLAN.md §1 nudge).
+    pub fn nudge(&mut self, key: &MonitorKey, dx: i32, dy: i32) {
+        let Some(i) = self
+            .target
+            .iter()
+            .position(|t| &t.key == key && t.mirror_of.is_none())
+        else {
+            return;
+        };
+        let others: Vec<IRect> = self
+            .target
+            .iter()
+            .enumerate()
+            .filter(|(j, t)| *j != i && t.mirror_of.is_none())
+            .map(|(_, t)| t.rect)
+            .collect();
+        let r = crate::layout::nudge(&others, self.target[i].rect, dx, dy);
+        self.set_position(key, r.x, r.y);
+    }
+
+    /// Rectangles of the other (non-mirroring) monitors, for snapping a drag of `key`.
+    pub fn others(&self, key: &MonitorKey) -> Vec<IRect> {
+        self.target
+            .iter()
+            .filter(|t| &t.key != key && t.mirror_of.is_none())
+            .map(|t| t.rect)
+            .collect()
     }
 
     pub fn set_primary(&mut self, key: &MonitorKey) {
@@ -300,7 +359,10 @@ impl Staging {
                     t.primary = current.iter().any(|c| c.key == t.key && c.primary);
                 }
             }
-            Change::Position { key, .. } => self.set_position(key, now.rect.x, now.rect.y),
+            Change::Position { key, .. } => {
+                let d = self.shift(current);
+                self.set_position(key, now.rect.x + d.0, now.rect.y + d.1);
+            }
             Change::Mirror { key, .. } => self.set_mirror(key, now.mirror_of),
             Change::Orientation { key, .. } => self.set_rotation(key, now.rotation),
             Change::Mode { key, from, .. } => self.set_mode(key, *from),
@@ -315,6 +377,124 @@ impl Staging {
                 }
             }
         }
+    }
+
+    /// The monitors as they'd be with the staged settings, for drawing.
+    pub fn overlay(&self, current: &[Monitor]) -> Vec<Monitor> {
+        current
+            .iter()
+            .map(|m| {
+                let mut v = m.clone();
+                if let Some(t) = self.target(&m.key) {
+                    v.rect = t.rect;
+                    v.primary = t.primary;
+                    v.mode = t.mode;
+                    v.rotation = t.rotation;
+                    v.scale_pct = t.scale_pct;
+                    if let Some(on) = t.hdr {
+                        v.color.hdr_enabled = on;
+                    }
+                    v.mirror_of = t
+                        .mirror_of
+                        .as_ref()
+                        .and_then(|k| current.iter().find(|o| &o.key == k))
+                        .map(|o| o.number);
+                }
+                v
+            })
+            .collect()
+    }
+
+    /// Stages what a profile stores for the monitors it knows that are connected.
+    /// Monitors it doesn't mention keep their staged settings, moved clear if the
+    /// profile's layout lands on them. Returns how many profile displays are missing.
+    pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
+        let m = match_monitors(profile, current, by);
+        let s = profile.stored;
+        let key_of = |pi: usize| {
+            m.pairs
+                .iter()
+                .find(|p| p.0 == pi)
+                .map(|p| current[p.1].key.clone())
+        };
+        for &(pi, mi) in &m.pairs {
+            let d = &profile.displays[pi];
+            let key = current[mi].key.clone();
+            if s.layout {
+                // A mirror whose source isn't connected extends instead.
+                let of = d.mirror_of.as_ref().and_then(|k| {
+                    profile
+                        .displays
+                        .iter()
+                        .position(|x| &x.key == k)
+                        .and_then(key_of)
+                });
+                if let Some(t) = self.target_mut(&key) {
+                    t.mirror_of = of;
+                }
+            }
+            if s.orientation {
+                self.set_rotation(&key, d.rotation);
+            }
+            if s.mode {
+                let rotated_ok = d.rotation.is_portrait()
+                    == self.target(&key).is_some_and(|t| t.rotation.is_portrait());
+                let mode = if rotated_ok {
+                    d.mode
+                } else {
+                    Mode {
+                        width: d.mode.height,
+                        height: d.mode.width,
+                        ..d.mode
+                    }
+                };
+                self.set_mode(&key, mode);
+            }
+            if s.scale {
+                if let Some(pct) = d.scale_pct {
+                    self.set_scale(&key, pct);
+                }
+            }
+            if s.hdr {
+                if let Some(on) = d.hdr {
+                    self.set_hdr(&key, on);
+                }
+            }
+        }
+        if s.layout {
+            for &(pi, mi) in &m.pairs {
+                let d = &profile.displays[pi];
+                if let Some(t) = self.target_mut(&current[mi].key) {
+                    t.rect.x = d.x;
+                    t.rect.y = d.y;
+                    t.primary = d.primary;
+                }
+            }
+            // Mirrors sit on their source.
+            for i in 0..self.target.len() {
+                if let Some(src) = self.target[i].mirror_of.clone() {
+                    if let Some(r) = self.target(&src).map(|t| t.rect) {
+                        self.target[i].rect.x = r.x;
+                        self.target[i].rect.y = r.y;
+                    }
+                }
+            }
+            if !self.target.iter().any(|t| t.primary) {
+                if let Some(t) = self.target.first_mut() {
+                    t.primary = true;
+                }
+            } else if self.target.iter().filter(|t| t.primary).count() > 1 {
+                let first = self.target.iter().position(|t| t.primary);
+                for (i, t) in self.target.iter_mut().enumerate() {
+                    t.primary = Some(i) == first;
+                }
+            }
+            for &mi in &m.extra {
+                let key = current[mi].key.clone();
+                self.resolve(&key);
+            }
+        }
+        m.missing.len()
     }
 
     /// The target desktop with the primary at (0, 0), as it would be applied.
@@ -464,6 +644,23 @@ mod tests {
     }
 
     #[test]
+    fn moving_everything_together_is_no_change() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        s.set_position(&cur[0].key, 100, 50);
+        s.set_position(&cur[1].key, 2020, 50);
+        assert!(s.is_empty(&cur));
+        s.set_position(&cur[1].key, 2020, 250);
+        let changes = s.changes(&cur);
+        assert!(
+            matches!(&changes[..], [Change::Position { key, to: (1920, 200), .. }] if key == &cur[1].key),
+            "{changes:?}"
+        );
+        s.revert(&changes[0], &cur);
+        assert!(s.is_empty(&cur));
+    }
+
+    #[test]
     fn reconcile_drops_gone_monitors() {
         let cur = setup();
         let mut s = Staging::new(&cur);
@@ -472,6 +669,28 @@ mod tests {
         assert_eq!(dropped, vec![cur[1].key.clone()]);
         assert_eq!(s.targets().len(), 1);
         assert!(s.is_empty(&cur[..1]));
+    }
+
+    #[test]
+    fn staging_a_profile_then_matches_it() {
+        let cur = setup();
+        let mut target = cur.clone();
+        target[1].rotation = Rotation::Portrait;
+        target[1].mode = Mode {
+            width: 1080,
+            height: 1920,
+            refresh_mhz: 60_000,
+        };
+        target[1].rect = IRect::new(-1080, -400, 1080, 1920);
+        target[1].scale_pct = Some(125);
+        let p = Profile::from_current("P", &target, crate::profiles::Stored::default());
+        let mut s = Staging::new(&cur);
+        assert_eq!(s.stage_profile(&p, &cur, MatchBy::ModelAndSerial), 0);
+        let t = s.target(&cur[1].key).unwrap();
+        assert_eq!(t.rect, IRect::new(-1080, -400, 1080, 1920));
+        assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(125)));
+        let kinds = s.changes(&cur).len();
+        assert_eq!(kinds, 3, "{:?}", s.changes(&cur));
     }
 
     #[test]

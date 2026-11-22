@@ -1,10 +1,13 @@
-# Testing Seraphim (before M3)
+# Testing Seraphim
 
-Everything so far (M0–M2, audio, mirroring read-only, Settings) is built and checked by
-the compiler and clippy for Windows, and the logic in `seraphim-core` is unit-tested, but
-**none of it has run on Windows yet**. This is the first run. Nothing in this build changes
-your display configuration; the only things it changes live are **audio volume, mute and
-the default sound output**, and **Start with Windows** (a registry entry) if you switch it on.
+Everything so far (M0–M2, audio, mirroring, Settings, profiles and extras, and M3's
+staging) is built and checked by the compiler and clippy for Windows, and the logic in
+`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. Nothing in this
+build changes your display configuration: editing only *stages* changes, and **Apply is
+switched off** (it's compiled out unless you build with `--features apply`; don't, until
+the rest checks out). The only things it changes live are **audio volume, mute and the
+default sound output**, **Start with Windows** (a registry entry) if you switch it on, and
+files in Seraphim's own folders (settings, profiles, pictures for the Image pattern).
 
 ## 0. Quickest: download a build from GitHub (no setup)
 
@@ -211,6 +214,55 @@ Tick what works; note what doesn't.
 - [ ] Tabular: Audio bar above the bottom bar; Sound column marks the output monitor and
       monitors that have speakers.
 - [ ] Bluetooth headphones show with the Bluetooth icon (if you have them).
+
+### Profiles
+- [ ] With no profiles: greyed "Profile" placeholder and Save. Save asks for a name; the
+      file appears in `%APPDATA%\Seraphim\profiles\`.
+- [ ] + (Save As) makes a second profile; the profile button gets an arrow and lists both.
+- [ ] Status line: "matches profile" right after saving; "differs from …" after changing
+      something in Windows Settings; "N missing" with a monitor unplugged.
+- [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
+      checkboxes, Update from Current, Import / Export (round-trip a bundle).
+- [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
+      screen.
+
+### Nicknames, size, copy
+- [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it
+      shows on the canvas, in Tabular and in Identify-free places; empty + Enter clears it.
+- [ ] Physical Size: edit diagonal or width / height (they stay linked); the Physical
+      canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
+- [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
+
+### Test patterns and locator
+- [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
+      (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
+- [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
+      `images\`.
+- [ ] Cursor locator shortcut (Settings → Shortcuts): a ring flashes around the pointer
+      and the tile glows on the canvas. Identify's global shortcut works too.
+
+### Editing (staged only — nothing is applied)
+- [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
+      show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
+      it still ends touching, without alignment.
+- [ ] Release: the Staged count goes up and a dashed BEFORE outline shows where it was.
+      Drag it back: the change disappears.
+- [ ] Select a monitor, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
+      in contact (stops rather than detaching). Not while typing a nickname.
+- [ ] Physical canvas: tiles can't be dragged.
+- [ ] Inspector → Resolution lists the monitor's modes, largest first, "native" marked;
+      Refresh Rate lists the rates for the chosen resolution (59.94 shows as 59.94).
+      Compare with Windows Settings → Display → Advanced display.
+- [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
+      specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
+- [ ] Mirror → another monitor: the tile collapses to a floating header over that one.
+      Back to None: it gets its tile again.
+- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale shows but can't be changed.
+- [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
+- [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
+      reads Confirm while the list is open (still disabled); Esc or a click outside closes.
+- [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
+      (logged), others stay.
 
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
