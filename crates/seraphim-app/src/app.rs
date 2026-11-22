@@ -739,29 +739,7 @@ impl SeraphimApp {
             Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
             Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
             Command::StageMirror(key, of) => {
-                // Only onto a monitor that isn't itself mirroring.
-                let ok = of.as_ref().is_none_or(|o| {
-                    o != &key
-                        && self
-                            .staging
-                            .target(o)
-                            .is_some_and(|t| t.mirror_of.is_none())
-                });
-                if ok {
-                    // Anything mirroring this one now mirrors the new source.
-                    let followers: Vec<MonitorKey> = self
-                        .staging
-                        .targets()
-                        .iter()
-                        .filter(|t| t.mirror_of.as_ref() == Some(&key))
-                        .map(|t| t.key.clone())
-                        .collect();
-                    for f in followers {
-                        let to = of.clone().filter(|o| o != &f);
-                        self.staging.set_mirror(&f, to);
-                    }
-                    self.staging.set_mirror(&key, of);
-                }
+                self.staging.stage_mirror(&key, of);
             }
             Command::Unstage(change) => {
                 let monitors = match &self.displays {

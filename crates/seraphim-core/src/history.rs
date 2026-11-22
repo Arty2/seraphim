@@ -107,9 +107,7 @@ impl History {
             Ok(f) => format!("from a newer Seraphim (schema {})", f.schema_version),
             Err(e) => format!("not valid ({e})"),
         };
-        let mut bad = path.as_os_str().to_owned();
-        bad.push(".bad");
-        let bad = std::path::PathBuf::from(bad);
+        let bad = crate::settings::aside_path(path, "bad");
         let problem = match std::fs::rename(path, &bad) {
             Ok(()) => format!("{why}; moved to {}", bad.display()),
             Err(e) => {

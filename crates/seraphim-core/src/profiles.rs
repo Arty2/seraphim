@@ -367,9 +367,27 @@ impl ProfileStore {
         self.dir.join(file_name(name))
     }
 
-    /// Writes the profile atomically.
+    /// Writes the profile atomically. Refuses to replace a file under that name that
+    /// isn't a profile this version reads (a newer Seraphim's, or a broken one): it wasn't
+    /// loaded, so the user couldn't have meant to overwrite it.
     pub fn save(&self, p: &Profile) -> io::Result<()> {
-        write_atomic(&self.path_for(&p.name), p.to_json().as_bytes())
+        let path = self.path_for(&p.name);
+        match fs::read_to_string(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(text) => {
+                if let Err(e) = Profile::from_json(&text) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        format!(
+                            "{} is in the way and can't be read ({e}); move it or pick another name",
+                            path.display()
+                        ),
+                    ));
+                }
+            }
+        }
+        write_atomic(&path, p.to_json().as_bytes())
     }
 
     pub fn delete(&self, name: &str) -> io::Result<()> {
@@ -518,6 +536,35 @@ mod tests {
         store.delete("Office").unwrap();
         store.delete("Office").unwrap();
         assert!(!store.path_for("Office").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_never_replaces_a_file_it_cant_read() {
+        let dir = std::env::temp_dir().join(format!("seraphim-newer-p-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = ProfileStore::new(&dir);
+        let ms = vec![mon(1, 10, 0, true)];
+        let p = Profile::from_current("Desk", &ms, Stored::default());
+        let newer = p
+            .to_json()
+            .replace("\"schema_version\": 1", "\"schema_version\": 9");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(store.path_for("Desk"), &newer).unwrap();
+
+        let (all, errors) = store.load_all();
+        assert!(
+            all.is_empty() && errors.len() == 1,
+            "the newer file isn't loaded"
+        );
+        let err = store.save(&p).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(store.path_for("Desk")).unwrap(), newer);
+
+        // A readable profile under the name is replaced as usual.
+        fs::remove_file(store.path_for("Desk")).unwrap();
+        store.save(&p).unwrap();
+        store.save(&p).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 }

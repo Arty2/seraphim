@@ -498,6 +498,8 @@ impl Settings {
                     outcome: LoadOutcome::Missing,
                 };
             }
+            // Not UTF-8 (e.g. saved by an ANSI editor): as broken as bad TOML.
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return corrupt(path, e),
             Err(e) => {
                 return Loaded {
                     settings: Settings::default(),
@@ -512,7 +514,7 @@ impl Settings {
                     // Saving would drop what this version doesn't understand: keep a copy
                     // of the file as it was first.
                     Some(version) if version > SCHEMA_VERSION => {
-                        let copy = newer_path(path, version);
+                        let copy = aside_path(path, &format!("v{version}"));
                         let backup = fs::copy(path, &copy).ok().map(|_| copy);
                         LoadOutcome::Newer { version, backup }
                     }
@@ -524,18 +526,7 @@ impl Settings {
                     outcome,
                 }
             }
-            Err(e) => {
-                let bad = bad_path(path);
-                let backup = fs::rename(path, &bad).ok().map(|()| bad);
-                Loaded {
-                    settings: Settings::default(),
-                    fixes: Vec::new(),
-                    outcome: LoadOutcome::Corrupt {
-                        error: e.to_string(),
-                        backup,
-                    },
-                }
-            }
+            Err(e) => corrupt(path, e),
         }
     }
 
@@ -543,6 +534,24 @@ impl Settings {
     /// the old file. Creates the folder if needed.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         write_atomic(path, self.to_toml().as_bytes())
+    }
+}
+
+/// `DEL-A1D2-7F2K3J3` → `DEL-A1D2-<serial>`: a monitor id (`MonitorKey::id`) without the
+/// serial or device path, for anything shown in Settings → Debug. An id of another shape
+/// (edited by hand) becomes `<id>`.
+pub fn redacted_id(id: &str) -> String {
+    let mut parts = id.splitn(3, '-');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(pnp), Some(product), Some(_))
+            if pnp.len() == 3
+                && product.len() == 4
+                && pnp.chars().all(|c| c.is_ascii_alphanumeric())
+                && product.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            format!("{pnp}-{product}-<serial>")
+        }
+        _ => "<id>".to_owned(),
     }
 }
 
@@ -554,10 +563,12 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
         return out;
     };
     for (id, entry) in t {
-        let at = |k: &str| format!("monitors.{id}.{k}");
+        // Fixes show in Settings → Debug, so they name the monitor without its serial.
+        let shown = redacted_id(id);
+        let at = |k: &str| format!("monitors.{shown}.{k}");
         let Some(e) = entry.as_table() else {
             fixes.push(Fix::new(
-                format!("monitors.{id}"),
+                format!("monitors.{shown}"),
                 "expected a table; ignored",
             ));
             continue;
@@ -645,17 +656,37 @@ fn file_schema(text: &str) -> Option<i64> {
         .as_integer()
 }
 
-/// `seraphim.conf` → `seraphim.conf.v2`: the copy of a newer version's file.
-fn newer_path(path: &Path, version: i64) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(format!(".v{version}"));
-    PathBuf::from(s)
+/// Moves a file that isn't valid settings aside and gives defaults.
+fn corrupt(path: &Path, error: impl std::fmt::Display) -> Loaded {
+    let bad = aside_path(path, "bad");
+    let backup = fs::rename(path, &bad).ok().map(|()| bad);
+    Loaded {
+        settings: Settings::default(),
+        fixes: Vec::new(),
+        outcome: LoadOutcome::Corrupt {
+            error: error.to_string(),
+            backup,
+        },
+    }
 }
 
-fn bad_path(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".bad");
-    PathBuf::from(s)
+/// A free name beside `path` for keeping a file aside: `seraphim.conf.bad`, or
+/// `seraphim.conf.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
+/// copy is never replaced.
+pub fn aside_path(path: &Path, suffix: &str) -> PathBuf {
+    let with = |extra: &str| {
+        let mut s = path.as_os_str().to_owned();
+        s.push(format!(".{suffix}{extra}"));
+        PathBuf::from(s)
+    };
+    let first = with("");
+    if !first.exists() {
+        return first;
+    }
+    (2u32..)
+        .map(|n| with(&format!(".{n}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// The result of [`Settings::load`].
@@ -1126,6 +1157,22 @@ mod tests {
     }
 
     #[test]
+    fn monitor_fixes_never_show_the_serial() {
+        let (_, fixes) = read(
+            "schema_version = 1\n[monitors.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
+             [monitors.\"my own name\"]\nnickname = 3\n",
+        );
+        let text = format!("{fixes:?}");
+        assert!(text.contains("DEL-A1D2-<serial>"), "{text}");
+        assert!(
+            !text.contains("7F2K3J3") && !text.contains("my own name"),
+            "{text}"
+        );
+        assert_eq!(redacted_id("DEL-A1D2-7F2K3J3"), "DEL-A1D2-<serial>");
+        assert_eq!(redacted_id("DEL-A1D2"), "<id>");
+    }
+
+    #[test]
     fn duplicate_shortcuts_reset() {
         let (s, fixes) = read(
             "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\ncursor_locator = \"Ctrl+K\"\n",
@@ -1202,6 +1249,44 @@ mod tests {
         // Saving now replaces the file, but the newer one survives beside it.
         loaded.settings.save(&path).unwrap();
         assert_eq!(fs::read_to_string(backup).unwrap(), text);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn non_utf8_file_is_moved_aside_like_bad_toml() {
+        let dir = std::env::temp_dir().join(format!("seraphim-ansi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
+        fs::write(&path, bytes).unwrap();
+        let loaded = Settings::load(&path);
+        let LoadOutcome::Corrupt {
+            backup: Some(ref backup),
+            ..
+        } = loaded.outcome
+        else {
+            panic!("expected a moved file, got {:?}", loaded.outcome);
+        };
+        assert!(loaded.outcome.may_overwrite());
+        assert_eq!(fs::read(backup).unwrap(), bytes);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn earlier_copies_kept_aside_are_never_replaced() {
+        let dir = std::env::temp_dir().join(format!("seraphim-aside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        for n in 1..=3 {
+            fs::write(&path, format!("broken {n} [")).unwrap();
+            Settings::load(&path);
+        }
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(read("seraphim.conf.bad"), "broken 1 [");
+        assert_eq!(read("seraphim.conf.bad.2"), "broken 2 [");
+        assert_eq!(read("seraphim.conf.bad.3"), "broken 3 [");
         fs::remove_dir_all(&dir).unwrap();
     }
 

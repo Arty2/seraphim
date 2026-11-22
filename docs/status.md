@@ -21,7 +21,7 @@ lives in Git and `CHANGELOG.md`.
 | M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance. No code signing, no v0.1.0 tag yet. |
 | Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`) |
 
-Saved files: `seraphim.conf` and `history.json` are never overwritten when they came from a
+Saved files: settings, history and profiles are never overwritten when they came from a
 newer version, were unreadable, or couldn't be moved aside (docs/architecture.md,
 "Persistence").
 

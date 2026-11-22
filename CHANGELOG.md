@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Settings, history and profiles are never overwritten when Seraphim can't read them: a newer version's `seraphim.conf` is copied to `seraphim.conf.v<N>` first; a broken `seraphim.conf` or `history.json` is moved to `.bad` (`.bad.2`, … if one is already there); a profile file that can't be read blocks saving over it; if a file can't be moved aside, changes last for the session only
 - Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → Window & Tray turns the check off; it's the only network request)
 - Interactive mode: over a preview, hover outlines and names a window, click focuses it, drag moves it (across monitors too), double-click maximizes or restores
 - Blackout: a click-through black overlay per monitor (eye buttons on the canvas, in the inspector, the table and the widget), with the always-a-way-out rules
@@ -43,6 +44,11 @@
 - Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
 - Start with Windows
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
+
+### Fixed
+- Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it
+- Removing one mirroring change from the Staged list could make a monitor mirror a mirror
+- Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)

@@ -89,11 +89,13 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 
 | File | Owner | Format | On a bad or newer file |
 | --- | --- | --- | --- |
-| `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
-| `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer → refused (`ProfileError::Newer`), file untouched |
+| `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML or not UTF-8 → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
+| `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
 | `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
 
-All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). There is no
+All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). Copies kept
+aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …). Fixes from
+loading name monitors with `settings::redacted_id`, since they appear in Settings → Debug. There is no
 backwards compatibility for older formats before v0.1.0 ships.
 
 ## Implementation notes

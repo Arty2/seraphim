@@ -362,6 +362,31 @@ impl Staging {
         self.resolve(key);
     }
 
+    /// Mirrors `key` onto `of`, or extends it, keeping mirrors one level deep: `of` must
+    /// be another connected monitor that isn't mirroring, and anything that mirrored `key`
+    /// follows it to the new source (or extends). Returns false, changing nothing, when
+    /// the mirror isn't allowed.
+    pub fn stage_mirror(&mut self, key: &MonitorKey, of: Option<MonitorKey>) -> bool {
+        let ok = of
+            .as_ref()
+            .is_none_or(|o| o != key && self.target(o).is_some_and(|t| t.mirror_of.is_none()));
+        if !ok {
+            return false;
+        }
+        let followers: Vec<MonitorKey> = self
+            .target
+            .iter()
+            .filter(|t| t.mirror_of.as_ref() == Some(key))
+            .map(|t| t.key.clone())
+            .collect();
+        for f in followers {
+            let to = of.clone().filter(|o| o != &f);
+            self.set_mirror(&f, to);
+        }
+        self.set_mirror(key, of);
+        true
+    }
+
     /// Reverts one change to what's connected now.
     pub fn revert(&mut self, change: &Change, current: &[Monitor]) {
         let Some(m) = current.iter().find(|m| &m.key == change.key()) else {
@@ -378,7 +403,10 @@ impl Staging {
                 let d = self.shift(current);
                 self.set_position(key, now.rect.x + d.0, now.rect.y + d.1);
             }
-            Change::Mirror { key, .. } => self.set_mirror(key, now.mirror_of),
+            // Through the same rules as staging one, so it never makes a mirror of a mirror.
+            Change::Mirror { key, .. } => {
+                self.stage_mirror(key, now.mirror_of);
+            }
             Change::Orientation { key, .. } => self.set_rotation(key, now.rotation),
             Change::Mode { key, from, .. } => self.set_mode(key, *from),
             Change::Scale { key, .. } => {
@@ -407,6 +435,14 @@ impl Staging {
                 }
                 None => missing += 1,
             }
+        }
+        // The setup's primary wins over a connected monitor it didn't know about.
+        if let Some(p) = setup
+            .iter()
+            .find(|s| s.primary && self.target(&s.key).is_some())
+        {
+            let key = p.key.clone();
+            self.set_primary(&key);
         }
         // A source that isn't connected leaves its mirror extended.
         let keys: Vec<MonitorKey> = self.target.iter().map(|t| t.key.clone()).collect();
@@ -518,6 +554,11 @@ impl Staging {
                     t.rect.y = d.y;
                     t.primary = d.primary;
                 }
+            }
+            // The profile's primary wins over a connected monitor it doesn't know.
+            if let Some(&(_, mi)) = m.pairs.iter().find(|p| profile.displays[p.0].primary) {
+                let key = current[mi].key.clone();
+                self.set_primary(&key);
             }
             // Mirrors sit on their source.
             for i in 0..self.target.len() {
@@ -795,5 +836,81 @@ mod tests {
             matches!(changes.as_slice(), [Change::Mirror { .. }]),
             "{changes:?}"
         );
+    }
+
+    #[test]
+    fn a_profiles_primary_wins_over_an_unknown_monitor() {
+        // A (primary now) isn't in the profile; the profile makes B primary.
+        let cur = setup();
+        let mut target = cur.clone();
+        target[0].primary = false;
+        target[1].primary = true;
+        let p = Profile::from_current("P", &target[1..], crate::profiles::Stored::default());
+        let mut s = Staging::new(&cur);
+        s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
+        assert!(s.target(&cur[1].key).unwrap().primary);
+        assert!(!s.target(&cur[0].key).unwrap().primary);
+    }
+
+    #[test]
+    fn an_undo_setups_primary_wins() {
+        let cur = setup();
+        let mut before: Vec<MonitorSetup> = cur[1..]
+            .iter()
+            .map(|m| MonitorSetup::from_monitor(m, &cur))
+            .collect();
+        before[0].primary = true;
+        let mut s = Staging::new(&cur);
+        s.stage_setup(&before);
+        assert!(s.target(&cur[1].key).unwrap().primary);
+        assert!(!s.target(&cur[0].key).unwrap().primary);
+    }
+
+    #[test]
+    fn reverting_a_mirror_never_chains_mirrors() {
+        // Now: 2 mirrors 1; 3 is extended.
+        let mut cur = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 0, 1920, 1080),
+            mon(3, 1920, 1920, 1080),
+        ];
+        cur[1].mirror_of = Some(1);
+        let (k1, k2, k3) = (cur[0].key.clone(), cur[1].key.clone(), cur[2].key.clone());
+        let mut s = Staging::new(&cur);
+        assert!(s.target(&k2).unwrap().mirror_of == Some(k1.clone()));
+        // Stage 2 → extended, then 3 → mirror of 2.
+        assert!(s.stage_mirror(&k2, None));
+        assert!(s.stage_mirror(&k3, Some(k2.clone())));
+        // Remove only 2's change: 2 mirrors 1 again, and 3 follows it to 1.
+        let change = s
+            .changes(&cur)
+            .into_iter()
+            .find(|c| matches!(c, Change::Mirror { key, .. } if key == &k2))
+            .unwrap();
+        s.revert(&change, &cur);
+        for t in s.targets() {
+            if let Some(src) = &t.mirror_of {
+                assert!(
+                    s.target(src).unwrap().mirror_of.is_none(),
+                    "{:?} mirrors a mirror",
+                    t.key
+                );
+            }
+        }
+        assert_eq!(s.target(&k2).unwrap().mirror_of, Some(k1.clone()));
+        assert_eq!(s.target(&k3).unwrap().mirror_of, Some(k1));
+    }
+
+    #[test]
+    fn no_mirror_onto_itself_or_a_mirror() {
+        let cur = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 1920, 1920, 1080),
+            mon(3, 3840, 1920, 1080),
+        ];
+        let mut s = Staging::new(&cur);
+        assert!(!s.stage_mirror(&cur[0].key, Some(cur[0].key.clone())));
+        assert!(s.stage_mirror(&cur[1].key, Some(cur[0].key.clone())));
+        assert!(!s.stage_mirror(&cur[2].key, Some(cur[1].key.clone())));
     }
 }
