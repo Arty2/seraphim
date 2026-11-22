@@ -212,6 +212,8 @@ pub struct SafetySettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
+    /// Ask GitHub for new releases (the only network request Seraphim makes).
+    pub check_updates: bool,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     pub geometry: Option<WindowGeometry>,
@@ -281,6 +283,7 @@ impl Default for Settings {
             },
             window: WindowSettings {
                 start_with_windows: false,
+                check_updates: true,
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 geometry: None,
@@ -364,6 +367,7 @@ impl Settings {
 
         let w = &mut self.window;
         v.bool("window", "start_with_windows", &mut w.start_with_windows);
+        v.bool("window", "check_updates", &mut w.check_updates);
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.geometry("window", "geometry", &mut w.geometry);

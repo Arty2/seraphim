@@ -18,6 +18,7 @@ pub mod profiles;
 pub mod settings;
 pub mod shortcut;
 pub mod staging;
+pub mod update;
 pub mod vendors;
 
 /// The app's version, shown in the toolbar and on the About page.

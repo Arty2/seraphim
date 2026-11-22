@@ -13,6 +13,7 @@ pub mod os;
 pub mod overlay;
 pub mod pattern;
 pub mod shell;
+pub mod update;
 pub mod watcher;
 pub mod winlist;
 

@@ -497,6 +497,12 @@ fn page(
 
                 heading(ui, Section::About, "nav-about");
                 about(ui, app, out);
+                toggle_row(
+                    ui,
+                    &t("set-check-updates"),
+                    Some(&t("set-check-updates-sub")),
+                    &mut s.window.check_updates,
+                );
 
                 heading(ui, Section::Debug, "nav-debug");
                 debug_section(ui, app, out);

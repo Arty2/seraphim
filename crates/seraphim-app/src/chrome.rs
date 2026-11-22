@@ -177,7 +177,12 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let (wr, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    let version = format!("v{}", seraphim_core::VERSION);
+    // "•" after the version when a newer release is out; the changelog says which.
+    let version = if app.update.is_some() {
+        format!("v{} •", seraphim_core::VERSION)
+    } else {
+        format!("v{}", seraphim_core::VERSION)
+    };
     let g = ui
         .painter()
         .layout_no_wrap(version, theme::mono_small(), theme::TEXT3);
@@ -197,8 +202,14 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         g,
         color,
     );
+    let tip = match &app.update {
+        Some(u) => app
+            .i18n
+            .t_args("update-available-tip", &[("tag", u.tag.clone().into())]),
+        None => app.i18n.t("version-tip"),
+    };
     let resp = resp
-        .on_hover_text(app.i18n.t("version-tip"))
+        .on_hover_text(tip)
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.clicked() {
         out.push(Command::ToggleChangelog(!open));
@@ -338,6 +349,47 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
 
 /// The "what's new" popover under the version label (mockup `.clog`): the newest release
 /// from `CHANGELOG.md`.
+/// A newer release: its tag and notes, and a Download button to its GitHub page.
+fn update_notice(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    u: &seraphim_core::update::Release,
+    out: &mut Vec<Command>,
+) {
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(
+                app.i18n
+                    .t_args("update-available", &[("tag", u.tag.clone().into())]),
+            )
+            .font(egui::FontId::new(13.5, theme::semibold()))
+            .color(theme::ACCENT),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if Btn::new(Icon::Launch, &app.i18n.t("update-download"))
+                .kind(Kind::Primary)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::Open(u.url.clone()));
+            }
+        });
+    });
+    let notes: String = u.notes.lines().take(12).collect::<Vec<_>>().join("\n");
+    if !notes.trim().is_empty() {
+        ui.label(
+            egui::RichText::new(notes)
+                .font(theme::small())
+                .color(theme::TEXT2),
+        );
+    }
+    ui.add_space(6.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
+    ui.add_space(6.0);
+}
+
 pub fn changelog(ui: &Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx();
     let anchor: Option<Rect> = ctx.memory(|m| m.data.get_temp(Id::unique("version_rect")));
@@ -353,6 +405,9 @@ pub fn changelog(ui: &Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .show(ui, |ui| {
                     ui.set_width(388.0);
                     ui.spacing_mut().item_spacing.y = 4.0;
+                    if let Some(u) = &app.update {
+                        update_notice(ui, app, u, out);
+                    }
                     render_latest_release(ui);
                     ui.add_space(6.0);
                     let (r, _) =

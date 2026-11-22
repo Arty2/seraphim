@@ -209,6 +209,12 @@ pub struct SeraphimApp {
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
+    /// Update check answers (`None` while it's off).
+    update_rx: Option<Receiver<seraphim_win::update::Checked>>,
+    /// A newer release than this build, if one was found.
+    pub update: Option<seraphim_core::update::Release>,
+    /// How the last check went, for Settings → Debug.
+    pub update_status: String,
     /// Other apps' windows, topmost first, for Interactive mode (refreshed while it's on).
     pub windows: Vec<seraphim_win::winlist::TopWindow>,
     windows_at: Option<std::time::Instant>,
@@ -382,6 +388,9 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
             shots: None,
+            update_rx: None,
+            update: None,
+            update_status: "not checked".to_owned(),
             windows: Vec::new(),
             windows_at: None,
             blackouts: std::collections::HashMap::new(),
@@ -397,6 +406,8 @@ impl SeraphimApp {
         };
         if demo {
             crate::demo::load(&mut app, ctx);
+        } else {
+            app.sync_update_check(ctx);
         }
         app
     }
@@ -1335,6 +1346,59 @@ impl SeraphimApp {
         tracing::info!("full window");
     }
 
+    /// Starts or stops the update check to match Settings → About.
+    fn sync_update_check(&mut self, ctx: &Context) {
+        let wanted = self.settings.window.check_updates && !self.is_demo();
+        if wanted == self.update_rx.is_some() {
+            return;
+        }
+        if !wanted {
+            // Dropping the receiver ends the thread after its current wait.
+            self.update_rx = None;
+            self.update = None;
+            self.update_status = "off".to_owned();
+            return;
+        }
+        let repaint = ctx.clone();
+        self.update_rx = seraphim_win::update::start(
+            seraphim_core::update::REPO,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(24 * 60 * 60),
+            move || repaint.request_repaint(),
+        )
+        .inspect_err(|e| tracing::warn!("update check thread: {e}"))
+        .ok();
+    }
+
+    /// Takes the update check's answers.
+    fn poll_update(&mut self) {
+        let Some(rx) = &self.update_rx else { return };
+        for answer in rx.try_iter().collect::<Vec<_>>() {
+            use seraphim_win::update::Checked;
+            match answer {
+                Checked::Latest(r) => {
+                    let newer = seraphim_core::update::is_newer(&r.tag, seraphim_core::VERSION);
+                    self.update_status = format!(
+                        "latest {} ({})",
+                        r.tag,
+                        if newer { "newer" } else { "up to date" }
+                    );
+                    tracing::info!("update check: {}", self.update_status);
+                    self.update = newer.then_some(r);
+                }
+                Checked::None => {
+                    self.update_status = "no published release".to_owned();
+                    self.update = None;
+                }
+                Checked::Failed(e) => {
+                    // Not a warning: being offline is normal.
+                    tracing::info!("update check failed: {e}");
+                    self.update_status = format!("failed: {e}");
+                }
+            }
+        }
+    }
+
     /// Interactive mode is on and has previews to work on (Graphical view, not the widget).
     pub fn interactive_active(&self) -> bool {
         let ui = &self.settings.ui;
@@ -1729,6 +1793,8 @@ impl eframe::App for SeraphimApp {
             self.dispatch(ctx, cmd);
         }
         self.poll_displays();
+        self.sync_update_check(ctx);
+        self.poll_update();
         self.watch_task_manager();
         self.refresh_windows();
         #[cfg(feature = "apply")]

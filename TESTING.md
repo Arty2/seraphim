@@ -2,7 +2,7 @@
 
 Everything so far (M0–M2, audio, mirroring, Settings, profiles and extras, and M3's
 staging) is built and checked by the compiler and clippy for Windows, and the logic in
-`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. Nothing in this
+`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. The only network request is the update check (Settings → About). Nothing in this
 build changes your display configuration: editing only *stages* changes, and **Apply is
 switched off** (it's compiled out unless you build with `--features apply`; don't, until
 the rest checks out). The only things it changes live are **audio volume, mute and the
@@ -322,6 +322,13 @@ Tick what works; note what doesn't.
 - [ ] Settings → Shortcuts: click a global key cap, press e.g. Ctrl+Alt+K: it's taken and
       works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
       as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
+
+### Update check
+- [ ] Settings → About → Check for Updates is on. Debug → [Update check] says what the
+      last check found (with no public release yet: "no published release" or an HTTP
+      error, which is fine). Turn it off: Debug says "off".
+- [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the
+      version shows the new version with a Download button.
 
 ### Demo mode
 - [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything

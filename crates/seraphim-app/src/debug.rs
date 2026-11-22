@@ -229,6 +229,17 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             }
         }
     }
+    writeln!(
+        s,
+        "\n[Update check] {} | {}",
+        if app.settings.window.check_updates {
+            "on"
+        } else {
+            "off"
+        },
+        app.update_status
+    )?;
+
     writeln!(s, "\n[Editing]")?;
     writeln!(
         s,

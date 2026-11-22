@@ -29,7 +29,7 @@ This document covers how to build it.
   can be removed individually. While it's open, Apply becomes Confirm.
 - **Spec search:** a link icon next to the model opens
   `https://duckduckgo.com/?q=<brand>+<model>+specifications` in the default browser
-  (`ShellExecuteW`). Seraphim itself still makes no network requests.
+  (`ShellExecuteW`). Seraphim itself only asks GitHub for new releases.
 - **Physical size override:** in the sidebar's Settings tab, diagonal (inches) and
   width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
   Defaults and placeholders come from the EDID estimate. Overrides are stored per
@@ -406,9 +406,10 @@ can be tested on its own.
 
 ## 11. Decisions
 
-1. **No network access.** Seraphim makes no network requests: no update check, telemetry or
-   crash upload. Links on the About page open in the user's browser. CI checks that no
-   HTTP client crate enters the dependency tree (`cargo deny` ban list).
+1. **Network: the update check only.** Seraphim's one network request asks GitHub's API
+   for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
+   About turns it off). No telemetry or crash upload. Links open in the user's browser. CI
+   still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
 2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info

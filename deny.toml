@@ -1,7 +1,7 @@
 # cargo-deny configuration. Run: cargo deny check bans licenses
 #
-# Seraphim never connects to the network (PLAN.md §11.1): no HTTP, TLS or socket-client
-# crate may enter the dependency tree.
+# Seraphim's only network request is the update check, made with Windows' own WinHTTP
+# (PLAN.md §11.1): no HTTP, TLS or socket-client crate may enter the dependency tree.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]

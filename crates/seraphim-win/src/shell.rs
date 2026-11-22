@@ -94,8 +94,8 @@ pub fn error_box(title: &str, text: &str) {
     };
 }
 
-/// Opens a URL or file in its default app (`ShellExecuteW`). Seraphim itself never makes
-/// network requests; this hands the link to the user's browser.
+/// Opens a URL or file in its default app (`ShellExecuteW`): links go to the user's
+/// browser.
 pub fn open(target: &str) {
     // SAFETY: valid NUL-terminated strings; null parameters and directory are allowed.
     let r = unsafe {

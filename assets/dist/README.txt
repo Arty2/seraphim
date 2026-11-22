@@ -1,62 +1,32 @@
 SERAPHIM {{VERSION}}
 ====================
 
-See every connected monitor live, with what each one reports about itself.
-Arrange, tune and save display setups. A small app for Windows 11.
+Seraphim is a small program for Windows 11. It shows every screen connected to the
+computer, with a live picture of each one and the details each screen reports about
+itself. It can also arrange screens and save setups.
 
-Project page: https://heracl.es/seraphim
-Source:       https://github.com/Arty2/oculi
+This is a test version. Changing display settings is turned off.
 
+USE
+---
+Unpack this folder anywhere and run seraphim.exe. There is no installer.
+Windows may say the program is unknown: choose "More info", then "Run anyway".
+To look around without real screens, run: seraphim.exe --demo
 
-REQUIREMENTS
-------------
-Windows 11 24H2 or later, x64.
+Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
+versions (Settings > About can turn this off).
 
-
-RUNNING
--------
-Seraphim is portable: there's no installer. Extract this folder anywhere and run
-seraphim.exe. Windows SmartScreen may warn that the app is unrecognised (it isn't
-code-signed yet): choose "More info", then "Run anyway".
-
-Settings and profiles go to %APPDATA%\Seraphim, logs to %LOCALAPPDATA%\Seraphim\logs.
-To keep everything next to the exe instead, create an empty file named "portable"
-beside seraphim.exe: settings, profiles and logs then go to a "data" folder there.
-
-To look around without touching your displays, start it with --demo
-(made-up monitors, settings in a temporary folder).
-
-Seraphim never connects to the network. To remove it, delete this folder and the
-folders above.
-
-
-VERIFYING THIS DOWNLOAD
------------------------
-Every build publishes the SHA-256 hash of its zip: on the GitHub release page (in the
-notes and in SHA256SUMS.txt), or for test builds in the run's Summary on GitHub, next
-to a {{ZIP}}.sha256 file.
-
-In PowerShell, in the folder holding the zip:
+CHECK THE DOWNLOAD
+------------------
+In PowerShell, in the folder with the zip:
 
     (Get-FileHash .\{{ZIP}} -Algorithm SHA256).Hash.ToLower()
 
-The result must match the published hash exactly. Compare it with the hash shown on
-GitHub, not only with a file that came in the same download.
-
-To check seraphim.exe after extracting, compare
-
-    (Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()
-
-with the hash in seraphim.exe.sha256 (in this folder) and on GitHub.
-
-Once the repository is public, builds also carry a signed provenance attestation:
-
-    gh attestation verify .\{{ZIP}} --repo Arty2/oculi
-
+The result must be the same as the SHA-256 shown on GitHub (release notes, or the
+build's Summary page).
 
 CREDITS
 -------
 Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.
-
-Seraphim is released under the MIT Licence (LICENSE.txt).
-Icons: IBM Carbon Icons, Apache-2.0 (licenses\IBM-Carbon-Icons-Apache-2.0.txt).
+MIT licence (LICENSE.txt). Icons: IBM Carbon, Apache-2.0 (licenses folder).
+https://heracl.es/seraphim
