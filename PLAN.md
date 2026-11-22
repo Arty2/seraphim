@@ -492,9 +492,12 @@ Seraphim is Windows-only: there is no Linux build or CI job.
   restore, HDR) and the keep-or-revert countdown are built behind the app's `apply`
   feature, **off by default**, until tested on hardware; mirroring (topology) changes
   return "not supported yet" there.
-- Not yet: Apply switched on (M3), scale changes, table cell editing and the History
-  list (M3), interactive (M7), DDC/CI (M4: brightness/contrast show "—"), blackout and
-  widget mode (M6), shortcut editing, Inter fallback font.
+- Also in: History list and Undo (stages the earlier setup; `history.json`), table cell
+  editing, read-only DDC/CI (`core/ddc.rs` capabilities parser, `win/ddc.rs` worker,
+  never writes), widget mode (`views/widget.rs`, `ITaskbarList` for the taskbar button),
+  global shortcut editing.
+- Not yet: Apply switched on (M3), mirroring changes in Apply, scale changes, DDC/CI
+  writes (M4), interactive (M7), blackout (M6).
 - Inter isn't bundled after all: Windows 11 24H2+ always ships Segoe UI Variable and Segoe
   UI, and egui's own fonts cover the rare case where neither loads.
 - The app can only be run and its tests executed on Windows; this repo's development

@@ -3,6 +3,11 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- History: kept changes with time and Undo (stages the setup from before; Ctrl+Z for the latest); kept in history.json
+- Tabular view: resolution, refresh, orientation, HDR, mirror and primary cells stage edits
+- Monitor brightness, contrast and input read over DDC/CI (read-only), in the inspector, the table, the Debug report and saved profiles
+- Widget mode: a small, taskbar-less window of live previews; Pin and back-to-full-window on hover; tray icon or double-click returns
+- Shortcut editing for the global shortcuts in Settings
 - Downloads come with SHA-256 hashes: in each build's summary, as `.sha256` files, and as `SHA256SUMS.txt` and in the notes of a release
 - Editing (staged): drag monitors on the Pixels canvas, snapping to touch the others with alignment guides; arrow keys nudge the selected monitor (Shift for a bigger step)
 - Inspector dropdowns for resolution (native marked), refresh rate, orientation and mirroring, an HDR switch, and a click on ☐ makes a monitor primary; changed values show in the accent colour
@@ -34,6 +39,6 @@
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
-- Scale can't be changed yet; DDC/CI and blackout aren't built yet
-- Interactive mode isn't built yet
-- Widget mode isn't built yet: the widget button hides the window to the tray
+- Scale can't be changed yet; DDC/CI is read-only; blackout isn't built yet
+- Changing mirroring is previewed but can't be applied yet
+- Interactive mode isn't built yet (the button only toggles)

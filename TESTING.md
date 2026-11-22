@@ -282,6 +282,38 @@ Tick what works; note what doesn't.
 - [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
       (logged), others stay.
 
+### History (needs an Apply build to fill; otherwise just check it's empty)
+- [ ] History button opens the list; empty says so. Esc or a click outside closes it.
+- [ ] With entries (Apply build only): time, description, Undo → the old setup is staged
+      and the Staged list opens. Ctrl+Z does the same for the newest.
+
+### Table editing (staged only)
+- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Mirror cells open menus; picking
+      stages (Staged count, accent text). ☐ in the primary column stages primary.
+- [ ] Inspector and table agree on the staged values.
+
+### DDC/CI (read-only)
+- [ ] Inspector → Settings → Monitor: brightness and contrast meters match the monitor's
+      own menu; Input shows the right input; hovering it lists the monitor's inputs.
+- [ ] Change brightness with the monitor's buttons: Seraphim follows within ~10 s.
+- [ ] Laptop screen / TV / dock: "Not available" with an explanation.
+- [ ] Table brightness and contrast columns fill in. Settings → Debug → [DDC/CI] lists each.
+- [ ] Nothing about the monitor changes (Seraphim only reads).
+
+### Widget mode
+- [ ] Widget button (close slot) → small window of previews, no taskbar button, near where
+      the window's bottom-right was. Previews run even with Preview off.
+- [ ] Hover: Interactive, Pin and back-to-full-window buttons; Pin keeps it on top.
+- [ ] Drag to move, resize from edges; double-click → full window at its old size and place
+      (maximized again if it was). Tray left-click also returns.
+- [ ] Global shortcut (Ctrl+Shift+W) toggles; works from the tray too.
+- [ ] Quit from widget mode, restart: the full window's size and place are restored.
+
+### Shortcuts
+- [ ] Settings → Shortcuts: click a global key cap, press e.g. Ctrl+Alt+K: it's taken and
+      works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
+      as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
+
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
 - [ ] Close and reopen (and restart the app): it opens at the last section.
