@@ -6,7 +6,8 @@ once the core app works.
 ## UI
 
 - **Where:** bottom-right corner of the Graphical canvas, opposite the Pixels / Physical button.
-  In the Tabular view the same controls get their own **Audio** bar above the profile bar.
+  In the Tabular view the same controls get their own **Audio** bar above the profile bar,
+  aligned to the right.
   Not shown in widget mode.
 - **Controls, left to right:**
   1. **Output dropdown** — the master (default) audio output. Grouped into *Monitors*
@@ -20,8 +21,10 @@ once the core app works.
 - **Keyboard:** with the slider or volume dropdown focused, ← → or ↑ ↓ change the volume
   (1 % per press, 10 % with Shift).
 - **Output link on the canvas:**
-  - If the output is a **monitor**, a thin accent-coloured S-shaped Bézier curve runs from that
-    monitor's number badge to the mute button, drawn *behind* the tiles.
+  - If the output is a **monitor**, a smooth accent-coloured S-curve starts from a solid dot on the
+    bottom edge of that monitor's tile, just in from its bottom-right corner, drops down, runs
+    across, and drops into the top of the mute button. It is drawn behind the tiles; the dot
+    sits on top.
   - While **muted**, the curve or line is drawn dashed instead of solid.
   - If the output is **another device**, a round `volume--up--filled` badge, the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.

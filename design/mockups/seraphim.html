@@ -78,9 +78,10 @@ const AUDCTL=(bar)=>`<div style="position:relative"><div class="btn outdd ${OUTO
 const CVB=`<div class="cvbtns"><div class="btn" title="Switch between pixel and physical sizing">${I('thumbnail--2')}Pixels</div></div>`;
 const AUD=`<div class="audbtns">${AUDCTL(0)}</div>`;
 // S-curve from the output monitor's number badge to the mute button (behind tiles)
-const NUMPOS={1:[311,97],2:[55,147],3:[657,73]};
-const CURVE=()=>{if(!OUT.match(/^\d$/))return '';const [x1,y1]=NUMPOS[OUT];const x2=778,y2=502;const my=(y1+y2)/2;return `<svg class="acurve ${MUTE?'muted':''}" width="809" height="560"><path d="M${x1},${y1+16} C${x1},${my} ${x2},${my} ${x2},${y2}"/></svg>`;};
-const win=(tbo,body0,ab,w=1120,h=660,extra='')=>{const body=(body0.includes('class="canvas"')&&!body0.includes('cvbtns'))?body0.replace('<div class="canvas">','<div class="canvas">'+CVB+AUD+CURVE()):body0;return `<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div>${tbo.table?`<div class="ab audbar"><span class="lab">Audio</span>${AUDCTL(1)}</div>`:''}<div class="ab">${ab}</div></div>`};
+const TILEBR={1:[636,311],2:[290,311],3:[777,336]};
+const CURVE=()=>{if(!OUT.match(/^\d$/))return '';const [cx,cy]=TILEBR[OUT];const x1=cx-34,y1=cy;const x2=778,y2=502;const my=y1+(y2-y1)*0.55;const xm=(x1+x2)/2;
+ return `<svg class="acurve ${MUTE?'muted':''}" width="809" height="560"><path d="M${x1},${y1} C${x1},${my} ${x1},${my} ${xm},${my} S${x2},${my} ${x2},${y2}"/></svg><div class="adot" style="left:${x1-5}px;top:${y1-5}px"></div>`;};
+const win=(tbo,body0,ab,w=1120,h=660,extra='')=>{const body=(body0.includes('class="canvas"')&&!body0.includes('cvbtns'))?body0.replace('<div class="canvas">','<div class="canvas">'+CVB+AUD+CURVE()):body0;return `<div class="win" style="width:${w}px;height:${h}px">${tb(tbo)}${tbo.clog?CLOG:''}${extra}<div class="body">${body}</div>${tbo.table?`<div class="ab audbar"><div class="sp"></div><span class="lab">Audio</span>${AUDCTL(1)}</div>`:''}<div class="ab">${ab}</div></div>`};
 let html='';
 if(V=='n'){
  html=win({pv:1,sp:1,panel:1,clog:1},`<div class="canvas">${mon(2,40,130,250,141)}${mon(1,296,80,340,191,{sel:1})}${mon(3,642,56,135,240)}</div>${panel('s')}`,abIdle);
