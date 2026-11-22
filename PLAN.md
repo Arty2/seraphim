@@ -62,14 +62,16 @@ This document covers how to build it.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Duplicate Of" dropdown)
   to stage a clone group; the tiles stack with a shared outline. Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
-- **Test patterns:** from the sidebar's Tools section, open a full-screen pattern on one monitor: solid
+- **Test patterns:** a square swatch button in the sidebar header (next to the blackout eye)
+  opens a full-screen pattern on that monitor; it shows a miniature of the running pattern, or
+  is empty when none is shown. Patterns: solid
   colours (dead pixels), greyscale and colour gradients (banding), grid (geometry),
   uniformity. Arrow keys cycle, Esc closes. Topmost borderless window, excluded from capture.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
 - **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
   around the pointer on its screen for ~1 s and highlights that monitor's tile.
-- **Copy specs:** the sidebar Tools section, the top of the Info tab and an icon at the top
+- **Copy specs:** the sidebar's Tools section, the top of the Info tab and an icon at the top
   right of the Tabular view copy all monitor details as plain text or
   Markdown (one monitor or all).
 - **Link details** (Info tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),

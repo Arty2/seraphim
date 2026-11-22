@@ -251,3 +251,9 @@ table.sp th,table.sp td{padding-left:10px;padding-right:10px}
 .ddi svg{color:var(--acc)}
 .mirt{position:absolute;z-index:3;width:22px;height:22px;background:#333;border:1px solid var(--acc);color:#fff;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .hd .m .ext{vertical-align:-1px}
+.nat{margin:6px 0 !important;text-align:right;font-size:11.5px;color:var(--tx3);line-height:1}
+.ph .hd .h .ext{margin-left:5px}
+.pat{flex:none;width:26px;height:26px;border:1.5px solid var(--ln2);border-radius:5px;display:inline-flex;overflow:hidden;margin-left:6px;background:transparent;position:relative}
+.pat.on{border-color:var(--acc)}
+.pat .bars{display:flex;flex:1;margin:2px}
+.pat .bars i{flex:1}

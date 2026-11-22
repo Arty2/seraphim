@@ -28,6 +28,7 @@ reference for the egui implementation. They are not shipped code.
 | 06f Cursor locator: ring on the pointer's monitor tile | `?v=lc` |
 | 06g Test pattern, full screen on one monitor | `?v=tp` |
 | 06h Info tab: Connection + Link details, Copy Specs | `?v=ii` |
+| 06i Sidebar header with a test pattern running (swatch shows the pattern) | `?v=w&pat=1` |
 | 06b Sidebar Mode + Physical size (diagonal in, width × height cm, linked; preview-only) | `?v=w` |
 | 07 Narrow window (icon-only buttons) and history | `?v=t` |
 | 08 Changelog | `?v=n` |
@@ -58,7 +59,11 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
 - **Self in previews:** Seraphim's own window appears as an outline with ꙮ centred, both drawn in inverted colours over the preview.
 - **Nicknames:** a nickname ("Left Dell") replaces the model as the title; the subtitle
   starts with the model. Rename via the pencil (Carbon `edit`) in the sidebar header.
-- **Tools section** (sidebar Settings): Test Pattern, Copy Specs. Copy Specs also sits at the
+- **Sidebar header:** number badge · title (+ rename pencil) · subtitle (+ spec-search link)
+  · test-pattern swatch · blackout eye. The swatch is an empty rounded square when no pattern
+  is shown and a miniature of the pattern (blue outline) while one is running.
+- **Native mode** is shown under the Resolution dropdown as plain "3840 × 2160 @ 60 Hz".
+- **Tools section** (sidebar Settings): Copy Specs. Copy Specs also sits at the
   top of the Info tab and as an icon at the top-right of the table.
 - **Shapes:**
   - Rounded: buttons, menus, dialogs and the window.
@@ -76,7 +81,8 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
   in the popover has its own × to remove it. No chips in the bar.
 - **Before outline:** a moved monitor's old place shows its header in faded grey with a dashed
   number box, and a dashed outline with "BEFORE" centred inside.
-- **Spec search:** a borderless launch icon after the model name (sidebar header, table)
+- **Spec search:** a borderless launch icon after the subtitle in the sidebar header and
+  after the model in the table;
   opens a DuckDuckGo search for brand + model specifications in the browser.
 - **Specs line 2:** bit depth · HDR/SDR · Carbon `light` (sun) + brightness % · Carbon
   `contrast` (half-filled disc) + contrast %. Spec lines cut off with "…".
