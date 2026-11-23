@@ -7,7 +7,7 @@
 //! has been tested on real hardware. Mirroring changes are applied by rebuilding the
 //! clone groups (shared sources) from the staged setup.
 
-use seraphim_core::model::{Rotation, TargetRef};
+use seraphim_core::model::{IRect, Rotation, TargetRef};
 use seraphim_core::staging::MonitorSetup;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
@@ -105,6 +105,9 @@ pub fn validate(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError>
 
 /// Applies the setup (topology and modes, then HDR and scale).
 pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
+    // Each monitor's scale before Apply: a new resolution can come with a new scale, and
+    // only a scale the user staged (one that differs from this) is set afterwards.
+    let before = scales_now();
     let (paths, modes) = build(targets)?;
     set(
         &paths,
@@ -128,7 +131,12 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         }
         // Scale is per source, in steps relative to the recommended one.
         let s = &path.sourceInfo;
+        let was = before
+            .iter()
+            .find(|(luid, id, _)| *luid == luid_i64(t.adapterId) && *id == t.id)
+            .map(|&(_, _, pct)| pct);
         if let Some(target) = setup.scale_pct
+            && was != Some(target)
             && let Some(r) = scale_range(s.adapterId, s.id)
             && let Some(current) = scale_at(setup.rect)
             && target != current
@@ -140,6 +148,33 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         }
     }
     Ok(())
+}
+
+/// Every active target's scale now, as (adapter LUID, target id, percent).
+fn scales_now() -> Vec<(i64, u32, u16)> {
+    let Ok((paths, modes)) = query_config() else {
+        return Vec::new();
+    };
+    paths
+        .iter()
+        .filter_map(|p| {
+            // SAFETY: without QDC_VIRTUAL_MODE_AWARE the union holds a plain mode index.
+            let idx = unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize;
+            let m = modes
+                .get(idx)
+                .filter(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)?;
+            // SAFETY: infoType says the union holds a source mode.
+            let sm = unsafe { m.Anonymous.sourceMode };
+            let rect = IRect::new(
+                sm.position.x,
+                sm.position.y,
+                sm.width as i32,
+                sm.height as i32,
+            );
+            let t = &p.targetInfo;
+            Some((luid_i64(t.adapterId), t.id, scale_at(rect)?))
+        })
+        .collect()
 }
 
 /// `DISPLAYCONFIG_SOURCE_DPI_SCALE_SET` (undocumented; Windows' own Settings uses it).

@@ -216,6 +216,9 @@ pub fn move_to(hwnd: isize, rect: IRect) {
             let _ = ShowWindow(h(hwnd), SW_RESTORE);
         }
         let Some(border) = borders(hwnd) else {
+            if was_max {
+                let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+            }
             return;
         };
         let moved = SetWindowPos(
@@ -229,6 +232,9 @@ pub fn move_to(hwnd: isize, rect: IRect) {
         );
         if let Err(e) = moved {
             tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
+            if was_max {
+                let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+            }
             return;
         }
         // The borders scale with the DPI too: measure them again where it is now.

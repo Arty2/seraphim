@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use seraphim_core::edges::carry;
 use seraphim_core::model::IRect;
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -152,5 +153,12 @@ fn target(to: POINT) -> Option<(i32, i32)> {
     let mut from = POINT::default();
     // SAFETY: out-pointer to a POINT.
     unsafe { GetCursorPos(&mut from) }.ok()?;
-    carry(&l.monitors, (from.x, from.y), (to.x, to.y), l.wrap)
+    let (x, y) = carry(&l.monitors, (from.x, from.y), (to.x, to.y), l.wrap)?;
+    // The rectangles can lag a display change Seraphim hasn't seen yet (hidden in the
+    // tray): act only if Windows agrees `to` is off every monitor and the target is on one.
+    let on_screen = |p: POINT| {
+        // SAFETY: a plain query.
+        !unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }.is_invalid()
+    };
+    (!on_screen(to) && on_screen(POINT { x, y })).then_some((x, y))
 }

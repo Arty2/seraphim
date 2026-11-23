@@ -257,6 +257,10 @@ struct MotionLoop {
     /// Smoothed frame interval, seconds.
     period: f64,
     missed: u64,
+    /// Long waits in a row, and the frames they'd count missed: a long run of them is a
+    /// slower refresh rate, not missed frames.
+    long_run: u64,
+    long_missed: u64,
     prev: Option<motion::Motion>,
 }
 
@@ -269,6 +273,8 @@ impl MotionLoop {
             last: None,
             period: 0.0,
             missed: 0,
+            long_run: 0,
+            long_missed: 0,
             prev: None,
         }
     }
@@ -292,8 +298,16 @@ impl MotionLoop {
                 // A wait that took about two periods or more means frames went by unseen.
                 let lost = (dt / self.period).round() as u64;
                 if lost >= 2 && self.frame > MOTION_WARMUP {
-                    self.missed += lost - 1;
+                    self.long_run += 1;
+                    self.long_missed += lost - 1;
+                    if self.long_run >= MOTION_RESYNC {
+                        // The refresh rate dropped: measure it again, nothing missed.
+                        self.period = dt;
+                        (self.long_run, self.long_missed) = (0, 0);
+                    }
                 } else {
+                    self.missed += std::mem::take(&mut self.long_missed);
+                    self.long_run = 0;
                     self.period += (dt - self.period) * MOTION_SMOOTHING;
                 }
             }
@@ -333,6 +347,9 @@ impl MotionLoop {
 
 /// The first frames only settle the measured interval; misses aren't counted yet.
 const MOTION_WARMUP: u64 = 30;
+/// Long waits in a row taken as a lower refresh rate rather than missed frames: far
+/// more than a stutter lasts, about half a second at 60 Hz.
+const MOTION_RESYNC: u64 = 30;
 /// How fast the measured interval follows changes (exponential smoothing factor).
 const MOTION_SMOOTHING: f64 = 0.05;
 /// Without any refresh signal, about 60 Hz.

@@ -112,7 +112,7 @@ fn tiles(
         }
         super::find_mouse::paint(ui, app, m, r);
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
-            super::canvas::interactive(ui, app, m, r, &map, out);
+            super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
         let p = ui.painter();
         p.rect_stroke(

@@ -296,7 +296,12 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
                         || d.mode.height != mon.mode.height
                         || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)),
                 s.orientation && d.rotation != mon.rotation,
-                s.scale && d.scale_pct.is_some_and(|p| Some(p) != mon.scale_pct),
+                // Only a scale Windows offers the display: loading stages no other, so it
+                // would never match after loading.
+                s.scale
+                    && d.scale_pct.is_some_and(|p| {
+                        Some(p) != mon.scale_pct && mon.scale_options.contains(&p)
+                    }),
                 s.hdr && d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
             ]
             .into_iter()
@@ -529,7 +534,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(150),
-            scale_options: Vec::new(),
+            scale_options: vec![100, 125, 150, 175],
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -804,5 +809,10 @@ mod tests {
             },
         );
         assert!(matches_current(&without, &now, MatchBy::ModelAndSerial));
+        // A stored scale the display doesn't offer can't be staged: it doesn't count.
+        let mut saved = ms.clone();
+        saved[0].scale_pct = Some(300);
+        let p = Profile::from_current("R", &saved, Stored::default());
+        assert!(matches_current(&p, &ms, MatchBy::ModelAndSerial));
     }
 }

@@ -699,7 +699,7 @@ fn tile(
     // the header and specs still drag the monitor.
     let resp = if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some()
     {
-        interactive(ui, app, now, r.shrink(2.0), ia_map, out);
+        interactive(ui, app, now, r.shrink(2.0), ia_map, false, out);
         // Labels inside the tile sit over the preview: they keep moving the monitor, as
         // labels outside do.
         let mut resp = resp;
@@ -1019,10 +1019,29 @@ pub(crate) fn interactive(
     now: &Monitor,
     inner: Rect,
     map: &[(Rect, IRect)],
+    empty_passes: bool,
     out: &mut Vec<Command>,
 ) {
     if !map.iter().any(|(t, _)| *t == inner) {
         return;
+    }
+    // `empty_passes`: away from any window the tile is left to what's under it (the
+    // widget's own drag and double-click), unless a window drag is under way.
+    if empty_passes
+        && ui
+            .ctx()
+            .data(|d| d.get_temp::<WinDrag>(win_drag_id()))
+            .is_none()
+    {
+        let over_window = ui
+            .ctx()
+            .pointer_hover_pos()
+            .filter(|p| inner.contains(*p))
+            .and_then(|p| to_desktop(map, p))
+            .is_some_and(|at| app.windows.iter().any(|w| contains(&w.rect, at)));
+        if !over_window {
+            return;
+        }
     }
     let resp = ui.interact(
         inner,

@@ -141,7 +141,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
         // Black with the bar at rest in the middle: what the swatch shows; the window
         // animates it ([`motion`]).
         Pattern::Motion => {
-            let m = motion::layout(0, 0.5, 0, 0, w as u32, h as u32);
+            let m = motion::layout(0, motion::MIDDLE_SECS, 0, 0, w as u32, h as u32);
             let bar = m.bar;
             Box::new(move |x, y| {
                 let (x, y) = (x as i32, y as i32);
@@ -269,6 +269,15 @@ pub mod motion {
     pub const CELLS: u64 = 60;
     /// One sweep of the bar across the screen, seconds.
     const SWEEP_SECS: f64 = 2.0;
+    /// When the bar is halfway across (the still picture shows it there).
+    pub const MIDDLE_SECS: f64 = SWEEP_SECS / 2.0;
+
+    /// The bands' tops and heights, as shares of the screen's height: the ticker high up,
+    /// the bar in the middle, the digits low down, with black between so each reads on
+    /// its own. Changing them moves the bands; they mustn't overlap.
+    const TICKER_BAND: (f64, f64) = (0.12, 0.14);
+    const BAR_BAND: (f64, f64) = (0.36, 0.22);
+    const DIGITS_BAND: (f64, f64) = (0.68, 0.2);
 
     /// One frame's moving parts.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,7 +314,11 @@ pub mod motion {
                 (f64::from(h) * height).max(1.0) as i32,
             )
         };
-        (band(0.12, 0.14), band(0.36, 0.22), band(0.68, 0.2))
+        (
+            band(TICKER_BAND.0, TICKER_BAND.1),
+            band(BAR_BAND.0, BAR_BAND.1),
+            band(DIGITS_BAND.0, DIGITS_BAND.1),
+        )
     }
 
     /// Where frame `frame` (`t` seconds in) puts the ticker cell and the bar.
@@ -435,6 +448,13 @@ pub mod motion {
                 let r = x(f64::from(i) * 0.013);
                 assert!(r.x >= 0 && r.right() <= 1920, "{r:?}");
             }
+        }
+
+        #[test]
+        fn the_still_picture_has_the_bar_in_the_middle() {
+            let bar = layout(0, MIDDLE_SECS, 0, 0, 1920, 1080).bar;
+            let centre = bar.x + bar.w / 2;
+            assert!((centre - 960).abs() <= bar.w, "{bar:?}");
         }
 
         #[test]
