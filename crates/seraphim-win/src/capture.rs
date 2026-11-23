@@ -555,8 +555,12 @@ impl Processor {
         self.origin = (t.rect.x, t.rect.y);
     }
 
-    /// Notes where the cursor was and is as changed. Windows may not count a cursor move
-    /// as a change on screen, so a moved cursor would otherwise smear across the preview.
+    /// Notes the cursor's area as changed on every frame while it's shown.
+    ///
+    /// Windows may not count cursor drawing as a change on screen, so a moved cursor
+    /// would smear and a new cursor shape wouldn't show. After a move the area covers the
+    /// whole way from the last position, since the frame may have drawn the cursor
+    /// anywhere between the two readings.
     fn track_cursor(&mut self, size: SizeInt32) {
         use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
         let mut p = POINT::default();
@@ -573,10 +577,11 @@ impl Processor {
             size.Width as u32,
             size.Height as u32,
         );
-        if now == self.last_cursor {
-            return;
-        }
-        for r in [self.last_cursor, now].into_iter().flatten() {
+        let area = match (self.last_cursor, now) {
+            (Some(a), Some(b)) => Some(a.union(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(r) = area {
             pixels::add_region(&mut self.pending, r);
         }
         self.last_cursor = now;

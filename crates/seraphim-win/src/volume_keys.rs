@@ -7,6 +7,7 @@
 //! runs it only while its window has focus, so it costs nothing the rest of the time.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 
@@ -26,10 +27,23 @@ use seraphim_core::audio::VolumeKey;
 
 use crate::Hwnd;
 
+/// Why the volume-key hook couldn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum VolumeKeysError {
+    #[error("couldn't start the hook thread: {0}")]
+    Thread(#[from] std::io::Error),
+    #[error("Windows refused the keyboard hook: {0}")]
+    Hook(windows::core::Error),
+    #[error("the hook thread ended before the hook was in place")]
+    Ended,
+}
+
 struct Shared {
     /// Seraphim's window, as the integer `GetForegroundWindow` is compared with.
     window: isize,
     pending: Mutex<Vec<VolumeKey>>,
+    /// How many swallowed key-downs still wait for their key-up.
+    held: AtomicUsize,
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -58,10 +72,14 @@ impl VolumeKeys {
     ///
     /// # Errors
     /// When the thread can't start or Windows refuses the hook.
-    pub fn start(window: Hwnd, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+    pub fn start(
+        window: Hwnd,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, VolumeKeysError> {
         let shared = Arc::new(Shared {
             window: window.0,
             pending: Mutex::new(Vec::new()),
+            held: AtomicUsize::new(0),
             wake: Box::new(wake),
         });
         let (tx, rx) = mpsc::channel();
@@ -77,10 +95,16 @@ impl VolumeKeys {
             }),
             Ok(Err(e)) => {
                 let _ = thread.join();
-                Err(std::io::Error::other(e))
+                Err(VolumeKeysError::Hook(e))
             }
-            Err(_) => Err(std::io::Error::other("volume-keys thread ended")),
+            Err(_) => Err(VolumeKeysError::Ended),
         }
+    }
+
+    /// Whether a swallowed key is still held down. Keep the hook until it's released, or
+    /// Windows would get a key-up (and repeats) without the key-down.
+    pub fn holding(&self) -> bool {
+        self.shared.held.load(Ordering::Relaxed) > 0
     }
 
     /// The keys pressed since the last call, oldest first.
@@ -105,7 +129,7 @@ impl Drop for VolumeKeys {
     }
 }
 
-fn run(shared: Arc<Shared>, started: &mpsc::Sender<Result<u32, String>>) {
+fn run(shared: Arc<Shared>, started: &mpsc::Sender<windows::core::Result<u32>>) {
     // SAFETY: the hook is installed, called and removed on this thread, which pumps
     // messages (low-level hooks are delivered through its message loop). The state the
     // hook procedure uses is this thread's own.
@@ -116,7 +140,7 @@ fn run(shared: Arc<Shared>, started: &mpsc::Sender<Result<u32, String>>) {
         let instance = match GetModuleHandleW(None) {
             Ok(i) => i,
             Err(e) => {
-                let _ = started.send(Err(e.to_string()));
+                let _ = started.send(Err(e));
                 return;
             }
         };
@@ -129,7 +153,7 @@ fn run(shared: Arc<Shared>, started: &mpsc::Sender<Result<u32, String>>) {
         ) {
             Ok(h) => h,
             Err(e) => {
-                let _ = started.send(Err(format!("keyboard hook: {e}")));
+                let _ = started.send(Err(e));
                 return;
             }
         };
@@ -150,8 +174,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 take_down(k.vkCode)
             } else {
                 // The key-up of a swallowed key-down, wherever the focus is now.
-                HELD.with(|h| {
-                    let mut h = h.borrow_mut();
+                with_held(|h| {
                     let held = h.contains(&k.vkCode);
                     h.retain(|&v| v != k.vkCode);
                     held
@@ -164,6 +187,21 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: passing the event on, as every hook must.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Changes the held keys and publishes how many there are.
+fn with_held<R>(f: impl FnOnce(&mut Vec<u32>) -> R) -> R {
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        let r = f(&mut h);
+        let n = h.len();
+        SHARED.with(|s| {
+            if let Some(s) = s.borrow().as_ref() {
+                s.held.store(n, Ordering::Relaxed);
+            }
+        });
+        r
+    })
 }
 
 /// A volume key went down: hands it to the app and returns true (swallow it) if
@@ -179,7 +217,7 @@ fn take_down(vk: u32) -> bool {
         let front = unsafe { GetForegroundWindow() };
         if front != HWND(shared.window as *mut std::ffi::c_void) {
             // Windows gets this press (or the rest of a held one), so its key-up too.
-            HELD.with(|h| h.borrow_mut().retain(|&v| v != vk));
+            with_held(|h| h.retain(|&v| v != vk));
             return false;
         }
         // SAFETY: a plain query; the high bit means the key is down.
@@ -197,8 +235,7 @@ fn take_down(vk: u32) -> bool {
             .unwrap_or_else(PoisonError::into_inner)
             .push(key);
         (shared.wake)();
-        HELD.with(|h| {
-            let mut h = h.borrow_mut();
+        with_held(|h| {
             if !h.contains(&vk) {
                 h.push(vk);
             }

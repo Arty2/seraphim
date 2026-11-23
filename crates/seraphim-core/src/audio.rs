@@ -126,17 +126,31 @@ const REQUEST_GRACE: std::time::Duration = std::time::Duration::from_millis(1000
 pub struct Requested {
     volume: Option<(f32, std::time::Instant)>,
     muted: Option<(bool, std::time::Instant)>,
+    /// The output (endpoint id) the requests were for.
+    output: Option<String>,
 }
 
 impl Requested {
-    /// Notes a requested volume at `now`.
-    pub fn volume(&mut self, v: f32, now: std::time::Instant) {
+    /// Notes a requested volume for `output` (its endpoint id) at `now`.
+    pub fn volume(&mut self, v: f32, output: Option<&str>, now: std::time::Instant) {
+        self.for_output(output);
         self.volume = Some((v, now));
     }
 
-    /// Notes a requested mute at `now`.
-    pub fn muted(&mut self, m: bool, now: std::time::Instant) {
+    /// Notes a requested mute for `output` (its endpoint id) at `now`.
+    pub fn muted(&mut self, m: bool, output: Option<&str>, now: std::time::Instant) {
+        self.for_output(output);
         self.muted = Some((m, now));
+    }
+
+    /// Forgets requests for another output.
+    fn for_output(&mut self, output: Option<&str>) {
+        if self.output.as_deref() != output {
+            *self = Self {
+                output: output.map(str::to_owned),
+                ..Self::default()
+            };
+        }
     }
 
     /// Forgets every request (the output changed).
@@ -146,9 +160,14 @@ impl Requested {
 
     /// Puts unconfirmed requests into `report`, and forgets those it confirms or that
     /// are older than the grace period.
+    /// Requests for another output than the report's (the default changed) are dropped.
     pub fn reconcile(&mut self, report: &mut AudioState, now: std::time::Instant) {
         /// Volume scalars come back from Windows with float rounding.
         const SAME: f32 = 0.005;
+        if report.default_id != self.output {
+            self.clear();
+            return;
+        }
         if let Some((v, at)) = self.volume {
             if (report.volume - v).abs() < SAME || now.duration_since(at) >= REQUEST_GRACE {
                 self.volume = None;
@@ -304,8 +323,8 @@ mod tests {
     fn stale_reports_dont_undo_requests() {
         let t0 = std::time::Instant::now();
         let mut req = Requested::default();
-        req.volume(0.53, t0);
-        req.muted(true, t0);
+        req.volume(0.53, None, t0);
+        req.muted(true, None, t0);
         let mut report = AudioState {
             volume: 0.52,
             muted: false,
@@ -342,12 +361,37 @@ mod tests {
     fn a_refused_request_gives_way() {
         let t0 = std::time::Instant::now();
         let mut req = Requested::default();
-        req.volume(0.9, t0);
+        req.volume(0.9, None, t0);
         let mut report = AudioState {
             volume: 0.4,
             ..Default::default()
         };
         req.reconcile(&mut report, t0 + REQUEST_GRACE);
         assert_eq!(report.volume, 0.4);
+    }
+
+    #[test]
+    fn requests_dont_follow_the_default_to_another_output() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.8, Some("speakers"), t0);
+        let mut headset = AudioState {
+            volume: 0.2,
+            default_id: Some("headset".into()),
+            ..Default::default()
+        };
+        req.reconcile(&mut headset, t0 + std::time::Duration::from_millis(30));
+        assert_eq!(
+            headset.volume, 0.2,
+            "the speakers' request isn't the headset's"
+        );
+        // And it's gone, even if the speakers come back.
+        let mut speakers = AudioState {
+            volume: 0.5,
+            default_id: Some("speakers".into()),
+            ..Default::default()
+        };
+        req.reconcile(&mut speakers, t0 + std::time::Duration::from_millis(60));
+        assert_eq!(speakers.volume, 0.5);
     }
 }

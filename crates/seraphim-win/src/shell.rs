@@ -178,20 +178,57 @@ pub fn set_autostart(enabled: bool) {
             .name("autostart".into())
             .spawn(move || {
                 while let Ok(mut enabled) = rx.recv() {
+                    let mut taken = 1;
                     while let Ok(later) = rx.try_recv() {
                         enabled = later;
+                        taken += 1;
                     }
                     apply_autostart(enabled);
+                    let (count, done) = &AUTOSTART_QUEUED;
+                    let mut n = count
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    *n = n.saturating_sub(taken);
+                    done.notify_all();
                 }
             })
             .inspect_err(|e| tracing::warn!(error = %e, "Start with Windows: no thread"))
             .ok()
             .map(|_| tx)
     });
-    match worker {
-        Some(tx) if tx.send(enabled).is_ok() => {}
+    let queued = worker.as_ref().is_some_and(|tx| {
+        let (count, _) = &AUTOSTART_QUEUED;
+        let mut n = count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sent = tx.send(enabled).is_ok();
+        if sent {
+            *n += 1;
+        }
+        sent
+    });
+    if !queued {
         // No thread: do it here rather than not at all.
-        _ => apply_autostart(enabled),
+        apply_autostart(enabled);
+    }
+}
+
+/// Requests [`set_autostart`] hasn't finished yet, and a signal when that count drops.
+static AUTOSTART_QUEUED: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Waits up to `timeout` for [`set_autostart`]'s requests to finish; call before exiting,
+/// so a change made just before quitting isn't lost with the process.
+pub fn finish_autostart(timeout: std::time::Duration) {
+    let (count, done) = &AUTOSTART_QUEUED;
+    let n = count
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (n, wait) = done
+        .wait_timeout_while(n, timeout, |n| *n > 0)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if wait.timed_out() {
+        tracing::warn!(pending = *n, "Start with Windows: not finished at exit");
     }
 }
 

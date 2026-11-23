@@ -666,7 +666,9 @@ impl SeraphimApp {
                     a.set_volume(v);
                 }
                 // Show it at once, and keep it over reports that predate it.
-                self.audio_requested.volume(v, std::time::Instant::now());
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .volume(v, output.as_deref(), std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.volume = v;
                 }
@@ -675,7 +677,9 @@ impl SeraphimApp {
                 if let Some(a) = &self.audio {
                     a.set_mute(m);
                 }
-                self.audio_requested.muted(m, std::time::Instant::now());
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .muted(m, output.as_deref(), std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.muted = m;
                 }
@@ -1889,8 +1893,15 @@ impl SeraphimApp {
                     }
                 }
             }
-            (false, true, _) => self.volume_keys = None,
+            // Kept while a swallowed key is held, so Windows never gets half a press.
+            (false, true, _) if !self.volume_keys.as_ref().is_some_and(VolumeKeys::holding) => {
+                self.volume_keys = None;
+            }
             _ => {}
+        }
+        // Keys the hook swallowed are taken only with somewhere to apply them.
+        if self.audio_state.is_none() {
+            return;
         }
         let keys = self
             .volume_keys
@@ -1899,7 +1910,7 @@ impl SeraphimApp {
             .unwrap_or_default();
         for key in keys {
             let Some(s) = &self.audio_state else {
-                break;
+                continue;
             };
             let (volume, muted) = seraphim_core::audio::press(s.volume, s.muted, key);
             // SetVolume and SetMute update `audio_state` at once, so a burst of presses
@@ -2133,6 +2144,9 @@ impl eframe::App for SeraphimApp {
             self.revert_applied();
         }
         self.persist(None);
+        // A Start with Windows change made just before quitting still lands. Long enough
+        // for a slow roaming-profile Startup folder; short enough not to hang exit.
+        seraphim_win::shell::finish_autostart(std::time::Duration::from_secs(3));
         if self.settings.safety.clear_history_on_exit {
             self.history.clear();
             self.save_history();

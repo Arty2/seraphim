@@ -20,6 +20,8 @@ pub struct Previews {
     textures: HashMap<String, TextureHandle>,
     /// Per monitor: is the preview light where Seraphim's window is?
     light_under_self: HashMap<String, bool>,
+    /// Where Seraphim's window was when `light_under_self` was last sampled.
+    sampled_at: Option<IRect>,
     sent: Option<Vec<Target>>,
 }
 
@@ -33,6 +35,7 @@ impl Previews {
             capture,
             textures: HashMap::new(),
             light_under_self: HashMap::new(),
+            sampled_at: None,
             sent: None,
         }
     }
@@ -43,6 +46,7 @@ impl Previews {
             capture: None,
             textures: HashMap::new(),
             light_under_self: HashMap::new(),
+            sampled_at: None,
             sent: None,
         }
     }
@@ -72,14 +76,19 @@ impl Previews {
     /// already there, the whole image otherwise.
     pub fn upload(&mut self, ctx: &Context, monitors: &[Monitor], self_rect: Option<IRect>) {
         let Some(capture) = &self.capture else { return };
+        let self_moved = self_rect != self.sampled_at;
+        self.sampled_at = self_rect;
         for m in monitors {
             let have = self.textures.get(&m.gdi_name).map(|t| {
                 let [w, h] = t.size();
                 (w as u32, h as u32)
             });
-            // Every frame, not only when the preview changed: Seraphim's window is left
-            // out of capture, so moving it over a still screen changes nothing there.
-            if let Some((pw, ph)) = have
+            let update = capture.take(&m.gdi_name, have);
+            // When the preview changed, or Seraphim's window moved: it's left out of
+            // capture, so moving it over a still screen changes nothing there.
+            let size = update.as_ref().map(|u| (u.width, u.height)).or(have);
+            if (update.is_some() || self_moved)
+                && let Some((pw, ph)) = size
                 && let Some(w) = self_rect.and_then(|w| intersect(w, m.rect))
             {
                 // Sample the middle third of Seraphim's window, in preview pixels.
@@ -97,7 +106,7 @@ impl Previews {
                     self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
                 }
             }
-            let Some(update) = capture.take(&m.gdi_name, have) else {
+            let Some(update) = update else {
                 continue;
             };
             let whole = Region::full(update.width, update.height);

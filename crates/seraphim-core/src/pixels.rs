@@ -75,7 +75,8 @@ impl Region {
         o.x >= self.x && o.y >= self.y && o.right() <= self.right() && o.bottom() <= self.bottom()
     }
 
-    fn union(self, o: Self) -> Self {
+    /// The smallest region covering both.
+    pub fn union(self, o: Self) -> Self {
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
         Self {
             x,
