@@ -1,0 +1,185 @@
+//! The keyboard's Volume Up, Volume Down and Mute keys, taken over while Seraphim's window
+//! is in front, so they move Seraphim's volume in its own steps.
+//!
+//! A low-level keyboard hook on its own thread sees the keys before Windows acts on them
+//! (its volume flyout and 2 % steps). While Seraphim's window is the foreground window it
+//! swallows them and hands them to the app; otherwise it passes them on untouched. The app
+//! runs it only while its window has focus, so it costs nothing the rest of the time.
+
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+};
+
+use seraphim_core::audio::VolumeKey;
+
+use crate::Hwnd;
+
+struct Shared {
+    /// Seraphim's window, as the integer `GetForegroundWindow` is compared with.
+    window: isize,
+    pending: Mutex<Vec<VolumeKey>>,
+    wake: Box<dyn Fn() + Send + Sync>,
+}
+
+thread_local! {
+    static SHARED: RefCell<Option<Arc<Shared>>> = const { RefCell::new(None) };
+}
+
+/// The running hook. Dropping it removes the hook and ends its thread.
+pub struct VolumeKeys {
+    thread_id: u32,
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for VolumeKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VolumeKeys").finish_non_exhaustive()
+    }
+}
+
+impl VolumeKeys {
+    /// Installs the hook for `window`. `wake` runs on the hook thread when a key arrives.
+    ///
+    /// # Errors
+    /// When the thread can't start or Windows refuses the hook.
+    pub fn start(window: Hwnd, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared {
+            window: window.0,
+            pending: Mutex::new(Vec::new()),
+            wake: Box::new(wake),
+        });
+        let (tx, rx) = mpsc::channel();
+        let worker_shared = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name("volume-keys".into())
+            .spawn(move || run(worker_shared, &tx))?;
+        match rx.recv() {
+            Ok(Ok(thread_id)) => Ok(Self {
+                thread_id,
+                shared,
+                thread: Some(thread),
+            }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(std::io::Error::other(e))
+            }
+            Err(_) => Err(std::io::Error::other("volume-keys thread ended")),
+        }
+    }
+
+    /// The keys pressed since the last call, oldest first.
+    pub fn take(&self) -> Vec<VolumeKey> {
+        std::mem::take(
+            &mut *self
+                .shared
+                .pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+}
+
+impl Drop for VolumeKeys {
+    fn drop(&mut self) {
+        // SAFETY: posting to a thread with a message queue; harmless if it's gone.
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run(shared: Arc<Shared>, started: &mpsc::Sender<Result<u32, String>>) {
+    // SAFETY: the hook is installed, called and removed on this thread, which pumps
+    // messages (low-level hooks are delivered through its message loop). The state the
+    // hook procedure uses is this thread's own.
+    unsafe {
+        let mut msg = MSG::default();
+        // Creates this thread's message queue before anyone posts to it.
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+        let instance = match GetModuleHandleW(None) {
+            Ok(i) => i,
+            Err(e) => {
+                let _ = started.send(Err(e.to_string()));
+                return;
+            }
+        };
+        SHARED.with(|s| *s.borrow_mut() = Some(shared));
+        let hook = match SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(keyboard_proc),
+            Some(instance.into()),
+            0,
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = started.send(Err(format!("keyboard hook: {e}")));
+                return;
+            }
+        };
+        let _ = started.send(Ok(GetCurrentThreadId()));
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+        let _ = UnhookWindowsHookEx(hook);
+    }
+}
+
+unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
+        let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let is = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| {
+            k.vkCode == u32::from(vk.0)
+        };
+        if is(VK_VOLUME_UP) || is(VK_VOLUME_DOWN) || is(VK_VOLUME_MUTE) {
+            let taken = SHARED.with(|s| {
+                let s = s.borrow();
+                let Some(shared) = s.as_ref() else {
+                    return false;
+                };
+                // SAFETY: plain queries.
+                let front = unsafe { GetForegroundWindow() };
+                if front != HWND(shared.window as *mut std::ffi::c_void) {
+                    return false;
+                }
+                let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                if down {
+                    // SAFETY: a plain query; the high bit means the key is down.
+                    let big = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                    let key = if is(VK_VOLUME_UP) {
+                        VolumeKey::Up { big }
+                    } else if is(VK_VOLUME_DOWN) {
+                        VolumeKey::Down { big }
+                    } else {
+                        VolumeKey::Mute
+                    };
+                    shared
+                        .pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(key);
+                    (shared.wake)();
+                }
+                // Key-ups are swallowed too, so Windows never sees half a press.
+                true
+            });
+            if taken {
+                return LRESULT(1);
+            }
+        }
+    }
+    // SAFETY: passing the event on, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}

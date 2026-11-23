@@ -58,6 +58,7 @@ crates/
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread
 │  ├─ findmouse.rs  low-level keyboard (+ mouse, only when needed) hooks for Find My Mouse
+│  ├─ volume_keys.rs  volume keys while focused (low-level keyboard hook)
 │  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
 │  └─ instance.rs   single instance: named mutex + message-only window
 └─ seraphim-app/src/
@@ -83,7 +84,9 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ watcher     display changes → re-enumerate (debounced 300 ms)
    ├─ capture     one MTA thread, one WGC session per monitor; latest frame wins
    ├─ ddc         serial I²C reads
-   ├─ audio       COM MTA, polls every 200 ms
+   ├─ audio       COM MTA; sleeps until Windows' volume/device callbacks or a command;
+   │              polls playback every 200 ms only while the equalizer could show
+   ├─ volume-keys LL keyboard hook, only while the window has focus
    ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen ring
    ├─ update      one request at start, then daily
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
@@ -131,8 +134,8 @@ backwards compatibility for older formats before v0.1.0 ships.
 - **Self marker:** egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
   black or white depending on the preview's brightness under the window (a stand-in
   for the inverted colours in PLAN.md §1).
-- **Audio** (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread, polls every 200 ms,
-  `IPolicyConfig` for the default output, isolated in a `policy` submodule);
+- **Audio** (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread woken by change
+  callbacks, `IPolicyConfig` for the default output, isolated in a `policy` submodule);
   `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
   `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
   Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.

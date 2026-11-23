@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- While Seraphim is in front, the keyboard's Volume Up / Down keys move its volume 1 % at a time (10 % with Shift) and unmute, and Mute toggles mute
 - "Seraphim demo.bat" in the zip starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors (with `--ddc`, brightness, contrast and input too), profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents, or `--format table` for people; `watch` prints a line on every display change (changes nothing; `--demo` works anywhere)
 - Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity, and a global shortcut (Ctrl+Shift+L) shows it too. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
@@ -52,6 +53,7 @@
 
 ### Changed
 - Less work per frame: the canvas dot grid is one repeating picture, preview frames reach the screen without an extra copy, and DDC/CI and audio values are copied only when they change
+- Volume, mute and output changes made elsewhere show at once; the audio thread sleeps until Windows reports a change, and checks for playback only while the equalizer can be seen. No more 30 fps redraws for the equalizer in widget mode, which doesn't show it
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed

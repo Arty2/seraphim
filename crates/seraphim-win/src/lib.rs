@@ -17,6 +17,7 @@ pub mod pattern;
 pub mod shell;
 pub mod update;
 pub mod usage;
+pub mod volume_keys;
 pub mod watcher;
 pub mod winlist;
 

@@ -266,6 +266,12 @@ pub struct SeraphimApp {
     audio_seen: seraphim_core::published::Revision,
     /// The DDC/CI thread's last report taken into `ddc_state`.
     ddc_seen: seraphim_core::published::Revision,
+    /// Whether the audio thread was last told to check for playback.
+    activity_watched: bool,
+    /// The volume-key hook, while the window has focus.
+    volume_keys: Option<seraphim_win::volume_keys::VolumeKeys>,
+    /// The hook couldn't start; not retried this session.
+    volume_keys_failed: bool,
 }
 
 impl SeraphimApp {
@@ -408,6 +414,9 @@ impl SeraphimApp {
             },
             audio_seen: seraphim_core::published::Revision::default(),
             ddc_seen: seraphim_core::published::Revision::default(),
+            activity_watched: false,
+            volume_keys: None,
+            volume_keys_failed: false,
             ddc: (!demo)
                 .then(|| {
                     let repaint = ctx.clone();
@@ -1851,9 +1860,59 @@ impl SeraphimApp {
             .collect()
     }
 
-    /// Whether an animated equalizer is on screen: the canvas badge (output isn't a
-    /// monitor) or the Tabular Sound cell (output is a monitor, not muted).
-    fn equalizer_visible(&self, ctx: &Context) -> bool {
+    /// The keyboard's volume keys move Seraphim's volume, in its own steps, while its
+    /// window has focus and there's an output (not in demo mode, which leaves the real
+    /// keyboard alone). Otherwise Windows handles them as usual.
+    fn volume_keys(&mut self, ctx: &Context) {
+        use seraphim_win::volume_keys::VolumeKeys;
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
+        let want = focused
+            && !self.hidden
+            && !self.is_demo()
+            && !self.volume_keys_failed
+            && self
+                .audio_state
+                .as_ref()
+                .is_some_and(|s| s.default_output().is_some());
+        match (want, self.volume_keys.is_some(), self.hwnd) {
+            (true, false, Some(h)) => {
+                let repaint = ctx.clone();
+                match VolumeKeys::start(h, move || repaint.request_repaint()) {
+                    Ok(k) => self.volume_keys = Some(k),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "volume keys: hook not installed");
+                        self.volume_keys_failed = true;
+                    }
+                }
+            }
+            (false, true, _) => self.volume_keys = None,
+            _ => {}
+        }
+        let keys = self
+            .volume_keys
+            .as_ref()
+            .map(VolumeKeys::take)
+            .unwrap_or_default();
+        for key in keys {
+            let Some(s) = &self.audio_state else {
+                break;
+            };
+            let (volume, muted) = seraphim_core::audio::press(s.volume, s.muted, key);
+            // SetVolume and SetMute update `audio_state` at once, so a burst of presses
+            // (a held key) steps on from each other.
+            if volume != s.volume {
+                self.dispatch(ctx, Command::SetVolume(volume));
+            }
+            if self.audio_state.as_ref().is_some_and(|s| s.muted != muted) {
+                self.dispatch(ctx, Command::SetMute(muted));
+            }
+        }
+    }
+
+    /// Whether the activity equalizer is on screen, playing or not: the canvas badge
+    /// (output isn't a monitor) or the Tabular Sound cell (output is a monitor, not
+    /// muted). The widget has neither. Only then does the audio thread check for playback.
+    fn equalizer_shown(&self, ctx: &Context) -> bool {
         let Some(s) = &self.audio_state else {
             return false;
         };
@@ -1861,7 +1920,7 @@ impl SeraphimApp {
             return false;
         };
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if !s.playing || self.hidden || minimized {
+        if self.hidden || minimized || self.widget.is_some() {
             return false;
         }
         let on_monitor = seraphim_core::audio::monitor_for(output, self.monitors()).is_some();
@@ -1956,7 +2015,15 @@ impl eframe::App for SeraphimApp {
         {
             self.audio_state = s;
         }
-        if self.equalizer_visible(ctx) {
+        self.volume_keys(ctx);
+        let equalizer = self.equalizer_shown(ctx);
+        if let Some(a) = &self.audio
+            && equalizer != self.activity_watched
+        {
+            a.watch_activity(equalizer);
+            self.activity_watched = equalizer;
+        }
+        if equalizer && self.audio_state.as_ref().is_some_and(|s| s.playing) {
             // The activity equalizer animates.
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }

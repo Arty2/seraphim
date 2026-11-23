@@ -102,6 +102,32 @@ pub fn step(volume: f32, up: bool, big: bool) -> f32 {
     (next.clamp(0, 100) as f32) / 100.0
 }
 
+/// A keyboard volume key (Volume Up, Volume Down, Mute).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeKey {
+    /// Volume Up; `big` with Shift held.
+    Up {
+        big: bool,
+    },
+    /// Volume Down; `big` with Shift held.
+    Down {
+        big: bool,
+    },
+    Mute,
+}
+
+/// The volume and mute after `key`, from `volume` and `muted`.
+///
+/// Up and Down move in [`step`]s and unmute, as Windows' own handling of the keys does;
+/// Mute toggles.
+pub fn press(volume: f32, muted: bool, key: VolumeKey) -> (f32, bool) {
+    match key {
+        VolumeKey::Up { big } => (step(volume, true, big), false),
+        VolumeKey::Down { big } => (step(volume, false, big), false),
+        VolumeKey::Mute => (volume, !muted),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +220,33 @@ mod tests {
         };
         assert_eq!(s.default_output().unwrap().kind, OutputKind::Headphones);
         assert_eq!(s.percent(), 65);
+    }
+
+    #[test]
+    fn volume_keys_step_and_unmute_like_windows() {
+        assert_eq!(
+            press(0.5, false, VolumeKey::Up { big: false }),
+            (0.51, false)
+        );
+        assert_eq!(
+            press(0.5, false, VolumeKey::Down { big: true }),
+            (0.4, false)
+        );
+        assert_eq!(
+            press(0.5, true, VolumeKey::Up { big: false }),
+            (0.51, false),
+            "a volume key unmutes"
+        );
+        assert_eq!(press(1.0, false, VolumeKey::Up { big: true }), (1.0, false));
+        assert_eq!(
+            press(0.0, false, VolumeKey::Down { big: false }),
+            (0.0, false)
+        );
+    }
+
+    #[test]
+    fn mute_key_toggles_and_keeps_the_volume() {
+        assert_eq!(press(0.3, false, VolumeKey::Mute), (0.3, true));
+        assert_eq!(press(0.3, true, VolumeKey::Mute), (0.3, false));
     }
 }

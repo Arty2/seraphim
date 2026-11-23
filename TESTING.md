@@ -232,7 +232,11 @@ Tick what works; note what doesn't.
 
 ### Audio
 - [ ] Volume slider, the "65 %" menu and arrow keys (Shift for 10 %) change Windows' volume;
-      media keys / the Windows flyout update Seraphim within a moment.
+      the Windows flyout, and the volume keys while another app is in front, update
+      Seraphim at once.
+- [ ] With Seraphim in front, the keyboard's Volume Up / Down move its volume 1 % (Shift:
+      10 %) and unmute, Mute toggles mute, and Windows' volume flyout doesn't show. With
+      another app in front, the keys work as usual.
 - [ ] Mute greys the slider and menu, makes the link dashed.
 - [ ] Output menu lists monitors with speakers under Monitors (with their number) and
       other devices under Other Devices; picking one switches Windows' default output.

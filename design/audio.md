@@ -3,9 +3,11 @@
 Designed on branch `design/audio`; implemented after M2 (see `PLAN.md` → Status).
 Differences from the sketch below:
 
-- External changes are picked up by polling the default endpoint every 200 ms on the audio
-  thread instead of `RegisterControlChangeNotify` / `IMMNotificationClient` /
-  `IAudioSessionEvents` callbacks (no hand-written COM objects; up to 0.2 s lag).
+- External changes come from `RegisterControlChangeNotify` and `IMMNotificationClient`
+  callbacks. Whether anything plays is polled every 200 ms instead of
+  `IAudioSessionEvents`, and only while the equalizer could be on screen.
+- While Seraphim's window has focus, the keyboard's Volume Up / Down (1 %, Shift 10 %, and
+  unmute) and Mute keys control it instead of Windows (a low-level hook, `volume_keys.rs`).
 - Bluetooth outputs are recognised by their endpoint names ("Bluetooth", "Hands-Free",
   "A2DP"); Windows has no form factor for them.
 

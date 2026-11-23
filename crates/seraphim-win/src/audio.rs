@@ -1,11 +1,17 @@
 //! Audio output control (design/audio.md): the default playback device's volume and
 //! mute, the list of outputs, switching the default output, and whether anything plays.
 //!
-//! Everything runs on one COM (MTA) worker thread. It polls every 200 ms and publishes a
-//! new [`AudioState`] only when something changed, so external changes (media keys, the
-//! Windows volume flyout, a headset plugged in) show up without stale values. Polling
-//! instead of COM notification callbacks keeps this module free of hand-written COM
-//! objects; the cost is up to 0.2 s of lag on external changes.
+//! Everything runs on one COM (MTA) worker thread, which sleeps until something happens.
+//! Windows tells it about changes through two callbacks: the default output's volume and
+//! mute (`IAudioEndpointVolumeCallback`), and outputs added, removed, switched or renamed
+//! (`IMMNotificationClient`). The callbacks only post a message; the worker re-reads and
+//! publishes a new [`AudioState`] when something changed, so media keys, the Windows
+//! volume flyout and a headset plugged in show up at once.
+//!
+//! Whether anything is playing has no notification, so it's polled every 200 ms, and only
+//! while the app says the activity equalizer could be on screen
+//! ([`Audio::watch_activity`]). If Windows refuses a callback, the worker falls back to
+//! polling everything at that rate.
 //!
 //! Setting the default output uses `IPolicyConfig`, an undocumented interface that
 //! Windows' own sound settings use. It is declared here and only used for that one call.
@@ -23,11 +29,11 @@ use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_DeviceInterface_FriendlyName,
 };
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionManager2,
-    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, eMultimedia,
-    eRender,
+    IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
+    PKEY_AudioEndpoint_FormFactor, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::{
     PROPVARIANT, PropVariantToGUID, PropVariantToStringAlloc, PropVariantToUInt32,
@@ -37,14 +43,33 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{HSTRING, PWSTR};
 
+use callbacks::{DeviceEvents, VolumeEvents};
+
+/// How often "is anything playing" is checked while it's watched, and everything is
+/// re-read when Windows refused a change callback. Fast enough for the equalizer to
+/// follow playback starting and stopping.
 const POLL: Duration = Duration::from_millis(200);
-/// How often the output list is re-read (it changes rarely and costs more).
+/// Without device notifications, how often the output list is re-read (it changes rarely
+/// and costs more than the volume).
 const LIST_EVERY: Duration = Duration::from_secs(2);
 
-enum Cmd {
+/// A change the app asks for.
+enum Action {
     Volume(f32),
     Mute(bool),
     Default(String),
+}
+
+/// Messages to the worker: the app's commands, and Windows' change callbacks.
+enum Cmd {
+    Set(Action),
+    /// Check whether anything plays (while the equalizer could be seen).
+    WatchActivity(bool),
+    /// The default output's volume or mute changed.
+    VolumeChanged,
+    /// An output was added, removed, switched on or off, renamed, or made the default.
+    DevicesChanged,
+    Stop,
 }
 
 /// Handle to the audio thread. Dropping it stops the thread.
@@ -61,9 +86,10 @@ impl Audio {
         let (tx, rx) = channel();
         let state: Arc<Published<Option<AudioState>>> = Arc::default();
         let shared = std::sync::Arc::clone(&state);
+        let events = tx.clone();
         let thread = std::thread::Builder::new()
             .name("audio".into())
-            .spawn(move || worker(&rx, &shared, &on_change))?;
+            .spawn(move || worker(&rx, &events, &shared, &on_change))?;
         Ok(Self {
             tx: Some(tx),
             state,
@@ -79,16 +105,22 @@ impl Audio {
 
     /// Sets the master volume (0.0–1.0) of the default output.
     pub fn set_volume(&self, v: f32) {
-        self.send(Cmd::Volume(v.clamp(0.0, 1.0)));
+        self.send(Cmd::Set(Action::Volume(v.clamp(0.0, 1.0))));
     }
 
     pub fn set_mute(&self, muted: bool) {
-        self.send(Cmd::Mute(muted));
+        self.send(Cmd::Set(Action::Mute(muted)));
     }
 
     /// Makes `id` the default output for every role.
     pub fn set_default(&self, id: &str) {
-        self.send(Cmd::Default(id.to_owned()));
+        self.send(Cmd::Set(Action::Default(id.to_owned())));
+    }
+
+    /// Whether to keep [`AudioState::playing`] current (polled; off: it stays false).
+    /// Switch it on only while something shows it.
+    pub fn watch_activity(&self, on: bool) {
+        self.send(Cmd::WatchActivity(on));
     }
 
     fn send(&self, cmd: Cmd) {
@@ -100,7 +132,8 @@ impl Audio {
 
 impl Drop for Audio {
     fn drop(&mut self) {
-        // Closing the channel ends the worker's loop.
+        // Windows' callbacks hold senders too, so closing the channel isn't enough.
+        self.send(Cmd::Stop);
         self.tx.take();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -113,9 +146,131 @@ struct Bound {
     id: String,
     volume: IAudioEndpointVolume,
     sessions: Option<IAudioSessionManager2>,
+    /// Registered with `volume`; unregistered on drop.
+    notify: Option<IAudioEndpointVolumeCallback>,
 }
 
-fn worker(rx: &Receiver<Cmd>, shared: &Published<Option<AudioState>>, on_change: &dyn Fn()) {
+impl Drop for Bound {
+    fn drop(&mut self) {
+        if let Some(n) = &self.notify {
+            // SAFETY: unregisters the callback registered on this interface in `bind`.
+            let _ = unsafe { self.volume.UnregisterControlChangeNotify(n) };
+        }
+    }
+}
+
+/// Windows' change callbacks, as COM objects made by `#[implement]`.
+mod callbacks {
+    #![allow(
+        clippy::as_pointer_underscore,
+        reason = "in the code #[implement] generates"
+    )]
+
+    use std::sync::mpsc::Sender;
+
+    use windows::Win32::Devices::FunctionDiscovery::{
+        PKEY_Device_ContainerId, PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName,
+        PKEY_DeviceInterface_FriendlyName,
+    };
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Media::Audio::Endpoints::{
+        IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+    };
+    use windows::Win32::Media::Audio::{
+        AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient,
+        IMMNotificationClient_Impl, PKEY_AudioEndpoint_FormFactor, eMultimedia, eRender,
+    };
+    use windows::core::{PCWSTR, implement};
+
+    use super::Cmd;
+
+    /// Windows' callback for the default output's volume and mute. Runs on a Windows thread.
+    #[implement(IAudioEndpointVolumeCallback)]
+    pub(super) struct VolumeEvents(pub(super) Sender<Cmd>);
+
+    impl IAudioEndpointVolumeCallback_Impl for VolumeEvents_Impl {
+        fn OnNotify(
+            &self,
+            _data: *mut AUDIO_VOLUME_NOTIFICATION_DATA,
+        ) -> windows::core::Result<()> {
+            let _ = self.0.send(Cmd::VolumeChanged);
+            Ok(())
+        }
+    }
+
+    /// Windows' callback for outputs coming, going, switching and being renamed. Runs on a
+    /// Windows thread, which mustn't call back into the enumerator, so it only posts.
+    #[implement(IMMNotificationClient)]
+    pub(super) struct DeviceEvents(pub(super) Sender<Cmd>);
+
+    impl DeviceEvents_Impl {
+        fn changed(&self) -> windows::core::Result<()> {
+            let _ = self.0.send(Cmd::DevicesChanged);
+            Ok(())
+        }
+    }
+
+    impl IMMNotificationClient_Impl for DeviceEvents_Impl {
+        fn OnDeviceStateChanged(
+            &self,
+            _id: &PCWSTR,
+            _state: DEVICE_STATE,
+        ) -> windows::core::Result<()> {
+            self.changed()
+        }
+
+        fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+            self.changed()
+        }
+
+        fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+            self.changed()
+        }
+
+        fn OnDefaultDeviceChanged(
+            &self,
+            flow: EDataFlow,
+            role: ERole,
+            _id: &PCWSTR,
+        ) -> windows::core::Result<()> {
+            // One call per role; the worker follows the multimedia default.
+            if flow == eRender && role == eMultimedia {
+                self.changed()
+            } else {
+                Ok(())
+            }
+        }
+
+        fn OnPropertyValueChanged(
+            &self,
+            _id: &PCWSTR,
+            key: &PROPERTYKEY,
+        ) -> windows::core::Result<()> {
+            // Windows reports many properties, some often; only those `describe` reads count.
+            if DESCRIBED.contains(key) {
+                self.changed()
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// The endpoint properties `super::describe` reads.
+    const DESCRIBED: [PROPERTYKEY; 5] = [
+        PKEY_Device_FriendlyName,
+        PKEY_Device_DeviceDesc,
+        PKEY_DeviceInterface_FriendlyName,
+        PKEY_AudioEndpoint_FormFactor,
+        PKEY_Device_ContainerId,
+    ];
+}
+
+fn worker(
+    rx: &Receiver<Cmd>,
+    events: &Sender<Cmd>,
+    shared: &Published<Option<AudioState>>,
+    on_change: &dyn Fn(),
+) {
     // SAFETY: initialises COM for this thread only.
     if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
         tracing::error!("audio: CoInitializeEx failed: {e}");
@@ -130,32 +285,75 @@ fn worker(rx: &Receiver<Cmd>, shared: &Published<Option<AudioState>>, on_change:
                 return;
             }
         };
+    let devices: IMMNotificationClient = DeviceEvents(events.clone()).into();
+    // SAFETY: plain COM call; unregistered before this function returns.
+    let devices = match unsafe { enumerator.RegisterEndpointNotificationCallback(&devices) } {
+        Ok(()) => Some(devices),
+        Err(e) => {
+            tracing::warn!(error = %e, "audio: no device notifications; polling");
+            None
+        }
+    };
     let mut bound: Option<Bound> = None;
-    let mut outputs = list_outputs(&enumerator);
-    let mut listed = Instant::now();
+    let mut outputs = Vec::new();
+    let mut default_id = None;
     let mut published: Option<AudioState> = None;
+    let mut watch_activity = false;
+    // Everything is read on the first pass.
+    let mut devices_changed = true;
+    let mut listed: Option<Instant> = None;
 
     loop {
-        match rx.recv_timeout(POLL) {
-            Ok(cmd) => apply(cmd, bound.as_ref()),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+        // Polled only when there's something Windows won't report.
+        let notified = devices.is_some() && bound.as_ref().is_none_or(|b| b.notify.is_some());
+        let first = if watch_activity || !notified {
+            match rx.recv_timeout(POLL) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(cmd) => Some(cmd),
+                Err(_) => break,
+            }
+        };
+        // Commands and callbacks often come in bursts (dragging the slider, a device
+        // plugged in); take them all at once.
+        let mut stop = false;
+        for cmd in first
+            .into_iter()
+            .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+        {
+            match cmd {
+                Cmd::Stop => stop = true,
+                Cmd::WatchActivity(on) => watch_activity = on,
+                Cmd::VolumeChanged => {}
+                Cmd::DevicesChanged => devices_changed = true,
+                Cmd::Set(action) => apply(action, bound.as_ref()),
+            }
         }
-        // Commands often come in bursts (dragging the slider); take them all at once.
-        while let Ok(cmd) = rx.try_recv() {
-            apply(cmd, bound.as_ref());
+        if stop {
+            break;
         }
-        if listed.elapsed() >= LIST_EVERY {
+        let list_due = devices.is_none() && listed.is_none_or(|t| t.elapsed() >= LIST_EVERY);
+        if devices_changed || list_due {
             outputs = list_outputs(&enumerator);
-            listed = Instant::now();
+            listed = Some(Instant::now());
         }
-
-        let default_id = default_id(&enumerator);
-        if default_id.as_deref() != bound.as_ref().map(|b| b.id.as_str()) {
-            bound = default_id.as_deref().and_then(|id| bind(&enumerator, id));
-            // A new default often means a device was just plugged in.
-            outputs = list_outputs(&enumerator);
-            listed = Instant::now();
+        if devices_changed || !notified {
+            default_id = self::default_id(&enumerator);
+            if default_id.as_deref() != bound.as_ref().map(|b| b.id.as_str()) {
+                bound = default_id
+                    .as_deref()
+                    .and_then(|id| bind(&enumerator, id, events));
+                if !devices_changed {
+                    // A new default often means a device was just plugged in.
+                    outputs = list_outputs(&enumerator);
+                    listed = Some(Instant::now());
+                }
+            }
+            devices_changed = false;
         }
 
         let mut state = AudioState {
@@ -169,7 +367,7 @@ fn worker(rx: &Receiver<Cmd>, shared: &Published<Option<AudioState>>, on_change:
                 state.volume = b.volume.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 state.muted = b.volume.GetMute().map(|m| m.as_bool()).unwrap_or(false)
             };
-            state.playing = b.sessions.as_ref().is_some_and(any_session_active);
+            state.playing = watch_activity && b.sessions.as_ref().is_some_and(any_session_active);
         }
         if published.as_ref() != Some(&state) {
             shared.publish(Some(state.clone()));
@@ -177,11 +375,18 @@ fn worker(rx: &Receiver<Cmd>, shared: &Published<Option<AudioState>>, on_change:
             on_change();
         }
     }
+
+    // Callbacks out before the thread ends.
+    drop(bound);
+    if let Some(d) = &devices {
+        // SAFETY: unregisters the callback registered above.
+        let _ = unsafe { enumerator.UnregisterEndpointNotificationCallback(d) };
+    }
 }
 
-fn apply(cmd: Cmd, bound: Option<&Bound>) {
-    match cmd {
-        Cmd::Volume(v) => {
+fn apply(action: Action, bound: Option<&Bound>) {
+    match action {
+        Action::Volume(v) => {
             if let Some(b) = bound {
                 // SAFETY: plain COM call; a null event context is allowed.
                 if let Err(e) = unsafe { b.volume.SetMasterVolumeLevelScalar(v, std::ptr::null()) }
@@ -190,7 +395,7 @@ fn apply(cmd: Cmd, bound: Option<&Bound>) {
                 }
             }
         }
-        Cmd::Mute(m) => {
+        Action::Mute(m) => {
             if let Some(b) = bound {
                 // SAFETY: plain COM call; a null event context is allowed.
                 if let Err(e) = unsafe { b.volume.SetMute(m, std::ptr::null()) } {
@@ -198,7 +403,7 @@ fn apply(cmd: Cmd, bound: Option<&Bound>) {
                 }
             }
         }
-        Cmd::Default(id) => set_default_endpoint(&id),
+        Action::Default(id) => set_default_endpoint(&id),
     }
 }
 
@@ -208,17 +413,27 @@ fn default_id(enumerator: &IMMDeviceEnumerator) -> Option<String> {
     device_id(&device)
 }
 
-fn bind(enumerator: &IMMDeviceEnumerator, id: &str) -> Option<Bound> {
-    // SAFETY: plain COM calls with a valid id string.
+fn bind(enumerator: &IMMDeviceEnumerator, id: &str, events: &Sender<Cmd>) -> Option<Bound> {
+    // SAFETY: plain COM calls with a valid id string; the callback is unregistered when
+    // the `Bound` drops.
     unsafe {
         let device = enumerator.GetDevice(&HSTRING::from(id)).ok()?;
         let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
         let sessions: Option<IAudioSessionManager2> = device.Activate(CLSCTX_ALL, None).ok();
+        let notify: IAudioEndpointVolumeCallback = VolumeEvents(events.clone()).into();
+        let notify = match volume.RegisterControlChangeNotify(&notify) {
+            Ok(()) => Some(notify),
+            Err(e) => {
+                tracing::warn!(error = %e, "audio: no volume notifications; polling");
+                None
+            }
+        };
         tracing::info!("audio: default output {id}");
         Some(Bound {
             id: id.to_owned(),
             volume,
             sessions,
+            notify,
         })
     }
 }
