@@ -310,6 +310,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             as_f(&label_area),
             f64::from(HEADER_H + HEADER_GAP),
             f64::from(FOOTER_H),
+            f64::from(SIDE_W + SIDE_GAP),
         )
     } else {
         vec![
@@ -326,9 +327,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(r, l)| place_labels(*r, *l, preview))
         .collect();
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
+    // Each duplicate floats right above its source; a second one of the same source goes
+    // beside the first.
     let floating: Vec<(&Monitor, Floating)> = duplicates
         .iter()
-        .map(|&(si, di)| (&all[di], floating(placed[si].header, rect)))
+        .enumerate()
+        .map(|(k, &(si, di))| {
+            let nth = duplicates[..k].iter().filter(|d| d.0 == si).count();
+            (&all[di], floating(placed[si].header, rects[si], nth, rect))
+        })
         .collect();
     for (_, f) in &floating {
         cable(ui, f);
@@ -409,6 +416,10 @@ const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
 
+/// Width of labels placed beside a tile (no room above or below), and their gap from it.
+const SIDE_W: f32 = 200.0;
+const SIDE_GAP: f32 = 10.0;
+
 /// Height kept for the two spec lines under (or over) a tile.
 const FOOTER_H: f32 = SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0;
 
@@ -417,6 +428,8 @@ struct Placed {
     header: Rect,
     /// Top of the first spec line, and its left edge.
     specs: egui::Pos2,
+    /// Width the spec lines may take.
+    specs_w: f32,
     /// Labels drawn over the preview (they get a dark backdrop).
     header_inside: bool,
     specs_inside: bool,
@@ -426,6 +439,8 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
     let head = HEADER_H + HEADER_GAP;
     let lines = 2.0 * SPEC_LINE_H;
     let inner = r.shrink2(vec2(12.0, 10.0));
+    let right_x = r.right() + SIDE_GAP;
+    let left_x = r.left() - SIDE_GAP - SIDE_W;
     let header = match l.header {
         Slot::Above => {
             Rect::from_min_size(pos2(r.left(), r.top() - head), vec2(r.width(), HEADER_H))
@@ -434,9 +449,20 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
             pos2(r.left(), r.bottom() + HEADER_GAP),
             vec2(r.width(), HEADER_H),
         ),
+        Slot::Right => Rect::from_min_size(pos2(right_x, r.top()), vec2(SIDE_W, HEADER_H)),
+        Slot::Left => Rect::from_min_size(pos2(left_x, r.top()), vec2(SIDE_W, HEADER_H)),
         Slot::Inside => Rect::from_min_size(inner.min, vec2(inner.width(), HEADER_H)),
     };
+    // On a side shared with the header, the specs go under it.
+    let under_header = |s: Slot| if l.header == s { head } else { 0.0 };
+    let specs_w = match l.specs {
+        Slot::Right | Slot::Left => SIDE_W,
+        Slot::Inside => inner.width(),
+        Slot::Above | Slot::Below => r.width() - 4.0,
+    };
     let specs = match l.specs {
+        Slot::Right => pos2(right_x + 2.0, r.top() + under_header(Slot::Right)),
+        Slot::Left => pos2(left_x + 2.0, r.top() + under_header(Slot::Left)),
         Slot::Below => pos2(
             r.left() + 2.0,
             r.bottom() + SPEC_GAP + if l.header == Slot::Below { head } else { 0.0 },
@@ -452,6 +478,7 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
     Placed {
         header,
         specs,
+        specs_w,
         header_inside: preview && l.header == Slot::Inside,
         specs_inside: preview && l.specs == Slot::Inside,
     }
@@ -477,8 +504,6 @@ fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
 const MIRROR_RISE: f32 = 84.0;
 /// Padding between the collapsed tile's border and its header.
 const MIRROR_PAD: Vec2 = vec2(10.0, 8.0);
-/// How far left of the source's header it sits.
-const MIRROR_SHIFT: f32 = 260.0;
 
 /// A duplicate monitor's floating header: a tile collapsed to its full header, above-left
 /// of its source's header, and the cable from under its badge into the left of the
@@ -493,7 +518,7 @@ struct Floating {
     to: egui::Pos2,
 }
 
-fn floating(source_header: Rect, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, source: Rect, nth: usize, canvas: Rect) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
         vec2(BADGE, BADGE),
@@ -501,10 +526,13 @@ fn floating(source_header: Rect, canvas: Rect) -> Floating {
     let width = 320.0f32.min(canvas.width() - 24.0);
     let box_w = width + 2.0 * MIRROR_PAD.x;
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    let left = (source_badge.left() - MIRROR_SHIFT)
-        .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - box_w);
-    // In the strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and
-    // header, whichever side the source's header is on.
+    // Lined up with the source's left edge (its badge under this one's), further copies
+    // beside it; in the strip kept above the whole layout (`MIRROR_RISE`), clear of every
+    // tile and header.
+    let left = (source.left() - MIRROR_PAD.x + nth as f32 * (box_w + 8.0)).clamp(
+        canvas.left() + 12.0,
+        (canvas.right() - 12.0 - box_w).max(canvas.left() + 12.0),
+    );
     let top = canvas.top() + 8.0;
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
@@ -516,30 +544,25 @@ fn floating(source_header: Rect, canvas: Rect) -> Floating {
         tile,
         header,
         from: pos2(badge.center().x, tile.bottom()),
-        to: pos2(source_badge.left(), source_badge.center().y),
+        to: pos2(source_badge.center().x, source_badge.top()),
     }
 }
 
-/// The duplicate's cable: straight down, one smooth elliptical corner, straight across.
-/// Drawn before the tiles, so tiles and number badges cover it.
+/// The duplicate's cable: down from under its badge, across, and down into the top of
+/// the source's badge. Drawn before the tiles, so tiles and number badges cover it.
 fn cable(ui: &Ui, f: &Floating) {
     let (start, end) = (f.from, f.to);
     let p = ui.painter();
     let stroke = Stroke::new(2.5, theme::ACCENT);
-    if end.x - start.x > 8.0 && end.y - start.y > 8.0 {
-        let rx = (end.x - start.x).min(24.0);
-        let ry = (end.y - start.y).min(24.0);
-        let mut pts = vec![start, pos2(start.x, end.y - ry)];
-        for i in 1..=12 {
-            let t = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
-            pts.push(pos2(start.x + rx - rx * t.cos(), end.y - ry + ry * t.sin()));
-        }
-        pts.push(end);
-        p.add(egui::Shape::line(pts, stroke));
+    // The turn sits just under the floating box, so the long drop is into the source.
+    let turn = start.y + CABLE_TURN;
+    let pts = if (end.x - start.x).abs() < 1.0 {
+        vec![start, end]
     } else {
-        p.line_segment([start, end], stroke);
-    }
-    for c in [pos2(start.x, start.y + 3.0), pos2(end.x - 3.0, end.y)] {
+        vec![start, pos2(start.x, turn), pos2(end.x, turn), end]
+    };
+    p.add(egui::Shape::line(pts, stroke));
+    for c in [pos2(start.x, start.y + 3.0), pos2(end.x, end.y - 3.0)] {
         p.rect_filled(
             Rect::from_center_size(c, vec2(8.0, 8.0)),
             CornerRadius::same(1),
@@ -547,6 +570,9 @@ fn cable(ui: &Ui, f: &Floating) {
         );
     }
 }
+
+/// How far below the floating box the cable turns across.
+const CABLE_TURN: f32 = 12.0;
 
 /// The duplicate's collapsed tile and header, drawn over the tiles.
 fn floating_header(
@@ -599,7 +625,7 @@ fn tile(
     let reshaped = now.mode != m.mode || now.rotation != m.rotation;
 
     let header_rect = at.header;
-    let specs_rect = Rect::from_min_size(at.specs, vec2(r.width() - 4.0, 2.0 * SPEC_LINE_H));
+    let specs_rect = Rect::from_min_size(at.specs, vec2(at.specs_w, 2.0 * SPEC_LINE_H));
     let hit = r.union(header_rect).union(specs_rect);
 
     let p = ui.painter();
@@ -695,7 +721,7 @@ fn tile(
         ui.clip_rect()
     };
     let painter = ui.painter().with_clip_rect(clip);
-    let width = r.right() - 2.0 - at.specs.x;
+    let width = at.specs_w;
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, width);
         let pos = pos2(at.specs.x, at.specs.y + i as f32 * SPEC_LINE_H);
@@ -730,10 +756,10 @@ fn header(
         Stroke::new(1.0, stroke),
         StrokeKind::Inside,
     );
-    p.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        m.number.to_string(),
+    crate::widgets::centred_text(
+        ui,
+        badge,
+        &m.number.to_string(),
         egui::FontId::new(16.0, theme::semibold()),
         Color32::WHITE,
     );
@@ -758,8 +784,15 @@ fn header(
     // The title row starts level with the badge's top; the subtitle's baseline sits on
     // the badge's bottom edge.
     let title_top = badge.top() - 1.0;
-    let marker = Rect::from_min_size(
-        pos2(text_left, title_top + 2.0),
+    // The ☐ / ★ centred on the title's capitals.
+    let title_mid = {
+        let probe = ui
+            .painter()
+            .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
+        title_top + crate::widgets::baseline(&probe) - theme::title().size * 0.35
+    };
+    let marker = Rect::from_center_size(
+        pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
     );
     let (icon, color, tip) = if m.primary {

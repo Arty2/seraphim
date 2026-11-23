@@ -62,7 +62,7 @@
 - Tabular view: thinner rows; the blackout column comes first; dropdowns in a column share one width so their arrows line up; a native resolution is in bold, and "—" is always grey
 - Inspector: values line up on the left with the dropdowns; a native resolution is in bold; Copy is on the Settings tab too (text or Markdown)
 - "Mirror" is now "Duplicate", as in Windows' Win+P (UI text only)
-- The canvas draws monitors touching, as Windows places them; titles and specs go above, below or inside each tile, wherever there's room
+- The canvas draws monitors touching, as Windows places them; titles and specs go above, below, beside or inside each tile, wherever there's room; duplicates float right above their source
 - Interactive mode's tip is one line, and fades out after 5 s until Interactive is switched on again
 - The canvas audio controls have an AUDIO label, like the Tabular view's
 - While this session has logged problems, the warning sign takes the gear's place (it opens Settings → Debug)
@@ -74,6 +74,7 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- Monitor numbers sit in the middle of their boxes, and the ☐ / ★ before a name is centred on it
 - The spec-search icon after a monitor's name sits on the text's baseline
 - Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
 - In tile headers the subtitle sits on the number box's bottom edge, and a middle dot separates the title from DUPLICATE @ N

@@ -134,10 +134,10 @@ fn tiles(
             Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a)),
             StrokeKind::Inside,
         );
-        p.text(
-            badge.center(),
-            Align2::CENTER_CENTER,
-            m.number.to_string(),
+        crate::widgets::centred_text(
+            ui,
+            badge,
+            &m.number.to_string(),
             egui::FontId::new(11.0, theme::semibold()),
             Color32::WHITE,
         );

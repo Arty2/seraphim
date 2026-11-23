@@ -263,8 +263,9 @@ request #3, in rough order of risk.
 
 ### Canvas
 - [ ] Monitors touch on the canvas exactly as in Windows (no gaps between rows). Each
-      tile's header and spec lines sit above / below it where there's room, else on the
-      other side, else inside the tile on a dark band.
+      tile's header and spec lines sit above / below it where there's room, else beside
+      it (right, then left), else inside the tile on a dark band. Nothing overlaps.
+- [ ] Numbers are centred in their boxes; the ☐ / ★ is centred on the name.
 - [ ] The subtitle's baseline sits on the number box's bottom edge.
 - [ ] Duplicates: the cable runs behind tiles and number boxes; in Physical units the
       duplicate's real size shows as a dashed outline over its source.

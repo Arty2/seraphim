@@ -188,6 +188,9 @@ pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
 pub enum Slot {
     Above,
     Below,
+    /// Beside the tile, level with its top.
+    Right,
+    Left,
     /// Over the tile's own top (header) or bottom (specs) edge.
     Inside,
 }
@@ -201,42 +204,65 @@ pub struct Labels {
 
 /// Places each tile's header and spec lines where its neighbours leave room.
 ///
-/// The header is `head` tall, the spec lines `foot`. Since tiles touch: header above and specs below when free, else the other
-/// side, else inside the tile. When both go below, the header sits next to the tile and
-/// the specs beyond it; specs never stack above a header (they go inside instead).
-pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64) -> Vec<Labels> {
+/// The header is `head` tall and the spec lines `foot`; beside a tile either takes `side`
+/// of width. Tiles touch, so each label tries, in order: its own side of the tile (header
+/// above, specs below), the opposite one, the right, the left, and last inside the tile.
+/// Specs never stack above a header; on a side they sit under the header when it's there
+/// too and the tile is tall enough.
+pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64, side: f64) -> Vec<Labels> {
     const EPS: f64 = 1e-6;
     (0..tiles.len())
         .map(|i| {
             let t = tiles[i];
+            let others = || {
+                tiles
+                    .iter()
+                    .enumerate()
+                    .filter(move |&(j, _)| j != i)
+                    .map(|(_, o)| o)
+            };
             let across = |o: &RectF| o.x < t.right() - EPS && o.right() > t.x + EPS;
-            let up = tiles
-                .iter()
-                .enumerate()
-                .filter(|&(j, o)| j != i && across(o) && o.bottom() <= t.y + EPS)
-                .map(|(_, o)| t.y - o.bottom())
+            let beside = |o: &RectF| o.y < t.bottom() - EPS && o.bottom() > t.y + EPS;
+            let up = others()
+                .filter(|o| across(o) && o.bottom() <= t.y + EPS)
+                .map(|o| t.y - o.bottom())
                 .fold(t.y - area.y, f64::min);
-            let down = tiles
-                .iter()
-                .enumerate()
-                .filter(|&(j, o)| j != i && across(o) && o.y >= t.bottom() - EPS)
-                .map(|(_, o)| o.y - t.bottom())
+            let down = others()
+                .filter(|o| across(o) && o.y >= t.bottom() - EPS)
+                .map(|o| o.y - t.bottom())
                 .fold(area.bottom() - t.bottom(), f64::min);
+            let right = others()
+                .filter(|o| beside(o) && o.x >= t.right() - EPS)
+                .map(|o| o.x - t.right())
+                .fold(area.right() - t.right(), f64::min);
+            let left = others()
+                .filter(|o| beside(o) && o.right() <= t.x + EPS)
+                .map(|o| t.x - o.right())
+                .fold(t.x - area.x, f64::min);
             let header = if up >= head - EPS {
                 Slot::Above
             } else if down >= head - EPS {
                 Slot::Below
+            } else if right >= side - EPS {
+                Slot::Right
+            } else if left >= side - EPS {
+                Slot::Left
             } else {
                 Slot::Inside
             };
             let down_left = down - if header == Slot::Below { head } else { 0.0 };
             let up_left = up - if header == Slot::Above { head } else { 0.0 };
-            // Specs go above only when the header doesn't: stacked over a header they
-            // read as another tile's, and they'd crowd what floats above the layout.
+            // On a side shared with the header, the specs go under it: the tile must be
+            // tall enough for both.
+            let fits_beside = |s: Slot| header != s || t.h >= head + foot - EPS;
             let specs = if down_left >= foot - EPS {
                 Slot::Below
             } else if header != Slot::Above && up_left >= foot - EPS {
                 Slot::Above
+            } else if right >= side - EPS && fits_beside(Slot::Right) {
+                Slot::Right
+            } else if left >= side - EPS && fits_beside(Slot::Left) {
+                Slot::Left
             } else {
                 Slot::Inside
             };
@@ -517,7 +543,7 @@ mod tests {
             RectF::new(100.0, 100.0, 400.0, 200.0),
             RectF::new(100.0, 300.0, 400.0, 200.0),
         ];
-        let l = label_slots(&stacked, area, 40.0, 40.0);
+        let l = label_slots(&stacked, area, 40.0, 40.0, 1e9);
         assert_eq!(
             l[0],
             Labels {
@@ -538,7 +564,7 @@ mod tests {
             RectF::new(100.0, 100.0, 400.0, 200.0),
             RectF::new(100.0, 300.0, 400.0, 700.0),
         ];
-        let l = label_slots(&hemmed, area, 40.0, 40.0);
+        let l = label_slots(&hemmed, area, 40.0, 40.0, 1e9);
         assert_eq!(
             l[1],
             Labels {
@@ -548,7 +574,7 @@ mod tests {
         );
         // A lone monitor at the very top: header goes below, specs below it.
         let top = vec![RectF::new(100.0, 0.0, 400.0, 200.0)];
-        let l = label_slots(&top, area, 40.0, 40.0);
+        let l = label_slots(&top, area, 40.0, 40.0, 1e9);
         assert_eq!(
             l[0],
             Labels {
@@ -561,11 +587,44 @@ mod tests {
             RectF::new(100.0, 100.0, 400.0, 200.0),
             RectF::new(500.0, 100.0, 400.0, 200.0),
         ];
-        assert!(label_slots(&side, area, 40.0, 40.0).iter().all(|l| *l
+        assert!(label_slots(&side, area, 40.0, 40.0, 1e9).iter().all(|l| *l
             == Labels {
                 header: Slot::Above,
                 specs: Slot::Below
             }));
+    }
+
+    #[test]
+    fn labels_go_to_a_free_side_before_inside() {
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        // Hemmed in above and below, free to the right: header and specs go right.
+        let tiles = vec![
+            RectF::new(100.0, 0.0, 400.0, 100.0),
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(100.0, 300.0, 400.0, 700.0),
+        ];
+        let l = label_slots(&tiles, area, 40.0, 40.0, 200.0);
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Right,
+                specs: Slot::Right
+            }
+        );
+        // A neighbour on the right too: the left.
+        let mut boxed = tiles.clone();
+        boxed.push(RectF::new(500.0, 100.0, 400.0, 200.0));
+        let l = label_slots(&boxed, area, 40.0, 40.0, 100.0);
+        assert_eq!(l[1].header, Slot::Left);
+        // Nowhere: inside.
+        let l = label_slots(&boxed, area, 40.0, 40.0, 1000.0);
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Inside,
+                specs: Slot::Inside
+            }
+        );
     }
 
     #[test]

@@ -685,3 +685,21 @@ pub fn baseline(galley: &egui::Galley) -> f32 {
         r.pos.y + r.row.glyphs.first().map_or(r.row.size.y * 0.8, |g| g.pos.y)
     })
 }
+
+/// Height of capitals and digits as a share of the font size (Segoe UI's cap height).
+const CAP_HEIGHT: f32 = 0.7;
+
+/// The y of a text's top so its capitals and digits are centred on `center_y`: by the
+/// glyphs' own height, not the line box, which has room for accents and descenders.
+pub fn cap_centred_top(galley: &egui::Galley, font_size: f32, center_y: f32) -> f32 {
+    center_y + font_size * CAP_HEIGHT / 2.0 - baseline(galley)
+}
+
+/// `text` centred in `rect` by its capitals' height (numbers in a badge sit mid-box).
+pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32) {
+    let size = font.size;
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let x = rect.center().x - g.size().x / 2.0;
+    let y = cap_centred_top(&g, size, rect.center().y);
+    ui.painter().galley(pos2(x, y), g, color);
+}
