@@ -243,6 +243,55 @@ pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64) -> Vec<La
         .collect()
 }
 
+/// Smallest window side kept when a window is scaled onto a smaller monitor, px.
+const MIN_WINDOW: i32 = 160;
+
+/// Where a window lands when sent from monitor `from` to monitor `to`.
+///
+/// Scaled by the monitors' size ratio (so it takes the same share of the screen), its grab point
+/// (desktop px inside the window) at `drop`, and kept wholly on `to`.
+pub fn send_window(
+    window: IRect,
+    grab: (i32, i32),
+    drop: (i32, i32),
+    from: IRect,
+    to: IRect,
+) -> IRect {
+    let (sx, sy) = (
+        f64::from(to.w) / f64::from(from.w.max(1)),
+        f64::from(to.h) / f64::from(from.h.max(1)),
+    );
+    let side = |v: i32, s: f64, max: i32| {
+        ((f64::from(v) * s).round() as i32).clamp(MIN_WINDOW.min(max), max.max(1))
+    };
+    let (w, h) = (side(window.w, sx, to.w), side(window.h, sy, to.h));
+    // The grab point keeps its place within the window, as a fraction.
+    let fx = f64::from(grab.0 - window.x) / f64::from(window.w.max(1));
+    let fy = f64::from(grab.1 - window.y) / f64::from(window.h.max(1));
+    let x = drop.0 - (fx * f64::from(w)).round() as i32;
+    let y = drop.1 - (fy * f64::from(h)).round() as i32;
+    IRect::new(
+        x.clamp(to.x, to.right() - w),
+        y.clamp(to.y, to.bottom() - h),
+        w,
+        h,
+    )
+}
+
+/// Where a window lands when brought from `from` to `to`, keeping its relative place.
+///
+/// That's [`send_window`] with its top-left corner as the grab point, dropped at the matching
+/// spot on `to`.
+pub fn bring_window(window: IRect, from: IRect, to: IRect) -> IRect {
+    let fx = f64::from(window.x - from.x) / f64::from(from.w.max(1));
+    let fy = f64::from(window.y - from.y) / f64::from(from.h.max(1));
+    let drop = (
+        to.x + (fx * f64::from(to.w)).round() as i32,
+        to.y + (fy * f64::from(to.h)).round() as i32,
+    );
+    send_window(window, (window.x, window.y), drop, from, to)
+}
+
 /// The monitor index under a canvas point.
 pub fn hit(rects: &[RectF], x: f64, y: f64) -> Option<usize> {
     rects
@@ -515,6 +564,39 @@ mod tests {
                 header: Slot::Above,
                 specs: Slot::Below
             }));
+    }
+
+    #[test]
+    fn sending_a_window_scales_it_and_keeps_it_on_screen() {
+        let big = IRect::new(0, 0, 3840, 2160);
+        let small = IRect::new(3840, 0, 1920, 1080);
+        // Half the big screen, grabbed at its middle, dropped in the small one's middle.
+        let w = IRect::new(960, 540, 1920, 1080);
+        let r = send_window(w, (1920, 1080), (4800, 540), big, small);
+        assert_eq!((r.w, r.h), (960, 540), "same share of the screen");
+        assert_eq!((r.x, r.y), (4320, 270), "grab point at the drop point");
+        // Dropped at the far corner: pulled back onto the screen.
+        let r = send_window(w, (1920, 1080), (5759, 1079), big, small);
+        assert!(r.right() <= small.right() && r.bottom() <= small.bottom());
+        // Bigger than the target: no bigger than it.
+        let huge = IRect::new(0, 0, 3840, 2160);
+        let r = send_window(
+            huge,
+            (10, 10),
+            (3900, 10),
+            IRect::new(0, 0, 1920, 1080),
+            small,
+        );
+        assert_eq!((r.w, r.h), (1920, 1080));
+        assert_eq!((r.x, r.y), (small.x, small.y));
+    }
+
+    #[test]
+    fn bringing_a_window_keeps_its_relative_place() {
+        let from = IRect::new(0, 0, 2000, 1000);
+        let to = IRect::new(-1000, 0, 1000, 500);
+        let r = bring_window(IRect::new(500, 250, 1000, 500), from, to);
+        assert_eq!(r, IRect::new(-750, 125, 500, 250));
     }
 
     #[test]

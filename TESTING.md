@@ -469,6 +469,11 @@ request #3, in rough order of risk.
       blackout follows.
 
 ### Interactive mode
+- [ ] Drag a window from one preview onto another monitor's tile: it lands where you drop
+      it, scaled to the same share of that screen, fully on it; a maximized window ends
+      up maximized there. Dragging within one preview still just moves it.
+- [ ] Right-click a tile → Bring All Windows Here: windows from the other monitors move
+      there at their relative places (administrator windows stay put).
 - [ ] Interactive on (Graphical, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
 - [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;

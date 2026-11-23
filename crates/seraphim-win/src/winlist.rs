@@ -184,3 +184,52 @@ pub fn move_by(hwnd: isize, dx: i32, dy: i32) {
         }
     }
 }
+
+/// Sends the window to `rect` (its visible bounds, desktop px), sized to fit: restored
+/// first if maximized, and maximized again where it lands.
+pub fn move_to(hwnd: isize, rect: IRect) {
+    // SAFETY: as in `focus`; the out-pointers are valid for the calls.
+    unsafe {
+        let was_max = IsZoomed(h(hwnd)).as_bool();
+        if was_max {
+            let _ = ShowWindow(h(hwnd), SW_RESTORE);
+        }
+        // SetWindowPos takes the window rect, which includes invisible resize borders the
+        // visible (DWM) bounds don't: add them back.
+        let mut outer = RECT::default();
+        let mut visible = RECT::default();
+        if GetWindowRect(h(hwnd), &mut outer).is_err() {
+            return;
+        }
+        let border = DwmGetWindowAttribute(
+            h(hwnd),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut visible).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .map(|()| {
+            (
+                visible.left - outer.left,
+                visible.top - outer.top,
+                outer.right - visible.right,
+                outer.bottom - visible.bottom,
+            )
+        })
+        .unwrap_or((0, 0, 0, 0));
+        let moved = SetWindowPos(
+            h(hwnd),
+            None,
+            rect.x - border.0,
+            rect.y - border.1,
+            rect.w + border.0 + border.2,
+            rect.h + border.1 + border.3,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if let Err(e) = moved {
+            tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
+        }
+        if was_max {
+            let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+        }
+    }
+}

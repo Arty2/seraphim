@@ -346,6 +346,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
+        // Right-click: bring every other monitor's windows here (not in demo mode's
+        // made-up previews only; it moves the made-up windows there).
+        resp.context_menu(|ui| {
+            if crate::widgets::menu_item(ui, &app.i18n.t("bring-windows-here"), false).clicked() {
+                out.push(Command::BringWindowsHere(m.rect));
+                ui.close();
+            }
+        });
         if pixels
             && resp.drag_started()
             && let Some(grab) = resp.interact_pointer_pos()
@@ -979,12 +987,20 @@ fn interactive(
     if resp.drag_stopped() {
         if let Some(d) = drag {
             let (dx, dy) = (d.last.0 - d.grab.0, d.last.1 - d.grab.1);
-            if dx != 0 || dy != 0 {
-                out.push(Command::MoveWindow {
+            // The monitor grabbed on and the one dropped on: another monitor sends the
+            // window there, sized for it; the same one just moves it.
+            let screen = |p: (i32, i32)| map.iter().map(|(_, m)| *m).find(|m| contains(m, p));
+            match (screen(d.grab), screen(d.last)) {
+                (Some(from), Some(to)) if from != to => out.push(Command::SendWindow {
+                    hwnd: d.hwnd,
+                    rect: seraphim_core::layout::send_window(d.rect, d.grab, d.last, from, to),
+                }),
+                _ if dx != 0 || dy != 0 => out.push(Command::MoveWindow {
                     hwnd: d.hwnd,
                     dx,
                     dy,
-                });
+                }),
+                _ => {}
             }
         }
         ui.ctx().data_mut(|d| d.remove::<WinDrag>(win_drag_id()));

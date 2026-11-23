@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Send a window to another monitor: in Interactive mode, drag it from one preview onto another tile; it lands where you drop it, sized to take the same share of that screen (maximized windows stay maximized). Right-click a tile → Bring All Windows Here
 - Unsaved changes: the profile status shows a warning with how many settings differ from the active profile ("Unsaved setup" with none saved), and quitting asks to save them (Save, Quit without saving, Cancel)
 - The profile button always opens its menu, which always ends with Manage Profiles…
 - Manage Profiles: Duplicate, Delete, Import… and Export All… are labelled; Delete takes a second click to confirm

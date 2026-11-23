@@ -74,6 +74,15 @@ pub enum Command {
         dx: i32,
         dy: i32,
     },
+    /// Interactive mode: a window dropped on another monitor goes to `rect` there (its
+    /// visible bounds, sized for that monitor).
+    SendWindow {
+        hwnd: isize,
+        rect: IRect,
+    },
+    /// Brings every other monitor's windows to the monitor with this desktop rectangle,
+    /// each at its relative place and share of the screen.
+    BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
@@ -605,6 +614,17 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
+            Command::SendWindow { hwnd, rect } => {
+                if self.is_demo() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                        w.rect = rect;
+                    }
+                } else {
+                    seraphim_win::winlist::move_to(hwnd, rect);
+                }
+                self.windows_at = None;
+            }
+            Command::BringWindowsHere(to) => self.bring_windows_here(to),
             Command::ToggleMaximize => {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
             }
@@ -1193,6 +1213,48 @@ impl SeraphimApp {
             self.settings.ui.profile = name.to_owned();
         }
         saved
+    }
+
+    /// Moves every window on the other monitors to `to`, each at its relative place and
+    /// share of the screen (maximized ones maximized there). Windows that run as
+    /// administrator can't be moved and are left.
+    fn bring_windows_here(&mut self, to: IRect) {
+        let windows = if self.is_demo() {
+            self.windows.clone()
+        } else {
+            seraphim_win::winlist::top_windows()
+        };
+        let screens: Vec<IRect> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.rect)
+            .collect();
+        let mut moved = 0;
+        for w in windows.iter().filter(|w| !w.elevated) {
+            let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
+            let Some(from) = screens
+                .iter()
+                .copied()
+                .find(|r| r.contains(centre.0, centre.1))
+            else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            let rect = seraphim_core::layout::bring_window(w.rect, from, to);
+            if self.is_demo() {
+                if let Some(d) = self.windows.iter_mut().find(|d| d.hwnd == w.hwnd) {
+                    d.rect = rect;
+                }
+            } else {
+                seraphim_win::winlist::move_to(w.hwnd, rect);
+            }
+            moved += 1;
+        }
+        tracing::info!(moved, "windows brought to one monitor");
+        self.windows_at = None;
     }
 
     /// Quits without asking again.

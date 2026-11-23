@@ -412,6 +412,7 @@ fit-cover = Cover
 
 speakerless-tip = This monitor says it has no speakers: the sound may go nowhere.
 audio = Audio
+bring-windows-here = Bring All Windows Here
 hint-interactive = Drag to move / Click to focus / Double-Click to maximize
 volume-tip = Volume (← → to adjust, Shift for 10 %)
 volume-value = { $pct } %
