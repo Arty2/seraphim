@@ -1,5 +1,6 @@
 //! Dialogs shown over the main window.
 
+pub mod exit;
 #[cfg(feature = "apply")]
 pub mod keep;
 pub mod profiles;

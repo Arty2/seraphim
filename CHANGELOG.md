@@ -3,7 +3,9 @@
 ## v0.1.0 · unreleased
 
 ### Added
-- A trash can next to + in the profile bar deletes the active profile, after asking
+- Unsaved changes: the profile status shows a warning with how many settings differ from the active profile ("Unsaved setup" with none saved), and quitting asks to save them (Save, Quit without saving, Cancel)
+- The profile button always opens its menu, which always ends with Manage Profiles…
+- Manage Profiles: Duplicate, Delete, Import… and Export All… are labelled; Delete takes a second click to confirm
 - When a monitor of the active profile is plugged back in, the profile's layout is put back (staged; applied at once in builds with Apply)
 - While Seraphim is in front, the keyboard's Volume Up / Down keys move its volume 1 % at a time (10 % with Shift) and unmute, and Mute toggles mute
 - "seraphim.exe--demo.bat" in the download starts the demo with a double-click

@@ -24,9 +24,22 @@ use crate::previews::{self, Previews};
 use crate::tray::{Tray, TrayAction};
 use crate::{chrome, dialogs, theme, views};
 
+/// The answers to "Save before quitting?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitChoice {
+    /// Save (the active profile, or a new one), then quit.
+    Save,
+    /// Quit without saving.
+    Discard,
+    /// Stay.
+    Cancel,
+}
+
 /// Everything the UI can ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    /// The answer to "Save before quitting?".
+    Exit(ExitChoice),
     ToggleView,
     TogglePreview,
     ToggleInteractive,
@@ -212,6 +225,12 @@ pub struct SeraphimApp {
     pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
     pub save_as_open: bool,
+    /// "Save before quitting?" is showing.
+    pub exit_prompt: bool,
+    /// Quitting was confirmed (or nothing needed saving): the next close goes through.
+    quit_confirmed: bool,
+    /// Quit once the Save As dialog saves (Save in the exit prompt with no profile).
+    quit_after_save: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
     pub staged_open: bool,
@@ -449,6 +468,9 @@ impl SeraphimApp {
             mouse_ring: None,
             profiles_open: false,
             save_as_open: false,
+            exit_prompt: false,
+            quit_confirmed: false,
+            quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
             shots: None,
@@ -604,6 +626,24 @@ impl SeraphimApp {
                 ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
             Command::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Command::Exit(choice) => {
+                self.exit_prompt = false;
+                match choice {
+                    ExitChoice::Save => match self.active_profile().map(|p| p.name.clone()) {
+                        Some(name) => {
+                            if self.save_profile(&name) {
+                                self.quit_now(ctx);
+                            }
+                        }
+                        None => {
+                            self.quit_after_save = true;
+                            self.save_as_open = true;
+                        }
+                    },
+                    ExitChoice::Discard => self.quit_now(ctx),
+                    ExitChoice::Cancel => {}
+                }
+            }
             Command::Select(key) => self.selected = Some(key),
             Command::Identify if self.is_demo() => {
                 tracing::info!("demo: Identify skipped (the monitors are made up)");
@@ -715,14 +755,24 @@ impl SeraphimApp {
                 }
             }
             Command::SaveProfile => match self.active_profile().map(|p| p.name.clone()) {
-                Some(name) => self.save_profile(&name),
+                Some(name) => {
+                    self.save_profile(&name);
+                }
                 None => self.save_as_open = true,
             },
-            Command::OpenSaveAs(open) => self.save_as_open = open,
+            Command::OpenSaveAs(open) => {
+                self.save_as_open = open;
+                if !open {
+                    // Save As cancelled: so is quitting after it.
+                    self.quit_after_save = false;
+                }
+            }
             Command::SaveProfileAs(name) => {
                 let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
                 let name = profiles::unique_name(&name, &existing);
-                self.save_profile(&name);
+                if self.save_profile(&name) && std::mem::take(&mut self.quit_after_save) {
+                    self.quit_now(ctx);
+                }
                 self.save_as_open = false;
             }
             Command::SelectProfile(name) => {
@@ -773,7 +823,9 @@ impl SeraphimApp {
                     self.settings.ui.profile.clear();
                 }
             }
-            Command::UpdateProfileFromCurrent(name) => self.save_profile(&name),
+            Command::UpdateProfileFromCurrent(name) => {
+                self.save_profile(&name);
+            }
             Command::SetProfileStored(name, stored) => {
                 if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
                     let mut p = p.clone();
@@ -1114,7 +1166,8 @@ impl SeraphimApp {
 
     /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
     /// and makes it the active profile.
-    fn save_profile(&mut self, name: &str) {
+    /// Returns whether it saved.
+    fn save_profile(&mut self, name: &str) -> bool {
         let stored = self.profiles.iter().find(|p| p.name == name).map_or_else(
             || {
                 Stored::new_profile(
@@ -1133,9 +1186,48 @@ impl SeraphimApp {
                 d.input = s.input;
             }
         }
-        if self.store_profile(p) {
+        let saved = self.store_profile(p);
+        if saved {
             self.settings.ui.profile = name.to_owned();
         }
+        saved
+    }
+
+    /// Quits without asking again.
+    fn quit_now(&mut self, ctx: &Context) {
+        self.quit_confirmed = true;
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    /// What isn't saved, for the exit prompt: the active profile's name and how many of
+    /// its settings differ, or `None` when no profile is saved at all. Only asked when
+    /// [`needs_save`](Self::needs_save).
+    pub fn unsaved(&self) -> Option<(String, usize)> {
+        let p = self.active_profile()?;
+        let n = seraphim_core::profiles::differences(
+            p,
+            self.monitors(),
+            self.settings.profiles.match_by,
+        );
+        Some((p.name.clone(), n))
+    }
+
+    /// Whether quitting should ask to save: nothing is saved yet, or the active profile's
+    /// monitors are all here and something differs. Never in demo mode.
+    fn needs_save(&self) -> bool {
+        if self.is_demo() || self.monitors().is_empty() {
+            return false;
+        }
+        if self.profiles.is_empty() {
+            return true;
+        }
+        let by = self.settings.profiles.match_by;
+        self.active_profile().is_some_and(|p| {
+            seraphim_core::profiles::match_monitors(p, self.monitors(), by)
+                .missing
+                .is_empty()
+                && seraphim_core::profiles::differences(p, self.monitors(), by) > 0
+        })
     }
 
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
@@ -2038,6 +2130,21 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // Closing with unsaved changes asks first (from the window, the tray or Windows).
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quit_confirmed
+            && self.needs_save()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.hidden {
+                self.dispatch(ctx, Command::ShowWindow);
+            }
+            // The widget has no room for the prompt: back to the full window.
+            if self.widget.is_some() {
+                self.dispatch(ctx, Command::WidgetMode);
+            }
+            self.exit_prompt = true;
+        }
         if self
             .show_requested
             .swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -2188,6 +2295,9 @@ impl eframe::App for SeraphimApp {
         }
         if self.save_as_open {
             dialogs::profiles::save_as(ui, self, &mut cmds);
+        }
+        if self.exit_prompt {
+            dialogs::exit::show(ui, self, &mut cmds);
         }
         #[cfg(feature = "apply")]
         if self.pending.is_some() {

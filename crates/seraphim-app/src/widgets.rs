@@ -19,6 +19,8 @@ pub enum Kind {
     Quiet,
     /// Accent fill (`.btn.pri`): Apply, Keep.
     Primary,
+    /// Red fill: a destructive action waiting for its confirming click.
+    Danger,
 }
 
 /// A toolbar or bottom-bar button: optional icon, optional label, optional count badge
@@ -120,7 +122,7 @@ impl<'a> Btn<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        let font = if self.kind == Kind::Primary {
+        let font = if matches!(self.kind, Kind::Primary | Kind::Danger) {
             theme::button_strong()
         } else {
             theme::body()
@@ -191,6 +193,7 @@ impl<'a> Btn<'a> {
         let pressed = self.enabled && response.is_pointer_button_down_on();
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
+            (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
             (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },
@@ -205,7 +208,7 @@ impl<'a> Btn<'a> {
                 }
             }
         };
-        if self.kind == Kind::Primary && hovered {
+        if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
         if pressed {

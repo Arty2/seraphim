@@ -274,27 +274,45 @@ pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> M
     m
 }
 
+/// How many of the profile's stored settings the connected setup differs in.
+///
+/// Per matched monitor: position, primary, mode, orientation and HDR (each as the
+/// profile stores them), plus one for each connected monitor the profile doesn't have.
+/// Missing monitors aren't counted (they're reported on their own).
+pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
+    let m = match_monitors(profile, monitors, by);
+    let s = profile.stored;
+    let per_monitor: usize = m
+        .pairs
+        .iter()
+        .map(|&(pi, mi)| {
+            let d = &profile.displays[pi];
+            let mon = &monitors[mi];
+            [
+                s.layout && (d.x, d.y) != (mon.rect.x, mon.rect.y),
+                s.layout && d.primary != mon.primary,
+                s.mode
+                    && (d.mode.width != mon.mode.width
+                        || d.mode.height != mon.mode.height
+                        || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)),
+                s.orientation && d.rotation != mon.rotation,
+                // Scale isn't compared: loading a profile doesn't stage it yet (M4), so the
+                // match would never show after loading one saved at another scale.
+                s.hdr && d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
+            ]
+            .into_iter()
+            .filter(|&differs| differs)
+            .count()
+        })
+        .sum();
+    per_monitor + m.extra.len()
+}
+
 /// Whether the connected setup already is this profile (for "Current layout matches
 /// profile"): every monitor matched, and every stored setting equal.
 pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> bool {
-    let m = match_monitors(profile, monitors, by);
-    if !m.missing.is_empty() || !m.extra.is_empty() {
-        return false;
-    }
-    let s = profile.stored;
-    m.pairs.iter().all(|&(pi, mi)| {
-        let d = &profile.displays[pi];
-        let mon = &monitors[mi];
-        (!s.layout || (d.x == mon.rect.x && d.y == mon.rect.y && d.primary == mon.primary))
-            && (!s.mode
-                || (d.mode.width == mon.mode.width
-                    && d.mode.height == mon.mode.height
-                    && crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)))
-            && (!s.orientation || d.rotation == mon.rotation)
-            // Scale isn't compared: loading a profile doesn't stage it yet (M4), so the
-            // match would never show after loading one saved at another scale.
-            && (!s.hdr || d.hdr.is_none() || d.hdr == Some(mon.color.hdr_enabled))
-    })
+    match_monitors(profile, monitors, by).missing.is_empty()
+        && differences(profile, monitors, by) == 0
 }
 
 /// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
@@ -639,6 +657,19 @@ mod tests {
         let m = match_monitors(&p, &two, MatchBy::ModelAndSerial);
         assert!(m.pairs.is_empty());
         assert_eq!(m.missing, vec![0]);
+    }
+
+    #[test]
+    fn differences_count_each_changed_setting() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("A", &ms, Stored::default());
+        assert_eq!(differences(&p, &ms, MatchBy::ModelAndSerial), 0);
+        let mut now = ms.clone();
+        now[1].rect.x = 4000; // moved
+        now[1].rotation = Rotation::Portrait; // turned
+        now.push(mon(3, 30, -3840, false)); // a monitor the profile doesn't know
+        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 3);
+        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
     }
 
     #[test]

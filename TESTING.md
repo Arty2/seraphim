@@ -264,14 +264,19 @@ Tick what works; note what doesn't.
 - [ ] With no profiles: greyed "Profile" placeholder and Save. Save asks for a name; the
       file appears in `%APPDATA%\Seraphim\profiles\`.
 - [ ] + (Save As) makes a second profile; the profile button gets an arrow and lists both.
-- [ ] Status line: "matches profile" right after saving; "differs from …" after changing
+- [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
       something in Windows Settings; "N missing" with a monitor unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
       checkboxes, Update from Current, Import / Export (round-trip a bundle).
 - [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
       screen.
-- [ ] Trash can (left of +): asks "Delete the profile …?"; Delete removes it and its file,
-      Cancel or clicking away keeps it.
+- [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click
+      deletes the profile and its file, waiting turns it back. Duplicate, Import…, Export
+      All… are labelled. The profile button always has its arrow and lists Manage Profiles….
+- [ ] Status: with no profile saved, a yellow warning and "Unsaved setup"; after changing
+      something in Windows Settings, "N unsaved changes". Quitting then (×, tray Exit, or
+      from widget mode) asks to save: Save updates the profile (or asks for a name) and
+      quits, Quit without saving quits, Cancel or Esc stays.
 - [ ] Unplug a monitor that's in the active profile, move things around in Windows, plug it
       back in: the profile's layout comes back staged (applied at once in an Apply build).
       With your own staged edits, nothing is touched. Also on another port or cable.

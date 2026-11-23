@@ -97,10 +97,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-/// Profile button (dropdown of profiles + Manage Profiles…), Save, the trash can (delete
-/// the active profile, after a confirmation) and + (Save As).
-/// With no saved profiles: a greyed "Profile" placeholder and Save, no + and no arrow;
-/// the arrow only appears with more than one profile.
+/// Profile button (dropdown of profiles + Manage Profiles…), Save, and + (Save As).
+/// The button always has its arrow and opens the menu, so Manage Profiles… is always one
+/// click away; with no saved profiles it shows a greyed "Profile" placeholder and the menu
+/// says so.
 fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let active = app.active_profile();
@@ -109,12 +109,9 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
     let mut btn = Btn::new(Icon::Template, &label)
         .min_width(if narrow { 170.0 } else { 220.0 })
         .tip(&tip)
-        .enabled(!app.profiles.is_empty());
+        .chevron();
     if active.is_none() {
         btn = btn.muted_label();
-    }
-    if app.profiles.len() > 1 {
-        btn = btn.chevron();
     }
     let resp = btn.show(ui);
     egui::Popup::menu(&resp)
@@ -123,6 +120,13 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
         .gap(4.0)
         .show(|ui| {
             ui.set_min_width(240.0);
+            if app.profiles.is_empty() {
+                ui.label(
+                    egui::RichText::new(t("no-profiles-menu"))
+                        .font(theme::body())
+                        .color(theme::TEXT3),
+                );
+            }
             for p in &app.profiles {
                 let on = active.is_some_and(|a| a.name == p.name);
                 if menu_item(ui, &p.name, on).clicked() {
@@ -152,38 +156,6 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
     {
         out.push(Command::SaveProfile);
     }
-    if let Some(p) = active {
-        let resp = Btn::icon(Icon::TrashCan)
-            .tip(&t("profile-delete-tip"))
-            .show(ui);
-        egui::Popup::menu(&resp)
-            .frame(popup_frame())
-            .align(egui::RectAlign::TOP_START)
-            .gap(4.0)
-            .show(|ui| {
-                ui.label(
-                    egui::RichText::new(
-                        app.i18n
-                            .t_args("profile-delete-confirm", &[("name", p.name.clone().into())]),
-                    )
-                    .color(theme::TEXT),
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if Btn::new(Icon::TrashCan, &t("delete"))
-                        .kind(Kind::Primary)
-                        .show(ui)
-                        .clicked()
-                    {
-                        out.push(Command::DeleteProfile(p.name.clone()));
-                        ui.close();
-                    }
-                    if Btn::text(&t("cancel")).show(ui).clicked() {
-                        ui.close();
-                    }
-                });
-            });
-    }
     if !app.profiles.is_empty()
         && Btn::icon(Icon::Add)
             .tip(&t("save-as-tip"))
@@ -195,13 +167,14 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
     }
 }
 
-/// Muted status: how the current setup relates to the active profile.
+/// Muted status: how the current setup relates to the active profile. Unsaved changes
+/// (or nothing saved at all) show as a warning.
 fn status(ui: &mut Ui, app: &SeraphimApp) {
-    use seraphim_core::profiles::{match_monitors, matches_current};
+    use seraphim_core::profiles::{differences, match_monitors};
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
     let (icon, text) = match app.active_profile() {
-        None if app.profiles.is_empty() => (Icon::Checkmark, app.i18n.t("status-no-profiles")),
+        None if app.profiles.is_empty() => (Icon::WarningAlt, app.i18n.t("status-unsaved-setup")),
         None => (
             Icon::Information,
             app.i18n
@@ -209,7 +182,8 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         ),
         Some(p) => {
             let missing = match_monitors(p, monitors, by).missing.len();
-            if matches_current(p, monitors, by) {
+            let changed = differences(p, monitors, by);
+            if missing == 0 && changed == 0 {
                 (Icon::Checkmark, app.i18n.t("status-matches-profile"))
             } else if missing > 0 {
                 (
@@ -221,17 +195,22 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
                 )
             } else {
                 (
-                    Icon::Information,
+                    Icon::WarningAlt,
                     app.i18n.t_args(
-                        "status-differs-from-profile",
-                        &[("name", p.name.clone().into())],
+                        "status-unsaved-changes",
+                        &[("count", changed.into()), ("name", p.name.clone().into())],
                     ),
                 )
             }
         }
     };
     let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), egui::Sense::hover());
-    icon.paint(ui, r, theme::TEXT3);
+    let tint = if icon == Icon::WarningAlt {
+        theme::WARNING
+    } else {
+        theme::TEXT3
+    };
+    icon.paint(ui, r, tint);
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)

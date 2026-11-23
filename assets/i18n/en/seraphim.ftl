@@ -62,6 +62,13 @@ apply = Apply
 confirm = Confirm
 apply-tip = Apply the staged changes; you'll have a few seconds to keep or revert them
 keep-title = Keep these display settings?
+exit-title = Save before quitting?
+exit-body-changes = { $count ->
+    [one] 1 change to “{ $name }” isn't saved.
+   *[other] { $count } changes to “{ $name }” aren't saved.
+}
+exit-body-setup = This setup isn't saved in a profile yet.
+exit-discard = Quit without saving
 keep-body = Reverting to the previous settings in { $seconds } s.
 keep = Keep Changes
 revert = Revert
@@ -101,7 +108,7 @@ copy-specs-tip = Copy all specs as text
 spec-search-tip = Search specifications on DuckDuckGo
 primary-tip = Primary display
 make-primary-tip = Not the primary display
-status-no-profiles = No saved profiles yet
+status-unsaved-setup = Unsaved setup
 status-displays = { $count ->
     [one] 1 display
    *[other] { $count } displays
@@ -325,11 +332,13 @@ usage-mb = { $mb } MB in use
 ## Profiles
 
 save-as-tip = Save as a new profile
-profile-delete-tip = Delete this profile
-profile-delete-confirm = Delete the profile “{ $name }”? This can’t be undone.
+no-profiles-menu = No saved profiles yet
 manage-profiles = Manage Profiles…
 status-matches-profile = Current layout matches profile
-status-differs-from-profile = Changed since “{ $name }” was saved
+status-unsaved-changes = { $count ->
+    [one] 1 unsaved change
+   *[other] { $count } unsaved changes
+}
 status-profile-missing = { $count ->
     [one] 1 monitor of “{ $name }” isn't connected
    *[other] { $count } monitors of “{ $name }” aren't connected
@@ -342,6 +351,7 @@ cancel = Cancel
 manage-profiles-title = Manage Profiles
 duplicate = Duplicate
 delete = Delete
+delete-again = Click again to delete
 update-from-current = Update from Current
 load-profile = Load Profile
 load-profile-later = Loading a profile arrives with editing

@@ -484,9 +484,6 @@ fn render_latest_release(ui: &mut Ui) {
     }
 }
 
-/// Amber, like Carbon's warning colour.
-const WARNING: egui::Color32 = egui::Color32::from_rgb(0xf1, 0xc2, 0x1b);
-
 /// A warning sign left of the gear while this session has logged errors or warnings:
 /// a signifier, and a shortcut to Settings → Debug, which lists them.
 fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -501,7 +498,7 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
     }
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    Icon::WarningAlt.paint(ui, icon, WARNING);
+    Icon::WarningAlt.paint(ui, icon, theme::WARNING);
     let tip = app.i18n.t_args(
         "session-problems-tip",
         &[
