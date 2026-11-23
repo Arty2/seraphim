@@ -6,7 +6,7 @@ staging) is built and checked by the compiler and clippy for Windows, and the lo
 build changes your display configuration: editing only *stages* changes, and **Apply is
 switched off** (it's compiled out unless you build with `--features apply`; don't, until
 the rest checks out). The only things it changes live are **audio volume, mute and the
-default sound output**, **Start with Windows** (a registry entry) if you switch it on, and
+default sound output**, **Start with Windows** (a shortcut in your Startup folder) if you switch it on, and
 files in Seraphim's own folders (settings, profiles, pictures for the Image pattern).
 
 ## 0. Quickest: download a build from GitHub (no setup)
@@ -15,7 +15,7 @@ GitHub Actions can build Seraphim for you (`.github/workflows/ci.yml`), so you c
 without installing anything. Builds don't run on every push, only when asked for:
 
 1. Start a build: <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to
-   GitHub) → **Run workflow** → branch `ccr-3af769a3-lrj76c` → **Run workflow**. (On a pull
+   GitHub) → **Run workflow** → branch `main` (or the branch you want to test) → **Run workflow**. (On a pull
    request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
    about 15 minutes for both jobs to get a green tick, then open the run.
 2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
@@ -117,8 +117,10 @@ cargo install cargo-deny --locked
 cd $HOME
 git clone https://github.com/Arty2/oculi
 cd oculi
-git checkout ccr-3af769a3-lrj76c
 ```
+
+This checks out `main`. To test a pull request's branch instead:
+`git checkout <branch>`.
 
 (Later, to pick up new changes: `git pull`.)
 
@@ -385,8 +387,9 @@ Tick what works; note what doesn't.
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
 - [ ] Close and reopen (and restart the app): it opens at the last section.
 - [ ] Changes save at once (watch `seraphim.conf`); Reset Defaults restores them.
-- [ ] Start with Windows adds / removes `Seraphim` under
-      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- [ ] Start with Windows adds / removes `Seraphim.lnk` in the Startup folder (Win+R,
+      `shell:startup`) without asking for administrator rights; it's listed in Task
+      Manager → Startup apps, and Seraphim starts after signing out and back in.
 - [ ] Open Folder opens `%APPDATA%\Seraphim`.
 - [ ] Debug shows a full report; the copy button copies it. Check it has no user or
       computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no monitor serial (EDID

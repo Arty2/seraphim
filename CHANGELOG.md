@@ -47,7 +47,7 @@
 - Spec search link opens a DuckDuckGo search in the browser
 - Updates by itself when monitors are plugged in, unplugged or changed
 - Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
-- Start with Windows
+- Start with Windows: a shortcut in your Startup folder (no administrator rights needed)
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed

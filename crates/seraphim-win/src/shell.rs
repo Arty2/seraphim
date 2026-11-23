@@ -116,47 +116,88 @@ pub fn open(target: &str) {
     }
 }
 
-const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "Seraphim";
+/// The shortcut's file name in the user's Startup folder.
+const STARTUP_LINK: &str = "Seraphim.lnk";
 
-/// Settings → Start with Windows: writes or removes `HKCU\…\Run\Seraphim`, pointing at the
-/// running exe (so calling it at startup refreshes a moved exe's path).
+/// Settings → Start with Windows: creates or removes `Seraphim.lnk` in the user's Startup
+/// folder (`shell:startup`), pointing at the running exe.
+///
+/// Per user, so it never needs administrator rights. Calling it at startup refreshes the
+/// shortcut when the exe has moved. Both ways it also removes the `HKCU\…\Run\Seraphim`
+/// value that earlier builds wrote, so Seraphim never starts twice. Failures are logged.
 pub fn set_autostart(enabled: bool) {
-    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
-    use windows::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
-    };
+    let result = startup_link().and_then(|link| {
+        if enabled {
+            write_startup_link(&link)
+        } else {
+            match std::fs::remove_file(&link) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(windows::core::Error::from(e))
+                }
+                _ => Ok(()),
+            }
+        }
+    });
+    if let Err(e) = result {
+        tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated");
+    }
+    remove_legacy_run_value();
+}
 
-    let key = HSTRING::from(RUN_KEY);
-    let name = HSTRING::from(RUN_VALUE);
-    let r = if enabled {
-        let Ok(exe) = std::env::current_exe() else {
-            return;
-        };
-        let command: Vec<u16> = format!("\"{}\"", exe.display())
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        // SAFETY: `command` is a NUL-terminated UTF-16 buffer of the given byte length.
-        unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &name,
-                REG_SZ.0,
-                Some(command.as_ptr().cast()),
-                (command.len() * 2) as u32,
-            )
-        }
-    } else {
-        // SAFETY: plain registry call with valid strings.
-        match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name) } {
-            ERROR_FILE_NOT_FOUND => ERROR_SUCCESS,
-            r => r,
-        }
+/// The shortcut's path in the user's Startup folder (`FOLDERID_Startup`).
+fn startup_link() -> windows::core::Result<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Startup, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    // SAFETY: the known-folder id is a valid static GUID; no access token (current user).
+    let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_Startup, KF_FLAG_DEFAULT, None) }?;
+    // SAFETY: on success `raw` is a NUL-terminated UTF-16 string the shell allocated.
+    let dir = unsafe { raw.to_hstring() }.to_os_string();
+    // SAFETY: `raw` came from SHGetKnownFolderPath, which says to free it with CoTaskMemFree;
+    // it isn't used after this.
+    unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
+    Ok(std::path::PathBuf::from(dir).join(STARTUP_LINK))
+}
+
+/// Writes (or overwrites) the Startup shortcut to the running exe.
+fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        IPersistFile,
     };
-    if r.is_err() {
-        tracing::warn!("set_autostart({enabled}) failed: {r:?}");
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::Interface;
+
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().unwrap_or(&exe);
+    // SAFETY: COM on the UI thread, where it's normally initialised already (then this
+    // returns S_FALSE and changes nothing). The strings are HSTRINGs that outlive the
+    // calls, and the shell link object is used only on this thread.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        shortcut.SetPath(&HSTRING::from(exe.as_path()))?;
+        shortcut.SetWorkingDirectory(&HSTRING::from(dir))?;
+        shortcut.SetDescription(w!("Seraphim"))?;
+        shortcut
+            .cast::<IPersistFile>()?
+            .Save(&HSTRING::from(link), true)
+    }
+}
+
+/// Removes the `HKCU\…\Run\Seraphim` value earlier builds used for Start with Windows.
+fn remove_legacy_run_value() {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
+    // SAFETY: plain registry call with valid static strings.
+    let r = unsafe {
+        RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Run"),
+            w!("Seraphim"),
+        )
+    };
+    if r.is_err() && r != ERROR_FILE_NOT_FOUND {
+        tracing::warn!(error = ?r, "Start with Windows: old Run value not removed");
     }
 }
 

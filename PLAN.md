@@ -371,9 +371,10 @@ file access) — the ideas, not its method names.
    embedded) plus `LICENSE` and third-party notices. No installer and no MSIX.
    - Settings and profiles go in `%APPDATA%\Seraphim`. If a file named `portable` sits next to
      `seraphim.exe`, they go in a `data\` folder beside it instead.
-   - "Start with Windows" writes the exe's current path to
-     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and refreshes it if the exe moved.
-   - Removing Seraphim = delete the folder (and the Run entry, which Settings removes when
+   - "Start with Windows" puts a `Seraphim.lnk` to the exe's current path in the user's
+     Startup folder (`shell:startup`), and refreshes it if the exe moved. Per user, no
+     registry write and no administrator rights.
+   - Removing Seraphim = delete the folder (and the shortcut, which Settings removes when
      you switch it off).
 4. **Minimum Windows: 11 24H2.** Microsoft has ended home and Pro support for 22H2 and
    23H2, and 25H2 shares the 24H2 base. This removes the fallback code for the HDR toggle

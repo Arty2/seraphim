@@ -16,6 +16,56 @@ To look around without real screens, run `seraphim.exe --demo`.
 Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
 versions, and this can be turned off.
 
+## Build it yourself
+
+You need this to run the hardware tests ([TESTING.md](TESTING.md), section 2) or to
+rebuild after a change. You need a Windows 11 24H2 PC, about 10 GB free and about 30
+minutes, mostly downloads. Use PowerShell; only the Build Tools installer asks for
+administrator rights.
+
+1. Install Git, the Visual Studio 2022 Build Tools (C++ workload: the MSVC linker, the
+   Windows 11 SDK and `rc.exe`) and Rust:
+
+   ```powershell
+   winget install --id Git.Git -e
+   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   winget install --id Rustlang.Rustup -e
+   ```
+
+   If you already have Visual Studio 2022, add its **Desktop development with C++**
+   workload instead of the Build Tools.
+
+2. Close PowerShell and open a new one, then set up Rust:
+
+   ```powershell
+   rustup default stable-x86_64-pc-windows-msvc
+   rustup component add clippy rustfmt
+   ```
+
+   On an ARM64 PC use `stable-aarch64-pc-windows-msvc`, and also tick
+   **MSVC ARM64 build tools** in the Visual Studio Installer.
+
+3. Get the code and build it (the first build takes 3–10 minutes):
+
+   ```powershell
+   git clone https://github.com/Arty2/oculi
+   cd oculi
+   cargo build -p seraphim-app
+   ```
+
+4. Run the tests. The second command runs the hardware tests: it lists your displays,
+   captures a frame from each and reads the audio state.
+
+   ```powershell
+   cargo test --workspace
+   cargo test -p seraphim-win -- --ignored --nocapture
+   ```
+
+5. Run it with `cargo run -p seraphim-app` (add `-- --demo` for the demo).
+
+To test a pull request, run `git checkout <branch>` after cloning. If a step fails, see
+[TESTING.md](TESTING.md), section 1.6.
+
 ## More
 
 - [How to test it](TESTING.md)
