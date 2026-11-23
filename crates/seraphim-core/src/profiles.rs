@@ -237,7 +237,10 @@ pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> 
         let d = &profile.displays[pi];
         let mon = &monitors[mi];
         (!s.layout || (d.x == mon.rect.x && d.y == mon.rect.y && d.primary == mon.primary))
-            && (!s.mode || d.mode == mon.mode)
+            && (!s.mode
+                || (d.mode.width == mon.mode.width
+                    && d.mode.height == mon.mode.height
+                    && crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)))
             && (!s.orientation || d.rotation == mon.rotation)
             && (!s.scale || d.scale_pct.is_none() || d.scale_pct == mon.scale_pct)
             && (!s.hdr || d.hdr.is_none() || d.hdr == Some(mon.color.hdr_enabled))
@@ -569,5 +572,17 @@ mod tests {
         store.save(&p).unwrap();
         store.save(&p).unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fractional_refresh_rate_still_matches() {
+        // Saved from the driver's list at 60 Hz; Windows reports 59.94 Hz, and back.
+        let ms = vec![mon(1, 10, 0, true)];
+        let p = Profile::from_current("P", &ms, Stored::default());
+        let mut now = ms.clone();
+        now[0].mode.refresh_mhz = 59_940;
+        assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
+        now[0].mode.refresh_mhz = 75_000;
+        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
     }
 }

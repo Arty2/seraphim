@@ -54,6 +54,8 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- The Refresh dropdown was blank on monitors running at a fractional rate (e.g. 143.98 Hz), and "Current layout matches profile" could miss a match for the same reason
+- A profile whose file couldn't be deleted no longer disappears from the list; Seraphim says why
 - Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it
 - Removing one mirroring change from the Staged list could make a monitor mirror a mirror
 - Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`, and a one-character serial no longer blanks every matching character in the report

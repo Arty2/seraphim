@@ -56,6 +56,8 @@ mod tests {
             "err-apply-cross-adapter",
             "err-no-data-folder",
             "err-no-window",
+            "profile-save-failed",
+            "profile-delete-failed",
         ] {
             let text = i18n.t(id);
             assert!(!text.is_empty() && text != id, "{id} → {text:?}");

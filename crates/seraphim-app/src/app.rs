@@ -721,7 +721,7 @@ impl SeraphimApp {
                     p.name.clone_from(&to);
                     // Only what's on disk changes the list.
                     if let Err(e) = self.profile_store.rename(&from, &p) {
-                        self.profile_error(&from, &e);
+                        self.profile_error("profile-save-failed", &from, &e);
                         return;
                     }
                     self.profiles[i] = p;
@@ -740,8 +740,10 @@ impl SeraphimApp {
                 }
             }
             Command::DeleteProfile(name) => {
+                // Only what's gone from disk leaves the list.
                 if let Err(e) = self.profile_store.delete(&name) {
-                    tracing::error!("deleting profile {name}: {e}");
+                    self.profile_error("profile-delete-failed", &name, &e);
+                    return;
                 }
                 self.profiles.retain(|p| p.name != name);
                 if self.settings.ui.profile == name {
@@ -1144,7 +1146,7 @@ impl SeraphimApp {
     /// write fails the list is left alone and the user is told. Returns whether it saved.
     fn store_profile(&mut self, p: Profile) -> bool {
         if let Err(e) = self.profile_store.save(&p) {
-            self.profile_error(&p.name, &e);
+            self.profile_error("profile-save-failed", &p.name, &e);
             return false;
         }
         self.profiles.retain(|o| o.name != p.name);
@@ -1154,14 +1156,13 @@ impl SeraphimApp {
     }
 
     /// Logs a profile file error and shows it.
-    fn profile_error(&self, name: &str, e: &std::io::Error) {
-        tracing::error!("saving profile {name}: {e}");
+    /// `title` is the Fluent id of what failed: "profile-save-failed" or
+    /// "profile-delete-failed".
+    fn profile_error(&self, title: &str, name: &str, e: &std::io::Error) {
+        tracing::error!(error = %e, "{title}");
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title(
-                self.i18n
-                    .t_args("profile-save-failed", &[("name", name.to_owned().into())]),
-            )
+            .set_title(self.i18n.t_args(title, &[("name", name.to_owned().into())]))
             .set_description(crate::messages::profile_save_error(&self.i18n, e))
             .show();
     }
@@ -1170,8 +1171,6 @@ impl SeraphimApp {
         self.profiles.sort_by_key(|p| p.name.to_lowercase());
     }
 
-    /// Loading stages the profile's display settings; staging and Apply arrive with
-    /// editing (M3).
     /// Applies the staged setup and starts the keep-or-revert countdown.
     #[cfg(feature = "apply")]
     fn apply_staged(&mut self) {
@@ -1734,7 +1733,10 @@ impl SeraphimApp {
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
-                            tracing::info!("staged changes for {} dropped: disconnected", k.id());
+                            tracing::info!(
+                                monitor = %seraphim_core::settings::redacted_id(&k.id()),
+                                "staged changes dropped: monitor disconnected"
+                            );
                         }
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
