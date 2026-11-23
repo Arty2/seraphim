@@ -61,7 +61,6 @@ fn main() {
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
     if let Some(d) = &dirs {
         seraphim_win::crash::install(d.logs.clone(), seraphim_core::VERSION);
-        announce_crashes(&d.logs);
     }
 
     let i18n = i18n::I18n::english();
@@ -94,10 +93,78 @@ fn main() {
         }
     };
 
-    if let Err(e) = run(dirs, i18n, demo, instance) {
+    // The demo's data folder is a fresh temporary one: nothing to look back on.
+    let logs = dirs
+        .as_ref()
+        .filter(|_| demo.is_none())
+        .map(|d| d.logs.clone());
+    if let Some(logs) = &logs {
+        check_last_run(logs);
+        announce_crashes(logs);
+    }
+    let result = run(dirs, i18n, demo, instance);
+    // A clean exit, however it went: the next start doesn't look for a crash.
+    if let Some(logs) = &logs {
+        let _ = std::fs::remove_file(logs.join(seraphim_core::crash::RUNNING));
+    }
+    if let Err(e) = result {
         tracing::error!("{e:#}");
         seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
         std::process::exit(1);
+    }
+}
+
+/// Whether the last run ended cleanly, and if not, why: a run that crashed in a way it
+/// couldn't report itself (stack overflow, fail-fast, a hang Windows ended) gets a report
+/// from Windows' own record. Then marks this run as running.
+fn check_last_run(logs: &std::path::Path) {
+    use seraphim_core::crash;
+    let marker = logs.join(crash::RUNNING);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if let Some(since) = std::fs::read_to_string(&marker)
+        .ok()
+        .and_then(|t| crash::running_since(&t))
+    {
+        let names: Vec<String> = std::fs::read_dir(logs)
+            .map(|es| {
+                es.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Seraphim's own report, written during that run.
+        let first = crash::file_name(since);
+        let reported = crash::unseen(&names).iter().any(|n| *n >= first);
+        if !reported {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.file_name()?.to_str().map(str::to_owned))
+                .unwrap_or_else(|| "seraphim.exe".into());
+            let record = seraphim_win::crash::windows_records_since(since)
+                .iter()
+                .filter_map(|x| crash::parse_event(x))
+                .find(|r| r.app.eq_ignore_ascii_case(&exe));
+            match record {
+                Some(r) => {
+                    let report = crash::from_windows(
+                        &r,
+                        seraphim_core::VERSION,
+                        seraphim_win::os::windows_build(),
+                    );
+                    let _ = seraphim_win::crash::save(logs, now, &crash::render(&report));
+                }
+                None => tracing::warn!(
+                    "Seraphim didn't close normally last time, and Windows recorded no \
+                     crash: Windows shut down, it was ended from Task Manager, or the PC \
+                     lost power"
+                ),
+            }
+        }
+    }
+    let text = crash::running_text(now, std::process::id());
+    if let Err(e) = std::fs::create_dir_all(logs).and_then(|()| std::fs::write(&marker, text)) {
+        tracing::warn!(error = %e, "couldn't write the running marker");
     }
 }
 

@@ -58,6 +58,89 @@ pub fn write(dir: &Path, report: &Report) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Writes `text` as a report named for `unix_secs`, without the once-a-run limit of
+/// [`write`] (for a report made from Windows' record of the last run).
+///
+/// # Errors
+/// When the file can't be written.
+pub fn save(dir: &Path, unix_secs: u64, text: &str) -> std::io::Result<PathBuf> {
+    let path = dir.join(file_name(unix_secs));
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(&path, text)?;
+    Ok(path)
+}
+
+/// Most events read back from the log at once.
+const EVENT_BATCH: usize = 16;
+/// How long to wait for the event log, ms.
+const EVENT_TIMEOUT_MS: u32 = 2000;
+
+/// Windows' records of crashes and hangs since `unix_secs`, as XML, newest first.
+///
+/// From the Application log ("Application Error" 1000, "Application Hang" 1002), which
+/// needs no administrator rights to read.
+pub fn windows_records_since(unix_secs: u64) -> Vec<String> {
+    use windows::Win32::System::EventLog::{
+        EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection,
+        EvtRender, EvtRenderEventXml,
+    };
+    use windows::core::HSTRING;
+    let query = HSTRING::from(format!(
+        "*[System[(Provider[@Name='Application Error'] or Provider[@Name='Application Hang']) \
+         and (EventID=1000 or EventID=1002) and TimeCreated[@SystemTime>='{}']]]",
+        seraphim_core::crash::iso_utc(unix_secs)
+    ));
+    let mut out = Vec::new();
+    // SAFETY: handles are closed before returning; buffers outlive the calls.
+    unsafe {
+        let Ok(results) = EvtQuery(
+            None,
+            &HSTRING::from("Application"),
+            &query,
+            EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
+        ) else {
+            return out;
+        };
+        let mut events = [0isize; EVENT_BATCH];
+        let mut got = 0u32;
+        if EvtNext(results, &mut events, EVENT_TIMEOUT_MS, 0, &mut got).is_ok() {
+            for &e in &events[..got as usize] {
+                let event = EVT_HANDLE(e);
+                let mut used = 0u32;
+                let mut count = 0u32;
+                // First call: how big a buffer the XML needs.
+                let _ = EvtRender(
+                    None,
+                    event,
+                    EvtRenderEventXml.0,
+                    0,
+                    None,
+                    &mut used,
+                    &mut count,
+                );
+                let mut buf = vec![0u16; (used as usize).div_ceil(2)];
+                if EvtRender(
+                    None,
+                    event,
+                    EvtRenderEventXml.0,
+                    (buf.len() * 2) as u32,
+                    Some(buf.as_mut_ptr().cast()),
+                    &mut used,
+                    &mut count,
+                )
+                .is_ok()
+                {
+                    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    out.push(String::from_utf16_lossy(&buf[..n]));
+                }
+                let _ = EvtClose(event);
+            }
+        }
+        let _ = EvtClose(results);
+    }
+    out
+}
+
 /// `module+0xoffset` for a code address, e.g. `nvwgf2umx.dll+0x1a2b3c`.
 fn module_offset(addr: usize) -> String {
     let mut module = HMODULE::default();

@@ -139,6 +139,168 @@ pub fn exception_name(code: u32) -> &'static str {
     }
 }
 
+/// Written at start and deleted on a clean exit: found at the next start, the last run
+/// ended some other way.
+pub const RUNNING: &str = "running.txt";
+
+/// The marker's contents: when this run started (Unix seconds) and its process id.
+pub fn running_text(unix_secs: u64, pid: u32) -> String {
+    format!("{unix_secs} {pid}\n")
+}
+
+/// When the run that left the marker started.
+pub fn running_since(text: &str) -> Option<u64> {
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// `unix_secs` as an XML / event-log time: `2026-11-23T17:45:09.000Z`.
+pub fn iso_utc(unix_secs: u64) -> String {
+    let (y, m, d) = civil_from_days((unix_secs / 86_400) as i64);
+    let secs = unix_secs % 86_400;
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+/// What Windows' Application event log says about a crash or hang ("Application Error"
+/// event 1000, "Application Hang" event 1002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsRecord {
+    /// The program, e.g. `seraphim.exe`.
+    pub app: String,
+    /// It stopped responding and was closed, rather than crashed.
+    pub hang: bool,
+    pub module: Option<String>,
+    pub code: Option<u32>,
+    pub offset: Option<u64>,
+}
+
+/// Reads an event rendered as XML. Recent Windows names its fields
+/// (`<Data Name='AppName'>`); older builds list them in a fixed order.
+pub fn parse_event(xml: &str) -> Option<WindowsRecord> {
+    let event_id: u32 = between(xml, "<EventID", "</EventID>")
+        .and_then(|s| s.rsplit('>').next())
+        .and_then(|s| s.trim().parse().ok())?;
+    let hang = match event_id {
+        1000 => false,
+        1002 => true,
+        _ => return None,
+    };
+    let mut named: Vec<(Option<String>, String)> = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<Data") {
+        rest = &rest[start + 5..];
+        let Some(close) = rest.find('>') else { break };
+        let attrs = &rest[..close];
+        let self_closed = attrs.ends_with('/');
+        rest = &rest[close + 1..];
+        let value = if self_closed {
+            String::new()
+        } else {
+            let end = rest.find("</Data>")?;
+            let v = unescape(&rest[..end]);
+            rest = &rest[end..];
+            v
+        };
+        let name = attrs.split("Name=").nth(1).map(|n| {
+            n.trim_matches(|c| c == '\'' || c == '"' || c == '/' || c == ' ')
+                .to_owned()
+        });
+        named.push((name, value));
+    }
+    // The old fixed order of event 1000's fields.
+    const ORDER: [&str; 8] = [
+        "AppName",
+        "AppVersion",
+        "AppTimeStamp",
+        "ModuleName",
+        "ModuleVersion",
+        "ModuleTimeStamp",
+        "ExceptionCode",
+        "FaultingOffset",
+    ];
+    let field = |key: &str| -> Option<String> {
+        named
+            .iter()
+            .find(|(n, _)| n.as_deref() == Some(key))
+            .or_else(|| {
+                let at = ORDER.iter().position(|k| *k == key)?;
+                named
+                    .iter()
+                    .all(|(n, _)| n.is_none())
+                    .then(|| named.get(at))?
+            })
+            .map(|(_, v)| v.clone())
+            .filter(|v| !v.is_empty())
+    };
+    let hex = |v: String| {
+        let v = v.trim_start_matches("0x");
+        u64::from_str_radix(v, 16).ok()
+    };
+    Some(WindowsRecord {
+        app: field("AppName")?,
+        hang,
+        module: if hang { None } else { field("ModuleName") },
+        code: if hang {
+            None
+        } else {
+            field("ExceptionCode").and_then(hex).map(|c| c as u32)
+        },
+        offset: if hang {
+            None
+        } else {
+            field("FaultingOffset").and_then(hex)
+        },
+    })
+}
+
+fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let a = s.find(start)? + start.len();
+    let b = s[a..].find(end)? + a;
+    Some(&s[a..b])
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// A report from Windows' own record, for a crash Seraphim couldn't report itself (a
+/// stack overflow, a fail-fast abort, a hang).
+pub fn from_windows(r: &WindowsRecord, version: &str, windows_build: Option<u32>) -> Report {
+    let (kind, what) = if r.hang {
+        ("hang", "stopped responding and was closed".to_owned())
+    } else {
+        let code = r.code.unwrap_or(0);
+        (
+            "exception",
+            format!("{} ({code:#010x})", exception_name(code)),
+        )
+    };
+    Report {
+        kind,
+        what,
+        at: match (&r.module, r.offset) {
+            (Some(m), Some(o)) => format!("{m}+{o:#x}"),
+            (Some(m), None) => m.clone(),
+            _ => "unknown".into(),
+        },
+        thread: "unknown".into(),
+        version: version.to_owned(),
+        windows_build,
+        exe_base: 0,
+        backtrace: "None: from Windows' Application event log (Seraphim couldn't write its \
+                    own report)."
+            .into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +336,55 @@ mod tests {
         assert!(to_prune(&names).is_empty());
         let many: Vec<String> = (0..13).map(|i| file_name(i * 1000)).collect();
         assert_eq!(to_prune(&many), many[..3].to_vec());
+    }
+
+    #[test]
+    fn windows_crash_records_are_read() {
+        let named = "<Event><System><Provider Name='Application Error'/>\
+            <EventID Qualifiers='0'>1000</EventID></System><EventData>\
+            <Data Name='AppName'>seraphim.exe</Data><Data Name='AppVersion'>0.1.0.0</Data>\
+            <Data Name='ModuleName'>nvwgf2umx.dll</Data>\
+            <Data Name='ExceptionCode'>c00000fd</Data>\
+            <Data Name='FaultingOffset'>00000000001a2b3c</Data><Data Name='Empty'/>\
+            </EventData></Event>";
+        let r = parse_event(named).unwrap();
+        assert_eq!(r.app, "seraphim.exe");
+        assert_eq!(r.module.as_deref(), Some("nvwgf2umx.dll"));
+        assert_eq!(
+            (r.code, r.offset, r.hang),
+            (Some(0xC000_00FD), Some(0x1a_2b3c), false)
+        );
+        let rep = from_windows(&r, "0.1.0", Some(26100));
+        assert_eq!(rep.what, "stack overflow (0xc00000fd)");
+        assert_eq!(rep.at, "nvwgf2umx.dll+0x1a2b3c");
+        // Older Windows: the same fields, unnamed, in a fixed order.
+        let old = "<Event><System><EventID>1000</EventID></System><EventData>\
+            <Data>seraphim.exe</Data><Data>0.1.0.0</Data><Data>65a0</Data>\
+            <Data>seraphim.exe</Data><Data>0.1.0.0</Data><Data>65a0</Data>\
+            <Data>c0000409</Data><Data>0000000000012345</Data></EventData></Event>";
+        let r = parse_event(old).unwrap();
+        assert_eq!((r.code, r.offset), (Some(0xC000_0409), Some(0x12345)));
+        // A hang.
+        let hang = "<Event><System><EventID>1002</EventID></System><EventData>\
+            <Data Name='AppName'>seraphim.exe</Data></EventData></Event>";
+        let r = parse_event(hang).unwrap();
+        assert!(r.hang);
+        assert_eq!(from_windows(&r, "0.1.0", None).kind, "hang");
+        // Other events aren't crashes.
+        assert_eq!(
+            parse_event("<Event><System><EventID>1001</EventID></System></Event>"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_running_marker_and_times() {
+        assert_eq!(
+            running_since(&running_text(1_795_455_909, 42)),
+            Some(1_795_455_909)
+        );
+        assert_eq!(running_since("junk"), None);
+        assert_eq!(iso_utc(1_795_455_909), "2026-11-23T17:45:09.000Z");
     }
 
     #[test]

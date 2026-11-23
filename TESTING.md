@@ -193,7 +193,9 @@ A debug build also logs to the console. Logs are written to
 `%APPDATA%\Seraphim\seraphim.conf`.
 
 **If Seraphim crashes,** it writes `crash-<date>-<time>.txt` to the same `logs` folder:
-what went wrong, where, and a backtrace. The next start shows the warning sign, and
+what went wrong, where, and a backtrace. When it can't (a stack overflow, a hang),
+the next start makes one from Windows' own crash record (Event Viewer → Windows Logs →
+Application, "Application Error" for `seraphim.exe`). The next start shows the warning sign, and
 Settings → Debug's copy includes the report. For function names in the backtrace, put
 `seraphim.pdb` from the build's **symbols-…** download next to `seraphim.exe` before
 reproducing the crash.
