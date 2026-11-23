@@ -203,34 +203,74 @@ pub struct Match {
     pub extra: Vec<usize>,
 }
 
-fn same_monitor(a: &MonitorKey, b: &MonitorKey, by: MatchBy) -> bool {
-    match by {
-        MatchBy::ModelAndSerial => a == b,
-        MatchBy::ModelOnly => a.pnp_id == b.pnp_id && a.product == b.product,
-    }
-}
-
-/// Pairs profile displays with connected monitors. With "Model Only", identical models
-/// pair up in display-number order.
+/// Pairs profile displays with connected monitors.
+///
+/// "Model and Serial" goes by the serial first, so a monitor is found whichever port it's
+/// on: the exact key (same serial, and the same port for identical monitors sharing a
+/// serial), then the same make, model and serial on any port. A monitor without a serial
+/// pairs by its port, or else by model when it's the only one of its model left unpaired
+/// on both sides (so it's still found after moving to another port). "Model Only" pairs
+/// identical models in display-number order.
 pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> Match {
     let mut used = vec![false; monitors.len()];
+    let mut paired = vec![false; profile.displays.len()];
     let mut m = Match::default();
-    for (pi, d) in profile.displays.iter().enumerate() {
-        let found = monitors
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !used[*i])
-            .find(|(_, mon)| same_monitor(&d.key, &mon.key, by))
-            .map(|(i, _)| i);
-        match found {
-            Some(i) => {
+    let mut pass = |same: &dyn Fn(&MonitorKey, &MonitorKey) -> bool| {
+        for (pi, d) in profile.displays.iter().enumerate() {
+            if paired[pi] {
+                continue;
+            }
+            let found = (0..monitors.len()).find(|&i| !used[i] && same(&d.key, &monitors[i].key));
+            if let Some(i) = found {
                 used[i] = true;
+                paired[pi] = true;
                 m.pairs.push((pi, i));
             }
-            None => m.missing.push(pi),
+        }
+    };
+    match by {
+        MatchBy::ModelAndSerial => {
+            pass(&|a, b| a == b);
+            pass(&MonitorKey::same_serial);
+        }
+        MatchBy::ModelOnly => pass(&MonitorKey::same_model),
+    }
+    if by == MatchBy::ModelAndSerial {
+        // Serial-less monitors that moved port: only when the pairing is unambiguous.
+        let left: Vec<usize> = (0..profile.displays.len())
+            .filter(|&p| !paired[p])
+            .collect();
+        for pi in left {
+            let d = &profile.displays[pi].key;
+            if d.has_serial() {
+                continue;
+            }
+            let candidates: Vec<usize> = (0..monitors.len())
+                .filter(|&i| {
+                    !used[i] && !monitors[i].key.has_serial() && monitors[i].key.same_model(d)
+                })
+                .collect();
+            let rivals = (0..profile.displays.len())
+                .filter(|&p| {
+                    !paired[p]
+                        && !profile.displays[p].key.has_serial()
+                        && profile.displays[p].key.same_model(d)
+                })
+                .count();
+            if let [i] = candidates[..]
+                && rivals == 1
+            {
+                used[i] = true;
+                paired[pi] = true;
+                m.pairs.push((pi, i));
+            }
         }
     }
-    m.extra = (0..monitors.len()).filter(|i| !used[*i]).collect();
+    m.pairs.sort_unstable();
+    m.missing = (0..profile.displays.len())
+        .filter(|&p| !paired[p])
+        .collect();
+    m.extra = (0..monitors.len()).filter(|&i| !used[i]).collect();
     m
 }
 
@@ -518,6 +558,87 @@ mod tests {
         assert_eq!(loose.pairs, vec![(0, 0)]);
         assert_eq!(loose.missing, vec![1]);
         assert!(loose.extra.is_empty());
+    }
+
+    fn with_key(mut m: Monitor, key: MonitorKey) -> Monitor {
+        m.key = key;
+        m
+    }
+
+    #[test]
+    fn serial_matches_on_any_port() {
+        // Identical monitors sharing a placeholder serial were told apart by port when
+        // the profile was saved; one of them now sits on another port.
+        let saved = vec![
+            with_key(
+                mon(1, 0, 0, true),
+                MonitorKey {
+                    device_path: Some("a#1".into()),
+                    ..mon(1, 7, 0, true).key
+                },
+            ),
+            with_key(
+                mon(2, 0, 3840, false),
+                MonitorKey::new("GSM", 5, None, Some("X9".into()), ""),
+            ),
+        ];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let now = vec![
+            with_key(
+                mon(1, 0, 0, true),
+                MonitorKey::new("GSM", 5, None, Some("X9".into()), ""),
+            ),
+            with_key(
+                mon(2, 0, 3840, false),
+                MonitorKey::new("DEL", 0xA1D2, Some(7), None, ""),
+            ),
+        ];
+        let m = match_monitors(&p, &now, MatchBy::ModelAndSerial);
+        assert_eq!(
+            m.pairs,
+            vec![(0, 1), (1, 0)],
+            "by serial, whatever the port or order"
+        );
+        assert!(m.missing.is_empty() && m.extra.is_empty());
+    }
+
+    #[test]
+    fn exact_port_wins_between_identical_serials() {
+        let key = |path: &str| MonitorKey {
+            device_path: Some(path.into()),
+            ..MonitorKey::new("DEL", 1, Some(0x0101_0101), None, "")
+        };
+        let saved = vec![
+            with_key(mon(1, 0, 0, true), key("a#1")),
+            with_key(mon(2, 0, 3840, false), key("a#2")),
+        ];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let now = vec![
+            with_key(mon(1, 0, 0, true), key("a#2")),
+            with_key(mon(2, 0, 3840, false), key("a#1")),
+        ];
+        let m = match_monitors(&p, &now, MatchBy::ModelAndSerial);
+        assert_eq!(m.pairs, vec![(0, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn serial_less_monitor_found_after_moving_port_only_if_unambiguous() {
+        let k = |path: &str| MonitorKey::new("AUS", 3, None, None, path);
+        let saved = vec![with_key(mon(1, 0, 0, true), k("port#1"))];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let moved = vec![with_key(mon(1, 0, 0, true), k("port#2"))];
+        assert_eq!(
+            match_monitors(&p, &moved, MatchBy::ModelAndSerial).pairs,
+            vec![(0, 0)]
+        );
+        // Two of that model connected: which one is it? Neither.
+        let two = vec![
+            with_key(mon(1, 0, 0, true), k("port#2")),
+            with_key(mon(2, 0, 3840, false), k("port#3")),
+        ];
+        let m = match_monitors(&p, &two, MatchBy::ModelAndSerial);
+        assert!(m.pairs.is_empty());
+        assert_eq!(m.missing, vec![0]);
     }
 
     #[test]

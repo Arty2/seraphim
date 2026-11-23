@@ -97,7 +97,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-/// Profile button (dropdown of profiles + Manage Profiles…), Save, and + (Save As).
+/// Profile button (dropdown of profiles + Manage Profiles…), Save, the trash can (delete
+/// the active profile, after a confirmation) and + (Save As).
 /// With no saved profiles: a greyed "Profile" placeholder and Save, no + and no arrow;
 /// the arrow only appears with more than one profile.
 fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<Command>) {
@@ -150,6 +151,38 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
         .clicked()
     {
         out.push(Command::SaveProfile);
+    }
+    if let Some(p) = active {
+        let resp = Btn::icon(Icon::TrashCan)
+            .tip(&t("profile-delete-tip"))
+            .show(ui);
+        egui::Popup::menu(&resp)
+            .frame(popup_frame())
+            .align(egui::RectAlign::TOP_START)
+            .gap(4.0)
+            .show(|ui| {
+                ui.label(
+                    egui::RichText::new(
+                        app.i18n
+                            .t_args("profile-delete-confirm", &[("name", p.name.clone().into())]),
+                    )
+                    .color(theme::TEXT),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if Btn::new(Icon::TrashCan, &t("delete"))
+                        .kind(Kind::Primary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::DeleteProfile(p.name.clone()));
+                        ui.close();
+                    }
+                    if Btn::text(&t("cancel")).show(ui).clicked() {
+                        ui.close();
+                    }
+                });
+            });
     }
     if !app.profiles.is_empty()
         && Btn::icon(Icon::Add)

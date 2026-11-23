@@ -47,6 +47,8 @@ pub fn enumerate() -> Result<Vec<Monitor>, DisplayError> {
     }
     out.sort_by_key(|m| (m.number, m.target.target_id));
     seraphim_core::model::assign_mirrors(&mut out);
+    // Identical monitors sharing a (placeholder) serial get their port in the key.
+    seraphim_core::model::disambiguate_keys(&mut out);
     Ok(out)
 }
 

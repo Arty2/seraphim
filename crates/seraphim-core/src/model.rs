@@ -24,20 +24,51 @@ pub struct MonitorKey {
 }
 
 impl MonitorKey {
-    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`:
-    /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last resort.
+    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`.
+    ///
+    /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last
+    /// resort. Two identical monitors reporting the same serial (see [`disambiguate_keys`])
+    /// add a short hash of their port: `DEL-A1D2-7F2K3J3-1A2B3C4D`.
     pub fn id(&self) -> String {
-        let tail = self
+        let serial = self
             .serial_str
             .clone()
-            .or_else(|| self.serial.map(|s| format!("{s:08X}")))
-            .or_else(|| self.device_path.clone())
-            .unwrap_or_default();
+            .or_else(|| self.serial.map(|s| format!("{s:08X}")));
+        let tail = match (serial, &self.device_path) {
+            (Some(s), Some(path)) => format!("{s}-{:08X}", fnv1a(path)),
+            (Some(s), None) => s,
+            (None, path) => path.clone().unwrap_or_default(),
+        };
         let tail: String = tail
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         format!("{}-{:04X}-{tail}", self.pnp_id, self.product)
+    }
+
+    /// Whether the EDID gave a serial number (numeric or text).
+    pub fn has_serial(&self) -> bool {
+        self.serial.is_some() || self.serial_str.is_some()
+    }
+
+    /// Same make and model.
+    pub fn same_model(&self, o: &Self) -> bool {
+        self.pnp_id == o.pnp_id && self.product == o.product
+    }
+
+    /// The same physical monitor by make, model and serial, whatever port each was seen
+    /// on. Never true for monitors without a serial.
+    pub fn same_serial(&self, o: &Self) -> bool {
+        self.same_model(o)
+            && self.has_serial()
+            && self.serial == o.serial
+            && self.serial_str == o.serial_str
     }
 
     /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
@@ -55,6 +86,38 @@ impl MonitorKey {
             serial,
             serial_str,
             device_path: (!has_serial).then(|| device_path.to_ascii_lowercase()),
+        }
+    }
+}
+
+/// FNV-1a, 32-bit: a short, stable hash for ids (not for security).
+fn fnv1a(s: &str) -> u32 {
+    s.bytes().fold(0x811C_9DC5, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// Makes keys unique among the connected monitors.
+///
+/// Identical monitors can report the same serial, often a placeholder like `0x01010101`
+/// or `"0"`. Their keys would then be equal, and per-monitor settings, staging and profile
+/// matching would mix them up; each such key gets its port (device path) added, as keys
+/// without any serial have.
+pub fn disambiguate_keys(monitors: &mut [Monitor]) {
+    let clashing: Vec<bool> = monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            m.key.has_serial()
+                && monitors
+                    .iter()
+                    .enumerate()
+                    .any(|(j, o)| i != j && o.key == m.key && o.device_path != m.device_path)
+        })
+        .collect();
+    for (m, clash) in monitors.iter_mut().zip(clashing) {
+        if clash {
+            m.key.device_path = Some(m.device_path.to_ascii_lowercase());
         }
     }
 }
@@ -743,6 +806,36 @@ mod tests {
             MonitorKey::new("AUS", 2, None, None, r"\\?\DISPLAY#X").id(),
             "AUS-0002-____display_x"
         );
+    }
+
+    #[test]
+    fn identical_serials_are_told_apart_by_port() {
+        let mut ms = vec![bare(1, 0, 10), bare(2, 1, 11), bare(3, 2, 12)];
+        for (m, path) in ms.iter_mut().zip([r"\\?\A#1", r"\\?\A#2", r"\\?\B#1"]) {
+            m.key = MonitorKey::new("DEL", 1, Some(0x0101_0101), None, path);
+            m.device_path = path.to_owned();
+        }
+        ms[2].key.product = 2;
+        disambiguate_keys(&mut ms);
+        assert_ne!(ms[0].key, ms[1].key);
+        assert_ne!(ms[0].key.id(), ms[1].key.id());
+        assert!(ms[0].key.same_serial(&ms[1].key), "still the same serial");
+        assert_eq!(
+            ms[2].key.device_path, None,
+            "a different model isn't touched"
+        );
+        assert_eq!(ms[2].key.id(), "DEL-0002-01010101");
+    }
+
+    #[test]
+    fn same_serial_needs_a_serial() {
+        let a = MonitorKey::new("DEL", 1, None, None, "p1");
+        let b = MonitorKey::new("DEL", 1, None, None, "p1");
+        assert!(!a.same_serial(&b));
+        let c = MonitorKey::new("DEL", 1, None, Some("X".into()), "");
+        let d = MonitorKey::new("DEL", 2, None, Some("X".into()), "");
+        assert!(c.same_serial(&c.clone()));
+        assert!(!c.same_serial(&d), "another model");
     }
 
     #[test]

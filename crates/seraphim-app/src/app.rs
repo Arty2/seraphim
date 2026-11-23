@@ -852,7 +852,7 @@ impl SeraphimApp {
                 }
             }
             #[cfg(feature = "apply")]
-            Command::Apply => self.apply_staged(),
+            Command::Apply => self.apply_staged(true),
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
                 // Without the `apply` feature nothing here changes the displays.
@@ -862,21 +862,7 @@ impl SeraphimApp {
                 );
             }
             #[cfg(feature = "apply")]
-            Command::KeepApplied => {
-                if let Some(p) = self.pending.take() {
-                    self.history
-                        .set_max(self.settings.safety.history_size as usize);
-                    self.history.push(seraphim_core::history::Entry {
-                        when: std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0, |d| d.as_secs()),
-                        description: p.description,
-                        before: p.before,
-                    });
-                    self.save_history();
-                    self.staged_profile = None;
-                }
-            }
+            Command::KeepApplied => self.keep_applied(),
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
             Command::SetImageFit(fit) => {
@@ -1183,7 +1169,10 @@ impl SeraphimApp {
 
     /// Applies the staged setup and starts the keep-or-revert countdown.
     #[cfg(feature = "apply")]
-    fn apply_staged(&mut self) {
+    /// Applies the staged changes. With `countdown`, the keep-or-revert dialog follows;
+    /// without (a profile restored when its monitor connects), the change is kept and
+    /// goes into History at once, so Undo can still take it back.
+    fn apply_staged(&mut self, countdown: bool) {
         if self.is_demo() {
             tracing::info!("demo: Apply skipped (the monitors are made up)");
             return;
@@ -1208,7 +1197,7 @@ impl SeraphimApp {
             .and_then(|snapshot| seraphim_win::apply::apply(&targets).map(|()| snapshot));
         match result {
             Ok(snapshot) => {
-                tracing::info!("applied {} change(s)", changes.len());
+                tracing::info!(changes = changes.len(), countdown, "applied");
                 let secs = u64::from(self.settings.safety.revert_seconds.max(5));
                 self.pending = Some(Pending {
                     snapshot,
@@ -1220,12 +1209,70 @@ impl SeraphimApp {
                 });
                 self.apply_error = None;
                 self.staged_open = false;
+                if !countdown {
+                    self.keep_applied();
+                }
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
                 self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
             }
         }
+    }
+
+    /// Keeps the applied change: it goes into History.
+    #[cfg(feature = "apply")]
+    fn keep_applied(&mut self) {
+        if let Some(p) = self.pending.take() {
+            self.history
+                .set_max(self.settings.safety.history_size as usize);
+            self.history.push(seraphim_core::history::Entry {
+                when: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                description: p.description,
+                before: p.before,
+            });
+            self.save_history();
+            self.staged_profile = None;
+        }
+    }
+
+    /// Puts the active profile back when one of its monitors connects: staged, and in
+    /// builds with Apply applied at once, without the keep-or-revert countdown (Undo in
+    /// History takes it back). Skipped when the user has staged edits of their own, so
+    /// those aren't overwritten, and while a countdown is running.
+    fn restore_active_profile(&mut self, arrived: &[seraphim_core::model::MonitorKey]) {
+        if arrived.is_empty() || self.is_demo() {
+            return;
+        }
+        let Some(p) = self.active_profile() else {
+            return;
+        };
+        let by = self.settings.profiles.match_by;
+        let monitors = self.monitors();
+        let ours = seraphim_core::profiles::match_monitors(p, monitors, by)
+            .pairs
+            .iter()
+            .any(|&(_, mi)| arrived.contains(&monitors[mi].key));
+        if !ours {
+            return;
+        }
+        let name = p.name.clone();
+        if !self.staging.changes(monitors).is_empty() {
+            tracing::info!(
+                "a monitor of the active profile connected; staged edits kept, profile not restored"
+            );
+            return;
+        }
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            return;
+        }
+        tracing::info!("a monitor of the active profile connected: restoring the profile");
+        self.load_profile(&name);
+        #[cfg(feature = "apply")]
+        self.apply_staged(false);
     }
 
     #[cfg(feature = "apply")]
@@ -1654,6 +1701,7 @@ impl SeraphimApp {
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
                     return;
                 }
+                self.previews.displays_changed();
                 tracing::info!(
                     "{} display(s): {}",
                     monitors.len(),
@@ -1675,39 +1723,56 @@ impl SeraphimApp {
                         .map(|m| m.key.clone());
                 }
                 // A test pattern covers its monitor's old area: close it when that moved,
-                // changed size or went away.
+                // changed size or went away, or when Windows gave its display name to
+                // another monitor.
                 if let Displays::Ready(prev) = &self.displays {
-                    let rect_of = |list: &[Monitor], g: &str| {
-                        list.iter().find(|m| m.gdi_name == g).map(|m| m.rect)
+                    let at = |list: &[Monitor], g: &str| {
+                        list.iter()
+                            .find(|m| m.gdi_name == g)
+                            .map(|m| (m.key.clone(), m.rect))
                     };
                     self.patterns.retain(|g, _| {
-                        let keep =
-                            rect_of(prev, g).is_some() && rect_of(prev, g) == rect_of(&monitors, g);
+                        let keep = at(prev, g).is_some() && at(prev, g) == at(&monitors, g);
                         if !keep {
                             tracing::info!("test pattern on {g} closed: its display changed");
                         }
                         keep
                     });
                 }
-                // A blackout follows its monitor: reopened at a new place or size, removed
-                // when the monitor goes.
-                let moved: Vec<(String, Option<IRect>)> = self
+                // A blackout follows its monitor, found by key since Windows may renumber
+                // displays when one comes or goes: kept under its new display name,
+                // reopened at a new place or size, removed when the monitor goes.
+                // (old display name, the monitor's new name and area if it's still here,
+                // whether its area stayed the same)
+                let moved = self
                     .blackouts
                     .keys()
                     .filter_map(|g| {
-                        let now = monitors.iter().find(|m| &m.gdi_name == g).map(|m| m.rect);
-                        let before = self
-                            .monitors()
-                            .iter()
-                            .find(|m| &m.gdi_name == g)
-                            .map(|m| m.rect);
-                        (now != before).then(|| (g.clone(), now))
+                        let before = self.monitors().iter().find(|m| &m.gdi_name == g);
+                        let now = before
+                            .and_then(|b| monitors.iter().find(|m| m.key == b.key))
+                            .map(|n| (n.gdi_name.clone(), n.rect));
+                        let same_place = now
+                            .as_ref()
+                            .is_some_and(|n| Some(n.1) == before.map(|b| b.rect));
+                        let renamed = now.as_ref().is_some_and(|n| &n.0 != g);
+                        (!same_place || renamed).then(|| (g.clone(), now, same_place))
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
                 let any_moved = !moved.is_empty();
-                for (g, rect) in moved {
-                    self.blackouts.remove(&g);
-                    if let Some(r) = rect.filter(|_| !self.is_demo()) {
+                // All out first: two monitors can swap display names.
+                let taken: Vec<_> = moved
+                    .into_iter()
+                    .map(|(g, now, same_place)| (self.blackouts.remove(&g), now, same_place))
+                    .collect();
+                for (old, now, same_place) in taken {
+                    let Some((g, r)) = now else {
+                        continue;
+                    };
+                    if let Some(b) = old.filter(|_| same_place || self.is_demo()) {
+                        // Same area (only renumbered), or demo mode's stand-in.
+                        self.blackouts.insert(g, b);
+                    } else if !self.is_demo() {
                         match seraphim_win::overlay::Blackout::open(r) {
                             Ok(b) => {
                                 // Still out of the way while Task Manager is open.
@@ -1724,6 +1789,15 @@ impl SeraphimApp {
                     // A reopened overlay went above Seraphim; or the last one went away.
                     self.keep_above_blackouts(ctx);
                 }
+                // Monitors that just connected (none on the first reading, at startup).
+                let arrived: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| !prev.iter().any(|p| p.key == m.key))
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
@@ -1737,6 +1811,7 @@ impl SeraphimApp {
                 }
                 self.watch_ddc(&monitors);
                 self.displays = Displays::Ready(monitors);
+                self.restore_active_profile(&arrived);
             }
             Err(e) => {
                 tracing::error!("reading displays: {e}");

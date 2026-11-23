@@ -210,6 +210,9 @@ Tick what works; note what doesn't.
 - [ ] The launch icon opens a DuckDuckGo search in your browser.
 - [ ] Identify shows a blue number box in the top-left of each screen for 2 s; boxes don't
       steal focus and clicks go through them.
+- [ ] Previews and blackouts after hot-plug: black out a monitor, unplug another one (so
+      Windows renumbers the displays), plug it back: the blackout stays on the same
+      monitor, and every preview is live again (none frozen).
 - [ ] Hot-plug: unplug / plug a monitor, change resolution, scale, orientation or HDR in
       Windows Settings, or switch Win+P modes — Seraphim updates within about a second.
 
@@ -264,6 +267,13 @@ Tick what works; note what doesn't.
       checkboxes, Update from Current, Import / Export (round-trip a bundle).
 - [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
       screen.
+- [ ] Trash can (left of +): asks "Delete the profile …?"; Delete removes it and its file,
+      Cancel or clicking away keeps it.
+- [ ] Unplug a monitor that's in the active profile, move things around in Windows, plug it
+      back in: the profile's layout comes back staged (applied at once in an Apply build).
+      With your own staged edits, nothing is touched. Also on another port or cable.
+- [ ] Two identical monitors: each keeps its own nickname and profile position, also after
+      swapping their cables.
 
 ### Nicknames, size, copy
 - [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it

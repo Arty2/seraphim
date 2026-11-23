@@ -112,6 +112,8 @@ enum Changed {
 
 enum Msg {
     Targets(Vec<Target>),
+    /// Close every session; the next targets start afresh.
+    Restart,
     Stop,
 }
 
@@ -147,6 +149,13 @@ impl Capture {
     /// Replaces the set of monitors being captured. Empty stops everything.
     pub fn set_targets(&self, targets: Vec<Target>) {
         let _ = self.tx.send(Msg::Targets(targets));
+    }
+
+    /// Closes every session, so the next [`set_targets`](Self::set_targets) starts each
+    /// afresh. Call after the displays changed: a monitor unplugged and plugged back in
+    /// is a new capture source, and the old session would stay silent.
+    pub fn restart(&self) {
+        let _ = self.tx.send(Msg::Restart);
     }
 
     /// What changed in a monitor's preview since the last call, if anything.
@@ -243,6 +252,13 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
     while let Ok(msg) = rx.recv() {
         let targets = match msg {
             Msg::Targets(t) => t,
+            Msg::Restart => {
+                for (name, s) in sessions.drain() {
+                    s.close();
+                    lock(slots).remove(&name);
+                }
+                continue;
+            }
             Msg::Stop => break,
         };
         sessions.retain(|name, s| {

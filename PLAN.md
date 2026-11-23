@@ -221,7 +221,15 @@ Seraphim writes, implementation notes, and where to start for common changes.
 ### Profiles
 - JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.
 - **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
-  (default) or "Model only".
+  (default) or "Model only". "Model + serial" goes by the serial first, on any port: the
+  exact key, then the same make, model and serial wherever it's connected. Identical
+  monitors sharing a (placeholder) serial get their port in the key
+  (`model::disambiguate_keys`). A monitor without a serial pairs by port, or by model when
+  it's the only one of its model unpaired on both sides.
+- **Reconnecting:** when a monitor of the active profile connects, the profile is put back:
+  staged, and in builds with Apply applied at once without the keep-or-revert countdown
+  (it goes into History, so Undo takes it back). Not when the user has staged edits of
+  their own, or a countdown is running.
 - **Missing monitors:** the profile is shown as "N missing". Loading applies what matches.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.

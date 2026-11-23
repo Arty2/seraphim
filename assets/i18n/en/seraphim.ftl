@@ -325,6 +325,8 @@ usage-mb = { $mb } MB in use
 ## Profiles
 
 save-as-tip = Save as a new profile
+profile-delete-tip = Delete this profile
+profile-delete-confirm = Delete the profile “{ $name }”? This can’t be undone.
 manage-profiles = Manage Profiles…
 status-matches-profile = Current layout matches profile
 status-differs-from-profile = Changed since “{ $name }” was saved

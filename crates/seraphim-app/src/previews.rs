@@ -55,6 +55,15 @@ impl Previews {
         self.textures.insert(gdi_name.to_owned(), texture);
     }
 
+    /// After a display change: every capture starts afresh (a monitor that came back is
+    /// a new capture source); the textures stay until new frames replace them.
+    pub fn displays_changed(&mut self) {
+        if let Some(c) = &self.capture {
+            c.restart();
+            self.sent = None;
+        }
+    }
+
     /// Sends the wanted capture set if it changed.
     pub fn sync(&mut self, targets: Vec<Target>) {
         if self.sent.as_ref() == Some(&targets) {

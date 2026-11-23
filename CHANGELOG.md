@@ -3,6 +3,8 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- A trash can next to + in the profile bar deletes the active profile, after asking
+- When a monitor of the active profile is plugged back in, the profile's layout is put back (staged; applied at once in builds with Apply)
 - While Seraphim is in front, the keyboard's Volume Up / Down keys move its volume 1 % at a time (10 % with Shift) and unmute, and Mute toggles mute
 - "Seraphim demo.bat" in the zip starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors (with `--ddc`, brightness, contrast and input too), profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents, or `--format table` for people; `watch` prints a line on every display change (changes nothing; `--demo` works anywhere)
@@ -59,6 +61,8 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- Profiles find a monitor by its serial whichever port or cable it's on; two identical monitors reporting the same serial no longer get mixed up (nicknames, profiles, staging)
+- After a monitor is unplugged or plugged in: a blackout stays on its own monitor when Windows renumbers the displays, test patterns close instead of landing on another monitor, and previews of a monitor that came back no longer freeze
 - Apply builds: a staged refresh rate is applied as the display's own exact rate (picking "59 Hz" sets 59.94 Hz, "144 Hz" the monitor's 143.98 Hz), and an unchanged rate is left exactly as it was
 - 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
 - After applying, the Staged list no longer shows a phantom move that would undo it
