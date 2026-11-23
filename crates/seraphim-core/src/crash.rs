@@ -16,7 +16,7 @@ pub const KEEP: usize = 10;
 /// What went wrong, for the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    /// "panic" or "exception".
+    /// "panic", "exception", "freeze" or "hang".
     pub kind: &'static str,
     /// The panic message, or the exception code and what it means.
     pub what: String,
@@ -58,6 +58,19 @@ pub fn render(r: &Report) -> String {
     )
 }
 
+/// Appended to a freeze report when the window answers again.
+const RECOVERED: &str = "Recovered after ";
+
+/// The line a freeze report gets when the window answers again after `secs` frozen.
+pub fn recovered_note(secs: f64) -> String {
+    format!("\n{RECOVERED}{secs:.1} s.\n")
+}
+
+/// Whether a freeze report says the window answered again (the run went on).
+pub fn recovered(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with(RECOVERED))
+}
+
 /// The report's first line, without the "Seraphim crashed: " lead.
 pub fn summary(text: &str) -> &str {
     let line = text.lines().next().unwrap_or_default();
@@ -95,6 +108,25 @@ fn is_report(name: &str) -> bool {
     name.starts_with(PREFIX) && name.ends_with(SUFFIX)
 }
 
+/// Length of the time in a report name: `2026-11-23-174509`.
+const STAMP_LEN: usize = "2026-11-23-174509".len();
+
+/// A report name's time and its number within that second (1 for the first), so reports
+/// order by when they were written whether or not `-2` or `.seen` follows the time.
+pub fn written_order(name: &str) -> (&str, u32) {
+    let stem = name.strip_prefix(PREFIX).unwrap_or(name);
+    let stem = stem
+        .strip_suffix(SEEN_SUFFIX)
+        .or_else(|| stem.strip_suffix(SUFFIX))
+        .unwrap_or(stem);
+    let (time, rest) = stem.split_at_checked(STAMP_LEN).unwrap_or((stem, ""));
+    let n = rest
+        .strip_prefix('-')
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
+    (time, n)
+}
+
 /// Reports not yet announced, oldest first.
 pub fn unseen(names: &[String]) -> Vec<String> {
     let mut v: Vec<String> = names
@@ -102,7 +134,7 @@ pub fn unseen(names: &[String]) -> Vec<String> {
         .filter(|n| is_report(n) && !n.ends_with(SEEN_SUFFIX))
         .cloned()
         .collect();
-    v.sort();
+    v.sort_by(|a, b| written_order(a).cmp(&written_order(b)));
     v
 }
 
@@ -117,8 +149,7 @@ pub fn seen_name(name: &str) -> String {
 /// Reports beyond the newest [`KEEP`], to delete.
 pub fn to_prune(names: &[String]) -> Vec<String> {
     let mut v: Vec<&String> = names.iter().filter(|n| is_report(n)).collect();
-    // The date sorts the same whether or not ".seen" follows it.
-    v.sort();
+    v.sort_by(|a, b| written_order(a).cmp(&written_order(b)));
     let extra = v.len().saturating_sub(KEEP);
     v.into_iter().take(extra).cloned().collect()
 }
@@ -348,6 +379,22 @@ mod tests {
         );
         assert_eq!(seen_name("crash-1.seen.txt"), "crash-1.seen.txt");
         assert!(to_prune(&names).is_empty());
+        // A second report in the same second comes after the first, seen or not.
+        let same: Vec<String> = [
+            "crash-2026-11-23-174509-2.txt",
+            "crash-2026-11-23-174509.seen.txt",
+            "crash-2026-11-23-174509-10.txt",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            unseen(&same),
+            vec![
+                "crash-2026-11-23-174509-2.txt",
+                "crash-2026-11-23-174509-10.txt"
+            ]
+        );
+        assert!(written_order(&same[0]) > written_order("crash-2026-11-23-174509.txt"));
         let many: Vec<String> = (0..13).map(|i| file_name(i * 1000)).collect();
         assert_eq!(to_prune(&many), many[..3].to_vec());
     }
@@ -407,6 +454,24 @@ mod tests {
         assert_eq!(running_pid(&running_text(1_795_455_909, 42)), Some(42));
         assert_eq!(running_since("junk"), None);
         assert_eq!(iso_utc(1_795_455_909), "2026-11-23T17:45:09.000Z");
+    }
+
+    #[test]
+    fn a_freeze_report_says_when_it_recovered() {
+        let mut text = render(&Report {
+            kind: "freeze",
+            what: "the window stopped responding".into(),
+            at: "unknown".into(),
+            thread: "main".into(),
+            version: "0.1.0".into(),
+            windows_build: None,
+            exe_base: 0,
+            backtrace: String::new(),
+        });
+        assert!(!recovered(&text));
+        text.push_str(&recovered_note(7.25));
+        assert!(recovered(&text));
+        assert!(summary(&text).starts_with("freeze"));
     }
 
     #[test]

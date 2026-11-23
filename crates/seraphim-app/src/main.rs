@@ -137,14 +137,15 @@ fn check_last_run(logs: &std::path::Path) -> bool {
                     .collect()
             })
             .unwrap_or_default();
-        // Seraphim's own exception or freeze report, written during that run (a panic
-        // report can be from a background thread the run survived, so it doesn't count).
+        // Seraphim's own exception report, or a freeze it never recovered from, written
+        // during that run (a panic report can be from a background thread the run
+        // survived, and a recovered freeze from before however it ended: neither counts).
         let first = crash::file_name(since);
         let reported = crash::unseen(&names).iter().any(|n| {
-            *n >= first
+            crash::written_order(n).0 >= crash::written_order(&first).0
                 && std::fs::read_to_string(logs.join(n)).is_ok_and(|t| {
                     let s = crash::summary(&t);
-                    s.starts_with("exception") || s.starts_with("freeze")
+                    s.starts_with("exception") || (s.starts_with("freeze") && !crash::recovered(&t))
                 })
         });
         if !reported {
@@ -443,7 +444,7 @@ fn announce_crashes(logs: &std::path::Path, unclean: bool) {
         // A run that still closed normally survived it (a background thread's panic).
         let summary = redact::text(crash::summary(&text));
         let froze = summary.starts_with("freeze");
-        if froze && unclean {
+        if froze && unclean && !crash::recovered(&text) {
             tracing::error!(report = %name, summary = %summary, "Seraphim froze and was closed last time");
         } else if froze {
             tracing::warn!(report = %name, summary = %summary, "Seraphim froze for a while last time");

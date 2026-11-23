@@ -2405,7 +2405,9 @@ impl eframe::App for SeraphimApp {
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
             }
+            seraphim_win::freeze::doing("saving settings");
             self.persist(Some(&ctx));
+            seraphim_win::freeze::doing("drawing or showing a frame");
             return;
         }
         chrome::toolbar(ui, self, &mut cmds);
@@ -2445,7 +2447,10 @@ impl eframe::App for SeraphimApp {
         for cmd in cmds {
             self.dispatch(&ctx, cmd);
         }
+        seraphim_win::freeze::doing("saving settings");
         self.persist(Some(&ctx));
+        // What follows this call: egui lays out the shapes and the frame is presented.
+        seraphim_win::freeze::doing("drawing or showing a frame");
     }
 
     fn on_exit(&mut self) {

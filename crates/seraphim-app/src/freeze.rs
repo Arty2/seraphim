@@ -50,7 +50,7 @@ pub fn watch(window: Hwnd, logs: PathBuf) -> Option<FreezeWatch> {
             if let Some(path) = path
                 && let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path)
             {
-                let _ = writeln!(f, "\nRecovered after {secs:.1} s.");
+                let _ = f.write_all(seraphim_core::crash::recovered_note(secs).as_bytes());
             }
         }
     });
@@ -66,11 +66,27 @@ pub fn watch(window: Hwnd, logs: PathBuf) -> Option<FreezeWatch> {
 /// A command's name for a freeze report: its variant only (its fields can hold monitor
 /// ids or window titles).
 pub fn command_name(cmd: &impl std::fmt::Debug) -> String {
-    let full = format!("{cmd:?}");
-    full.split(|c: char| !c.is_alphanumeric())
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+    /// Keeps what's written up to the first character a name can't hold, then stops the
+    /// formatting: a command's fields (a whole `Settings`) are never formatted.
+    struct Name(String);
+    impl std::fmt::Write for Name {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            match s.find(|c: char| !c.is_alphanumeric()) {
+                Some(end) => {
+                    self.0.push_str(&s[..end]);
+                    Err(std::fmt::Error)
+                }
+                None => {
+                    self.0.push_str(s);
+                    Ok(())
+                }
+            }
+        }
+    }
+    let mut name = Name(String::new());
+    // The error is the early stop.
+    let _ = std::fmt::write(&mut name, format_args!("{cmd:?}"));
+    name.0
 }
 
 #[cfg(test)]

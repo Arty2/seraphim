@@ -7,17 +7,18 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use seraphim_core::crash::{Report, exception_name, file_name, render};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{HANDLE, HMODULE};
 use windows::Win32::System::Diagnostics::Debug::{EXCEPTION_POINTERS, SetUnhandledExceptionFilter};
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW,
 };
 use windows::Win32::System::Threading::{
-    CreateThread, GetCurrentProcess, Sleep, THREAD_CREATION_FLAGS, TerminateProcess,
+    CreateEventW, GetCurrentProcess, INFINITE, SetEvent, Sleep, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::PCWSTR;
 
@@ -44,10 +45,27 @@ static REPORTING: AtomicBool = AtomicBool::new(false);
 static FILTER_DONE: AtomicBool = AtomicBool::new(false);
 /// The exception code the watchdog ends the process with.
 static FAULT_CODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The event the filter sets to start the watchdog's countdown (a `HANDLE`); 0 when
+/// there's no watchdog.
+static WATCHDOG_EVENT: AtomicIsize = AtomicIsize::new(0);
 
 /// Starts reporting unhandled exceptions to `dir` (the logs folder).
 pub fn install(dir: PathBuf, version: &str) {
-    let _ = SETUP.set((dir, version.to_owned()));
+    if SETUP.set((dir, version.to_owned())).is_err() {
+        return;
+    }
+    // The watchdog's thread starts now and waits: one started by the filter would itself
+    // wait for the loader lock the faulting thread may hold, and never count down.
+    // SAFETY: an unnamed manual-reset event, kept open for the life of the process.
+    if let Ok(event) = unsafe { CreateEventW(None, true, false, PCWSTR::null()) } {
+        let handle = event.0 as isize;
+        let started = std::thread::Builder::new()
+            .name("crash-watchdog".into())
+            .spawn(move || watchdog(handle));
+        if started.is_ok() {
+            WATCHDOG_EVENT.store(handle, Ordering::SeqCst);
+        }
+    }
     // SAFETY: installs a process-wide callback; `filter` only reads what it's given.
     unsafe { SetUnhandledExceptionFilter(Some(filter)) };
 }
@@ -211,17 +229,11 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         return CONTINUE_SEARCH;
     }
     FAULT_CODE.store(code, Ordering::SeqCst);
-    // SAFETY: a plain thread that only sleeps and ends the process; no allocation.
-    let _ = unsafe {
-        CreateThread(
-            None,
-            0,
-            Some(watchdog),
-            None,
-            THREAD_CREATION_FLAGS(0),
-            None,
-        )
-    };
+    let event = WATCHDOG_EVENT.load(Ordering::SeqCst);
+    if event != 0 {
+        // SAFETY: the event `install` made, open for the life of the process.
+        let _ = unsafe { SetEvent(HANDLE(event as *mut std::ffi::c_void)) };
+    }
     let mut what = format!("{} ({code:#010x})", exception_name(code));
     if code == ACCESS_VIOLATION && record.NumberParameters >= 2 {
         let op = match record.ExceptionInformation[0] {
@@ -232,7 +244,10 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         };
         what.push_str(&format!(" {op} {:#x}", record.ExceptionInformation[1]));
     }
-    let report = Report {
+    // Captured now, named later: naming the frames can mean loading the .pdb, which may
+    // take longer than the watchdog allows, so the report is written first without them.
+    let backtrace = std::backtrace::Backtrace::force_capture();
+    let mut report = Report {
         kind: "exception",
         what,
         at: module_offset(record.ExceptionAddress as usize),
@@ -243,23 +258,27 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         version: version.clone(),
         windows_build: crate::os::windows_build(),
         exe_base: exe_base(),
-        backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+        backtrace: "None: Seraphim was ended while reading it.".into(),
     };
-    let _ = write(dir, &report);
+    if let Ok(path) = write(dir, &report) {
+        report.backtrace = backtrace.to_string();
+        let _ = std::fs::write(path, render(&report));
+    }
     FILTER_DONE.store(true, Ordering::SeqCst);
     CONTINUE_SEARCH
 }
 
-/// Ends the process if the filter hasn't finished in [`FILTER_TIMEOUT_MS`] (stuck on a
-/// lock the faulting thread held).
-unsafe extern "system" fn watchdog(_: *mut std::ffi::c_void) -> u32 {
-    // SAFETY: plain calls; ending our own process is what would happen next anyway.
+/// Waits for the filter to start, then ends the process if it hasn't finished in
+/// [`FILTER_TIMEOUT_MS`] (stuck on a lock the faulting thread held).
+fn watchdog(event: isize) {
+    // SAFETY: the event stays open for the life of the process; ending our own process is
+    // what would happen next anyway.
     unsafe {
+        let _ = WaitForSingleObject(HANDLE(event as *mut std::ffi::c_void), INFINITE);
         Sleep(FILTER_TIMEOUT_MS);
         if FILTER_DONE.load(Ordering::SeqCst) {
-            return 0;
+            return;
         }
         let _ = TerminateProcess(GetCurrentProcess(), FAULT_CODE.load(Ordering::SeqCst));
     }
-    0
 }
