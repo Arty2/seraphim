@@ -328,7 +328,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
     let floating: Vec<(&Monitor, Floating)> = duplicates
         .iter()
-        .map(|&(si, di)| (&all[di], floating(placed[si].header, rects[si], rect)))
+        .map(|&(si, di)| (&all[di], floating(placed[si].header, rect)))
         .collect();
     for (_, f) in &floating {
         cable(ui, f);
@@ -493,19 +493,19 @@ struct Floating {
     to: egui::Pos2,
 }
 
-fn floating(source_header: Rect, source: Rect, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, canvas: Rect) -> Floating {
     let source_badge = Rect::from_min_size(
-        pos2(source_header.left(), source_header.center().y - 15.0),
-        vec2(30.0, 30.0),
+        pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
+        vec2(BADGE, BADGE),
     );
     let width = 320.0f32.min(canvas.width() - 24.0);
     let box_w = width + 2.0 * MIRROR_PAD.x;
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
     let left = (source_badge.left() - MIRROR_SHIFT)
         .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - box_w);
-    // Above the source's header or tile, whichever is higher (the header may be below or
-    // inside the tile).
-    let top = (source_header.top().min(source.top()) - MIRROR_RISE).max(canvas.top() + 8.0);
+    // In the strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and
+    // header, whichever side the source's header is on.
+    let top = canvas.top() + 8.0;
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
     let badge = Rect::from_min_size(

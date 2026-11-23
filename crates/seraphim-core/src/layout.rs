@@ -202,8 +202,8 @@ pub struct Labels {
 /// Places each tile's header and spec lines where its neighbours leave room.
 ///
 /// The header is `head` tall, the spec lines `foot`. Since tiles touch: header above and specs below when free, else the other
-/// side, else inside the tile. When both share a side, the header sits next to the tile
-/// and the specs beyond it.
+/// side, else inside the tile. When both go below, the header sits next to the tile and
+/// the specs beyond it; specs never stack above a header (they go inside instead).
 pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64) -> Vec<Labels> {
     const EPS: f64 = 1e-6;
     (0..tiles.len())
@@ -231,9 +231,11 @@ pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64) -> Vec<La
             };
             let down_left = down - if header == Slot::Below { head } else { 0.0 };
             let up_left = up - if header == Slot::Above { head } else { 0.0 };
+            // Specs go above only when the header doesn't: stacked over a header they
+            // read as another tile's, and they'd crowd what floats above the layout.
             let specs = if down_left >= foot - EPS {
                 Slot::Below
-            } else if up_left >= foot - EPS {
+            } else if header != Slot::Above && up_left >= foot - EPS {
                 Slot::Above
             } else {
                 Slot::Inside
@@ -520,7 +522,7 @@ mod tests {
             l[0],
             Labels {
                 header: Slot::Above,
-                specs: Slot::Above
+                specs: Slot::Inside
             }
         );
         assert_eq!(
