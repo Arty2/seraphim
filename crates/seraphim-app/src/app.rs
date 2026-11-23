@@ -325,7 +325,7 @@ impl SeraphimApp {
             .flatten();
 
         if settings.window.start_with_windows && !demo {
-            // Refresh the Run entry in case the exe moved (PLAN.md §11.3).
+            // Refresh the Startup shortcut in case the exe moved (PLAN.md §11.3).
             seraphim_win::shell::set_autostart(true);
         }
 

@@ -116,6 +116,42 @@ pub fn open(target: &str) {
     }
 }
 
+/// COM set up on this thread for as long as it lives (the UI thread is a single-threaded
+/// apartment, as the shell objects here need).
+///
+/// Balances its own `CoInitializeEx` (including the `S_FALSE` it returns when the thread
+/// is already set up) with `CoUninitialize` on drop, and does nothing on a thread already
+/// in the multithreaded apartment.
+struct ComApartment {
+    /// Whether `CoInitializeEx` succeeded, so drop must call `CoUninitialize`.
+    entered: bool,
+    /// Not `Send`: CoUninitialize must run on the thread that called CoInitializeEx.
+    _thread: std::marker::PhantomData<*const ()>,
+}
+
+impl ComApartment {
+    /// Enters (or re-enters) the thread's single-threaded COM apartment.
+    fn enter() -> Self {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        // SAFETY: no reserved pointer; any result is fine, drop balances only a success.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self {
+            entered: hr.is_ok(),
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.entered {
+            // SAFETY: balances the successful CoInitializeEx in `enter` on this same thread
+            // (the type isn't Send); the COM objects made under it are already dropped.
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
 /// The shortcut's file name in the user's Startup folder.
 const STARTUP_LINK: &str = "Seraphim.lnk";
 
@@ -123,8 +159,11 @@ const STARTUP_LINK: &str = "Seraphim.lnk";
 /// folder (`shell:startup`), pointing at the running exe.
 ///
 /// Per user, so it never needs administrator rights. Calling it at startup refreshes the
-/// shortcut when the exe has moved. Both ways it also removes the `HKCU\…\Run\Seraphim`
-/// value that earlier builds wrote, so Seraphim never starts twice. Failures are logged.
+/// shortcut when the exe has moved. One shortcut per user: whichever copy of Seraphim last
+/// changed the setting owns it, and switching it off removes it whichever exe it points
+/// at. Once the shortcut is written (or when switching off) it also removes the
+/// `HKCU\…\Run\Seraphim` value earlier builds wrote, so Seraphim never starts twice, and
+/// a failed write leaves that value in place. Failures are logged.
 pub fn set_autostart(enabled: bool) {
     let result = startup_link().and_then(|link| {
         if enabled {
@@ -138,18 +177,19 @@ pub fn set_autostart(enabled: bool) {
             }
         }
     });
-    if let Err(e) = result {
-        tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated");
+    match result {
+        Ok(()) => remove_legacy_run_value(),
+        Err(e) => tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated"),
     }
-    remove_legacy_run_value();
 }
 
-/// The shortcut's path in the user's Startup folder (`FOLDERID_Startup`).
+/// The shortcut's path in the user's Startup folder (`FOLDERID_Startup`), creating the
+/// folder if the user has none.
 fn startup_link() -> windows::core::Result<std::path::PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_Startup, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{FOLDERID_Startup, KF_FLAG_CREATE, SHGetKnownFolderPath};
     // SAFETY: the known-folder id is a valid static GUID; no access token (current user).
-    let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_Startup, KF_FLAG_DEFAULT, None) }?;
+    let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_Startup, KF_FLAG_CREATE, None) }?;
     // SAFETY: on success `raw` is a NUL-terminated UTF-16 string the shell allocated.
     let dir = unsafe { raw.to_hstring() }.to_os_string();
     // SAFETY: `raw` came from SHGetKnownFolderPath, which says to free it with CoTaskMemFree;
@@ -160,20 +200,17 @@ fn startup_link() -> windows::core::Result<std::path::PathBuf> {
 
 /// Writes (or overwrites) the Startup shortcut to the running exe.
 fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        IPersistFile,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use windows::core::Interface;
 
     let exe = std::env::current_exe()?;
     let dir = exe.parent().unwrap_or(&exe);
-    // SAFETY: COM on the UI thread, where it's normally initialised already (then this
-    // returns S_FALSE and changes nothing). The strings are HSTRINGs that outlive the
-    // calls, and the shell link object is used only on this thread.
+    // Declared first, so it outlives the COM objects below.
+    let _com = ComApartment::enter();
+    // SAFETY: COM is set up on this thread (`_com`). The strings are HSTRINGs that outlive
+    // the calls, and the shell link object is used only on this thread.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shortcut.SetPath(&HSTRING::from(exe.as_path()))?;
         shortcut.SetWorkingDirectory(&HSTRING::from(dir))?;
@@ -251,15 +288,13 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
 /// Shows or removes the window's taskbar button (widget mode has none; the tray icon
 /// stays).
 pub fn set_taskbar_button(h: Hwnd, shown: bool) {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
     let hwnd = HWND(h.0 as *mut std::ffi::c_void);
-    // SAFETY: COM on the UI thread, where it's normally initialised already (then this
-    // returns S_FALSE and changes nothing); the window is ours.
+    // Declared first, so it outlives the COM objects below.
+    let _com = ComApartment::enter();
+    // SAFETY: COM is set up on this thread (`_com`); the window is ours.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let list: windows::core::Result<ITaskbarList> =
             CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
         let result = list.and_then(|l| {

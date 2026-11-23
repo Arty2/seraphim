@@ -4,7 +4,7 @@ Current handoff: what works, how it was checked, and what's next. Keep it curren
 lives in Git and `CHANGELOG.md`.
 
 **Milestone:** v0.1.0 (M8), testing on Windows. Changing displays is still off.
-**Checkpoint:** branch `main` after PR #1, plus the "agent docs and safer saves" change.
+**Checkpoint:** branch `main` after PR #2, plus Start with Windows as a Startup folder shortcut.
 
 ## Working
 
@@ -19,7 +19,7 @@ lives in Git and `CHANGELOG.md`.
 | M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
 | M7 Interactive | Done in the Graphical view; not in the widget |
 | M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance; GPL v3 (LICENSE.txt in the zip), `Seraphim demo.bat` and `seraphim-cli.exe` in the zip. No code signing, no v0.1.0 tag yet. |
-| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows |
+| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows. Start with Windows is a `Seraphim.lnk` in the user's Startup folder (no admin; removes the old HKCU Run value) — untested on Windows |
 
 Saved files: settings, history and profiles are never overwritten when they came from a
 newer version, were unreadable, or couldn't be moved aside (docs/architecture.md,
