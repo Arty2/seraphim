@@ -10,6 +10,15 @@ Seraphim is being tested. For now it doesn't change display settings (arranging,
 and profiles only stage changes) and doesn't change monitor brightness over DDC/CI. See
 [what works](docs/status.md).
 
+<p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk, each with a live preview, its name and its mode; the selected one's settings on the right"></p>
+
+| Tabular view | Profiles | Widget |
+| --- | --- | --- |
+| <img src="docs/screenshots/tabular.png" width="300" alt="The Tabular view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="docs/screenshots/profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="docs/screenshots/widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
+
+The pictures are from demo mode (`seraphim.exe --demo`). A cut corner on a monitor's
+number means it's connected through a dock or an adapter.
+
 ## How to use
 
 Download the zip, unpack it, and run `seraphim.exe`. There is no installer.
