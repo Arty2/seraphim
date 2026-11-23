@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Motion test pattern: a frame ticker, a bar sweeping at constant speed, and the refresh rate the monitor actually delivers with the frames missed so far, timed to that monitor's own refresh
 - Interactive mode in the widget: hover, click to focus, drag (onto another tile to send it there) and double-click to maximize windows from the widget's previews
 - Send a window to another monitor: in Interactive mode, drag it from one preview onto another tile; it lands where you drop it, sized to take the same share of that screen (maximized windows stay maximized). Right-click a tile → Bring All Windows Here
 - Unsaved changes: the profile status shows a warning with how many settings differ from the active profile ("Unsaved setup" with none saved), and quitting asks to save them (Save, Quit without saving, Cancel)

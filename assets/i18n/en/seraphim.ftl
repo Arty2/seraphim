@@ -400,6 +400,7 @@ pattern-grey = Grey 50%
 pattern-gradient = Gradient
 pattern-grid = Grid
 pattern-outline = Outline
+pattern-motion = Motion
 pattern-image = Image
 pattern-no-image = No picture chosen
 pattern-choose = Choose…

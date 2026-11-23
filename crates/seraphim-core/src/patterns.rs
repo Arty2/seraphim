@@ -18,13 +18,16 @@ pub enum Pattern {
     Grid,
     /// White border and diagonals on black, for geometry and overscan.
     Outline,
+    /// Moving: a frame ticker, a sweeping bar and the measured refresh rate and missed
+    /// frames ([`motion`]).
+    Motion,
     /// The chosen picture file.
     Image,
 }
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 10] = [
+    pub const ALL: [Pattern; 11] = [
         Pattern::ColourBars,
         Pattern::White,
         Pattern::Red,
@@ -34,6 +37,7 @@ impl Pattern {
         Pattern::Gradient,
         Pattern::Grid,
         Pattern::Outline,
+        Pattern::Motion,
         Pattern::Image,
     ];
 
@@ -49,6 +53,7 @@ impl Pattern {
             Pattern::Gradient => "pattern-gradient",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
+            Pattern::Motion => "pattern-motion",
             Pattern::Image => "pattern-image",
         }
     }
@@ -133,6 +138,20 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 [0, 0, 0]
             }
         }),
+        // Black with the bar at rest in the middle: what the swatch shows; the window
+        // animates it ([`motion`]).
+        Pattern::Motion => {
+            let m = motion::layout(0, 0.5, 0, 0, w as u32, h as u32);
+            let bar = m.bar;
+            Box::new(move |x, y| {
+                let (x, y) = (x as i32, y as i32);
+                if x >= bar.x && x < bar.right() && y >= bar.y && y < bar.bottom() {
+                    [255, 255, 255]
+                } else {
+                    [0, 0, 0]
+                }
+            })
+        }
         Pattern::Image => Box::new(solid([0, 0, 0])),
     };
     for y in 0..h {
@@ -236,6 +255,237 @@ pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// The Motion pattern: what each frame draws, as rectangles.
+///
+/// Three bands on black: a ticker of [`motion::CELLS`] cells that lights the next one each
+/// frame (a photo of the screen shows skipped or repeated frames as gaps or doubles), a
+/// white bar sweeping across at a constant speed (stutter and blur show), and seven-segment
+/// digits with the measured refresh rate (Hz) and the frames missed so far. Digits are
+/// drawn from rectangles: test patterns carry no text.
+pub mod motion {
+    use crate::model::IRect;
+
+    /// Ticker cells across the screen.
+    pub const CELLS: u64 = 60;
+    /// One sweep of the bar across the screen, seconds.
+    const SWEEP_SECS: f64 = 2.0;
+
+    /// One frame's moving parts.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Motion {
+        /// The lit ticker cell.
+        pub cell: IRect,
+        /// The sweeping bar.
+        pub bar: IRect,
+        /// Shown in the digits: measured refresh rate, Hz, and missed frames.
+        pub hz: u32,
+        pub missed: u32,
+    }
+
+    /// A rectangle to fill with a colour (RGB).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Fill {
+        pub rect: IRect,
+        pub rgb: [u8; 3],
+    }
+
+    const WHITE: [u8; 3] = [255, 255, 255];
+    const BLACK: [u8; 3] = [0, 0, 0];
+    /// Missed frames show amber, so they stand out from the rate.
+    const AMBER: [u8; 3] = [241, 194, 27];
+
+    /// The bands, from the screen's size: (ticker, bar, digits), each the full width.
+    fn bands(w: u32, h: u32) -> (IRect, IRect, IRect) {
+        let (w, h) = (w as i32, h as i32);
+        let band = |top: f64, height: f64| {
+            IRect::new(
+                0,
+                (f64::from(h) * top) as i32,
+                w,
+                (f64::from(h) * height).max(1.0) as i32,
+            )
+        };
+        (band(0.12, 0.14), band(0.36, 0.22), band(0.68, 0.2))
+    }
+
+    /// Where frame `frame` (`t` seconds in) puts the ticker cell and the bar.
+    pub fn layout(frame: u64, t: f64, hz: u32, missed: u32, w: u32, h: u32) -> Motion {
+        let (ticker, bar_band, _) = bands(w, h);
+        let cell_w = (ticker.w / CELLS as i32).max(1);
+        let i = (frame % CELLS) as i32;
+        let cell = IRect::new(i * cell_w + 1, ticker.y, (cell_w - 2).max(1), ticker.h);
+        let bar_w = (ticker.w / 48).max(4);
+        let travel = f64::from((bar_band.w - bar_w).max(1));
+        let phase = (t / SWEEP_SECS).fract();
+        let bar = IRect::new((phase * travel) as i32, bar_band.y, bar_w, bar_band.h);
+        Motion {
+            cell,
+            bar,
+            hz,
+            missed,
+        }
+    }
+
+    /// What to draw to go from `prev` (or a fresh screen) to `now`: the old cell and bar
+    /// blacked out, the new ones white, and the digits redrawn when they changed.
+    pub fn fills(prev: Option<&Motion>, now: &Motion, w: u32, h: u32) -> Vec<Fill> {
+        let (ticker, bar_band, digits) = bands(w, h);
+        let mut out = Vec::new();
+        match prev {
+            None => {
+                out.extend([ticker, bar_band, digits].map(|rect| Fill { rect, rgb: BLACK }));
+            }
+            Some(p) => {
+                out.push(Fill {
+                    rect: p.cell,
+                    rgb: BLACK,
+                });
+                out.push(Fill {
+                    rect: p.bar,
+                    rgb: BLACK,
+                });
+            }
+        }
+        out.push(Fill {
+            rect: now.cell,
+            rgb: WHITE,
+        });
+        out.push(Fill {
+            rect: now.bar,
+            rgb: WHITE,
+        });
+        if prev.is_none_or(|p| (p.hz, p.missed) != (now.hz, now.missed)) {
+            if prev.is_some() {
+                out.push(Fill {
+                    rect: digits,
+                    rgb: BLACK,
+                });
+            }
+            let dh = (digits.h * 4 / 5).max(10);
+            let top = digits.y + (digits.h - dh) / 2;
+            let left = w as i32 / 10;
+            let right = w as i32 * 55 / 100;
+            out.extend(number(now.hz, 3, left, top, dh).map(|rect| Fill { rect, rgb: WHITE }));
+            let colour = if now.missed > 0 { AMBER } else { WHITE };
+            out.extend(
+                number(now.missed, 4, right, top, dh).map(|rect| Fill { rect, rgb: colour }),
+            );
+        }
+        out
+    }
+
+    /// Segments a–g of each digit: a top, b top right, c bottom right, d bottom,
+    /// e bottom left, f top left, g middle.
+    const SEGMENTS: [u8; 10] = [
+        0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
+        0b1111111, 0b1101111,
+    ];
+
+    /// `value` as `digits` seven-segment digits (the last ones if longer), from (x, y),
+    /// `h` tall.
+    fn number(value: u32, digits: usize, x: i32, y: i32, h: i32) -> impl Iterator<Item = IRect> {
+        let text = format!("{value:0digits$}");
+        let text: Vec<u8> = text
+            .bytes()
+            .rev()
+            .take(digits)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let w = h / 2;
+        let t = (h / 10).max(2);
+        text.into_iter().enumerate().flat_map(move |(i, b)| {
+            let dx = x + i as i32 * (w + w / 2);
+            let bits = SEGMENTS[usize::from(b - b'0')];
+            let half = h / 2;
+            let seg = [
+                IRect::new(dx, y, w, t),
+                IRect::new(dx + w - t, y, t, half),
+                IRect::new(dx + w - t, y + half, t, h - half),
+                IRect::new(dx, y + h - t, w, t),
+                IRect::new(dx, y + half, t, h - half),
+                IRect::new(dx, y, t, half),
+                IRect::new(dx, y + half - t / 2, w, t),
+            ];
+            (0..7)
+                .filter(move |s| bits & (1 << s) != 0)
+                .map(move |s| seg[s])
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_ticker_steps_one_cell_per_frame_and_wraps() {
+            let a = layout(0, 0.0, 60, 0, 1920, 1080);
+            let b = layout(1, 0.0, 60, 0, 1920, 1080);
+            assert_eq!(b.cell.x - a.cell.x, 1920 / CELLS as i32);
+            assert_eq!(layout(CELLS, 0.0, 60, 0, 1920, 1080).cell, a.cell);
+        }
+
+        #[test]
+        fn the_bar_sweeps_at_constant_speed_and_stays_on_screen() {
+            let x = |t| layout(0, t, 60, 0, 1920, 1080).bar;
+            let (a, b, c) = (x(0.25), x(0.5), x(0.75));
+            assert_eq!(b.x - a.x, c.x - b.x, "constant speed");
+            for i in 0..200 {
+                let r = x(f64::from(i) * 0.013);
+                assert!(r.x >= 0 && r.right() <= 1920, "{r:?}");
+            }
+        }
+
+        #[test]
+        fn fills_clear_the_old_and_draw_the_new() {
+            let a = layout(0, 0.0, 60, 0, 1920, 1080);
+            let first = fills(None, &a, 1920, 1080);
+            assert!(
+                first.iter().filter(|f| f.rgb == BLACK).count() >= 3,
+                "bands cleared"
+            );
+            let b = layout(1, 0.02, 60, 0, 1920, 1080);
+            let next = fills(Some(&a), &b, 1920, 1080);
+            assert!(next.contains(&Fill {
+                rect: a.cell,
+                rgb: BLACK
+            }));
+            assert!(next.contains(&Fill {
+                rect: b.cell,
+                rgb: WHITE
+            }));
+            assert!(next.contains(&Fill {
+                rect: b.bar,
+                rgb: WHITE
+            }));
+            // Same digits: not redrawn.
+            assert_eq!(next.len(), 4);
+            // A missed frame redraws the digits, amber.
+            let c = Motion { missed: 1, ..b };
+            assert!(
+                fills(Some(&b), &c, 1920, 1080)
+                    .iter()
+                    .any(|f| f.rgb == AMBER)
+            );
+        }
+
+        #[test]
+        fn digits_draw_the_right_segments() {
+            // "8" lights all seven, "1" two.
+            assert_eq!(number(8, 1, 0, 0, 40).count(), 7);
+            assert_eq!(number(1, 1, 0, 0, 40).count(), 2);
+            // 144 Hz in three digits: 2 + 4 + 4 segments.
+            assert_eq!(number(144, 3, 0, 0, 40).count(), 10);
+            // Too long: the last digits.
+            assert_eq!(
+                number(12345, 3, 0, 0, 40).count(),
+                number(345, 3, 0, 0, 40).count()
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,9 +542,9 @@ mod tests {
 
     #[test]
     fn stepping_wraps_and_skips_missing_image() {
-        assert_eq!(Pattern::ColourBars.step(false, false), Pattern::Outline);
-        assert_eq!(Pattern::Outline.step(true, false), Pattern::ColourBars);
-        assert_eq!(Pattern::Outline.step(true, true), Pattern::Image);
+        assert_eq!(Pattern::ColourBars.step(false, false), Pattern::Motion);
+        assert_eq!(Pattern::Motion.step(true, false), Pattern::ColourBars);
+        assert_eq!(Pattern::Motion.step(true, true), Pattern::Image);
         assert_eq!(Pattern::Image.step(true, true), Pattern::ColourBars);
     }
 

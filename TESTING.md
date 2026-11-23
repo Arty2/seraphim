@@ -347,6 +347,10 @@ request #3, in rough order of risk.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
 ### Test patterns
+- [ ] Motion (in the pattern picker, or ← → on a pattern): one ticker cell lit per frame,
+      a white bar sweeping smoothly left to right, big digits with the monitor's refresh
+      rate (60, 144…) and missed frames (amber when not zero). On a second monitor at a
+      different rate, its own rate shows. A phone photo of the ticker shows one lit cell.
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens

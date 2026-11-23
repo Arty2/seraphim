@@ -17,22 +17,25 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring};
+use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, GetDC,
     InvalidateRect, PAINTSTRUCT, ReleaseDC, SelectObject, SetDIBitsToDevice,
 };
+use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LEFT, VK_RIGHT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE,
-    SetCursor, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, TranslateMessage,
-    ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor,
+    SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, TranslateMessage, ULW_ALPHA,
+    UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+    WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -63,6 +66,8 @@ struct State {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
+    /// Set by each paint: the Motion pattern then redraws in full.
+    repainted: bool,
     render: Render,
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -98,6 +103,7 @@ impl PatternWindow {
                         width: w,
                         height: h,
                         pixels,
+                        repainted: false,
                         render,
                         events,
                         wake,
@@ -105,8 +111,8 @@ impl PatternWindow {
                 });
                 let hwnd = create_pattern_window(rect);
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
-                if hwnd.is_some() {
-                    pump();
+                if let Some(hwnd) = hwnd {
+                    pump(hwnd);
                 }
                 STATE.with(|s| s.borrow_mut().take());
             })?;
@@ -192,14 +198,167 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
     }
 }
 
-fn pump() {
+/// The window's message loop. While the Motion pattern shows it also animates, once per
+/// refresh of its monitor ([`Motion`]); otherwise it sleeps until a message comes.
+fn pump(hwnd: HWND) {
     let mut msg = MSG::default();
-    // SAFETY: standard message loop for this thread's window.
-    unsafe {
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+    let mut motion: Option<MotionLoop> = None;
+    loop {
+        // SAFETY: standard message handling for this thread's window.
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    return;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
+        let shown = STATE.with(|s| {
+            s.borrow_mut().as_mut().map(|st| {
+                let repainted = std::mem::take(&mut st.repainted);
+                (
+                    st.pattern,
+                    st.width,
+                    st.height,
+                    st.gdi_name.clone(),
+                    repainted,
+                )
+            })
+        });
+        match shown {
+            Some((Pattern::Motion, w, h, gdi, repainted)) => {
+                let m = motion.get_or_insert_with(|| MotionLoop::new(&gdi));
+                if repainted {
+                    // The paint put the still picture back: draw everything again.
+                    m.prev = None;
+                }
+                m.frame(hwnd, w, h);
+            }
+            Some(_) => {
+                motion = None;
+                // SAFETY: plain call; returns when a message arrives.
+                let _ = unsafe { WaitMessage() };
+            }
+            None => return,
+        }
+    }
+}
+
+/// The Motion pattern's animation: waits for each refresh of its monitor, measures it, and
+/// draws what changed (`seraphim_core::patterns::motion`).
+struct MotionLoop {
+    /// The monitor's DXGI output, to wait for its own vertical blank; without one, DWM's
+    /// composition clock stands in.
+    output: Option<windows::Win32::Graphics::Dxgi::IDXGIOutput>,
+    start: Instant,
+    frame: u64,
+    last: Option<Instant>,
+    /// Smoothed frame interval, seconds.
+    period: f64,
+    missed: u64,
+    prev: Option<motion::Motion>,
+}
+
+impl MotionLoop {
+    fn new(gdi_name: &str) -> Self {
+        Self {
+            output: dxgi_output(gdi_name),
+            start: Instant::now(),
+            frame: 0,
+            last: None,
+            period: 0.0,
+            missed: 0,
+            prev: None,
+        }
+    }
+
+    fn frame(&mut self, hwnd: HWND, w: u32, h: u32) {
+        let waited = match &self.output {
+            // SAFETY: a plain wait on our output; returns at its next vertical blank.
+            Some(o) => unsafe { o.WaitForVBlank() }.is_ok(),
+            None => false,
+            // SAFETY: a plain wait for the next DWM composition.
+        } || unsafe { DwmFlush() }.is_ok();
+        if !waited {
+            std::thread::sleep(Duration::from_millis(MOTION_FALLBACK_MS));
+        }
+        let now = Instant::now();
+        if let Some(last) = self.last {
+            let dt = (now - last).as_secs_f64();
+            if self.period == 0.0 {
+                self.period = dt;
+            } else {
+                // A wait that took about two periods or more means frames went by unseen.
+                let lost = (dt / self.period).round() as u64;
+                if lost >= 2 && self.frame > MOTION_WARMUP {
+                    self.missed += lost - 1;
+                } else {
+                    self.period += (dt - self.period) * MOTION_SMOOTHING;
+                }
+            }
+        }
+        self.last = Some(now);
+        self.frame += 1;
+        let hz = if self.period > 0.0 {
+            (1.0 / self.period).round() as u32
+        } else {
+            0
+        };
+        let t = (now - self.start).as_secs_f64();
+        let m = motion::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
+        let fills = motion::fills(self.prev.as_ref(), &m, w, h);
+        self.prev = Some(m);
+        // SAFETY: our own window's DC, released before returning; brushes deleted.
+        unsafe {
+            let dc = GetDC(Some(hwnd));
+            for f in fills {
+                let [r, g, b] = f.rgb;
+                let brush = CreateSolidBrush(COLORREF(
+                    u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
+                ));
+                let rect = RECT {
+                    left: f.rect.x,
+                    top: f.rect.y,
+                    right: f.rect.right(),
+                    bottom: f.rect.bottom(),
+                };
+                FillRect(dc, &rect, brush);
+                let _ = DeleteObject(brush.into());
+            }
+            ReleaseDC(Some(hwnd), dc);
+        }
+    }
+}
+
+/// The first frames only settle the measured interval; misses aren't counted yet.
+const MOTION_WARMUP: u64 = 30;
+/// How fast the measured interval follows changes (exponential smoothing factor).
+const MOTION_SMOOTHING: f64 = 0.05;
+/// Without any refresh signal, about 60 Hz.
+const MOTION_FALLBACK_MS: u64 = 16;
+
+/// The DXGI output showing `gdi_name` (`\\.\DISPLAY1`), to wait for its vertical blank.
+fn dxgi_output(gdi_name: &str) -> Option<windows::Win32::Graphics::Dxgi::IDXGIOutput> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    // SAFETY: plain DXGI enumeration; the interfaces are reference counted.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let mut a = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(a) {
+            let mut o = 0;
+            while let Ok(output) = adapter.EnumOutputs(o) {
+                if let Ok(desc) = output.GetDesc() {
+                    let n = desc.DeviceName.iter().position(|&c| c == 0).unwrap_or(32);
+                    if String::from_utf16_lossy(&desc.DeviceName[..n]) == gdi_name {
+                        return Some(output);
+                    }
+                }
+                o += 1;
+            }
+            a += 1;
+        }
+        None
     }
 }
 
@@ -227,7 +386,8 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 let mut ps = PAINTSTRUCT::default();
                 let hdc = BeginPaint(hwnd, &mut ps);
                 STATE.with(|s| {
-                    if let Some(st) = s.borrow().as_ref() {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.repainted = true;
                         let info = bitmap_info(st.width, st.height);
                         SetDIBitsToDevice(
                             hdc,
