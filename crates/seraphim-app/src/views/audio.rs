@@ -62,7 +62,7 @@ pub fn controls(
             };
             let mut mute = Btn::icon(icon).on(state.muted || highlight).tip(&tip);
             if warn {
-                mute = mute.tint(theme::WARNING);
+                mute = mute.tint(theme::WARNING_ORANGE);
             }
             let mute = mute.show(ui);
             if highlight {
@@ -441,7 +441,7 @@ pub fn link(
                 ));
             }
             let stroke = match (warn, highlight) {
-                (true, _) => Stroke::new(2.5, theme::WARNING),
+                (true, _) => Stroke::new(2.5, theme::WARNING_ORANGE),
                 (false, true) => Stroke::new(2.5, theme::ACCENT),
                 (false, false) => Stroke::new(2.0, LINK_GREY),
             };
@@ -485,7 +485,7 @@ pub fn link_arrow(ui: &Ui, tile: Rect, highlight: bool, warn: bool) {
     if warn {
         p.add(Shape::convex_polygon(
             arrowhead(tip, 0.0),
-            theme::WARNING,
+            theme::WARNING_ORANGE,
             Stroke::NONE,
         ));
     } else if highlight {

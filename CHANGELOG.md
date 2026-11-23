@@ -74,7 +74,7 @@
 - The spec-search icon after a monitor's name sits on the text's baseline
 - Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
 - In tile headers the subtitle sits on the number box's bottom edge, and a middle dot separates the title from DUPLICATE @ N
-- Sound sent to a monitor that says it has no audio is flagged: the cable and the mute button turn yellow
+- Sound sent to a monitor that says it has no audio is flagged: the cable and the mute button turn orange
 - Sharper icons: drawn at their exact size on whole pixels instead of scaled down from 32 px
 - The toolbar's buttons no longer run under the window buttons when the window is narrow; they collapse to icons
 - The version label sits on the wordmark's baseline; the Staged list is only as wide as it needs

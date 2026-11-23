@@ -174,7 +174,10 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
     let (icon, text) = match app.active_profile() {
-        None if app.profiles.is_empty() => (Icon::WarningAlt, app.i18n.t("status-unsaved-setup")),
+        // Nothing to save until there are monitors.
+        None if app.profiles.is_empty() && !monitors.is_empty() => {
+            (Icon::WarningAlt, app.i18n.t("status-unsaved-setup"))
+        }
         None => (
             Icon::Information,
             app.i18n

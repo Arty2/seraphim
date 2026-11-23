@@ -770,7 +770,9 @@ impl SeraphimApp {
             Command::SaveProfileAs(name) => {
                 let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
                 let name = profiles::unique_name(&name, &existing);
-                if self.save_profile(&name) && std::mem::take(&mut self.quit_after_save) {
+                // Quitting after it is for this Save As only, saved or not.
+                let then_quit = std::mem::take(&mut self.quit_after_save);
+                if self.save_profile(&name) && then_quit {
                     self.quit_now(ctx);
                 }
                 self.save_as_open = false;

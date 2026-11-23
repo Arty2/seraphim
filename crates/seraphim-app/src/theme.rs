@@ -27,7 +27,9 @@ pub const TEXT3: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
 pub const ACCENT: Color32 = Color32::from_rgb(0x45, 0x89, 0xff);
 /// Destructive actions waiting for confirmation (Carbon's red 60).
 pub const DANGER: Color32 = Color32::from_rgb(0xda, 0x1e, 0x28);
-/// Warnings: unsaved changes, session problems, audio sent to a monitor without speakers.
+/// Sound sent to a monitor without speakers (Carbon's orange 40).
+pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
+/// Warnings: unsaved changes, session problems.
 pub const WARNING: Color32 = Color32::from_rgb(0xf1, 0xc2, 0x1b);
 /// Fill of an active toggle: accent at 10 %.
 pub const ACCENT_FAINT: Color32 = Color32::from_rgba_premultiplied(7, 14, 26, 26);

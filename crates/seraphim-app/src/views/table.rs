@@ -82,7 +82,17 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.style_mut().visuals.selection.bg_fill = SELECTED_ROW;
     ui.style_mut().visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x24, 0x24, 0x24);
     ui.spacing_mut().item_spacing.x = 0.0;
-    let widths = column_widths(ui, app, monitors, &staged);
+    // Each row's edit fields, built once per frame for both the widths and the cells.
+    let fields: Vec<Option<views::edit::Fields>> = monitors
+        .iter()
+        .zip(&staged)
+        .map(|(n, m)| {
+            app.staging
+                .target(&m.key)
+                .map(|t| views::edit::fields(app, n, t))
+        })
+        .collect();
+    let widths = column_widths(ui, app, &staged, &fields);
 
     let headers = [
         // Blackout first, then the previews column (the toolbar's Preview icon).
@@ -131,7 +141,12 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let now = &monitors[row.index()];
                 let m = &staged[row.index()];
                 row.set_selected(app.selected.as_ref() == Some(&m.key));
-                cells(&mut row, app, now, m, &widths, time, out);
+                let f = fields[row.index()].as_ref();
+                let edit = RowEdit {
+                    fields: f,
+                    widths: &widths,
+                };
+                cells(&mut row, app, now, m, edit, time, out);
                 if row.response().clicked() {
                     out.push(Command::Select(m.key.clone()));
                 }
@@ -212,7 +227,12 @@ struct Widths {
     mirror: f32,
 }
 
-fn column_widths(ui: &Ui, app: &SeraphimApp, now: &[Monitor], staged: &[Monitor]) -> Widths {
+fn column_widths(
+    ui: &Ui,
+    app: &SeraphimApp,
+    staged: &[Monitor],
+    fields: &[Option<views::edit::Fields>],
+) -> Widths {
     let w = |text: &str, strong: bool| {
         let family = if strong {
             theme::semibold()
@@ -236,11 +256,10 @@ fn column_widths(ui: &Ui, app: &SeraphimApp, now: &[Monitor], staged: &[Monitor]
         hdr: 0.0,
         mirror: 0.0,
     };
-    for (n, m) in now.iter().zip(staged) {
-        let Some(t) = app.staging.target(&m.key) else {
+    for (m, f) in staged.iter().zip(fields) {
+        let Some(f) = f else {
             continue;
         };
-        let f = views::edit::fields(app, n, t);
         let native = m.is_native(m.rotation, m.mode.width, m.mode.height);
         out.resolution = out
             .resolution
@@ -259,19 +278,26 @@ fn column_widths(ui: &Ui, app: &SeraphimApp, now: &[Monitor], staged: &[Monitor]
     out
 }
 
+/// A row's edit fields (when it's staged) and the editable columns' widths.
+struct RowEdit<'a> {
+    fields: Option<&'a views::edit::Fields>,
+    widths: &'a Widths,
+}
+
 /// `now` is the monitor as connected; `m` as staged.
 fn cells(
     row: &mut TableRow<'_, '_>,
     app: &SeraphimApp,
     now: &Monitor,
     m: &Monitor,
-    widths: &Widths,
+    edit: RowEdit<'_>,
     time: f64,
     out: &mut Vec<Command>,
 ) {
+    let RowEdit { fields, widths } = edit;
     use crate::widgets::cell_dropdown;
     let target = app.staging.target(&m.key);
-    let fields = target.map(|t| views::edit::fields(app, now, t));
+    let fields = fields.filter(|_| target.is_some());
     let i18n = &app.i18n;
     let selected = app.selected.as_ref() == Some(&m.key);
     let dash = "—";
@@ -387,8 +413,14 @@ fn cells(
         ui.painter().galley(tr.min, g, dim);
         ui.add_space(4.0);
         // The icon's glyph rests on the model's baseline.
-        let (slot, resp) = ui.allocate_exact_size(egui::Vec2::splat(14.0), Sense::click());
+        let (slot, _) = ui.allocate_exact_size(egui::Vec2::splat(14.0), Sense::hover());
         let r = Icon::on_baseline(egui::pos2(slot.left(), baseline), 12.0);
+        // The click target is the drawn icon (a little larger), not the row slot.
+        let resp = ui.interact(
+            r.expand(2.0),
+            egui::Id::unique(("table_spec_search", &m.key)),
+            Sense::click(),
+        );
         Icon::Launch.paint(ui, r, if resp.hovered() { normal } else { dim });
         if resp.on_hover_text(i18n.t("spec-search-tip")).clicked() {
             out.push(Command::Open(m.spec_search_url()));

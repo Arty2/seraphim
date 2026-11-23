@@ -230,7 +230,7 @@ Tick what works; note what doesn't.
       top-left, fading out after 5 s; it comes back only when Interactive is switched on
       again.
 - [ ] "AUDIO" label left of the slider. With the output on a monitor whose EDID says it has
-      no audio, the cable, arrow and mute button turn yellow, and the mute tip says why.
+      no audio, the cable, arrow and mute button turn orange, and the mute tip says why.
 
 ### Previews (M2)
 - [ ] Each tile shows its live screen at the chosen fps; Preview off shows specs inside the boxes.
