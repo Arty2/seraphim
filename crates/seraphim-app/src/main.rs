@@ -59,6 +59,10 @@ fn main() {
     };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+    if let Some(d) = &dirs {
+        seraphim_win::crash::install(d.logs.clone(), seraphim_core::VERSION);
+        announce_crashes(&d.logs);
+    }
 
     let i18n = i18n::I18n::english();
     // The demo touches no display APIs, so it runs anywhere (CI's Windows Server too).
@@ -300,9 +304,64 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
         .init();
 
     let default_hook = std::panic::take_hook();
+    let logs = dir.clone();
     std::panic::set_hook(Box::new(move |info| {
         tracing::error!("panic: {info}");
+        // Written straight to its own file: the log's writer may not get to flush.
+        let what = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".into());
+        let report = seraphim_core::crash::Report {
+            kind: "panic",
+            what: redact::text(&what),
+            at: info
+                .location()
+                .map_or_else(|| "unknown".into(), ToString::to_string),
+            thread: std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_owned(),
+            version: seraphim_core::VERSION.to_owned(),
+            windows_build: seraphim_win::os::windows_build(),
+            exe_base: seraphim_win::crash::exe_base(),
+            backtrace: redact::text(&std::backtrace::Backtrace::force_capture().to_string()),
+        };
+        if let Ok(path) = seraphim_win::crash::write(&logs, &report) {
+            tracing::error!(report = %redact::path(&path), "crash report written");
+        }
         default_hook(info);
     }));
     guard
+}
+
+/// Reports from crashes since the last start: each is logged once as an error (so the
+/// toolbar's warning sign shows and Settings → Debug lists it), the newest is kept for the
+/// Debug report, and old ones are deleted.
+fn announce_crashes(logs: &std::path::Path) {
+    use seraphim_core::crash;
+    let Ok(entries) = std::fs::read_dir(logs) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    for old in crash::to_prune(&names) {
+        let _ = std::fs::remove_file(logs.join(old));
+    }
+    for name in crash::unseen(&names) {
+        let path = logs.join(&name);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        tracing::error!(
+            report = %name,
+            "Seraphim crashed last time: {}",
+            crash::summary(&text)
+        );
+        errors::set_last_crash(text);
+        let _ = std::fs::rename(&path, logs.join(crash::seen_name(&name)));
+    }
 }

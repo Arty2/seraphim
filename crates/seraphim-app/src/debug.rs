@@ -273,6 +273,10 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     for line in recent {
         writeln!(s, "{line}")?;
     }
+    if let Some(crash) = crate::errors::last_crash() {
+        writeln!(s, "\n[Crash before this start]")?;
+        write!(s, "{crash}")?;
+    }
     Ok(())
 }
 

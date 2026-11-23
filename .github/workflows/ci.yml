@@ -160,6 +160,16 @@ jobs:
             dist/${{ env.name }}.zip
             stage/${{ env.name }}/seraphim.exe
 
+      # Symbols for crash reports (not in the download): with seraphim.pdb next to
+      # seraphim.exe, a report's backtrace shows function names and lines.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: symbols-${{ env.name }}
+          path: |
+            target/${{ matrix.target }}/release/seraphim.pdb
+            target/${{ matrix.target }}/release/seraphim_cli.pdb
+          if-no-files-found: warn
+
       # The folder itself: GitHub's download is a zip of these files, nothing nested.
       - uses: actions/upload-artifact@v6
         id: upload

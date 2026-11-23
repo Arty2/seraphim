@@ -70,6 +70,20 @@ impl Visit for Text {
     }
 }
 
+static LAST_CRASH: Mutex<Option<String>> = Mutex::new(None);
+
+/// The report of a crash since the last start, for the Debug report.
+pub fn set_last_crash(report: String) {
+    if let Ok(mut c) = LAST_CRASH.lock() {
+        *c = Some(report);
+    }
+}
+
+/// The crash report announced at this start, if any.
+pub fn last_crash() -> Option<String> {
+    LAST_CRASH.lock().ok()?.clone()
+}
+
 /// Oldest first.
 pub fn recent() -> Vec<String> {
     RECENT
