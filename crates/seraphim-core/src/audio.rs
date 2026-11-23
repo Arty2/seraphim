@@ -87,6 +87,12 @@ pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<
     })
 }
 
+/// Whether a monitor says it takes no audio (its EDID has no audio support), so sound sent
+/// to it likely goes nowhere. Unknown (no CTA extension) isn't counted.
+pub fn takes_no_audio(m: &Monitor) -> bool {
+    m.edid.as_ref().and_then(|e| e.audio) == Some(false)
+}
+
 /// Whether a monitor has an audio output of its own (its speakers).
 pub fn monitor_has_output(m: &Monitor, outputs: &[AudioOutput]) -> bool {
     outputs

@@ -49,6 +49,9 @@ pub struct Edid {
     pub range: Option<RangeLimits>,
     pub extension_count: u8,
     pub has_cta: bool,
+    /// Whether the display takes audio (CTA-861 "basic audio" or an audio data block):
+    /// `Some(false)` when its CTA extension says neither, `None` without one.
+    pub audio: Option<bool>,
     pub has_displayid: bool,
     pub hdr: Option<HdrMetadata>,
     pub colorimetry: Colorimetry,
@@ -323,6 +326,8 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
     if ext[1] < 3 || !(4..=127).contains(&dtd_start) {
         return;
     }
+    // Byte 3 bit 6: basic audio support.
+    let mut audio = ext[3] & 0x40 != 0;
     let mut i = 4;
     while i < dtd_start {
         let tag = ext[i] >> 5;
@@ -331,6 +336,8 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
             break;
         };
         match tag {
+            // An audio data block: the formats the display takes.
+            1 if len >= 3 => audio = true,
             3 if len >= 3 => vendor_block(payload, e),
             7 if len >= 1 => match payload[0] {
                 0x05 if len >= 2 => {
@@ -345,6 +352,7 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
         }
         i += 1 + len;
     }
+    e.audio = Some(audio);
 }
 
 fn vendor_block(p: &[u8], e: &mut Edid) {
@@ -557,6 +565,20 @@ mod tests {
         );
         assert!(e.colorimetry.bt2020_rgb && e.colorimetry.bt2020_ycc && e.colorimetry.dci_p3);
         assert_eq!(e.vrr_hz, Some((48, 144)));
+        assert_eq!(e.audio, Some(false), "no basic audio, no audio data block");
+    }
+
+    #[test]
+    fn cta_audio() {
+        // An audio data block: LPCM, 2 channels, 32/44.1/48 kHz, 16/20/24 bit.
+        let adb: &[u8] = &[(1 << 5) | 3, 0x09, 0x07, 0x07];
+        let e = parse(&Builder::dell().with_cta(&[adb]).build()).unwrap();
+        assert_eq!(e.audio, Some(true));
+        assert_eq!(
+            parse(&Builder::dell().build()).unwrap().audio,
+            None,
+            "no CTA block"
+        );
     }
 
     #[test]

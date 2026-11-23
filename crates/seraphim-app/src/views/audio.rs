@@ -54,10 +54,17 @@ pub fn controls(
             } else {
                 (Icon::VolumeUp, app.i18n.t("mute-tip"))
             };
-            let mute = Btn::icon(icon)
-                .on(state.muted || highlight)
-                .tip(&tip)
-                .show(ui);
+            let warn = to_speakerless(app, state);
+            let tip = if warn {
+                format!("{tip}\n{}", app.i18n.t("speakerless-tip"))
+            } else {
+                tip
+            };
+            let mut mute = Btn::icon(icon).on(state.muted || highlight).tip(&tip);
+            if warn {
+                mute = mute.tint(theme::WARNING);
+            }
+            let mute = mute.show(ui);
             if highlight {
                 ui.painter().rect_stroke(
                     mute.rect.expand(1.0),
@@ -408,12 +415,14 @@ fn strip_bt(s: &str) -> String {
 /// The link from the output to the mute button: an S-curve from the output monitor's
 /// tile, or a round badge above the mute button for any other device. Drawn behind the
 /// tiles; [`link_arrow`] adds the arrowhead on top afterwards.
+/// `warn`: the output is a monitor without speakers; the cable is the warning colour.
 pub fn link(
     ui: &Ui,
     state: &AudioState,
     from: Option<Rect>,
     mute: Rect,
     highlight: bool,
+    warn: bool,
     playing_time: f64,
 ) {
     let p = ui.painter();
@@ -431,10 +440,10 @@ pub fn link(
                     Stroke::new(8.0, theme::ACCENT.gamma_multiply(0.18)),
                 ));
             }
-            let stroke = if highlight {
-                Stroke::new(2.5, theme::ACCENT)
-            } else {
-                Stroke::new(2.0, LINK_GREY)
+            let stroke = match (warn, highlight) {
+                (true, _) => Stroke::new(2.5, theme::WARNING),
+                (false, true) => Stroke::new(2.5, theme::ACCENT),
+                (false, false) => Stroke::new(2.0, LINK_GREY),
             };
             draw_path(p, pts, stroke, state.muted);
         }
@@ -470,10 +479,16 @@ pub fn badge_rect(mute: Rect) -> Rect {
 
 /// The closed arrowhead where the S-curve meets the output monitor's tile, drawn above
 /// the tiles.
-pub fn link_arrow(ui: &Ui, tile: Rect, highlight: bool) {
+pub fn link_arrow(ui: &Ui, tile: Rect, highlight: bool, warn: bool) {
     let tip = dot_pos(tile);
     let p = ui.painter();
-    if highlight {
+    if warn {
+        p.add(Shape::convex_polygon(
+            arrowhead(tip, 0.0),
+            theme::WARNING,
+            Stroke::NONE,
+        ));
+    } else if highlight {
         p.add(Shape::convex_polygon(
             arrowhead(tip, 4.0),
             theme::ACCENT.gamma_multiply(0.3),
@@ -579,6 +594,27 @@ pub fn equalizer(p: &egui::Painter, center: Pos2, color: Color32, playing: bool,
     }
 }
 
+/// "AUDIO" in caps, ending 12 px left of `right`, centred on `center_y`.
+pub fn label(ui: &Ui, app: &SeraphimApp, right: f32, center_y: f32) {
+    let g = ui.painter().layout_no_wrap(
+        app.i18n.t("audio").to_uppercase(),
+        theme::label_caps(),
+        theme::TEXT3,
+    );
+    let x = right - 12.0 - g.size().x;
+    ui.painter()
+        .galley(pos2(x, center_y - g.size().y / 2.0), g, theme::TEXT3);
+}
+
+/// Whether sound goes to a monitor that says it takes no audio (no speakers): the link
+/// and the mute button turn the warning colour.
+pub fn to_speakerless(app: &SeraphimApp, state: &AudioState) -> bool {
+    state
+        .default_output()
+        .and_then(|o| seraphim_core::audio::monitor_for(o, app.monitors()))
+        .is_some_and(seraphim_core::audio::takes_no_audio)
+}
+
 /// The Tabular view's Audio bar, above the bottom bar.
 pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
     Panel::bottom("audio_bar")
@@ -592,14 +628,7 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let placed = controls(ui, app, state, rect, false, out);
-            let g = ui.painter().layout_no_wrap(
-                app.i18n.t("audio").to_uppercase(),
-                theme::label_caps(),
-                theme::TEXT3,
-            );
-            let x = placed.left - 12.0 - g.size().x;
-            ui.painter()
-                .galley(pos2(x, rect.center().y - g.size().y / 2.0), g, theme::TEXT3);
+            label(ui, app, placed.left, rect.center().y);
             super::usage::readout(
                 ui,
                 app,

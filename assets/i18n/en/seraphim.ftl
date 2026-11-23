@@ -21,9 +21,6 @@ blackout-on-tip = Black out this monitor (clicks pass through)
 blackout-off-tip = Show this monitor
 blackout-paused-tip = Blackouts are hidden while Task Manager is open
 minimize-blocked-tip = Can't minimize onto a blacked-out screen
-hint-drag = Drag to move
-hint-click = Click to focus
-hint-double-click = Double-click to maximize
 window-admin-tip = { $title } (runs as administrator: Seraphim can't move or focus it)
 update-available = { $tag } is available
 update-available-tip = { $tag } is available: click for what's new
@@ -85,7 +82,7 @@ staged-orientation = Display { $n } → { $orientation }
 staged-scale = Display { $n } → { $scale } %
 staged-hdr-on = Display { $n } → HDR on
 staged-hdr-off = Display { $n } → HDR off
-staged-mirror = Display { $n } → mirror of { $of }
+staged-mirror = Display { $n } → duplicate of { $of }
 staged-extend = Display { $n } → extend
 before = PREVIOUS
     POSITION
@@ -115,7 +112,7 @@ status-displays = { $count ->
 }
 
 col-name = Name
-col-mirror = Mirror
+col-mirror = Duplicate
 col-model = Model
 col-sound = Sound
 copy-all-tip = Copy all monitors' specs
@@ -412,7 +409,9 @@ fit-cover = Cover
 
 ## Audio
 
+speakerless-tip = This monitor says it has no speakers: the sound may go nowhere.
 audio = Audio
+hint-interactive = Drag to move / Click to focus / Double-Click to maximize
 volume-tip = Volume (← → to adjust, Shift for 10 %)
 volume-value = { $pct } %
 output-tip = Sound output
@@ -426,11 +425,11 @@ external-output-tip = Sound plays on { $name }
 monitor-output-tip = Sound plays on this monitor
 monitor-has-speakers-tip = Has speakers (not the current output)
 
-## Mirroring
+## Duplicating
 
-mirrored-on = Mirrored on { $n }
-mirror-at = MIRROR @ { $n }
-k-mirror = Mirror
+mirrored-on = Duplicated on { $n }
+mirror-at = DUPLICATE @ { $n }
+k-mirror = Duplicate
 mirror-none = None
 
 ## Changelog
@@ -460,6 +459,6 @@ err-apply-query = Couldn't read the display setup ({ $detail }).
 err-apply-invalid = Windows can't use this setup (error { $code }).
 err-apply-failed = Windows couldn't apply the setup (error { $code }).
 err-apply-missing = A display is no longer connected.
-err-apply-topology = This mirroring setup isn't possible (a mirror of a mirror, or no free source).
-err-apply-cross-adapter = Windows can't mirror across two graphics cards.
+err-apply-topology = This duplicate setup isn't possible (a duplicate of a duplicate, or no free source).
+err-apply-cross-adapter = Windows can't duplicate across two graphics cards.
 bits-value = { $n }-bit

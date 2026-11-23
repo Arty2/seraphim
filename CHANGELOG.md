@@ -56,6 +56,10 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- "Mirror" is now "Duplicate", as in Windows' Win+P (UI text only)
+- The canvas draws monitors touching, as Windows places them; titles and specs go above, below or inside each tile, wherever there's room
+- Interactive mode's tip is one line, and fades out after 5 s until Interactive is switched on again
+- The canvas audio controls have an AUDIO label, like the Tabular view's
 - While this session has logged problems, the warning sign takes the gear's place (it opens Settings → Debug)
 - Downloads are one folder (no zip inside a zip); the licences are in `licenses\`; README.txt shows the project page, version, release date and build
 - Less work per frame: the canvas dot grid is one repeating picture, and DDC/CI and audio values are copied only when they change
@@ -65,6 +69,9 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
+- In tile headers the subtitle sits on the number box's bottom edge, and a middle dot separates the title from DUPLICATE @ N
+- Sound sent to a monitor that says it has no audio is flagged: the cable and the mute button turn yellow
 - Sharper icons: drawn at their exact size on whole pixels instead of scaled down from 32 px
 - The toolbar's buttons no longer run under the window buttons when the window is narrow; they collapse to icons
 - The version label sits on the wordmark's baseline; the Staged list is only as wide as it needs

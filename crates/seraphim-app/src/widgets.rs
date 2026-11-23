@@ -37,6 +37,8 @@ pub struct Btn<'a> {
     tip: Option<&'a str>,
     min_width: f32,
     muted_label: bool,
+    /// Outline and icon in this colour instead (a warning).
+    tint: Option<Color32>,
 }
 
 impl<'a> Btn<'a> {
@@ -65,7 +67,14 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             muted_label: false,
+            tint: None,
         }
+    }
+
+    /// Draws the outline and icon in `color` (a warning on the button).
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
+        self
     }
 
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -208,6 +217,9 @@ impl<'a> Btn<'a> {
                 }
             }
         };
+        if let Some(c) = self.tint {
+            (stroke, fg) = (c, c);
+        }
         if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }

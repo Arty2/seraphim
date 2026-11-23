@@ -219,6 +219,19 @@ Tick what works; note what doesn't.
 - [ ] Hot-plug: unplug / plug a monitor, change resolution, scale, orientation or HDR in
       Windows Settings, or switch Win+P modes — Seraphim updates within about a second.
 
+### Canvas
+- [ ] Monitors touch on the canvas exactly as in Windows (no gaps between rows). Each
+      tile's header and spec lines sit above / below it where there's room, else on the
+      other side, else inside the tile on a dark band.
+- [ ] The subtitle's baseline sits on the number box's bottom edge.
+- [ ] Duplicates: the cable runs behind tiles and number boxes; in Physical units the
+      duplicate's real size shows as a dashed outline over its source.
+- [ ] Interactive on: one line "Drag to move / Click to focus / Double-Click to maximize"
+      top-left, fading out after 5 s; it comes back only when Interactive is switched on
+      again.
+- [ ] "AUDIO" label left of the slider. With the output on a monitor whose EDID says it has
+      no audio, the cable, arrow and mute button turn yellow, and the mute tip says why.
+
 ### Previews (M2)
 - [ ] Each tile shows its live screen at the chosen fps; Preview off shows specs inside the boxes.
 - [ ] No yellow capture border (Windows may ask once to allow borderless capture).
@@ -239,7 +252,7 @@ Tick what works; note what doesn't.
 ### Mirroring (read-only)
 - [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor
       shows as a bordered header above its source with a cable between badges; the source
-      header reads "Name ▪ MIRROR @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
+      header reads "Name · DUPLICATE @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
       side by side.
 
 ### Audio
