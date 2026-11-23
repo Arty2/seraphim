@@ -314,8 +314,9 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             &app.i18n.t("copy-as-markdown"),
         ) {
             let text = if settings {
-                let staged = app.staging.overlay(std::slice::from_ref(m));
-                let shown = staged.first().unwrap_or(m);
+                // Overlaid with every monitor, so a duplicate finds its source.
+                let staged = app.staging.overlay(app.monitors());
+                let shown = staged.iter().find(|s| s.key == m.key).unwrap_or(m);
                 specs::settings_export(&app.i18n, shown, markdown)
             } else {
                 specs::export(&app.i18n, m, markdown)
@@ -549,11 +550,12 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
             out.push(Command::StageRotation(m.key.clone(), r));
         }
     });
-    kv_row(
+    kv_row_strong(
         ui,
         &i18n.t("k-scale"),
         &m.scale_pct
             .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
+        false,
     )
     .on_hover_text(i18n.t("scale-later-tip"));
     edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {

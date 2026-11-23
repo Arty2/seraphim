@@ -188,6 +188,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if !ui.input(|i| i.pointer.any_down()) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(drag_id()));
     }
+    // Labels are placed by the layout before any drag, so they don't jump while dragging.
+    let undragged = rects.clone();
     let drag: Option<Drag> = ui.ctx().data(|d| d.get_temp(drag_id()));
     if let Some(d) = &drag
         && let Some(i) = monitors.iter().position(|m| m.key == d.key)
@@ -298,7 +300,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 f64::from(r.height()),
             )
         };
-        let tiles: Vec<RectF> = rects.iter().map(as_f).collect();
+        let tiles: Vec<RectF> = undragged.iter().map(as_f).collect();
         let label_area = Rect::from_min_max(
             rect.min,
             pos2(rect.right(), rect.bottom() - theme::BUTTON_H - 12.0),
@@ -326,7 +328,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
     let floating: Vec<(&Monitor, Floating)> = duplicates
         .iter()
-        .map(|&(si, di)| (&all[di], floating(placed[si].header, rect)))
+        .map(|&(si, di)| (&all[di], floating(placed[si].header, rects[si], rect)))
         .collect();
     for (_, f) in &floating {
         cable(ui, f);
@@ -385,11 +387,19 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         }
         // Everything right of the Pixels / Physical button (about 120 px) is available,
         // less room for the AUDIO label.
-        let row = Rect::from_min_max(pos2(rect.left() + 200.0, mute.top()), mute.max);
+        let row = Rect::from_min_max(pos2(rect.left() + AUDIO_ROW_LEFT, mute.top()), mute.max);
         let at = views::audio::controls(ui, app, s, row, highlight, out);
         views::audio::label(ui, app, at.left, row.center().y);
     }
 }
+
+/// Where the canvas's audio row may start, from the canvas's left: right of the
+/// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
+const AUDIO_ROW_LEFT: f32 = 200.0;
+/// The dark band behind labels drawn over a preview: dark enough for TEXT2 on any picture.
+const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
+/// The number badge's side (mockup `.hd .n`).
+const BADGE: f32 = 30.0;
 
 /// Height kept for the two spec lines under (or over) a tile.
 const FOOTER_H: f32 = SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0;
@@ -475,7 +485,7 @@ struct Floating {
     to: egui::Pos2,
 }
 
-fn floating(source_header: Rect, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, source: Rect, canvas: Rect) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - 15.0),
         vec2(30.0, 30.0),
@@ -485,12 +495,14 @@ fn floating(source_header: Rect, canvas: Rect) -> Floating {
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
     let left = (source_badge.left() - MIRROR_SHIFT)
         .clamp(canvas.left() + 12.0, canvas.right() - 12.0 - box_w);
-    let top = (source_header.top() - MIRROR_RISE).max(canvas.top() + 8.0);
+    // Above the source's header or tile, whichever is higher (the header may be below or
+    // inside the tile).
+    let top = (source_header.top().min(source.top()) - MIRROR_RISE).max(canvas.top() + 8.0);
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
     let badge = Rect::from_min_size(
-        pos2(header.left(), header.center().y - 15.0),
-        vec2(30.0, 30.0),
+        pos2(header.left(), header.center().y - BADGE / 2.0),
+        vec2(BADGE, BADGE),
     );
     Floating {
         tile,
@@ -602,7 +614,7 @@ fn tile(
             .rect_filled(inner, CornerRadius::ZERO, Color32::from_black_alpha(170));
     }
     // Labels drawn over the preview get a dark band behind them, to stay readable.
-    let backdrop = Color32::from_black_alpha(170);
+    let backdrop = LABEL_BACKDROP;
     if at.header_inside {
         let band = Rect::from_min_max(inner.min, pos2(inner.right(), header_rect.bottom() + 8.0));
         ui.painter()
@@ -641,9 +653,24 @@ fn tile(
     }
     // Interactive mode takes the preview area (added after, so it gets the pointer there);
     // the header and specs still drag the monitor.
-    if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some() {
+    let resp = if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some()
+    {
         interactive(ui, app, now, r.shrink(2.0), ia_map, out);
-    }
+        // Labels inside the tile sit over the preview: they keep moving the monitor, as
+        // labels outside do.
+        let mut resp = resp;
+        for (inside, band, salt) in [
+            (at.header_inside, header_rect, "tile_header"),
+            (at.specs_inside, specs_rect, "tile_specs"),
+        ] {
+            if inside {
+                resp = resp.union(ui.interact(band, Id::unique((salt, &m.key)), sense));
+            }
+        }
+        resp
+    } else {
+        resp
+    };
     header(ui, app, m, header_rect, selected, out);
     // New values in the accent colour (PLAN.md §1 shape preview).
     let spec_color = if reshaped {

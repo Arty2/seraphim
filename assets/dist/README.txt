@@ -2,7 +2,7 @@
 ==========
 
 https://heracl.es/seraphim
-Version {{VERSION}} · released {{DATE}} · build {{BUILD}}
+Version {{VERSION}} · {{WHEN}} {{DATE}} · build {{BUILD}}
 
 Seraphim is a small program for Windows 11. It shows every screen connected to the
 computer, with a live picture of each one and the details each screen reports about

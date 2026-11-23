@@ -126,9 +126,11 @@ jobs:
           Copy-Item TESTING.md $dir
           # README.txt with the release details filled in, CRLF for Notepad.
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          $when = if ("${{ github.ref_type }}" -eq "tag") { "released" } else { "built" }
           $readme = (Get-Content assets/dist/README.txt -Raw -Encoding utf8) `
             -replace '\{\{VERSION\}\}', $version `
             -replace '\{\{DATE\}\}', $date `
+            -replace '\{\{WHEN\}\}', $when `
             -replace '\{\{BUILD\}\}', "${{ github.sha }}".Substring(0, 12) `
             -replace '\{\{ZIP\}\}', "$name.zip"
           [IO.File]::WriteAllText("$((Resolve-Path $dir).Path)/README.txt", ($readme -replace "`r?`n", "`r`n"))

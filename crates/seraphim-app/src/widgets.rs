@@ -616,7 +616,7 @@ pub fn caps_heading(ui: &mut Ui, text: &str) {
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
 /// (full text on hover).
 pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
-    kv_row_strong(ui, key, value, false)
+    kv_row_at(ui, key, value, false, None)
 }
 
 /// Width of the value column in key–value rows and the inspector's dropdowns: values start
@@ -625,8 +625,15 @@ pub const VALUE_W: f32 = 170.0;
 /// Where text starts inside a dropdown (and so a plain value), from its left edge.
 pub const VALUE_INSET: f32 = 9.0;
 
-/// [`kv_row`], with the value in semibold when `strong` (a native mode).
+/// [`kv_row`] in the dropdowns' value column (left-aligned where their text starts), with
+/// the value in semibold when `strong` (a native mode). For rows among dropdowns.
 pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Response {
+    kv_row_at(ui, key, value, strong, Some(VALUE_W))
+}
+
+/// A key–value row: the value right-aligned in all the room after the key, or left-aligned
+/// in a column `column` wide at the right.
+fn kv_row_at(ui: &mut Ui, key: &str, value: &str, strong: bool, column: Option<f32>) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let kg = ui
         .painter()
@@ -637,9 +644,6 @@ pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Respo
         kg,
         theme::TEXT2,
     );
-    // Left-aligned in the value column, like the dropdowns' text; further right only when
-    // the key is too long for it.
-    let x = (rect.right() - VALUE_W + VALUE_INSET).max(rect.left() + key_w + 16.0);
     let font = if strong {
         FontId::new(theme::body().size, theme::semibold())
     } else {
@@ -650,7 +654,20 @@ pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Respo
     } else {
         theme::TEXT
     };
-    let vg = truncated(ui, value, font, color, rect.right() - x);
+    let room_from = rect.left() + key_w + 16.0;
+    let (vg, x) = match column {
+        // Left-aligned in the value column; further right only for a long key.
+        Some(w) => {
+            let x = (rect.right() - w + VALUE_INSET).max(room_from);
+            (truncated(ui, value, font, color, rect.right() - x), x)
+        }
+        // Right-aligned, using all the room after the key.
+        None => {
+            let g = truncated(ui, value, font, color, rect.right() - room_from);
+            let x = rect.right() - g.size().x;
+            (g, x)
+        }
+    };
     let elided = vg.elided;
     ui.painter()
         .galley(pos2(x, rect.center().y - vg.size().y / 2.0), vg, color);

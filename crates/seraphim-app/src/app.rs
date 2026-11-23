@@ -1788,6 +1788,10 @@ impl SeraphimApp {
         };
         match report {
             Ok(mut monitors) => {
+                // Monitors that once shared a serial keep their port in the key.
+                let mut shared = self.settings.shared_serials();
+                seraphim_core::model::remember_shared_serials(&mut monitors, &mut shared);
+                self.settings.mark_shared_serials(shared);
                 apply_prefs(&self.settings, &mut monitors);
                 // Settings broadcasts arrive often and usually change nothing.
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {

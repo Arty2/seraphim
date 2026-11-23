@@ -386,6 +386,8 @@ fn monitors(source: &dyn Source, settings: &Settings) -> Result<Vec<Monitor>, Cl
 }
 
 fn with_prefs(monitors: &mut [Monitor], settings: &Settings) {
+    // Keys as the app has them: monitors that once shared a serial keep their port.
+    seraphim_core::model::remember_shared_serials(monitors, &mut settings.shared_serials());
     for m in monitors.iter_mut() {
         if let Some(p) = settings.monitors.get(&m.key.id()) {
             m.nickname.clone_from(&p.nickname);

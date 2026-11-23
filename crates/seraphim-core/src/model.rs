@@ -71,6 +71,18 @@ impl MonitorKey {
             && self.serial_str == o.serial_str
     }
 
+    /// The id identical monitors sharing this key's serial have without their port, if
+    /// this key was told apart by port ([`disambiguate_keys`]).
+    pub fn shared_id(&self) -> Option<String> {
+        (self.has_serial() && self.device_path.is_some()).then(|| {
+            Self {
+                device_path: None,
+                ..self.clone()
+            }
+            .id()
+        })
+    }
+
     /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
     pub fn new(
         pnp_id: &str,
@@ -117,6 +129,25 @@ pub fn disambiguate_keys(monitors: &mut [Monitor]) {
         .collect();
     for (m, clash) in monitors.iter_mut().zip(clashing) {
         if clash {
+            m.key.device_path = Some(m.device_path.to_ascii_lowercase());
+        }
+    }
+}
+
+/// Keeps monitors that once shared a serial told apart by port, even one alone.
+///
+/// So their keys and ids (and with them nicknames, staging and profiles) don't
+/// change as the other comes and goes.
+///
+/// `shared` holds the port-less ids ([`MonitorKey::shared_id`]) seen shared; ones seen
+/// now are added.
+pub fn remember_shared_serials(
+    monitors: &mut [Monitor],
+    shared: &mut std::collections::BTreeSet<String>,
+) {
+    shared.extend(monitors.iter().filter_map(|m| m.key.shared_id()));
+    for m in monitors.iter_mut() {
+        if m.key.has_serial() && m.key.device_path.is_none() && shared.contains(&m.key.id()) {
             m.key.device_path = Some(m.device_path.to_ascii_lowercase());
         }
     }
@@ -825,6 +856,31 @@ mod tests {
             "a different model isn't touched"
         );
         assert_eq!(ms[2].key.id(), "DEL-0002-01010101");
+    }
+
+    #[test]
+    fn a_shared_serial_stays_told_apart_when_alone() {
+        let mut both = vec![bare(1, 0, 10), bare(2, 1, 11)];
+        for (m, path) in both.iter_mut().zip(["a#1", "a#2"]) {
+            m.key = MonitorKey::new("DEL", 1, Some(7), None, path);
+            m.device_path = path.to_owned();
+        }
+        disambiguate_keys(&mut both);
+        let mut shared = std::collections::BTreeSet::new();
+        remember_shared_serials(&mut both, &mut shared);
+        assert_eq!(shared.len(), 1);
+        // Later only the first is connected: same key and id as with its twin.
+        let mut alone = vec![bare(1, 0, 10)];
+        alone[0].key = MonitorKey::new("DEL", 1, Some(7), None, "a#1");
+        alone[0].device_path = "a#1".into();
+        disambiguate_keys(&mut alone);
+        remember_shared_serials(&mut alone, &mut shared);
+        assert_eq!(alone[0].key, both[0].key);
+        assert_eq!(alone[0].key.id(), both[0].key.id());
+        // A monitor that never shared its serial is left alone.
+        let mut other = vec![bare(3, 2, 12)];
+        remember_shared_serials(&mut other, &mut shared);
+        assert_eq!(other[0].key.device_path, None);
     }
 
     #[test]

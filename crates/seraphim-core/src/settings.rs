@@ -201,12 +201,33 @@ pub struct MonitorPrefs {
     pub nickname: Option<String>,
     /// Width × height in mm, native orientation.
     pub size_mm: Option<(f64, f64)>,
+    /// Identical monitors have shared this (port-less) id's serial: they're told apart
+    /// by port from now on, even alone ([`crate::model::remember_shared_serials`]).
+    pub shared_serial: bool,
 }
 
 impl MonitorPrefs {
     /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
-        self.nickname.is_none() && self.size_mm.is_none()
+        self.nickname.is_none() && self.size_mm.is_none() && !self.shared_serial
+    }
+}
+
+impl Settings {
+    /// The port-less ids seen shared by identical monitors.
+    pub fn shared_serials(&self) -> std::collections::BTreeSet<String> {
+        self.monitors
+            .iter()
+            .filter(|(_, p)| p.shared_serial)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Remembers `ids` as shared by identical monitors.
+    pub fn mark_shared_serials(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            self.monitors.entry(id).or_default().shared_serial = true;
+        }
     }
 }
 
@@ -664,6 +685,7 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                     p.nickname = Some(n).filter(|n| !n.is_empty());
                 }
                 ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
+                ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
                 _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
             }
         }
@@ -698,6 +720,9 @@ fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
         if let Some((w, h)) = p.size_mm {
             e.insert("width_mm".into(), Value::Float((w * 10.0).round() / 10.0));
             e.insert("height_mm".into(), Value::Float((h * 10.0).round() / 10.0));
+        }
+        if p.shared_serial {
+            e.insert("shared_serial".into(), Value::Boolean(true));
         }
         t.insert(id.clone(), Value::Table(e));
     }
@@ -1163,6 +1188,7 @@ mod tests {
             MonitorPrefs {
                 nickname: Some("Left Dell".into()),
                 size_mm: Some((597.0, 336.5)),
+                shared_serial: false,
             },
         );
         s.monitors.insert(
@@ -1170,6 +1196,14 @@ mod tests {
             MonitorPrefs {
                 nickname: None,
                 size_mm: Some((600.0, 340.0)),
+                shared_serial: false,
+            },
+        );
+        s.monitors.insert(
+            "DEL-0001-01010101".into(),
+            MonitorPrefs {
+                shared_serial: true,
+                ..MonitorPrefs::default()
             },
         );
 
