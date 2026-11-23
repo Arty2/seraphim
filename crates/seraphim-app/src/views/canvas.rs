@@ -333,9 +333,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let hi = rect.right() - FLOAT_MARGIN;
     let n = duplicates.len() as f32;
     let box_w = ((hi - lo - FLOAT_GAP * (n - 1.0)) / n.max(1.0))
-        .min(FLOAT_W + 2.0 * MIRROR_PAD.x)
         // Never narrower than the number badge (a tiny window): then they may overlap.
-        .max(BADGE + 2.0 * MIRROR_PAD.x);
+        .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
     let prefs: Vec<f64> = duplicates
         .iter()
         .map(|&(si, _)| f64::from(rects[si].left() - MIRROR_PAD.x))
