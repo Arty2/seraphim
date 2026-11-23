@@ -138,7 +138,9 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         if let Some(target) = setup.scale_pct
             && was != Some(target)
             && let Some(r) = scale_range(s.adapterId, s.id)
-            && let Some(current) = scale_at(setup.rect)
+            // From the range, which Windows updates with the mode, not the monitor's
+            // DPI, which can still be the old mode's just after the change.
+            && let Some(current) = seraphim_core::model::scale_in_range(r)
             && target != current
         {
             match seraphim_core::model::scale_relative(target, current, r) {

@@ -195,6 +195,17 @@ pub fn scale_relative(target: u16, current: u16, r: ScaleRange) -> Option<i32> {
     (r.min_rel..=r.max_rel).contains(&rel).then_some(rel)
 }
 
+/// The current scale from the range alone.
+///
+/// Windows' lowest step is always 100 %, so the current one is `cur_rel - min_rel` steps
+/// above it. Used right after a mode change, when the monitor's DPI may not have caught
+/// up with the new range yet.
+pub fn scale_in_range(r: ScaleRange) -> Option<u16> {
+    usize::try_from(r.cur_rel - r.min_rel)
+        .ok()
+        .and_then(|i| SCALE_STEPS.get(i).copied())
+}
+
 /// A rectangle in desktop pixels. `x`, `y` can be negative (left of / above the primary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct IRect {
@@ -1068,6 +1079,24 @@ mod tests {
         let mut other = vec![bare(3, 2, 12)];
         remember_shared_serials(&mut other, &mut shared);
         assert_eq!(other[0].key.device_path, None);
+    }
+
+    #[test]
+    fn scale_from_the_range_alone() {
+        // 4K at 27": recommended 150 % (two steps up from 100 %), now at 125 %.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: -1,
+            max_rel: 4,
+        };
+        assert_eq!(scale_in_range(r), Some(125));
+        assert_eq!(scale_relative(175, scale_in_range(r).unwrap(), r), Some(1));
+        let odd = ScaleRange {
+            min_rel: 2,
+            cur_rel: 0,
+            max_rel: 3,
+        };
+        assert_eq!(scale_in_range(odd), None);
     }
 
     #[test]

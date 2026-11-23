@@ -222,7 +222,10 @@ pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64, side: f64
                     .map(|(_, o)| o)
             };
             let across = |o: &RectF| o.x < t.right() - EPS && o.right() > t.x + EPS;
-            let beside = |o: &RectF| o.y < t.bottom() - EPS && o.bottom() > t.y + EPS;
+            // Side labels hang from the tile's top and can reach below a short tile: a
+            // neighbour level with any of that strip is in the way.
+            let side_bottom = t.bottom().max(t.y + head + foot);
+            let beside = |o: &RectF| o.y < side_bottom - EPS && o.bottom() > t.y + EPS;
             let up = others()
                 .filter(|o| across(o) && o.bottom() <= t.y + EPS)
                 .map(|o| t.y - o.bottom())
@@ -298,9 +301,10 @@ pub fn send_window(
     let fy = f64::from(grab.1 - window.y) / f64::from(window.h.max(1));
     let x = drop.0 - (fx * f64::from(w)).round() as i32;
     let y = drop.1 - (fy * f64::from(h)).round() as i32;
+    // `max` keeps the bounds ordered for a degenerate (empty) `to`, where `clamp` would panic.
     IRect::new(
-        x.clamp(to.x, to.right() - w),
-        y.clamp(to.y, to.bottom() - h),
+        x.clamp(to.x, (to.right() - w).max(to.x)),
+        y.clamp(to.y, (to.bottom() - h).max(to.y)),
         w,
         h,
     )
@@ -625,6 +629,35 @@ mod tests {
                 specs: Slot::Inside
             }
         );
+    }
+
+    #[test]
+    fn side_labels_of_a_short_tile_avoid_a_neighbour_below_its_side() {
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        // A 50-high tile hemmed above and below; a tile to its right starts just under its
+        // bottom, where 80 px of side labels would reach.
+        let tiles = vec![
+            RectF::new(100.0, 0.0, 400.0, 100.0),
+            RectF::new(100.0, 100.0, 400.0, 50.0),
+            RectF::new(100.0, 150.0, 400.0, 850.0),
+            RectF::new(500.0, 160.0, 400.0, 400.0),
+        ];
+        let l = label_slots(&tiles, area, 40.0, 40.0, 200.0);
+        assert_ne!(l[1].header, Slot::Right);
+        assert_ne!(l[1].specs, Slot::Right);
+    }
+
+    #[test]
+    fn sending_to_an_empty_rectangle_doesnt_panic() {
+        let w = IRect::new(0, 0, 800, 600);
+        let r = send_window(
+            w,
+            (10, 10),
+            (0, 0),
+            IRect::new(0, 0, 1920, 1080),
+            IRect::default(),
+        );
+        assert!(r.w >= 0 && r.h >= 0);
     }
 
     #[test]

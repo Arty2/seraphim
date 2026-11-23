@@ -802,7 +802,8 @@ fn header(
         let probe = ui
             .painter()
             .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
-        title_top + crate::widgets::baseline(&probe) - theme::title().size * 0.35
+        title_top + crate::widgets::baseline(&probe)
+            - theme::title().size * crate::widgets::CAP_HEIGHT / 2.0
     };
     let marker = Rect::from_center_size(
         pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),

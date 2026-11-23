@@ -279,6 +279,20 @@ pub mod motion {
     const BAR_BAND: (f64, f64) = (0.36, 0.22);
     const DIGITS_BAND: (f64, f64) = (0.68, 0.2);
 
+    /// Digit height as a share of the digits band (the rest is black above and below).
+    const DIGIT_FILL: (i32, i32) = (4, 5);
+    /// Left edges of the rate (3 digits) and missed count (4 digits), as shares of the
+    /// width, percent: the rate on the left, the count from just past the middle.
+    const RATE_LEFT_PCT: i32 = 10;
+    const MISSED_LEFT_PCT: i32 = 55;
+    /// Tallest digit, as a share of the width, percent: four digits (2.75 digit heights
+    /// wide) then end inside the screen, and three don't reach the count, on any screen
+    /// shape (portrait included). Raising it lets digits overlap on narrow screens.
+    const DIGIT_MAX_H_PCT: i32 = 15;
+    /// Bar width as a share of the screen's width (1/48th: thin enough to show blur,
+    /// wide enough to see from across the room).
+    const BAR_DIVISOR: i32 = 48;
+
     /// One frame's moving parts.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct Motion {
@@ -327,7 +341,7 @@ pub mod motion {
         let cell_w = (ticker.w / CELLS as i32).max(1);
         let i = (frame % CELLS) as i32;
         let cell = IRect::new(i * cell_w + 1, ticker.y, (cell_w - 2).max(1), ticker.h);
-        let bar_w = (ticker.w / 48).max(4);
+        let bar_w = (ticker.w / BAR_DIVISOR).max(4);
         let travel = f64::from((bar_band.w - bar_w).max(1));
         let phase = (t / SWEEP_SECS).fract();
         let bar = IRect::new((phase * travel) as i32, bar_band.y, bar_w, bar_band.h);
@@ -374,10 +388,12 @@ pub mod motion {
                     rgb: BLACK,
                 });
             }
-            let dh = (digits.h * 4 / 5).max(10);
+            let dh = (digits.h * DIGIT_FILL.0 / DIGIT_FILL.1)
+                .min(w as i32 * DIGIT_MAX_H_PCT / 100)
+                .max(10);
             let top = digits.y + (digits.h - dh) / 2;
-            let left = w as i32 / 10;
-            let right = w as i32 * 55 / 100;
+            let left = w as i32 * RATE_LEFT_PCT / 100;
+            let right = w as i32 * MISSED_LEFT_PCT / 100;
             out.extend(number(now.hz, 3, left, top, dh).map(|rect| Fill { rect, rgb: WHITE }));
             let colour = if now.missed > 0 { AMBER } else { WHITE };
             out.extend(
@@ -488,6 +504,29 @@ pub mod motion {
                     .iter()
                     .any(|f| f.rgb == AMBER)
             );
+        }
+
+        #[test]
+        fn digits_stay_apart_and_on_screen_in_portrait() {
+            for (w, h) in [(1080, 1920), (1920, 1080), (600, 2400)] {
+                let m = Motion {
+                    missed: 8888,
+                    ..layout(0, 0.0, 888, 0, w, h)
+                };
+                let rects: Vec<IRect> = fills(None, &m, w, h)
+                    .into_iter()
+                    .filter(|f| f.rgb != BLACK && f.rect != m.cell && f.rect != m.bar)
+                    .map(|f| f.rect)
+                    .collect();
+                let (rate, missed): (Vec<IRect>, Vec<IRect>) = rects
+                    .into_iter()
+                    .partition(|r: &IRect| r.x < w as i32 * MISSED_LEFT_PCT / 100);
+                let rate_right = rate.iter().map(|r| r.right()).max().unwrap();
+                let missed_left = missed.iter().map(|r| r.x).min().unwrap();
+                let missed_right = missed.iter().map(|r| r.right()).max().unwrap();
+                assert!(rate_right < missed_left, "{w}×{h}: the numbers overlap");
+                assert!(missed_right <= w as i32, "{w}×{h}: off the right edge");
+            }
         }
 
         #[test]

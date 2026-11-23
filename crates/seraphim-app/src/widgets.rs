@@ -687,7 +687,7 @@ pub fn baseline(galley: &egui::Galley) -> f32 {
 }
 
 /// Height of capitals and digits as a share of the font size (Segoe UI's cap height).
-const CAP_HEIGHT: f32 = 0.7;
+pub(crate) const CAP_HEIGHT: f32 = 0.7;
 
 /// The y of a text's top so its capitals and digits are centred on `center_y`: by the
 /// glyphs' own height, not the line box, which has room for accents and descenders.
