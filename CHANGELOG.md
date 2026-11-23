@@ -56,6 +56,7 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- While this session has logged problems, the warning sign takes the gear's place (it opens Settings → Debug)
 - Downloads are one folder (no zip inside a zip); the licences are in `licenses\`; README.txt shows the project page, version, release date and build
 - Less work per frame: the canvas dot grid is one repeating picture, and DDC/CI and audio values are copied only when they change
 - Less memory and a faster start: Seraphim draws with DirectX 12 only (no Vulkan or OpenGL drivers loaded) and on the power-saving GPU, so laptops don't wake their discrete GPU for it
@@ -64,6 +65,9 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- Sharper icons: drawn at their exact size on whole pixels instead of scaled down from 32 px
+- The toolbar's buttons no longer run under the window buttons when the window is narrow; they collapse to icons
+- The version label sits on the wordmark's baseline; the Staged list is only as wide as it needs
 - Profiles find a monitor by its serial whichever port or cable it's on; two identical monitors reporting the same serial no longer get mixed up (nicknames, profiles, staging)
 - After a monitor is unplugged or plugged in: a blackout stays on its own monitor when Windows renumbers the displays, test patterns close instead of landing on another monitor, and previews of a monitor that came back no longer freeze
 - Apply builds: a staged refresh rate is applied as the display's own exact rate (picking "59 Hz" sets 59.94 Hz, "144 Hz" the monitor's 143.98 Hz), and an unchanged rate is left exactly as it was

@@ -608,3 +608,11 @@ pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
         resp
     }
 }
+
+/// The first line's baseline in a laid-out text, from its top: for lining up texts in
+/// different fonts or sizes on one baseline.
+pub fn baseline(galley: &egui::Galley) -> f32 {
+    galley.rows.first().map_or(0.0, |r| {
+        r.pos.y + r.row.glyphs.first().map_or(r.row.size.y * 0.8, |g| g.pos.y)
+    })
+}

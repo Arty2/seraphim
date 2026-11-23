@@ -14,8 +14,15 @@ impl Icon {
     }
 
     /// Paints the icon to fill `rect`, tinted `color`.
+    ///
+    /// Rasterised at exactly the drawn size in physical pixels, on whole pixels: drawing
+    /// the SVG at its own 32 px size and scaling it down to 16–20 px blurs every edge.
     pub fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
+        use egui::emath::GuiRounding as _;
+        let ppp = ui.ctx().pixels_per_point();
+        let rect = rect.round_to_pixels(ppp);
         egui::Image::new(self.source())
+            .fit_to_exact_size(rect.size())
             .tint(color)
             .paint_at(ui, rect);
     }

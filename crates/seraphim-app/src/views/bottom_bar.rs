@@ -239,7 +239,23 @@ fn staged_list(
         .align(egui::RectAlign::TOP_END)
         .gap(6.0)
         .show(|ui| {
-            ui.set_min_width(320.0);
+            // As wide as its longest line needs (text, its padding and the × slot), within
+            // limits, rather than a fixed wide box.
+            let text_w = |text: &str| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), theme::body(), theme::TEXT)
+                    .size()
+                    .x
+            };
+            let widest = changes
+                .iter()
+                .map(|c| text_w(&change_label(app, c)) + 56.0)
+                .chain([
+                    text_w(&app.i18n.t("apply-will-change")) + 16.0,
+                    text_w(&app.i18n.t("staged-empty")) + 16.0,
+                ])
+                .fold(0.0_f32, f32::max);
+            ui.set_width(widest.clamp(STAGED_MIN_W, STAGED_MAX_W));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
@@ -325,6 +341,11 @@ fn staged_list(
         out.push(Command::OpenStaged(false));
     }
 }
+
+/// The Staged list's narrowest and widest: enough for its heading, and no wider than a
+/// long change needs before it's cut with "…".
+const STAGED_MIN_W: f32 = 200.0;
+const STAGED_MAX_W: f32 = 460.0;
 
 /// "Display 2 → Portrait".
 pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
