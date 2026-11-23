@@ -22,12 +22,16 @@ pub fn mip_size(width: u32, height: u32, level: u32) -> (u32, u32) {
     ((width >> level).max(1), (height >> level).max(1))
 }
 
-/// A rectangle of pixels in an image: `x`, `y` of its top-left corner, width and height.
+/// A rectangle of pixels in an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Region {
+    /// Left edge, px.
     pub x: u32,
+    /// Top edge, px.
     pub y: u32,
+    /// Width, px.
     pub w: u32,
+    /// Height, px.
     pub h: u32,
 }
 
@@ -43,8 +47,9 @@ impl Region {
         Self { x: 0, y: 0, w, h }
     }
 
-    /// A rectangle given as signed position and size (Windows' `RectInt32`), clipped to a
-    /// `w` × `h` image; `None` if nothing of it is inside.
+    /// A signed rectangle (Windows' `RectInt32`) clipped to a `w` × `h` image.
+    ///
+    /// `None` if nothing of it is inside.
     pub fn clipped(x: i32, y: i32, rw: i32, rh: i32, w: u32, h: u32) -> Option<Self> {
         let x0 = i64::from(x).clamp(0, i64::from(w));
         let y0 = i64::from(y).clamp(0, i64::from(h));
@@ -80,12 +85,26 @@ impl Region {
         }
     }
 
-    /// This full-size region at mip `level` of an image that is `mw` × `mh` there: every
-    /// mip pixel any of its pixels feed into (a mip pixel averages a 2^level square).
+    /// The mip pixels this full-size region feeds into at `level` (`mw` × `mh` there).
+    ///
+    /// A mip pixel averages about a 2^level square. When a level in the chain has an odd
+    /// size, the GPU's filter samples slightly off that grid (by under a pixel, plus its
+    /// own footprint), and the last full-size columns or rows may feed the last mip pixel
+    /// or none; so above level 0 the result grows by [`MIP_PAD`] pixels on every side,
+    /// and a change at the far edge always reaches the edge pixel.
     pub fn at_level(self, level: u32, mw: u32, mh: u32) -> Option<Self> {
+        let pad = if level == 0 { 0 } else { MIP_PAD };
         let up = |v: u32| v.div_ceil(1 << level);
-        let (x0, y0) = ((self.x >> level).min(mw), (self.y >> level).min(mh));
-        let (x1, y1) = (up(self.right()).min(mw), up(self.bottom()).min(mh));
+        let x0 = (self.x >> level)
+            .saturating_sub(pad)
+            .min(mw.saturating_sub(1));
+        let y0 = (self.y >> level)
+            .saturating_sub(pad)
+            .min(mh.saturating_sub(1));
+        let (x1, y1) = (
+            (up(self.right()) + pad).min(mw),
+            (up(self.bottom()) + pad).min(mh),
+        );
         (x1 > x0 && y1 > y0).then(|| Self {
             x: x0,
             y: y0,
@@ -94,6 +113,10 @@ impl Region {
         })
     }
 }
+
+/// Extra mip pixels around a changed region above level 0: the filter's drift on odd sizes
+/// (under one pixel) plus its footprint (one pixel). Smaller would leave stale edges.
+pub const MIP_PAD: u32 = 2;
 
 /// Adds `r` to a list of changed regions: skipped if one already covers it, replacing
 /// those it covers, and merged into one bounding box past [`MAX_REGIONS`].
@@ -111,9 +134,10 @@ pub fn add_region(list: &mut Vec<Region>, r: Region) {
     }
 }
 
-/// Converts `region` of BGRA8 rows (`pitch` bytes per row) into the same place in `dst`, a
-/// tightly packed, opaque RGBA8 image `dst_width` pixels wide. Rows or pixels outside
-/// either buffer are left out.
+/// Converts `region` of BGRA8 rows into the same place in an RGBA8 image.
+///
+/// `src` has `pitch` bytes per row; `dst` is tightly packed, opaque RGBA8, `dst_width`
+/// pixels wide. Rows or pixels outside either buffer are left out.
 pub fn bgra8_region_into(src: &[u8], pitch: usize, region: Region, dst: &mut [u8], dst_width: u32) {
     let (x, w) = (region.x as usize, region.w as usize);
     let dst_pitch = dst_width as usize * 4;
@@ -139,8 +163,9 @@ pub fn bgra8_region_into(src: &[u8], pitch: usize, region: Region, dst: &mut [u8
     }
 }
 
-/// `region` of a tightly packed RGBA8 image `width` pixels wide, as its own tightly
-/// packed image (for uploading just that part).
+/// Cuts `region` out of a tightly packed RGBA8 image `width` pixels wide.
+///
+/// The result is its own tightly packed image, for uploading just that part.
 pub fn copy_region(rgba: &[u8], width: u32, region: Region) -> Vec<u8> {
     let pitch = width as usize * 4;
     let (x, w) = (region.x as usize * 4, region.w as usize * 4);
@@ -231,50 +256,49 @@ mod tests {
 
     #[test]
     fn a_region_covers_every_mip_pixel_it_feeds() {
-        // At level 2 a mip pixel averages a 4×4 block: 5..7 touches blocks 1 only,
-        // 3..9 touches blocks 0, 1 and 2.
+        // Level 0 is exact.
         let r = Region {
             x: 5,
             y: 3,
             w: 2,
             h: 6,
         };
+        assert_eq!(r.at_level(0, 100, 100), Some(r));
+        // At level 2 a mip pixel averages about a 4×4 block: 5..7 feeds block 1 and 3..9
+        // blocks 0..=2, plus the padding for the filter (clipped at 0).
+        let p = MIP_PAD;
         assert_eq!(
             r.at_level(2, 100, 100),
             Some(Region {
-                x: 1,
+                x: 0,
                 y: 0,
-                w: 1,
-                h: 3
+                w: 2 + p,
+                h: 3 + p
             })
         );
-        assert_eq!(r.at_level(0, 100, 100), Some(r));
-        // Clipped to the mip's size, and nothing past it.
-        assert_eq!(
-            Region {
-                x: 6,
-                y: 6,
-                w: 4,
-                h: 4
-            }
-            .at_level(1, 4, 4),
-            Some(Region {
-                x: 3,
-                y: 3,
-                w: 1,
-                h: 1
-            })
+        // 1366 wide at level 2 is 341: the last two columns still reach the edge pixel.
+        let edge = Region {
+            x: 1364,
+            y: 0,
+            w: 2,
+            h: 1,
+        }
+        .at_level(2, 341, 192);
+        assert!(
+            edge.is_some_and(|e| e.x + e.w == 341 && e.x <= 340),
+            "{edge:?}"
         );
-        assert_eq!(
-            Region {
-                x: 9,
+        // Always inside the mip, never empty.
+        for x in [0, 7, 500, 1365] {
+            let m = Region {
+                x,
                 y: 0,
-                w: 4,
-                h: 4
+                w: 1,
+                h: 1,
             }
-            .at_level(1, 4, 4),
-            None
-        );
+            .at_level(2, 341, 192);
+            assert!(m.is_some_and(|m| m.x + m.w <= 341 && m.w > 0), "{x}: {m:?}");
+        }
     }
 
     #[test]

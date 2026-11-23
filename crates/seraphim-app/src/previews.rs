@@ -77,18 +77,17 @@ impl Previews {
                 let [w, h] = t.size();
                 (w as u32, h as u32)
             });
-            let Some(update) = capture.take(&m.gdi_name, have) else {
-                continue;
-            };
-            if let Some(w) = self_rect.and_then(|w| intersect(w, m.rect)) {
+            // Every frame, not only when the preview changed: Seraphim's window is left
+            // out of capture, so moving it over a still screen changes nothing there.
+            if let Some((pw, ph)) = have
+                && let Some(w) = self_rect.and_then(|w| intersect(w, m.rect))
+            {
                 // Sample the middle third of Seraphim's window, in preview pixels.
                 let sx = |x: i32| {
-                    ((x - m.rect.x).max(0) as u64 * u64::from(update.width)
-                        / m.rect.w.max(1) as u64) as u32
+                    ((x - m.rect.x).max(0) as u64 * u64::from(pw) / m.rect.w.max(1) as u64) as u32
                 };
                 let sy = |y: i32| {
-                    ((y - m.rect.y).max(0) as u64 * u64::from(update.height)
-                        / m.rect.h.max(1) as u64) as u32
+                    ((y - m.rect.y).max(0) as u64 * u64::from(ph) / m.rect.h.max(1) as u64) as u32
                 };
                 let (x0, x1) = (sx(w.x + w.w / 3), sx(w.right() - w.w / 3));
                 let (y0, y1) = (sy(w.y + w.h / 3), sy(w.bottom() - w.h / 3));
@@ -98,6 +97,9 @@ impl Previews {
                     self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
                 }
             }
+            let Some(update) = capture.take(&m.gdi_name, have) else {
+                continue;
+            };
             let whole = Region::full(update.width, update.height);
             for patch in update.patches {
                 let r = patch.region;

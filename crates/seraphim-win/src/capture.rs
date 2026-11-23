@@ -69,18 +69,26 @@ pub struct Target {
 /// read every 60 frames at 30 fps), often enough that a stale patch doesn't linger.
 const FULL_EVERY: Duration = Duration::from_secs(2);
 
-/// What changed in a preview since the UI last took it: the size, and the new pixels of
-/// each changed part.
+/// How far from its hot spot a cursor image may reach, px. Covers standard cursors up to
+/// three times their normal size; larger accessibility cursors are fixed by the next full
+/// read ([`FULL_EVERY`]).
+const CURSOR_REACH: i32 = 96;
+
+/// What changed in a preview since the UI last took it.
 pub struct Update {
+    /// The preview's width, px.
     pub width: u32,
+    /// The preview's height, px.
     pub height: u32,
     /// One covering the whole image when all of it is new.
     pub patches: Vec<Patch>,
 }
 
-/// A changed part of a preview: where, and its tightly packed, opaque RGBA8 pixels.
+/// A changed part of a preview.
 pub struct Patch {
+    /// Where in the preview.
     pub region: Region,
+    /// Its pixels: tightly packed, opaque RGBA8.
     pub rgba: Vec<u8>,
 }
 
@@ -173,8 +181,10 @@ impl Capture {
         })
     }
 
-    /// Mean luminance (0–1) of a monitor's latest preview inside a rectangle of preview
-    /// pixels (corners `x0, y0` and `x1, y1`), sampled on a coarse grid.
+    /// Mean luminance (0–1) of a monitor's latest preview inside a rectangle.
+    ///
+    /// The rectangle is in preview pixels, corners `x0, y0` and `x1, y1`; sampled on a
+    /// coarse grid.
     pub fn mean_luminance(
         &self,
         gdi_name: &str,
@@ -374,7 +384,11 @@ impl Session {
             match session.SetDirtyRegionMode(GraphicsCaptureDirtyRegionMode::ReportOnly) {
                 Ok(()) => true,
                 Err(e) => {
-                    tracing::debug!("capture {}: changed regions: {e}; full frames", t.gdi_name);
+                    tracing::debug!(
+                        monitor = %t.gdi_name,
+                        error = %e,
+                        "capture: no changed regions; full frames"
+                    );
                     false
                 }
             };
@@ -409,10 +423,11 @@ impl Session {
         )?;
         session.StartCapture()?;
         tracing::info!(
-            "capture {} started ({}×{}, changed regions {dirty_regions})",
-            t.gdi_name,
-            size.Width,
-            size.Height,
+            monitor = %t.gdi_name,
+            width = size.Width,
+            height = size.Height,
+            dirty_regions,
+            "capture started"
         );
         Ok(Self {
             target: t.clone(),
@@ -477,6 +492,12 @@ struct Processor {
     pending: Vec<Region>,
     /// Everything is due to be read back.
     pending_all: bool,
+    /// The cursor is drawn into frames.
+    cursor: bool,
+    /// The monitor's top-left on the desktop, to place the cursor in the frame.
+    origin: (i32, i32),
+    /// Where the cursor was drawn last, in frame pixels.
+    last_cursor: Option<Region>,
     mips: Option<MipTexture>,
     staging: Option<(ID3D11Texture2D, (u32, u32), DXGI_FORMAT)>,
     mirror: SharedMirror,
@@ -512,6 +533,9 @@ impl Processor {
             last_full: None,
             pending: Vec::new(),
             pending_all: true,
+            cursor: t.cursor,
+            origin: (t.rect.x, t.rect.y),
+            last_cursor: None,
             mips: None,
             staging: None,
             mirror,
@@ -523,6 +547,39 @@ impl Processor {
     fn retarget(&mut self, t: &Target) {
         self.width = t.width.max(16);
         self.interval = Duration::from_millis(u64::from(t.interval_ms));
+        if t.cursor != self.cursor {
+            // Shown or hidden: redraw it all.
+            self.cursor = t.cursor;
+            self.pending_all = true;
+        }
+        self.origin = (t.rect.x, t.rect.y);
+    }
+
+    /// Notes where the cursor was and is as changed. Windows may not count a cursor move
+    /// as a change on screen, so a moved cursor would otherwise smear across the preview.
+    fn track_cursor(&mut self, size: SizeInt32) {
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT::default();
+        // SAFETY: out-pointer to a POINT.
+        if unsafe { GetCursorPos(&mut p) }.is_err() {
+            return;
+        }
+        let (x, y) = (p.x - self.origin.0, p.y - self.origin.1);
+        let now = Region::clipped(
+            x - CURSOR_REACH,
+            y - CURSOR_REACH,
+            2 * CURSOR_REACH,
+            2 * CURSOR_REACH,
+            size.Width as u32,
+            size.Height as u32,
+        );
+        if now == self.last_cursor {
+            return;
+        }
+        for r in [self.last_cursor, now].into_iter().flatten() {
+            pixels::add_region(&mut self.pending, r);
+        }
+        self.last_cursor = now;
     }
 
     /// Takes a frame; returns whether the preview changed.
@@ -545,6 +602,9 @@ impl Processor {
         }
         // What changed in this frame. Noted even for a frame dropped below, so the next
         // one read back includes it.
+        if self.cursor && self.dirty_regions {
+            self.track_cursor(content);
+        }
         if self.dirty_regions && !self.pending_all {
             match changed_regions(frame, content) {
                 Some(parts) => {
@@ -560,12 +620,13 @@ impl Processor {
         if !self.native_pacing && self.last.is_some_and(|l| now - l < self.interval) {
             return Ok(false);
         }
-        self.last = Some(now);
         let full_due = self.last_full.is_none_or(|t| now - t >= FULL_EVERY);
         if !self.pending_all && !full_due && self.pending.is_empty() {
-            // Nothing on screen changed (Windows still sends frames now and then).
+            // Nothing on screen changed (Windows still sends frames now and then). Not a
+            // read-back, so it doesn't start a new pacing interval.
             return Ok(false);
         }
+        self.last = Some(now);
         let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
         // SAFETY: the surface is a D3D11 texture on our device.
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
