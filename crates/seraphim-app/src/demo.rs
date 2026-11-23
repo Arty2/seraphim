@@ -179,23 +179,19 @@ fn desktop(m: &Monitor) -> ColorImage {
         );
         let page_y = ty + tool_h + 1;
         fill(x0 + 1, page_y, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
-        // Paragraphs of "text": a darker heading, two full lines, a short one.
-        let mut y = page_y + 10;
-        let mut n = 0;
-        while y + 4 < y1.saturating_sub(10) {
-            let right = match n % 4 {
-                0 => x0 + (x1 - x0) * 2 / 5,
-                3 => x0 + (x1 - x0) * 3 / 5,
-                _ => x1 - 12,
-            };
-            let shade = if n % 4 == 0 {
-                ALUMINIUM[4]
-            } else {
-                ALUMINIUM[2]
-            };
-            fill(x0 + 10, y, right, y + 4, rgb(shade));
-            y += if n % 4 == 3 { 18 } else { 10 };
-            n += 1;
+        // A heading and one short paragraph, then empty page: a hint of text, not a wall.
+        let lines = [
+            (x0 + (x1 - x0) * 2 / 5, ALUMINIUM[4]),
+            (x1 - 16, ALUMINIUM[2]),
+            (x0 + (x1 - x0) * 3 / 5, ALUMINIUM[2]),
+        ];
+        let mut y = page_y + 12;
+        for (i, (right, shade)) in lines.into_iter().enumerate() {
+            if y + 4 >= y1.saturating_sub(10) {
+                break;
+            }
+            fill(x0 + 12, y, right, y + 4, rgb(shade));
+            y += if i == 0 { 14 } else { 10 };
         }
     }
     // The panel: light, with a highlight on top and the active task in blue.
