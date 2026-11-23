@@ -1,10 +1,16 @@
-# cargo-deny configuration. Run: cargo deny check bans licenses
+# cargo-deny configuration. Run: cargo deny check advisories bans licenses
 #
 # Seraphim's only network request is the update check, made with Windows' own WinHTTP
 # (PLAN.md §11.1): no HTTP, TLS or socket-client crate may enter the dependency tree.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+
+[advisories]
+# RustSec advisories (what cargo-audit checks): vulnerabilities fail the build. Unmaintained
+# crates only count among our direct dependencies; deeper ones we can't swap out.
+unmaintained = "workspace"
+yanked = "warn"
 
 [bans]
 multiple-versions = "allow"

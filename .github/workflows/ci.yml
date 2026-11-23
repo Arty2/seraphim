@@ -34,7 +34,7 @@ env:
 
 jobs:
   check:
-    name: Check (fmt, clippy, test, deny)
+    name: Check (fmt, clippy, test, deny + audit)
     # Adding a label other than `build` changes nothing worth re-checking.
     if: github.event.action != 'labeled' || github.event.label.name == 'build'
     runs-on: windows-latest
@@ -51,8 +51,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      # No network crates (PLAN.md §11.1) and allowed licences only.
-      - run: cargo deny check bans licenses
+      # Known vulnerabilities (RustSec, as cargo-audit), no network crates (PLAN.md §11.1)
+      # and allowed licences only.
+      - run: cargo deny check advisories bans licenses
 
   build:
     name: Build ${{ matrix.arch }}

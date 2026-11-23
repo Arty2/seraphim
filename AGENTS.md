@@ -88,6 +88,9 @@ cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc 
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --all-features -- -D warnings
 ```
 
+Dependencies: `cargo deny check advisories bans licenses` (known vulnerabilities, no network
+crates, allowed licences; CI runs it).
+
 On Windows (and in CI): `cargo test --workspace --locked`, plus
 `cargo test -p seraphim-win -- --ignored` on real hardware. Report what you couldn't run;
 never call the app tested on Windows when only clippy ran.
