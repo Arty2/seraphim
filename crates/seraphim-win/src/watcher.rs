@@ -1,6 +1,8 @@
-//! Display change detection (PLAN.md §5): a hidden top-level window on its own thread
-//! receives `WM_DISPLAYCHANGE`, `WM_DEVICECHANGE` and `WM_SETTINGCHANGE` broadcasts,
-//! waits 300 ms for them to settle, then re-enumerates and reports.
+//! Display change detection (PLAN.md §5).
+//!
+//! A hidden top-level window on its own thread receives `WM_DISPLAYCHANGE`,
+//! `WM_DEVICECHANGE` and `WM_SETTINGCHANGE` broadcasts, waits 300 ms for them to settle,
+//! then re-enumerates and reports.
 
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -71,7 +73,7 @@ impl Watcher {
         // SAFETY: posting to a window owned by the watcher thread; harmless if it's gone.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_REFRESH,
                 WPARAM(0),
                 LPARAM(0),
@@ -85,7 +87,7 @@ impl Drop for Watcher {
         // SAFETY: as in `refresh`.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_CLOSE,
                 WPARAM(0),
                 LPARAM(0),
@@ -177,5 +179,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         // SAFETY: default handling.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Watcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Watcher").finish_non_exhaustive()
     }
 }

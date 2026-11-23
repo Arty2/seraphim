@@ -258,9 +258,11 @@ pub fn unique_name(base: &str, existing: &[&str]) -> String {
         .expect("unbounded")
 }
 
-/// File name for a profile: its name in lowercase with anything unusual dropped, then a
-/// short hash of the exact name, so names that slug alike ("Work", "Work!") get their
-/// own files and reserved Windows names ("CON", "NUL") are never a whole file name.
+/// File name for a profile, safe on Windows and unique per exact name.
+///
+/// Its name in lowercase with anything unusual dropped, then a short hash of the exact
+/// name, so names that slug alike ("Work", "Work!") get their own files and reserved
+/// Windows names ("CON", "NUL") are never a whole file name.
 pub fn file_name(name: &str) -> String {
     let name = name.trim();
     let mut slug = String::new();
@@ -319,6 +321,7 @@ pub fn import(text: &str) -> Result<Vec<Profile>, ProfileError> {
 }
 
 /// The `profiles\` folder.
+#[derive(Debug, Clone)]
 pub struct ProfileStore {
     pub dir: PathBuf,
 }
@@ -509,7 +512,7 @@ mod tests {
             .to_json()
             .replace("\"schema_version\": 1", "\"schema_version\": 9");
         assert!(matches!(import(&newer), Err(ProfileError::Newer(9))));
-        assert!(import("not json").is_err());
+        import("not json").unwrap_err();
     }
 
     #[test]

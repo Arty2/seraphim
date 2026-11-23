@@ -476,11 +476,12 @@ pub fn same_rate(a_mhz: u32, b_mhz: u32) -> bool {
     a_mhz / 1000 == b_mhz / 1000 || a_mhz.abs_diff(b_mhz) < 100
 }
 
-/// Marks clone groups (paths that share one source). The first target of a group is the
-/// source; the others get `mirror_of` = its number. Cloned targets share the source's GDI
-/// name and so its number; each mirror gets the next unused number instead, so every
-/// badge is distinct (Windows' own Settings numbering isn't available through CCD).
-/// Expects `monitors` sorted by number, then target id.
+/// Marks clone groups (paths that share one source).
+///
+/// The first target of a group is the source; the others get `mirror_of` = its number.
+/// Cloned targets share the source's GDI name and so its number; each mirror gets the next
+/// unused number instead, so every badge is distinct (Windows' own Settings numbering isn't
+/// available through CCD). Expects `monitors` sorted by number, then target id.
 pub fn assign_mirrors(monitors: &mut [Monitor]) {
     let mut used: Vec<u32> = Vec::new();
     let mut sources: Vec<((i64, u32), u32)> = Vec::new();

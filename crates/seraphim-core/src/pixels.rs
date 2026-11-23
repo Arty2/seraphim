@@ -1,7 +1,8 @@
 //! CPU side of the preview pipeline (PLAN.md §5 "Live preview"): picking the mip level the
-//! GPU downscales to, and turning the read-back texture into RGBA8 for egui. HDR screens
-//! are captured as scRGB FP16 and tone-mapped to SDR here, through a lookup table so the
-//! per-pixel work is a few integer operations.
+//! GPU downscales to, and turning the read-back texture into RGBA8 for egui.
+//!
+//! HDR screens are captured as scRGB FP16 and tone-mapped to SDR here, through a lookup
+//! table so the per-pixel work is a few integer operations.
 
 /// The mip level whose width is the smallest that's still at least `target` (so egui only
 /// ever scales down a little). Level 0 is full size.
@@ -156,6 +157,13 @@ pub fn mean_luminance(
         y += step_y;
     }
     if n == 0 { 0.5 } else { sum / n as f32 }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for ToneMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToneMap").finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

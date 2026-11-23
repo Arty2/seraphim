@@ -559,7 +559,7 @@ mod tests {
         // Claims an extension that isn't there: ignored.
         let mut bytes = Builder::dell().build();
         bytes[126] = 3;
-        assert!(parse(&bytes).is_ok());
+        parse(&bytes).unwrap();
     }
 
     #[test]

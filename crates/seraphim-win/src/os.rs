@@ -49,8 +49,8 @@ pub fn local_time(unix_secs: u64) -> Option<LocalTime> {
     // SAFETY: valid in/out pointers to plain structs.
     unsafe {
         FileTimeToSystemTime(&ft, &mut utc).ok()?;
-        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
-    }
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?
+    };
     Some(LocalTime {
         year: local.wYear,
         month: local.wMonth,

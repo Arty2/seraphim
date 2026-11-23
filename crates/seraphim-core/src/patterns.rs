@@ -1,6 +1,7 @@
 //! Test patterns (PLAN.md §1 "Test patterns"), rendered on the CPU into BGRA pixels the
-//! size of the monitor, and the cursor locator's ring. Pure functions so they're tested
-//! here; `seraphim-win` only puts the pixels on screen.
+//! size of the monitor, and the cursor locator's ring.
+//!
+//! Pure functions so they're tested here; `seraphim-win` only puts the pixels on screen.
 
 use crate::settings::ImageFit;
 
@@ -141,6 +142,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
 }
 
 /// Places an RGBA picture (`sw`×`sh`) on a black BGRA canvas of `w`×`h`:
+///
 /// Tile repeats it at 1:1 from the top-left, Fit shows all of it (letterboxed), Cover fills
 /// the screen (cropped). Nearest-neighbour sampling: patterns are for checking pixels.
 pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit) -> Vec<u8> {
@@ -200,8 +202,9 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
 }
 
 /// The cursor locator's ring at time `t` (0.0–1.0) in a `size`×`size` square: a circle
-/// growing from 20 % to 100 % of the square and fading out. Premultiplied BGRA, for a
-/// per-pixel-alpha layered window. `rgb` is the ring colour.
+/// growing from 20 % to 100 % of the square and fading out.
+///
+/// Premultiplied BGRA, for a per-pixel-alpha layered window. `rgb` is the ring colour.
 pub fn locator_ring(size: u32, t: f32, rgb: [u8; 3]) -> Vec<u8> {
     let n = size.max(1) as usize;
     let mut out = vec![0u8; n * n * 4];

@@ -307,7 +307,7 @@ impl Shots {
             0 => {
                 self.state.store(1, Ordering::Release);
                 let path = self.dir.join(format!("{name}.png"));
-                let state = self.state.clone();
+                let state = std::sync::Arc::clone(&self.state);
                 let repaint = ctx.clone();
                 ctx.request_screenshot(move |image| {
                     let [w, h] = image.size;

@@ -1,6 +1,7 @@
-//! Applying a staged setup (PLAN.md §6 "Apply with keep-or-revert"): snapshot what's
-//! active, build the target from it, `SDC_VALIDATE`, apply, and restore the snapshot on
-//! Revert or when the countdown runs out.
+//! Applying a staged setup, with a snapshot to restore (PLAN.md §6).
+//!
+//! Snapshot what's active, build the target from it, `SDC_VALIDATE`, apply, and restore
+//! the snapshot on Revert or when the countdown runs out.
 //!
 //! The app only calls this when built with its `apply` feature, which is off until this
 //! has been tested on real hardware. Mirroring changes are applied by rebuilding the
@@ -250,5 +251,12 @@ fn rotation(r: Rotation) -> DISPLAYCONFIG_ROTATION {
         Rotation::Portrait => DISPLAYCONFIG_ROTATION_ROTATE90,
         Rotation::LandscapeFlipped => DISPLAYCONFIG_ROTATION_ROTATE180,
         Rotation::PortraitFlipped => DISPLAYCONFIG_ROTATION_ROTATE270,
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot").finish_non_exhaustive()
     }
 }

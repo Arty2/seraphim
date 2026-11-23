@@ -1,7 +1,10 @@
-//! Seraphim watching its own resource use: a thread that wakes every few seconds, reads
-//! the process's CPU time (`GetProcessTimes`) and working set
-//! (`K32GetProcessMemoryInfo`), and keeps the latest [`Usage`]. Three cheap system calls
-//! per wake; the UI is only woken when the readout would change and someone shows it.
+//! Seraphim watching its own CPU and memory use.
+//!
+//! A thread wakes every few seconds, reads the process's CPU time (`GetProcessTimes`)
+//! and working set (`K32GetProcessMemoryInfo`), and keeps the latest [`Usage`].
+//!
+//! Three cheap system calls per wake; the UI is only woken when the readout would change
+//! and someone shows it.
 //!
 //! Every reading is also logged at debug level (`RUST_LOG=seraphim_win::usage=debug`).
 
@@ -155,6 +158,13 @@ fn sample(total_ram: u64) -> Option<Sample> {
         working_set,
         total_ram,
     })
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for UsageMonitor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UsageMonitor").finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

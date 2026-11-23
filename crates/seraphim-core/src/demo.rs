@@ -1,6 +1,8 @@
 //! Made-up monitors, audio and DDC/CI values for `seraphim --demo`: the whole UI can be
-//! seen (and screenshotted in CI) without real hardware. The monitors carry synthetic
-//! EDIDs so the Specs tab has something to show. Fictional models, fixed serials.
+//! seen (and screenshotted in CI) without real hardware.
+//!
+//! The monitors carry synthetic EDIDs so the Specs tab has something to show. Fictional
+//! models, fixed serials.
 
 use crate::audio::{AudioOutput, AudioState, OutputKind};
 use crate::ddc::{DdcState, Vcp};

@@ -16,7 +16,7 @@ use windows::core::{HSTRING, w};
 use crate::Hwnd;
 
 pub(crate) fn hwnd(h: Hwnd) -> HWND {
-    HWND(h.0 as *mut _)
+    HWND(h.0 as *mut std::ffi::c_void)
 }
 
 /// Asks DWM for Windows 11 rounded corners on a borderless window.
@@ -66,8 +66,10 @@ pub fn set_topmost(h: Hwnd, on: bool) {
 }
 
 /// Whether a window placed here would have its title strip (top 50 px) on a connected
-/// monitor. Checked before restoring a remembered position, so the window never opens
-/// off-screen after a monitor is unplugged.
+/// monitor.
+///
+/// Checked before restoring a remembered position, so the window never opens off-screen
+/// after a monitor is unplugged.
 pub fn is_on_screen(x: i32, y: i32, width: u32) -> bool {
     let w = i32::try_from(width).unwrap_or(i32::MAX);
     let rect = RECT {
@@ -182,6 +184,7 @@ pub fn frame_bounds(h: Hwnd) -> Option<seraphim_core::model::IRect> {
 }
 
 /// The mouse pointer's position in desktop pixels.
+///
 /// Makes this process per-monitor (v2) DPI aware, as `seraphim.exe` is through its
 /// manifest, so display rectangles and scale factors read in physical pixels. For
 /// `seraphim-cli`, which has no manifest; call it first, before reading any display.
@@ -210,7 +213,7 @@ pub fn set_taskbar_button(h: Hwnd, shown: bool) {
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
-    let hwnd = HWND(h.0 as *mut _);
+    let hwnd = HWND(h.0 as *mut std::ffi::c_void);
     // SAFETY: COM on the UI thread, where it's normally initialised already (then this
     // returns S_FALSE and changes nothing); the window is ours.
     unsafe {

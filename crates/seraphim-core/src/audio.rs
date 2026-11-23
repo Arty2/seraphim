@@ -55,8 +55,9 @@ impl AudioState {
     }
 }
 
-/// The container Windows gives every built-in device of the PC itself
-/// (`{00000000-0000-0000-FFFF-FFFFFFFFFFFF}`): a laptop's panel and its speakers share it
+/// The container Windows gives every built-in device of the PC itself.
+///
+/// `{00000000-0000-0000-FFFF-FFFFFFFFFFFF}`: a laptop's panel and its speakers share it
 /// without the speakers being the panel's, so it never counts as a match.
 pub const SYSTEM_CONTAINER: u128 = 0x0000_0000_0000_0000_ffff_ffff_ffff_ffff;
 

@@ -103,6 +103,7 @@ pub trait Source {
 }
 
 /// `--demo`: the app's made-up monitors; `validate` always agrees.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Demo;
 
 impl Source for Demo {

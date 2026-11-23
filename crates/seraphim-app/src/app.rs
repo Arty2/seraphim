@@ -900,7 +900,7 @@ impl SeraphimApp {
         let image = self
             .pattern_image
             .as_ref()
-            .map(|i| (i.rgba.clone(), i.width, i.height));
+            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
         let has_image = image.is_some();
         let fit = self.settings.test_pattern.fit;
         let render: seraphim_win::pattern::Render =

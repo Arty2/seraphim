@@ -1,7 +1,9 @@
-//! The update check's one request: `GET https://api.github.com/repos/{repo}/releases/latest`
-//! through WinHTTP (Windows' own HTTP stack, system proxy settings, TLS by Windows). No
-//! cookies, no identifiers: only the user agent "Seraphim/<version>" that GitHub's API
-//! requires. Runs on its own thread; the app turns it off in Settings → Window & Tray.
+//! The update check's one network request.
+//!
+//! `GET https://api.github.com/repos/{repo}/releases/latest` through WinHTTP (Windows' own
+//! HTTP stack, system proxy settings, TLS by Windows). No cookies, no identifiers: only the
+//! user agent "Seraphim/<version>" that GitHub's API requires. Runs on its own thread; the
+//! app turns it off in Settings → Window & Tray.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
@@ -178,5 +180,12 @@ unsafe fn exchange(request: *mut core::ffi::c_void) -> Result<(u32, String), Str
             body.truncate(start + read as usize);
         }
         Ok((status, String::from_utf8_lossy(&body).into_owned()))
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for UpdateCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateCheck").finish_non_exhaustive()
     }
 }

@@ -27,9 +27,10 @@ concurrency:
 permissions:
   contents: read
 
+# No RUSTFLAGS here: it would replace .cargo/config.toml's target-cpu. Warnings fail
+# the build through clippy's -D warnings instead.
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
 
 jobs:
   check:

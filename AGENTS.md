@@ -40,6 +40,42 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
 - UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
 
+## Rust style
+
+Follows Microsoft's [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/)
+and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html),
+as they fit a Windows desktop app. The workspace lints (`Cargo.toml`) enforce much of it.
+
+- **Docs.** Every module has `//!` docs; every public item a `///` summary of one short
+  line (about 15 words), then detail. `# Errors` / `# Panics` / `# Safety` where they
+  apply. Document what is, not how it came to be: no design journals or "moved from X"
+  in code or docs (history belongs in commits).
+- **Types.** Strong types over primitives where a mix-up is plausible (keys, revisions,
+  units). Public types derive `Debug` (an opaque manual `Debug` for ones holding handles,
+  threads or anything sensitive), and `Display` where people read them. One public path
+  per item; no glob re-exports, no preludes.
+- **Errors and panics.** Expected failures are `Result`. Libraries (`core`, `win`, `cli`)
+  use `thiserror` enums; the app uses `anyhow`. A panic means a bug: no panics for
+  errors, every `expect`/`assert!` in production code says what went wrong.
+- **Unsafe.** Only in `seraphim-win`, only for FFI, each block with a `// SAFETY:` comment
+  (`undocumented_unsafe_blocks`). No `unsafe impl Send` or transmute tricks.
+- **Lint overrides** use `#[expect(lint, reason = "…")]`, not `#[allow]`.
+- **Magic values** are named constants with a comment: why this value, what changing it
+  does, which external thing it follows.
+- **Tests** check behaviour or properties, never restate a constant or mirror the code.
+  Tests of a public surface go in `tests/` (see `seraphim-cli`); system calls sit behind a
+  small trait or enum so tests can stand in (`seraphim_cli::Source`).
+- **Logs.** New `tracing` events use fields (`tracing::warn!(path = %p.display(), "…")`)
+  over formatted strings, and never log personal data (names, serials, paths under the
+  user folder unredacted).
+- **Performance.** Collections built with a known size use `with_capacity`/`collect`;
+  no work per frame that can be done on change. The x64 build targets x86-64-v2
+  (`.cargo/config.toml`), the baseline Windows 11 24H2 itself needs.
+- **Not adopted, on purpose:** mimalloc (needs a C build that breaks checking the Windows
+  target from Linux, and the app isn't allocation-bound; revisit with a profile);
+  x86-64-v3 (would crash on supported PCs); the full `clippy::pedantic` set (noise for
+  now); backtrace-carrying error structs in `core`/`win` (only this app uses them).
+
 ## Verify
 
 Development sessions usually run on Linux, where only the core builds and tests natively:

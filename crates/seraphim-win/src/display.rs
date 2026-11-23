@@ -1,6 +1,7 @@
-//! Reads every active display (PLAN.md §5 "Enumerate displays", "EDID", "Graphics card",
-//! "Colour info"): CCD paths and modes, target names, EDID from the registry, adapter
-//! names and output colour info from DXGI, effective scale from `GetDpiForMonitor`.
+//! Reads every active display and what it reports (PLAN.md §5).
+//!
+//! CCD paths and modes, target names, EDID from the registry, adapter names and output
+//! colour info from DXGI, effective scale from `GetDpiForMonitor`.
 
 use std::collections::HashMap;
 

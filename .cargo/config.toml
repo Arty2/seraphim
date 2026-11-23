@@ -1,0 +1,6 @@
+# Seraphim needs Windows 11 24H2, which won't run on a CPU without POPCNT and SSE4.2, so
+# every PC it can run on has the x86-64-v2 instruction set: let the compiler use it.
+# Raising this (v3 = AVX2) would make seraphim.exe crash on older supported PCs.
+# CI must not set RUSTFLAGS, which would replace this.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v2"]

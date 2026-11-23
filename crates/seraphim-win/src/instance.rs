@@ -94,7 +94,12 @@ impl Drop for SingleInstance {
         if let Some(mut l) = self.listener.take() {
             // SAFETY: posting to the listener's window; harmless if it's gone.
             let _ = unsafe {
-                PostMessageW(Some(HWND(l.hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0))
+                PostMessageW(
+                    Some(HWND(l.hwnd as *mut std::ffi::c_void)),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
             };
             if let Some(t) = l.thread.take() {
                 let _ = t.join();
@@ -213,5 +218,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         // SAFETY: default handling.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for SingleInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SingleInstance").finish_non_exhaustive()
     }
 }

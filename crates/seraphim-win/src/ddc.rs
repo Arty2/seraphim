@@ -1,8 +1,9 @@
 //! DDC/CI reads on a worker thread (PLAN.md §5): brightness (VCP 0x10), contrast (0x12),
-//! input (0x60) and the capabilities string, through `dxva2`. Monitors answer slowly
-//! (tens of milliseconds per value, a second or more for capabilities), so nothing here
-//! runs on the UI thread. Values are re-read every few seconds, since they can change
-//! from the monitor's own buttons.
+//! input (0x60) and the capabilities string, through `dxva2`.
+//!
+//! Monitors answer slowly (tens of milliseconds per value, a second or more for
+//! capabilities), so nothing here runs on the UI thread. Values are re-read every few
+//! seconds, since they can change from the monitor's own buttons.
 //!
 //! Read-only: nothing here calls `SetVCPFeature`. Writing comes with M4.
 
@@ -45,7 +46,7 @@ impl Ddc {
     pub fn start(wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
         let state: Arc<Mutex<HashMap<String, DdcState>>> = Arc::default();
-        let shared = state.clone();
+        let shared = std::sync::Arc::clone(&state);
         std::thread::Builder::new()
             .name("ddc".into())
             .spawn(move || run(&rx, &shared, &wake))?;
@@ -172,4 +173,11 @@ fn capabilities(handle: HANDLE) -> Option<String> {
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     Some(String::from_utf8_lossy(&buf[..end]).into_owned())
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Ddc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ddc").finish_non_exhaustive()
+    }
 }

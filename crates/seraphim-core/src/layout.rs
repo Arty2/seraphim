@@ -225,8 +225,9 @@ pub fn touches(a: &IRect, b: &IRect) -> bool {
 
 /// Where a dragged monitor lands (PLAN.md §6 "Layout maths"): touching at least one other
 /// monitor along an edge, overlapping none, as near as possible to where it was dropped.
-/// Within `threshold` px its edges and centre snap to the others' edges and centres;
-/// the guides for those alignments come back for drawing.
+///
+/// Within `threshold` px its edges and centre snap to the others' edges and centres; the
+/// guides for those alignments come back for drawing.
 ///
 /// `others` are the other monitors' rectangles; `proposed` is the dragged one.
 pub fn snap_drop(others: &[IRect], proposed: IRect, threshold: i32) -> (IRect, Vec<Guide>) {

@@ -76,7 +76,6 @@ thread_local! {
 impl PatternWindow {
     /// Opens a pattern on the monitor at `rect` (desktop pixels). `wake` runs after each
     /// event so the UI notices.
-    #[allow(clippy::too_many_arguments)]
     pub fn open(
         gdi_name: String,
         rect: IRect,
@@ -128,7 +127,7 @@ impl PatternWindow {
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_SET_PATTERN,
                 WPARAM(p.index()),
                 LPARAM(0),
@@ -140,7 +139,7 @@ impl PatternWindow {
         // SAFETY: as in `set`.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_CLOSE,
                 WPARAM(0),
                 LPARAM(0),
@@ -429,8 +428,10 @@ extern "system" fn locator_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
 }
 
 /// Find My Mouse on the real screen: a ring around the pointer that follows it, on its own
-/// thread. It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved,
-/// then stopped), like the ring on the previews. Dropping it dismisses it without waiting.
+/// thread.
+///
+/// It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved, then
+/// stopped), like the ring on the previews. Dropping it dismisses it without waiting.
 pub struct ScreenRing {
     dismissed: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
@@ -603,5 +604,19 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
         let _ = DestroyWindow(hwnd);
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for PatternWindow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PatternWindow").finish_non_exhaustive()
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for ScreenRing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScreenRing").finish_non_exhaustive()
     }
 }

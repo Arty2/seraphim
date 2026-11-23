@@ -775,7 +775,7 @@ mod tests {
         s.set_position(&cur[1].key, 2020, 250);
         let changes = s.changes(&cur);
         assert!(
-            matches!(&changes[..], [Change::Position { key, to: (1920, 200), .. }] if key == &cur[1].key),
+            matches!(&*changes, [Change::Position { key, to: (1920, 200), .. }] if key == &cur[1].key),
             "{changes:?}"
         );
         s.revert(&changes[0], &cur);

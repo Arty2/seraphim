@@ -362,3 +362,10 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     // SAFETY: passing the event on.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for FindMouse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FindMouse").finish_non_exhaustive()
+    }
+}

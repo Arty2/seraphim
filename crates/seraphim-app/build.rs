@@ -51,7 +51,7 @@ fn generate_icons(assets: &Path) {
     let code = format!(
         "/// Every icon the UI can draw: the IBM Carbon set in `assets/icons/carbon/` and the ꙮ glyph.\n\
          #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]\n\
-         #[allow(dead_code)]\n\
+         #[allow(dead_code, reason = \"not every icon is drawn in every build\")]\n\
          pub enum Icon {{\n{variants}}}\n\n\
          impl Icon {{\n\
          \x20   /// File name without `.svg`.\n\
@@ -95,6 +95,9 @@ fn embed_windows_resources(manifest_dir: &Path, assets: &Path) {
         .set("FileDescription", "Seraphim")
         .set("ProductName", "Seraphim")
         .set("OriginalFilename", "seraphim.exe")
-        .set("LegalCopyright", "Copyright (C) 2026 Heracles Papatheodorou. GNU GPL v3.");
+        .set(
+            "LegalCopyright",
+            "Copyright (C) 2026 Heracles Papatheodorou. GNU GPL v3.",
+        );
     res.compile().expect("embedding Windows resources");
 }

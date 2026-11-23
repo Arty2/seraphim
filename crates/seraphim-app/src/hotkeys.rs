@@ -32,7 +32,7 @@ impl Hotkeys {
         let manager = GlobalHotKeyManager::new()?;
         let ids: Arc<Mutex<Vec<(u32, HotkeyAction)>>> = Arc::default();
         let (tx, rx) = channel();
-        let handler_ids = ids.clone();
+        let handler_ids = std::sync::Arc::clone(&ids);
         let ctx = ctx.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
             if e.state != HotKeyState::Pressed {

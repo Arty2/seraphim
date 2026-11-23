@@ -1,6 +1,7 @@
-//! Overlay windows (PLAN.md §5 "Identify"). Identify shows each monitor's number in a
-//! large square in its top-left corner for two seconds: topmost, click-through, never
-//! activated, and hidden from capture.
+//! Overlay windows (PLAN.md §5 "Identify").
+//!
+//! Identify shows each monitor's number in a large square in its top-left corner for two
+//! seconds: topmost, click-through, never activated, and hidden from capture.
 
 use std::sync::Once;
 
@@ -167,10 +168,11 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
     LRESULT(0)
 }
 
-/// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor. Clicks pass
-/// through it, it's never activated, and it's hidden from capture, so Seraphim's preview
-/// still shows what's underneath. Dropping the handle removes it; it never outlives the
-/// app.
+/// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor.
+///
+/// Clicks pass through it, it's never activated, and it's hidden from capture, so
+/// Seraphim's preview still shows what's underneath. Dropping the handle removes it; it
+/// never outlives the app.
 pub struct Blackout {
     hwnd: isize,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -214,7 +216,7 @@ impl Blackout {
         // SAFETY: posting to our own window; harmless if it has gone.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_BLACKOUT_SHOW,
                 WPARAM(usize::from(visible)),
                 LPARAM(0),
@@ -229,7 +231,7 @@ impl Drop for Blackout {
         // SAFETY: as in `set_visible`.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_CLOSE,
                 WPARAM(0),
                 LPARAM(0),
@@ -310,4 +312,11 @@ pub fn task_manager_open() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     // SAFETY: plain Win32 call.
     unsafe { FindWindowW(w!("TaskManagerWindow"), None) }.is_ok_and(|h| !h.is_invalid())
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Blackout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Blackout").finish_non_exhaustive()
+    }
 }
