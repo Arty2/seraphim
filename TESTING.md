@@ -359,7 +359,7 @@ Tick what works; note what doesn't.
       version shows the new version with a Download button.
 
 ### Demo mode
-- [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything
+- [ ] Double-click `Seraphim demo.bat` in the unpacked zip (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 

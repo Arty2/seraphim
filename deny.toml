@@ -26,6 +26,9 @@ deny = [
 
 [licenses]
 confidence-threshold = 0.9
+# Seraphim's own crates (GPL-3.0-only) aren't published; the list below is for
+# dependencies, which must be GPL-3.0 compatible.
+private = { ignore = true }
 allow = [
     "MIT",
     "Apache-2.0",

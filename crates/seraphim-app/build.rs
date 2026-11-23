@@ -95,6 +95,6 @@ fn embed_windows_resources(manifest_dir: &Path, assets: &Path) {
         .set("FileDescription", "Seraphim")
         .set("ProductName", "Seraphim")
         .set("OriginalFilename", "seraphim.exe")
-        .set("LegalCopyright", "MIT licence");
+        .set("LegalCopyright", "Copyright (C) 2026 Heracles Papatheodorou. GNU GPL v3.");
     res.compile().expect("embedding Windows resources");
 }

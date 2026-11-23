@@ -10,7 +10,8 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-only"
+publish = false
 repository = "https://github.com/Arty2/oculi"
 rust-version = "1.97"
 

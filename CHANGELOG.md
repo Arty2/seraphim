@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- "Seraphim demo.bat" in the zip starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors, profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents (changes nothing; `--demo` works anywhere)
 - Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
 - Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
@@ -48,6 +49,9 @@
 - Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
 - Start with Windows
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
+
+### Changed
+- Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
 - Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it

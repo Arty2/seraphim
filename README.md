@@ -24,4 +24,8 @@ versions, and this can be turned off.
   [architecture](docs/architecture.md)
 - [Project page](https://heracl.es/seraphim)
 
-MIT licence. *Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.*
+Copyright © 2026 Heracles Papatheodorou. Seraphim is free software: you can redistribute
+it and/or modify it under the terms of the [GNU General Public License, version 3](LICENSE).
+It comes with no warranty. Bundled icons: IBM Carbon (Apache-2.0).
+
+*Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.*

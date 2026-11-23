@@ -364,7 +364,7 @@ file access) — the ideas, not its method names.
    for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
    Window & Tray turns it off). No telemetry or crash upload. Links open in the user's browser. CI
    still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
-2. **Licence: MIT** (`LICENSE`). Bundled third-party assets keep their own licences
+2. **Licence: GNU GPL v3 only** (`LICENSE`, SPDX `GPL-3.0-only`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info
    embedded) plus `LICENSE` and third-party notices. No installer and no MSIX.
