@@ -10,7 +10,7 @@ Seraphim is being tested. For now it doesn't change display settings (arranging 
 profiles only stage changes), doesn't change monitor brightness over DDC/CI, and doesn't
 change scaling. See [what works](docs/status.md).
 
-## Use
+## How to use
 
 Download the zip, unpack it, and run `seraphim.exe`. There is no installer.
 To look around without real screens, run `seraphim.exe --demo`.

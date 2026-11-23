@@ -19,11 +19,11 @@ without installing anything. Builds don't run on every push, only when asked for
    request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
    about 15 minutes for both jobs to get a green tick, then open the run.
 2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
-   GitHub wraps it in a zip of its own; inside are `seraphim-dev-<commit>-windows-x64.zip`
-   and its `.sha256`. (CI builds x64 only; on an ARM64 PC, build locally.)
-3. Check the hash before extracting (see *Verifying a download* below), then extract the
-   inner zip anywhere and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
-   code-signed yet): **More info → Run anyway**.
+   It's a zip of the app's folder (nothing zipped inside it). (CI builds x64 only; on an
+   ARM64 PC, build locally.)
+3. Extract it anywhere, check `seraphim.exe`'s hash (see *Verifying a download* below),
+   and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it
+   isn't code-signed yet): **More info → Run anyway**.
 4. Go to section 4's checklist. The release build has no console; the log is in
    `%LOCALAPPDATA%\Seraphim\logs`.
 
@@ -38,11 +38,14 @@ each main view there and quits (CI does this; see the run's `screenshots-…` ar
 
 ### Verifying a download
 
-Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
-page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256` and a README.txt (about, credits, how to verify).
-A release also lists them in its notes and as `SHA256SUMS.txt`. In PowerShell:
+Each build prints the SHA-256 of `seraphim.exe` (and of the release zip) in the run's
+**Summary** page. A release has a `.sha256` file next to its zip and lists the hashes in
+its notes and in `SHA256SUMS.txt`; no hash files are inside the download. The folder's
+README.txt has the project page, version, release date and build, and how to verify. In
+PowerShell:
 
 ```powershell
+(Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()          # a run's artifact
 (Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
 Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
 ```
@@ -382,7 +385,7 @@ Tick what works; note what doesn't.
       version shows the new version with a Download button.
 
 ### Demo mode
-- [ ] Double-click `Seraphim demo.bat` in the unpacked zip (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 

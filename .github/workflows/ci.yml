@@ -6,8 +6,9 @@ name: CI
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only).
-# Every build lists the SHA-256 of its zip and exe in the run summary, ships a .sha256
-# next to the zip, and (on a public repository) a signed provenance attestation.
+# Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
+# .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
+# provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
 # Pushes to other branches run nothing.
 
 on:
@@ -99,15 +100,17 @@ jobs:
           # The demo's log, for when there are no pictures.
           Get-ChildItem "$env:TEMP/seraphim-demo-*/logs/*" -ErrorAction SilentlyContinue | Get-Content -Tail 60
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: matrix.arch == 'x64'
         with:
           name: screenshots-${{ github.sha }}
           path: screenshots
           if-no-files-found: warn
 
-      # The zip is made here, so the file people download from a run and from a release is
-      # the same one, with the same SHA-256.
+      # One folder with everything in it, no zip inside a zip: a run's artifact is this
+      # folder (GitHub zips it for download), and a release's zip is made from it. The
+      # hashes live outside: in the run summary, and as .sha256 files next to the release
+      # zip and in SHA256SUMS.txt.
       - name: Package and hash
         shell: pwsh
         run: |
@@ -117,16 +120,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/seraphim.exe" $dir
           Copy-Item "target/${{ matrix.target }}/release/seraphim-cli.exe" $dir
-          Copy-Item LICENSE "$dir/LICENSE.txt"
-          Copy-Item "assets/dist/Seraphim demo.bat" $dir
+          Copy-Item "assets/dist/seraphim.exe--demo.bat" $dir
+          Copy-Item LICENSE "$dir/licenses/LICENSE.txt"
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item TESTING.md $dir
-          # README.txt with the version and zip name filled in, CRLF for Notepad.
-          $readme = (Get-Content assets/dist/README.txt -Raw) -replace '\{\{VERSION\}\}', $version -replace '\{\{ZIP\}\}', "$name.zip"
+          # README.txt with the release details filled in, CRLF for Notepad.
+          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          $readme = (Get-Content assets/dist/README.txt -Raw -Encoding utf8) `
+            -replace '\{\{VERSION\}\}', $version `
+            -replace '\{\{DATE\}\}', $date `
+            -replace '\{\{BUILD\}\}', "${{ github.sha }}".Substring(0, 12) `
+            -replace '\{\{ZIP\}\}', "$name.zip"
           [IO.File]::WriteAllText("$((Resolve-Path $dir).Path)/README.txt", ($readme -replace "`r?`n", "`r`n"))
           # sha256sum format ("<hash>  <file>"), so `sha256sum -c` works too.
           $exe = (Get-FileHash "$dir/seraphim.exe" -Algorithm SHA256).Hash.ToLower()
-          [IO.File]::WriteAllText("$((Resolve-Path $dir).Path)/seraphim.exe.sha256", "$exe  seraphim.exe`n")
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
           $zip = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText("$((Resolve-Path dist).Path)/$name.zip.sha256", "$zip  $name.zip`n")
@@ -136,8 +143,8 @@ jobs:
             "",
             "| File | SHA-256 |",
             "| --- | --- |",
-            "| ``$name.zip`` | ``$zip`` |",
-            "| ``seraphim.exe`` (inside) | ``$exe`` |",
+            "| ``seraphim.exe`` | ``$exe`` |",
+            "| ``$name.zip`` (release download) | ``$zip`` |",
             ""
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
 
@@ -151,22 +158,30 @@ jobs:
             dist/${{ env.name }}.zip
             stage/${{ env.name }}/seraphim.exe
 
-      - uses: actions/upload-artifact@v4
+      # The folder itself: GitHub's download is a zip of these files, nothing nested.
+      - uses: actions/upload-artifact@v6
         id: upload
         with:
           name: ${{ env.name }}
+          path: stage/${{ env.name }}/
+          if-no-files-found: error
+
+      # The release zip and its hash, for the release job only.
+      - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
+        with:
+          name: release-${{ env.name }}
           path: |
             dist/${{ env.name }}.zip
             dist/${{ env.name }}.zip.sha256
           if-no-files-found: error
-          # Already compressed.
           compression-level: 0
 
       - name: Note the artifact's digest
         shell: pwsh
         run: |
           @(
-            "Artifact download (the outer zip GitHub wraps it in): SHA-256 ``${{ steps.upload.outputs.artifact-digest }}``",
+            "Artifact download (GitHub's zip of the folder): SHA-256 ``${{ steps.upload.outputs.artifact-digest }}``",
             ""
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
 
@@ -178,9 +193,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
+          pattern: release-*
           merge-multiple: true
       - name: Check hashes and write SHA256SUMS.txt
         working-directory: dist
@@ -201,6 +217,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/*.zip dist/SHA256SUMS.txt \
+          gh release create "${{ github.ref_name }}" dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS.txt \
             --repo "${{ github.repository }}" --title "Seraphim ${{ github.ref_name }}" \
             --notes-file dist/notes.md --generate-notes --verify-tag

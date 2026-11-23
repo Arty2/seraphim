@@ -6,7 +6,7 @@
 - A trash can next to + in the profile bar deletes the active profile, after asking
 - When a monitor of the active profile is plugged back in, the profile's layout is put back (staged; applied at once in builds with Apply)
 - While Seraphim is in front, the keyboard's Volume Up / Down keys move its volume 1 % at a time (10 % with Shift) and unmute, and Mute toggles mute
-- "Seraphim demo.bat" in the zip starts the demo with a double-click
+- "seraphim.exe--demo.bat" in the download starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors (with `--ddc`, brightness, contrast and input too), profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents, or `--format table` for people; `watch` prints a line on every display change (changes nothing; `--demo` works anywhere)
 - Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity, and a global shortcut (Ctrl+Shift+L) shows it too. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
 - Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
@@ -54,6 +54,7 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- Downloads are one folder (no zip inside a zip); the licences are in `licenses\`; README.txt shows the project page, version, release date and build
 - Less work per frame: the canvas dot grid is one repeating picture, and DDC/CI and audio values are copied only when they change
 - Less memory and a faster start: Seraphim draws with DirectX 12 only (no Vulkan or OpenGL drivers loaded) and on the power-saving GPU, so laptops don't wake their discrete GPU for it
 - Faster, lighter previews: only the parts of a screen that changed are read back from the GPU, converted and uploaded (a still desktop costs next to nothing); every screen, HDR ones included, is captured as 8-bit, so HDR previews may look a little flatter; converting a frame takes about half the time
