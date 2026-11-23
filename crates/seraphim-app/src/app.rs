@@ -304,6 +304,8 @@ pub struct SeraphimApp {
     volume_keys: Option<seraphim_win::volume_keys::VolumeKeys>,
     /// The hook couldn't start; not retried this session.
     volume_keys_failed: bool,
+    /// Reports a frozen window (kept for its lifetime; dropping it stops the pings).
+    _freeze_watch: Option<seraphim_win::freeze::FreezeWatch>,
     /// Mouse between screens, while the setting is on.
     mouse_edges: Option<seraphim_win::edges::MouseEdges>,
     /// What the hook was last given: the setting and the monitors' rectangles.
@@ -345,6 +347,10 @@ impl SeraphimApp {
             // Seraphim's windows are never in its own previews (PLAN.md §1).
             seraphim_win::shell::exclude_from_capture(hwnd);
         }
+        // Not in demo mode, whose logs are a temporary folder nobody reads.
+        let freeze_watch = hwnd
+            .filter(|_| startup.demo.is_none())
+            .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
 
         let demo = startup.demo.is_some();
         // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs, and there's
@@ -456,6 +462,7 @@ impl SeraphimApp {
             audio_requested: seraphim_core::audio::Requested::default(),
             volume_keys: None,
             volume_keys_failed: false,
+            _freeze_watch: freeze_watch,
             mouse_edges: None,
             mouse_edges_for: (MouseEdges::Off, Vec::new()),
             mouse_edges_failed: false,
@@ -556,6 +563,7 @@ impl SeraphimApp {
     }
 
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
+        seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {
@@ -2280,10 +2288,12 @@ impl eframe::App for SeraphimApp {
             };
             self.dispatch(ctx, cmd);
         }
+        seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
+        seraphim_win::freeze::doing("listing windows");
         self.refresh_windows();
         #[cfg(feature = "apply")]
         if let Some(p) = &self.pending {
@@ -2297,6 +2307,7 @@ impl eframe::App for SeraphimApp {
         if let Some(u) = &self.usage {
             u.set_notify(self.settings.show_usage);
         }
+        seraphim_win::freeze::doing("mouse hooks");
         self.find_mouse(ctx);
         self.mouse_edges();
         self.pattern_events();
@@ -2344,6 +2355,7 @@ impl eframe::App for SeraphimApp {
             }
             self.audio_state = s;
         }
+        seraphim_win::freeze::doing("audio");
         self.volume_keys(ctx);
         let equalizer = self.equalizer_shown(ctx);
         if let Some(a) = &self.audio
@@ -2382,6 +2394,7 @@ impl eframe::App for SeraphimApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);

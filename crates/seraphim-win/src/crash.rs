@@ -174,7 +174,7 @@ pub fn windows_records_since(unix_secs: u64) -> Vec<String> {
 }
 
 /// `module+0xoffset` for a code address, e.g. `nvwgf2umx.dll+0x1a2b3c`.
-fn module_offset(addr: usize) -> String {
+pub(crate) fn module_offset(addr: usize) -> String {
     let mut module = HMODULE::default();
     // SAFETY: FROM_ADDRESS takes the address in place of a name; UNCHANGED_REFCOUNT
     // leaves nothing to release.

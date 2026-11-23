@@ -12,6 +12,7 @@ pub mod ddc;
 pub mod display;
 pub mod edges;
 pub mod findmouse;
+pub mod freeze;
 pub mod instance;
 pub mod os;
 pub mod overlay;

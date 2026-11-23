@@ -133,6 +133,13 @@ backwards compatibility for older formats before v0.1.0 ships.
   in the Application log, matched by process id) becomes a report. With no record, a
   warning says the run ended without one.
 
+- **Freezes:** `win/freeze.rs` pings the window (`WM_NULL`, 5 s timeout) once a second
+  from its own thread. When it doesn't answer, it suspends the UI thread just long
+  enough to unwind its stack (x86-64), then the app (`app/freeze.rs`) writes a "freeze"
+  report with what the UI thread last noted it was doing (`freeze::doing`: a command's
+  variant name or a step of the frame), and appends how long it took once the window
+  answers again.
+
 New reports are logged once at start (an error after an unclean exit, else a warning:
 a background panic the run survived), renamed `.seen.txt`, and the newest goes into
 Settings → Debug's copy. The newest 10 are kept. Release builds keep line tables in
