@@ -17,7 +17,7 @@ lives in Git and `CHANGELOG.md`.
 | M4 Hardware | DDC/CI read-only. No DDC writes, no scale changes (profiles store scale but don't stage it), SDR white level read-only. |
 | M5 / M5b | Profiles (save, load, manage, import/export, trash can in the bar; serial-first matching on any port; the active profile restored when its monitor reconnects — untested on Windows), nicknames, size override, test patterns, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |
 | M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
-| M7 Interactive | Done in the Graphical view; not in the widget |
+| M7 Interactive | Done in the Graphical view and the widget (widget untested on Windows); windows can be sent to another monitor |
 | M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance; GPL v3 (`licenses\LICENSE.txt`), `seraphim.exe--demo.bat` and `seraphim-cli.exe` in the download (one folder, no zip in a zip). No code signing, no v0.1.0 tag yet. |
 | Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows. Start with Windows is a `Seraphim.lnk` in the user's Startup folder (no admin; removes the old HKCU Run value; written off the UI thread). Audio follows Windows' change callbacks (no polling; playback polled only while the equalizer shows), and the keyboard's volume keys step Seraphim's volume while it's focused (low-level hook, focus only) — all three untested on Windows |
 

@@ -1726,7 +1726,9 @@ impl SeraphimApp {
     /// Interactive mode is on and has previews to work on (Graphical view, not the widget).
     pub fn interactive_active(&self) -> bool {
         let ui = &self.settings.ui;
-        ui.interactive && ui.preview && ui.view == View::Graphical && self.widget.is_none()
+        // The widget is all previews (they run even with Preview off); otherwise the
+        // Graphical view's previews.
+        ui.interactive && (self.widget.is_some() || (ui.preview && ui.view == View::Graphical))
     }
 
     /// Re-reads other apps' windows every 250 ms while Interactive mode is on.

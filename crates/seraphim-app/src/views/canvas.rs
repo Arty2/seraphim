@@ -967,7 +967,7 @@ fn contains(r: &IRect, (x, y): (i32, i32)) -> bool {
 /// Interactive mode over one preview (PLAN.md §1, mockup 01): hover outlines the window
 /// under the pointer and names it, click focuses it, double-click maximizes or restores
 /// it, drag moves it (to another monitor too).
-fn interactive(
+pub(crate) fn interactive(
     ui: &mut Ui,
     app: &SeraphimApp,
     now: &Monitor,
@@ -1046,7 +1046,7 @@ fn interactive(
 }
 
 /// While a window is dragged: its outline at the new place, on every preview it touches.
-fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
+pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
     let Some(mut d) = ui.ctx().data(|x| x.get_temp::<WinDrag>(win_drag_id())) else {
         return;
     };

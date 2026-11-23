@@ -407,6 +407,9 @@ request #3, in rough order of risk.
 - [ ] Drag to move, resize from edges; double-click → full window at its old size and place
       (maximized again if it was). Tray left-click also returns.
 - [ ] Global shortcut (Ctrl+Shift+W) toggles; works from the tray too.
+- [ ] Interactive on (the cursor button at the top left on hover): hover a window in a
+      preview to outline it, click to focus, drag to move (onto another tile: sent there),
+      double-click to maximize. Dragging the background still moves the widget.
 - [ ] Quit from widget mode, restart: the full window's size and place are restored.
 
 ### Shortcuts
