@@ -601,8 +601,11 @@ impl Staging {
                 };
                 self.set_mode(&key, mode);
             }
+            // Only a scale Windows offers this display: Apply can't set any other, so it
+            // would sit in the Staged list and never happen.
             if s.scale
                 && let Some(pct) = d.scale_pct
+                && current[mi].scale_options.contains(&pct)
             {
                 self.set_scale(&key, pct);
             }
@@ -732,7 +735,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(100),
-            scale_options: Vec::new(),
+            scale_options: vec![100, 125, 150, 175],
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -903,6 +906,18 @@ mod tests {
         assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(125)));
         let kinds = s.changes(&cur).len();
         assert_eq!(kinds, 3, "{:?}", s.changes(&cur));
+    }
+
+    #[test]
+    fn a_profile_scale_the_display_doesnt_offer_isnt_staged() {
+        let cur = setup();
+        let mut saved = cur.clone();
+        saved[1].scale_pct = Some(300);
+        let p = Profile::from_current("P", &saved, crate::profiles::Stored::default());
+        let mut s = Staging::new(&cur);
+        s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
+        assert_eq!(s.target(&cur[1].key).unwrap().scale_pct, cur[1].scale_pct);
+        assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
     }
 
     #[test]

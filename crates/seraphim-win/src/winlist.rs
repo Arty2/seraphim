@@ -185,8 +185,29 @@ pub fn move_by(hwnd: isize, dx: i32, dy: i32) {
     }
 }
 
+/// Moves windows to their rectangles (see [`move_to`]) on a thread of its own: moving
+/// another app's window waits for that app, and a hung one mustn't freeze Seraphim.
+pub fn move_all(moves: Vec<(isize, IRect)>) {
+    if moves.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("move-windows".into())
+        .spawn(move || {
+            for (hwnd, rect) in moves {
+                move_to(hwnd, rect);
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "couldn't start moving windows");
+    }
+}
+
 /// Sends the window to `rect` (its visible bounds, desktop px), sized to fit: restored
 /// first if maximized, and maximized again where it lands.
+///
+/// It's moved first and sized after: arriving on a monitor at another scale, the app
+/// resizes itself for the new DPI, and a size set before that would be scaled twice.
 pub fn move_to(hwnd: isize, rect: IRect) {
     // SAFETY: as in `focus`; the out-pointers are valid for the calls.
     unsafe {
@@ -194,29 +215,25 @@ pub fn move_to(hwnd: isize, rect: IRect) {
         if was_max {
             let _ = ShowWindow(h(hwnd), SW_RESTORE);
         }
-        // SetWindowPos takes the window rect, which includes invisible resize borders the
-        // visible (DWM) bounds don't: add them back.
-        let mut outer = RECT::default();
-        let mut visible = RECT::default();
-        if GetWindowRect(h(hwnd), &mut outer).is_err() {
+        let Some(border) = borders(hwnd) else {
+            return;
+        };
+        let moved = SetWindowPos(
+            h(hwnd),
+            None,
+            rect.x - border.0,
+            rect.y - border.1,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if let Err(e) = moved {
+            tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
             return;
         }
-        let border = DwmGetWindowAttribute(
-            h(hwnd),
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut visible).cast(),
-            size_of::<RECT>() as u32,
-        )
-        .map(|()| {
-            (
-                visible.left - outer.left,
-                visible.top - outer.top,
-                outer.right - visible.right,
-                outer.bottom - visible.bottom,
-            )
-        })
-        .unwrap_or((0, 0, 0, 0));
-        let moved = SetWindowPos(
+        // The borders scale with the DPI too: measure them again where it is now.
+        let border = borders(hwnd).unwrap_or(border);
+        let _ = SetWindowPos(
             h(hwnd),
             None,
             rect.x - border.0,
@@ -225,11 +242,36 @@ pub fn move_to(hwnd: isize, rect: IRect) {
             rect.h + border.1 + border.3,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        if let Err(e) = moved {
-            tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
-        }
         if was_max {
             let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
         }
+    }
+}
+
+/// The invisible resize borders (left, top, right, bottom) around a window's visible
+/// (DWM) bounds: SetWindowPos takes the outer rect, which includes them.
+fn borders(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut outer = RECT::default();
+    let mut visible = RECT::default();
+    // SAFETY: plain queries; the out-pointers are valid for the calls.
+    unsafe {
+        GetWindowRect(h(hwnd), &mut outer).ok()?;
+        Some(
+            DwmGetWindowAttribute(
+                h(hwnd),
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut visible).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .map(|()| {
+                (
+                    visible.left - outer.left,
+                    visible.top - outer.top,
+                    outer.right - visible.right,
+                    outer.bottom - visible.bottom,
+                )
+            })
+            .unwrap_or((0, 0, 0, 0)),
+        )
     }
 }

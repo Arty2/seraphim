@@ -308,14 +308,15 @@ impl Link {
     }
 }
 
-/// The input a monitor's EDID belongs to: its declared interface, else an HDMI vendor
-/// block. `None` when the EDID doesn't say (EDID 1.3, or an analog one).
+/// The input a monitor's EDID belongs to: its declared interface (EDID 1.4), else an
+/// HDMI vendor block in an EDID too old to declare one. `None` when it doesn't say.
 pub fn monitor_input(e: &Edid) -> Option<OutputTech> {
     match e.interface {
         Some(Interface::HdmiA | Interface::HdmiB) => Some(OutputTech::Hdmi),
         Some(Interface::DisplayPort) => Some(OutputTech::DisplayPort),
         Some(Interface::Dvi) => Some(OutputTech::Dvi),
-        _ if e.hdmi => Some(OutputTech::Hdmi),
+        // A 1.4 EDID that leaves the interface undefined may be any input's.
+        _ if e.hdmi && e.version < (1, 4) => Some(OutputTech::Hdmi),
         _ => None,
     }
 }
@@ -333,9 +334,10 @@ fn sent_as(o: OutputTech) -> Option<OutputTech> {
 /// connected. A conversion is reported before a USB4 tunnel (a USB-C to HDMI dongle says
 /// more than "USB-C").
 pub fn link(output: OutputTech, edid: Option<&Edid>, via_usb: Option<&str>) -> Link {
-    if output == OutputTech::Indirect || via_usb.is_some() {
+    // Indirect displays without a USB device are virtual ones (streaming, remote).
+    if let Some(d) = via_usb {
         return Link::UsbGraphics {
-            device: via_usb.map(str::to_owned),
+            device: (!d.is_empty()).then(|| d.to_owned()),
         };
     }
     let input = edid.and_then(monitor_input);
@@ -478,7 +480,7 @@ pub struct Monitor {
     pub adapter_name: Option<String>,
     pub output: OutputTech,
     /// The USB device (dock or display adapter) the monitor hangs off, by the name it
-    /// reports; `None` when it isn't on USB or has no name.
+    /// reports (empty when it has none); `None` when it isn't on USB.
     pub via_usb: Option<String>,
     /// Desktop rectangle in physical pixels.
     pub rect: IRect,
@@ -508,12 +510,12 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    /// Short brand name: "Dell".
     /// How the monitor is connected (see [`link`]).
     pub fn link(&self) -> Link {
         link(self.output, self.edid.as_ref(), self.via_usb.as_deref())
     }
 
+    /// Short brand name: "Dell".
     pub fn brand(&self) -> String {
         vendors::short_name(&self.key.pnp_id).map_or_else(|| self.key.pnp_id.clone(), str::to_owned)
     }
@@ -870,14 +872,22 @@ mod tests {
             }
         );
         assert_eq!(
-            link(OutputTech::Indirect, None, None),
+            link(OutputTech::Indirect, None, Some("")),
             Link::UsbGraphics { device: None }
         );
+        // A virtual display: indirect, but not on USB.
+        assert_eq!(link(OutputTech::Indirect, None, None), Link::Direct);
         // Built-in panels and wireless displays aren't compared.
         assert_eq!(
             link(OutputTech::DisplayPortEmbedded, Some(&hdmi_input), None),
             Link::Direct
         );
+        let vague_14 = Edid {
+            version: (1, 4),
+            hdmi: true,
+            ..Edid::default()
+        };
+        assert_eq!(link(dp, Some(&vague_14), None), Link::Direct);
         assert!(!Link::Direct.is_indirect() && Link::UsbTunnel.is_indirect());
     }
 

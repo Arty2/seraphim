@@ -562,7 +562,8 @@ pub(crate) fn container_id(device_path: &str) -> Option<u128> {
 const USB_SEARCH_DEPTH: usize = 8;
 
 /// The name of the USB device a monitor hangs off (a DisplayLink dock or USB display
-/// adapter), as the device itself reports it. `None` for monitors on a graphics card,
+/// adapter), as the device itself reports it (empty without one). `None` for monitors
+/// on a graphics card,
 /// which have no USB ancestor (USB4 / Thunderbolt monitors hang off the graphics card).
 fn usb_ancestor(device_path: &str) -> Option<String> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -591,7 +592,7 @@ fn usb_ancestor(device_path: &str) -> Option<String> {
         // A whole USB device, not one of its interfaces (`&MI_nn`), which only names the
         // function ("USB Display Device").
         if id.starts_with(r"USB\VID_") && !id.contains("&MI_") {
-            return usb_name(node);
+            return Some(usb_name(node).unwrap_or_default());
         }
         // A graphics card, or the top of the tree: not on USB.
         if ["PCI\\", "ACPI\\", "HTREE\\"]

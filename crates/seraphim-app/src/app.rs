@@ -631,7 +631,7 @@ impl SeraphimApp {
                         w.rect = rect;
                     }
                 } else {
-                    seraphim_win::winlist::move_to(hwnd, rect);
+                    seraphim_win::winlist::move_all(vec![(hwnd, rect)]);
                 }
                 self.windows_at = None;
             }
@@ -1242,7 +1242,7 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none())
             .map(|m| m.rect)
             .collect();
-        let mut moved = 0;
+        let mut moves = Vec::new();
         for w in windows.iter().filter(|w| !w.elevated) {
             let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
             let Some(from) = screens
@@ -1255,17 +1255,21 @@ impl SeraphimApp {
             if from == to {
                 continue;
             }
-            let rect = seraphim_core::layout::bring_window(w.rect, from, to);
-            if self.is_demo() {
-                if let Some(d) = self.windows.iter_mut().find(|d| d.hwnd == w.hwnd) {
+            moves.push((
+                w.hwnd,
+                seraphim_core::layout::bring_window(w.rect, from, to),
+            ));
+        }
+        tracing::info!(moved = moves.len(), "windows brought to one monitor");
+        if self.is_demo() {
+            for (hwnd, rect) in moves {
+                if let Some(d) = self.windows.iter_mut().find(|d| d.hwnd == hwnd) {
                     d.rect = rect;
                 }
-            } else {
-                seraphim_win::winlist::move_to(w.hwnd, rect);
             }
-            moved += 1;
+        } else {
+            seraphim_win::winlist::move_all(moves);
         }
-        tracing::info!(moved, "windows brought to one monitor");
         self.windows_at = None;
     }
 

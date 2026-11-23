@@ -4,7 +4,7 @@
 //! Windows only lets the pointer cross where two monitors' edges overlap; past the end
 //! of a shorter or offset neighbour it stops dead. Bridging carries it to the nearest
 //! point of the monitor beside that edge instead. Wrapping (optional) carries it off the
-//! outermost edge of the desktop to the far side. Pure logic, fed by the low-level mouse
+//! desktop's outer edges (no monitor reaches further that way) to the far side. Pure logic, fed by the low-level mouse
 //! hook in `seraphim-win/edges.rs` with the pointer's last and proposed positions.
 
 use crate::model::IRect;
@@ -46,7 +46,7 @@ pub fn carry(
             let near = |b: &&IRect| gap(to.1, b.y, b.bottom());
             match monitors.iter().filter(beside).min_by_key(near) {
                 Some(b) => *b,
-                None if wrap => *monitors
+                None if wrap && outermost(monitors, a, side) => *monitors
                     .iter()
                     .min_by_key(|b| (near(b), far_key(b, side)))?,
                 None => return None,
@@ -56,7 +56,7 @@ pub fn carry(
             let near = |b: &&IRect| gap(to.0, b.x, b.right());
             match monitors.iter().filter(beside).min_by_key(near) {
                 Some(b) => *b,
-                None if wrap => *monitors
+                None if wrap && outermost(monitors, a, side) => *monitors
                     .iter()
                     .min_by_key(|b| (near(b), far_key(b, side)))?,
                 None => return None,
@@ -87,6 +87,16 @@ fn side_left(a: &IRect, to: (i32, i32)) -> Option<Side> {
         .filter(|(d, _)| *d > 0)
         .max_by_key(|(d, _)| *d)
         .map(|(_, s)| s)
+}
+
+/// Whether `a`'s `side` is the desktop's outer edge: no monitor reaches further that way.
+fn outermost(monitors: &[IRect], a: &IRect, side: Side) -> bool {
+    monitors.iter().all(|b| match side {
+        Side::Right => b.right() <= a.right(),
+        Side::Left => b.x >= a.x,
+        Side::Down => b.bottom() <= a.bottom(),
+        Side::Up => b.y >= a.y,
+    })
 }
 
 /// How far `v` is outside `lo..hi` (0 inside).
@@ -186,6 +196,22 @@ mod tests {
         // One screen wide: wrapping left lands on its own right edge.
         let one = vec![IRect::new(0, 0, 1920, 1080)];
         assert_eq!(carry(&one, (0, 50), (-1, 50), true), Some((1919, 50)));
+    }
+
+    #[test]
+    fn wraps_only_at_the_desktops_outer_edges() {
+        // A small screen above the left end of a wide one: its right edge is inside the
+        // desktop, which goes on further right below it.
+        let ms = vec![
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 1080, 3840, 1080),
+        ];
+        assert_eq!(carry(&ms, (1919, 500), (1925, 500), true), None);
+        // The wide one's right edge is outer.
+        assert_eq!(
+            carry(&ms, (3839, 1500), (3842, 1500), true),
+            Some((0, 1500))
+        );
     }
 
     #[test]

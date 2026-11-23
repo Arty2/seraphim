@@ -106,4 +106,3 @@
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
 - DDC/CI is read-only
-- Interactive mode works in the Graphical view, not yet in the widget

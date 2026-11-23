@@ -327,16 +327,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(r, l)| place_labels(*r, *l, preview))
         .collect();
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
-    // Each duplicate floats right above its source; a second one of the same source goes
-    // beside the first.
-    let floating: Vec<(&Monitor, Floating)> = duplicates
-        .iter()
-        .enumerate()
-        .map(|(k, &(si, di))| {
-            let nth = duplicates[..k].iter().filter(|d| d.0 == si).count();
-            (&all[di], floating(placed[si].header, rects[si], nth, rect))
-        })
-        .collect();
+    // Each duplicate floats right above its source; one that would overlap an earlier
+    // one (a second copy of the same source, or a neighbour's) goes beside it.
+    let mut floating: Vec<(&Monitor, Floating)> = Vec::with_capacity(duplicates.len());
+    for &(si, di) in &duplicates {
+        let taken: Vec<Rect> = floating.iter().map(|(_, f)| f.tile).collect();
+        floating.push((
+            &all[di],
+            self::floating(placed[si].header, rects[si], &taken, rect),
+        ));
+    }
     for (_, f) in &floating {
         cable(ui, f);
     }
@@ -518,7 +518,7 @@ struct Floating {
     to: egui::Pos2,
 }
 
-fn floating(source_header: Rect, source: Rect, nth: usize, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, source: Rect, taken: &[Rect], canvas: Rect) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
         vec2(BADGE, BADGE),
@@ -526,10 +526,17 @@ fn floating(source_header: Rect, source: Rect, nth: usize, canvas: Rect) -> Floa
     let width = 320.0f32.min(canvas.width() - 24.0);
     let box_w = width + 2.0 * MIRROR_PAD.x;
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    // Lined up with the source's left edge (its badge under this one's), further copies
-    // beside it; in the strip kept above the whole layout (`MIRROR_RISE`), clear of every
-    // tile and header.
-    let left = (source.left() - MIRROR_PAD.x + nth as f32 * (box_w + 8.0)).clamp(
+    // Lined up with the source's left edge (its badge under this one's), moved right
+    // past any floating box already there; in the strip kept above the whole layout
+    // (`MIRROR_RISE`), clear of every tile and header.
+    let mut left = source.left() - MIRROR_PAD.x;
+    while let Some(t) = taken
+        .iter()
+        .find(|t| left < t.right() + FLOAT_GAP && left + box_w + FLOAT_GAP > t.left())
+    {
+        left = t.right() + FLOAT_GAP;
+    }
+    let left = left.clamp(
         canvas.left() + 12.0,
         (canvas.right() - 12.0 - box_w).max(canvas.left() + 12.0),
     );
@@ -570,6 +577,9 @@ fn cable(ui: &Ui, f: &Floating) {
         );
     }
 }
+
+/// Space between two floating duplicate boxes side by side.
+const FLOAT_GAP: f32 = 8.0;
 
 /// How far below the floating box the cable turns across.
 const CABLE_TURN: f32 = 12.0;
