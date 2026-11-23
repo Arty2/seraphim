@@ -33,6 +33,7 @@ pub enum Key {
     Down,
 }
 
+/// Why text isn't a shortcut Seraphim accepts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ShortcutError {
     #[error("empty shortcut")]
@@ -46,6 +47,7 @@ pub enum ShortcutError {
 }
 
 impl Shortcut {
+    /// Ctrl+Shift+`key`.
     pub const fn ctrl_shift(key: Key) -> Self {
         Self {
             ctrl: true,

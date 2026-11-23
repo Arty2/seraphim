@@ -43,11 +43,21 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
         .into_iter()
         .map(|(w, h)| ((w, h), resolution_label(i18n, m, t.rotation, w, h)))
         .collect();
-    let rates = m
+    let mut rates: Vec<(u32, String)> = m
         .refresh_rates(t.rotation, res.0, res.1)
         .into_iter()
         .map(|r| (r, format_hz(r)))
         .collect();
+    // Windows reports the exact rate (143 980 mHz); the driver lists whole hertz (144):
+    // the current value is the listed rate that's the same, or the exact one if none is.
+    let rate = rates
+        .iter()
+        .map(|&(r, _)| r)
+        .find(|&r| seraphim_core::model::same_rate(r, t.mode.refresh_mhz))
+        .unwrap_or_else(|| {
+            rates.push((t.mode.refresh_mhz, format_hz(t.mode.refresh_mhz)));
+            t.mode.refresh_mhz
+        });
     let rotations = [
         Rotation::Landscape,
         Rotation::Portrait,
@@ -102,7 +112,7 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
             changed: res != now_res,
         },
         refresh: Choice {
-            value: t.mode.refresh_mhz,
+            value: rate,
             options: rates,
             changed: !seraphim_core::model::same_rate(t.mode.refresh_mhz, m.mode.refresh_mhz),
         },

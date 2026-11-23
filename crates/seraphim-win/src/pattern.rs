@@ -1,21 +1,23 @@
-//! The test-pattern window and the cursor locator's ring (PLAN.md §1).
+//! The test-pattern window and Find My Mouse's ring on the real screen (PLAN.md §1).
 //!
 //! A pattern window is a borderless, topmost window covering one monitor, hidden from
 //! capture and with no on-screen text. ← → cycle the patterns, Esc closes it (so does
 //! Alt+F4, or Seraphim). Each window has its own thread; pixels come from a render
 //! callback (`seraphim_core::patterns`), drawn 1:1 with `SetDIBitsToDevice`.
 //!
-//! The locator ring is a click-through, per-pixel-alpha window that grows and fades
-//! around the pointer for about a second.
+//! Find My Mouse's [`ScreenRing`] is a click-through, per-pixel-alpha window that
+//! follows the pointer until it's dismissed or fades.
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, locator_ring};
+use seraphim_core::patterns::{Pattern, find_mouse_ring};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
@@ -73,7 +75,6 @@ thread_local! {
 impl PatternWindow {
     /// Opens a pattern on the monitor at `rect` (desktop pixels). `wake` runs after each
     /// event so the UI notices.
-    #[allow(clippy::too_many_arguments)]
     pub fn open(
         gdi_name: String,
         rect: IRect,
@@ -125,7 +126,7 @@ impl PatternWindow {
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_SET_PATTERN,
                 WPARAM(p.index()),
                 LPARAM(0),
@@ -137,7 +138,7 @@ impl PatternWindow {
         // SAFETY: as in `set`.
         let _ = unsafe {
             PostMessageW(
-                Some(HWND(self.hwnd as *mut _)),
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_CLOSE,
                 WPARAM(0),
                 LPARAM(0),
@@ -310,42 +311,108 @@ fn bitmap_info(w: u32, h: u32) -> BITMAPINFO {
     }
 }
 
-/// Draws the locator ring centred on `at` (desktop pixels), `size` pixels across, for
-/// about a second. Returns at once; the ring runs on its own thread.
-pub fn locate(at: (i32, i32), size: u32, rgb: [u8; 3]) {
-    let spawned = std::thread::Builder::new()
-        .name("cursor-locator".into())
-        .spawn(move || run_locator(at, size, rgb));
-    if let Err(e) = spawned {
-        tracing::error!("cursor locator thread: {e}");
+/// The ring window: nothing to draw on request (layered), default handling.
+extern "system" fn ring_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: default handling.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Find My Mouse on the real screen: a ring around the pointer that follows it, on its own
+/// thread.
+///
+/// It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved, then
+/// stopped), like the ring on the previews. Dropping it dismisses it without waiting.
+pub struct ScreenRing {
+    dismissed: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ScreenRing {
+    /// Shows the ring around the pointer now, `size` logical pixels across (scaled for
+    /// the pointer's monitor).
+    pub fn show(size: u32, rgb: [u8; 3]) -> Option<Self> {
+        let dismissed = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        let (d, f) = (Arc::clone(&dismissed), Arc::clone(&finished));
+        let thread = std::thread::Builder::new()
+            .name("find-mouse-ring".into())
+            .spawn(move || {
+                run_screen_ring(size, rgb, &d);
+                f.store(true, Ordering::Relaxed);
+            })
+            .inspect_err(|e| tracing::error!("find my mouse ring thread: {e}"))
+            .ok()?;
+        Some(Self {
+            dismissed,
+            finished,
+            thread: Some(thread),
+        })
+    }
+
+    pub fn dismiss(&self) {
+        self.dismissed.store(true, Ordering::Relaxed);
+    }
+
+    /// Gone from the screen.
+    pub fn finished(&self) -> bool {
+        self.finished.load(Ordering::Relaxed)
     }
 }
 
-fn run_locator(at: (i32, i32), size: u32, rgb: [u8; 3]) {
-    const DURATION: Duration = Duration::from_millis(900);
-    let size = size.max(16);
+impl Drop for ScreenRing {
+    /// Asks the ring to fade (about 150 ms) and doesn't wait: its thread ends on its own.
+    fn drop(&mut self) {
+        self.dismiss();
+        drop(self.thread.take());
+    }
+}
+
+/// The pointer's monitor DPI scale (1.0 at 96 DPI).
+fn scale_at(p: POINT) -> f32 {
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut x, mut y) = (96u32, 96u32);
+    // SAFETY: a monitor handle from the system and two out-pointers.
+    unsafe {
+        let m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+    }
+    x as f32 / 96.0
+}
+
+fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    const TICK: Duration = Duration::from_millis(16);
+    let mut p = POINT::default();
+    // SAFETY: out-pointer to a POINT.
+    if unsafe { GetCursorPos(&mut p) }.is_err() {
+        return;
+    }
+    let size = ((size as f32 * scale_at(p)).round() as u32).max(24);
     let half = (size / 2) as i32;
-    // SAFETY: window, DCs and the DIB section are created and destroyed on this thread;
-    // the DIB's pixel pointer is only written while the section is alive.
+    let mut ring = Ring::new((p.x, p.y), Instant::now());
+    // SAFETY: window, DCs and the DIB section are created, used and destroyed on this
+    // thread; the DIB's pixels are written once while the section is alive.
     unsafe {
         let Ok(instance) = GetModuleHandleW(None) else {
             return;
         };
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(locator_proc),
+            lpfnWndProc: Some(ring_proc),
             hInstance: instance.into(),
-            lpszClassName: w!("SeraphimLocator"),
+            lpszClassName: w!("SeraphimFindMouse"),
             ..Default::default()
         };
         RegisterClassExW(&class);
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("SeraphimLocator"),
-            w!("Seraphim cursor locator"),
+            w!("SeraphimFindMouse"),
+            w!("Seraphim find my mouse"),
             WS_POPUP,
-            at.0 - half,
-            at.1 - half,
+            p.x - half,
+            p.y - half,
             size as i32,
             size as i32,
             None,
@@ -355,8 +422,8 @@ fn run_locator(at: (i32, i32), size: u32, rgb: [u8; 3]) {
         ) else {
             return;
         };
+        // Not in Seraphim's own previews (they get their own ring).
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
         let info = bitmap_info(size, size);
@@ -368,48 +435,58 @@ fn run_locator(at: (i32, i32), size: u32, rgb: [u8; 3]) {
             return;
         };
         let old = SelectObject(mem, dib.into());
+        let pixels = find_mouse_ring(size, rgb);
+        std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
-        let pos = POINT {
-            x: at.0 - half,
-            y: at.1 - half,
-        };
         let extent = SIZE {
             cx: size as i32,
             cy: size as i32,
         };
         let src = POINT { x: 0, y: 0 };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let start = Instant::now();
+        let mut shown: Option<((i32, i32), u8)> = None;
         loop {
-            let t = start.elapsed().as_secs_f32() / DURATION.as_secs_f32();
-            if t >= 1.0 {
+            let now = Instant::now();
+            if dismissed.load(Ordering::Relaxed) {
+                ring.dismiss(now);
+            }
+            if GetCursorPos(&mut p).is_ok() {
+                ring.track((p.x, p.y), now);
+            }
+            if ring.done(now) {
                 break;
             }
-            let frame = locator_ring(size, t, rgb);
-            std::ptr::copy_nonoverlapping(frame.as_ptr(), bits.cast::<u8>(), frame.len());
-            let _ = UpdateLayeredWindow(
-                hwnd,
-                Some(screen),
-                Some(&pos),
-                Some(&extent),
-                Some(mem),
-                Some(&src),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-            // Keep the window responsive while animating.
+            let alpha = (ring.alpha(now) * 255.0).round() as u8;
+            // Only touch the window when it moved or faded.
+            if shown != Some((ring.pos, alpha)) {
+                shown = Some((ring.pos, alpha));
+                let pos = POINT {
+                    x: ring.pos.0 - half,
+                    y: ring.pos.1 - half,
+                };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: alpha,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let _ = UpdateLayeredWindow(
+                    hwnd,
+                    Some(screen),
+                    Some(&pos),
+                    Some(&extent),
+                    Some(mem),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
+            }
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 DispatchMessageW(&msg);
             }
-            std::thread::sleep(Duration::from_millis(16));
+            std::thread::sleep(TICK);
         }
 
         SelectObject(mem, old);
@@ -420,7 +497,16 @@ fn run_locator(at: (i32, i32), size: u32, rgb: [u8; 3]) {
     }
 }
 
-extern "system" fn locator_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // SAFETY: default handling.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for PatternWindow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PatternWindow").finish_non_exhaustive()
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for ScreenRing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScreenRing").finish_non_exhaustive()
+    }
 }

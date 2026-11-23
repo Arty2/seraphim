@@ -1,7 +1,8 @@
 //! CPU side of the preview pipeline (PLAN.md §5 "Live preview"): picking the mip level the
-//! GPU downscales to, and turning the read-back texture into RGBA8 for egui. HDR screens
-//! are captured as scRGB FP16 and tone-mapped to SDR here, through a lookup table so the
-//! per-pixel work is a few integer operations.
+//! GPU downscales to, and turning the read-back texture into RGBA8 for egui.
+//!
+//! HDR screens are captured as scRGB FP16 and tone-mapped to SDR here, through a lookup
+//! table so the per-pixel work is a few integer operations.
 
 /// The mip level whose width is the smallest that's still at least `target` (so egui only
 /// ever scales down a little). Level 0 is full size.
@@ -14,6 +15,7 @@ pub fn mip_level(width: u32, target: u32) -> u32 {
     k
 }
 
+/// Size of mip `level` of a `width` × `height` texture (halved per level, at least 1).
 pub fn mip_size(width: u32, height: u32, level: u32) -> (u32, u32) {
     ((width >> level).max(1), (height >> level).max(1))
 }
@@ -67,6 +69,7 @@ const LUT_SIZE: usize = 1 << 16;
 const KNEE: f32 = 0.8;
 
 impl ToneMap {
+    /// A tone map for HDR content with the given SDR white and peak brightness.
     pub fn new(sdr_white_nits: f32, peak_nits: f32) -> Self {
         let white = (sdr_white_nits.max(1.0)) / 80.0;
         let max = (peak_nits.max(sdr_white_nits).max(80.0) / 80.0).max(white * 1.25);
@@ -85,6 +88,7 @@ impl ToneMap {
         Self { lut, scale }
     }
 
+    /// An scRGB channel value to an 8-bit sRGB one.
     pub fn map(&self, scrgb: f32) -> u8 {
         if scrgb.is_nan() || scrgb <= 0.0 {
             return 0;
@@ -156,6 +160,13 @@ pub fn mean_luminance(
         y += step_y;
     }
     if n == 0 { 0.5 } else { sum / n as f32 }
+}
+
+/// Without the lookup table (thousands of entries).
+impl std::fmt::Debug for ToneMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToneMap").finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

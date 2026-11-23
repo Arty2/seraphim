@@ -43,7 +43,8 @@ fn secrets(app: &SeraphimApp) -> Vec<(String, String)> {
     }
     for m in app.monitors() {
         let k = &m.key;
-        if let Some(sn) = &k.serial_str {
+        // A very short serial ("1") would blank ordinary text; the id below still hides it.
+        if let Some(sn) = k.serial_str.as_ref().filter(|s| s.chars().count() >= 4) {
             out.push((sn.clone(), "<serial>".into()));
         }
         if let Some(n) = k.serial {
@@ -162,6 +163,15 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         u.pinned,
         u.canvas_units
     )?;
+
+    if let Some(u) = app.usage() {
+        writeln!(
+            s,
+            "Own use: {} ({} MB working set)",
+            u.label(),
+            u.working_set / (1 << 20)
+        )?;
+    }
 
     writeln!(s, "\n[Previews]")?;
     s.push_str(&app.previews.debug_summary());

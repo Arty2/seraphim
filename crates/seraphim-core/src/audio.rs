@@ -16,6 +16,7 @@ pub enum OutputKind {
     Other,
 }
 
+/// One sound output (render endpoint) Windows offers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioOutput {
     /// Endpoint id (`{0.0.0.00000000}.{guid}`), for setting it as default.
@@ -31,6 +32,7 @@ pub struct AudioOutput {
     pub container_id: Option<u128>,
 }
 
+/// The sound outputs and the default one's volume and mute.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AudioState {
     pub outputs: Vec<AudioOutput>,
@@ -44,6 +46,7 @@ pub struct AudioState {
 }
 
 impl AudioState {
+    /// The output Windows plays to by default, if any.
     pub fn default_output(&self) -> Option<&AudioOutput> {
         let id = self.default_id.as_ref()?;
         self.outputs.iter().find(|o| &o.id == id)
@@ -55,8 +58,9 @@ impl AudioState {
     }
 }
 
-/// The container Windows gives every built-in device of the PC itself
-/// (`{00000000-0000-0000-FFFF-FFFFFFFFFFFF}`): a laptop's panel and its speakers share it
+/// The container Windows gives every built-in device of the PC itself.
+///
+/// `{00000000-0000-0000-FFFF-FFFFFFFFFFFF}`: a laptop's panel and its speakers share it
 /// without the speakers being the panel's, so it never counts as a match.
 pub const SYSTEM_CONTAINER: u128 = 0x0000_0000_0000_0000_ffff_ffff_ffff_ffff;
 
@@ -66,10 +70,10 @@ pub const SYSTEM_CONTAINER: u128 = 0x0000_0000_0000_0000_ffff_ffff_ffff_ffff;
 /// in one container); failing that, a display-audio endpoint whose name contains the
 /// monitor's EDID name.
 pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
-    if let Some(c) = output.container_id.filter(|&c| c != SYSTEM_CONTAINER) {
-        if let Some(m) = monitors.iter().find(|m| m.container_id == Some(c)) {
-            return Some(m);
-        }
+    if let Some(c) = output.container_id.filter(|&c| c != SYSTEM_CONTAINER)
+        && let Some(m) = monitors.iter().find(|m| m.container_id == Some(c))
+    {
+        return Some(m);
     }
     if output.kind != OutputKind::Display {
         return None;

@@ -11,7 +11,11 @@ USE
 ---
 Unpack this folder anywhere and run seraphim.exe. There is no installer.
 Windows may say the program is unknown: choose "More info", then "Run anyway".
-To look around without real screens, run: seraphim.exe --demo
+To look around without real screens, double-click "Seraphim demo.bat" (or run
+seraphim.exe --demo). It uses made-up monitors and changes nothing.
+
+seraphim-cli.exe prints the monitors and profiles as JSON for scripts; run
+seraphim-cli help in a terminal.
 
 Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
 versions (Settings > Window & Tray can turn this off).
@@ -28,5 +32,7 @@ build's Summary page).
 CREDITS
 -------
 Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.
-MIT licence (LICENSE.txt). Icons: IBM Carbon, Apache-2.0 (licenses folder).
+Copyright (C) 2026 Heracles Papatheodorou. Free software under the GNU General Public
+License, version 3 (LICENSE.txt); it comes with NO WARRANTY.
+Icons: IBM Carbon, Apache-2.0 (licenses folder).
 https://heracl.es/seraphim

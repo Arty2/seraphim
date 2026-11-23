@@ -14,7 +14,9 @@ mod fonts;
 mod hotkeys;
 mod i18n;
 mod icons;
+mod messages;
 mod previews;
+mod redact;
 mod specs;
 mod theme;
 mod tray;
@@ -70,7 +72,25 @@ fn main() {
         std::process::exit(1);
     }
 
-    if let Err(e) = run(dirs, i18n, demo) {
+    // One Seraphim at a time: a second launch brings the first forward and quits. The
+    // demo runs on its own data, so it may run beside the real one.
+    let instance = if demo.is_some() {
+        None
+    } else {
+        match seraphim_win::instance::SingleInstance::acquire() {
+            Ok(Some(i)) => Some(i),
+            Ok(None) => {
+                tracing::info!("already running; asked it to come forward");
+                return;
+            }
+            Err(e) => {
+                tracing::warn!("single-instance check failed, carrying on: {e}");
+                None
+            }
+        }
+    };
+
+    if let Err(e) = run(dirs, i18n, demo, instance) {
         tracing::error!("{e:#}");
         seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
         std::process::exit(1);
@@ -81,20 +101,26 @@ fn run(
     dirs: Option<DataDirs>,
     i18n: i18n::I18n,
     demo: Option<demo::DemoRun>,
+    instance: Option<seraphim_win::instance::SingleInstance>,
 ) -> anyhow::Result<()> {
-    let dirs = dirs.context("couldn't find the user's application data folder")?;
+    // Shown in the error box if starting fails.
+    let no_window = i18n.t("err-no-window");
+    let dirs = dirs.with_context(|| i18n.t("err-no-data-folder"))?;
     tracing::info!(
         "data folder {} (portable: {})",
-        dirs.root.display(),
+        redact::path(&dirs.root),
         dirs.portable
     );
     let settings_path = dirs.settings_file();
-    let (settings, settings_load, settings_fixes) = load_settings(&settings_path);
+    let (settings, settings_load, settings_fixes, settings_writable) =
+        load_settings(&settings_path);
     let startup = app::Startup {
         dirs,
         settings_load,
         settings_fixes,
+        settings_writable,
         demo,
+        instance,
     };
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -140,7 +166,7 @@ fn run(
             )))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("couldn't open the window: {e}"))
+    .map_err(|e| anyhow::anyhow!("{no_window} ({e})"))
 }
 
 /// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
@@ -164,9 +190,10 @@ fn data_dirs() -> Option<DataDirs> {
 }
 
 /// Loads `seraphim.conf`, logging what happened. Returns the settings, a one-line
-/// summary and the fixes, for Settings → Debug.
-fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
+/// summary and the fixes (for Settings → Debug), and whether saving over the file is safe.
+fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool) {
     let loaded = Settings::load(path);
+    let writable = loaded.outcome.may_overwrite();
     let summary = match &loaded.outcome {
         LoadOutcome::Loaded => "loaded".to_owned(),
         LoadOutcome::Missing => "not found; defaults".to_owned(),
@@ -178,19 +205,39 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>) {
                 |b| b.display().to_string()
             ),
         ),
+        LoadOutcome::Newer { version, backup } => match backup {
+            Some(b) => format!(
+                "from a newer Seraphim (schema {version}); copied to {}",
+                b.display()
+            ),
+            None => format!("from a newer Seraphim (schema {version}); couldn't copy it aside"),
+        },
+    };
+    let summary = if writable {
+        summary
+    } else {
+        format!("{summary}; changes kept for this session only")
     };
     match &loaded.outcome {
         LoadOutcome::Loaded | LoadOutcome::Missing => {
-            tracing::info!("settings {}: {summary}", path.display());
+            tracing::info!(
+                "settings {}: {}",
+                redact::path(path),
+                redact::text(&summary)
+            );
         }
         // Worth the toolbar's warning sign: the user's settings were replaced.
-        _ => tracing::warn!("settings {}: {summary}", path.display()),
+        _ => tracing::warn!(
+            "settings {}: {}",
+            redact::path(path),
+            redact::text(&summary)
+        ),
     }
     let fixes: Vec<String> = loaded.fixes.iter().map(ToString::to_string).collect();
     for fix in &fixes {
         tracing::warn!("settings: {fix}");
     }
-    (loaded.settings, summary, fixes)
+    (loaded.settings, summary, fixes, writable)
 }
 
 /// Rolling daily log files (keeps a week), plus stderr in debug builds. Panics are logged.

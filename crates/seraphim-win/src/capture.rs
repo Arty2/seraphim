@@ -92,7 +92,7 @@ impl Capture {
     pub fn start(on_frame: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
         let slots: Slots = Arc::default();
-        let worker_slots = slots.clone();
+        let worker_slots = std::sync::Arc::clone(&slots);
         let on_frame: OnFrame = Arc::new(on_frame);
         let thread = std::thread::Builder::new()
             .name("capture".into())
@@ -176,28 +176,39 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
                 s.update(&t);
                 continue;
             }
-            let started = Session::start(&gpu, &t, borderless, slots.clone(), on_frame.clone())
-                .or_else(|e| {
-                    if !t.hdr {
-                        return Err(e);
-                    }
-                    // FP16 capture refused: fall back to 8-bit, which Windows tone-maps itself.
-                    tracing::warn!(
-                        "capture {}: HDR capture failed ({e}); using SDR",
-                        t.gdi_name
-                    );
-                    let sdr = Target {
-                        hdr: false,
-                        ..t.clone()
-                    };
-                    Session::start(&gpu, &sdr, borderless, slots.clone(), on_frame.clone()).map(
-                        |mut s| {
-                            // Remember what was asked for, so the next update doesn't restart it.
-                            s.target = t.clone();
-                            s
-                        },
-                    )
-                });
+            let started = Session::start(
+                &gpu,
+                &t,
+                borderless,
+                std::sync::Arc::clone(slots),
+                std::sync::Arc::clone(on_frame),
+            )
+            .or_else(|e| {
+                if !t.hdr {
+                    return Err(e);
+                }
+                // FP16 capture refused: fall back to 8-bit, which Windows tone-maps itself.
+                tracing::warn!(
+                    "capture {}: HDR capture failed ({e}); using SDR",
+                    t.gdi_name
+                );
+                let sdr = Target {
+                    hdr: false,
+                    ..t.clone()
+                };
+                Session::start(
+                    &gpu,
+                    &sdr,
+                    borderless,
+                    std::sync::Arc::clone(slots),
+                    std::sync::Arc::clone(on_frame),
+                )
+                .map(|mut s| {
+                    // Remember what was asked for, so the next update doesn't restart it.
+                    s.target = t.clone();
+                    s
+                })
+            });
             match started {
                 Ok(s) => {
                     sessions.insert(t.gdi_name.clone(), s);
@@ -241,8 +252,8 @@ impl Gpu {
                 Some(&mut device),
                 None,
                 Some(&mut context),
-            )?;
-        }
+            )?
+        };
         let device: ID3D11Device = device.ok_or_else(windows::core::Error::empty)?;
         let context: ID3D11DeviceContext = context.ok_or_else(windows::core::Error::empty)?;
         // SAFETY: plain COM calls on the device we just made.
@@ -298,10 +309,8 @@ impl Session {
         if let Err(e) = session.SetIsCursorCaptureEnabled(t.cursor) {
             tracing::debug!("capture {}: cursor setting: {e}", t.gdi_name);
         }
-        if borderless {
-            if let Err(e) = session.SetIsBorderRequired(false) {
-                tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
-            }
+        if borderless && let Err(e) = session.SetIsBorderRequired(false) {
+            tracing::debug!("capture {}: borderless: {e}", t.gdi_name);
         }
         // Windows paces frames itself and always delivers the latest one. Only if it
         // refuses does the handler drop frames that come too soon (which can leave the
@@ -318,8 +327,8 @@ impl Session {
         };
 
         let processor = Arc::new(Mutex::new(Processor::new(t, size, native_pacing)));
-        let handler_proc = processor.clone();
-        let handler_gpu = gpu.clone();
+        let handler_proc = std::sync::Arc::clone(&processor);
+        let handler_gpu = std::sync::Arc::clone(gpu);
         let name = t.gdi_name.clone();
         pool.FrameArrived(
             &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(move |pool, _| {
@@ -543,10 +552,11 @@ impl Processor {
         levels: u32,
         format: DXGI_FORMAT,
     ) -> windows::core::Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
-        if let Some((t, srv, key, f)) = &self.mips {
-            if *key == (w, h, levels) && *f == format {
-                return Ok((t.clone(), srv.clone()));
-            }
+        if let Some((t, srv, key, f)) = &self.mips
+            && *key == (w, h, levels)
+            && *f == format
+        {
+            return Ok((t.clone(), srv.clone()));
         }
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -570,8 +580,8 @@ impl Processor {
             gpu.device.CreateTexture2D(&desc, None, Some(&mut tex))?;
             let tex_ref = tex.as_ref().ok_or_else(windows::core::Error::empty)?;
             gpu.device
-                .CreateShaderResourceView(tex_ref, None, Some(&mut srv))?;
-        }
+                .CreateShaderResourceView(tex_ref, None, Some(&mut srv))?
+        };
         let (tex, srv) = (
             tex.ok_or_else(windows::core::Error::empty)?,
             srv.ok_or_else(windows::core::Error::empty)?,
@@ -587,10 +597,11 @@ impl Processor {
         h: u32,
         format: DXGI_FORMAT,
     ) -> windows::core::Result<ID3D11Texture2D> {
-        if let Some((t, size, f)) = &self.staging {
-            if *size == (w, h) && *f == format {
-                return Ok(t.clone());
-            }
+        if let Some((t, size, f)) = &self.staging
+            && *size == (w, h)
+            && *f == format
+        {
+            return Ok(t.clone());
         }
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -613,6 +624,23 @@ impl Processor {
         let tex = tex.ok_or_else(windows::core::Error::empty)?;
         self.staging = Some((tex.clone(), (w, h), format));
         Ok(tex)
+    }
+}
+
+/// Size only, not the pixels.
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Capture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Capture").finish_non_exhaustive()
     }
 }
 

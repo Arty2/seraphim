@@ -1,0 +1,6 @@
+# The toolchain CI and development use. Bump it in its own change and fix new lints there.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

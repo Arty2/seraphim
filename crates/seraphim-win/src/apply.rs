@@ -1,6 +1,7 @@
-//! Applying a staged setup (PLAN.md §6 "Apply with keep-or-revert"): snapshot what's
-//! active, build the target from it, `SDC_VALIDATE`, apply, and restore the snapshot on
-//! Revert or when the countdown runs out.
+//! Applying a staged setup, with a snapshot to restore (PLAN.md §6).
+//!
+//! Snapshot what's active, build the target from it, `SDC_VALIDATE`, apply, and restore
+//! the snapshot on Revert or when the countdown runs out.
 //!
 //! The app only calls this when built with its `apply` feature, which is off until this
 //! has been tested on real hardware. Mirroring changes are applied by rebuilding the
@@ -11,12 +12,16 @@ use seraphim_core::staging::MonitorSetup;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
 
-use crate::display::{DisplayError, luid_i64, query_config};
+use crate::display::{
+    DisplayError, advanced_color, exact_rates, luid_i64, query_config, source_name,
+};
 
 /// What was active before applying, to put back on Revert.
 pub struct Snapshot {
     paths: Vec<DISPLAYCONFIG_PATH_INFO>,
     modes: Vec<DISPLAYCONFIG_MODE_INFO>,
+    /// HDR on or off per target that supports it: `SetDisplayConfig` doesn't restore it.
+    hdr: Vec<(windows::Win32::Foundation::LUID, u32, bool)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -37,17 +42,32 @@ pub enum ApplyError {
 
 pub fn snapshot() -> Result<Snapshot, ApplyError> {
     let (paths, modes) = query_config()?;
-    Ok(Snapshot { paths, modes })
+    let hdr = paths
+        .iter()
+        .filter_map(|p| {
+            let t = &p.targetInfo;
+            let c = advanced_color(t.adapterId, t.id);
+            c.hdr_supported
+                .then_some((t.adapterId, t.id, c.hdr_enabled))
+        })
+        .collect();
+    Ok(Snapshot { paths, modes, hdr })
 }
 
-/// Puts a snapshot back.
+/// Puts a snapshot back: topology and modes, then HDR.
 pub fn restore(s: &Snapshot) -> Result<(), ApplyError> {
     set(
         &s.paths,
         &s.modes,
         SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE,
     )
-    .map_err(ApplyError::Failed)
+    .map_err(ApplyError::Failed)?;
+    for &(adapter, id, on) in &s.hdr {
+        if advanced_color(adapter, id).hdr_enabled != on {
+            set_hdr(adapter, id, on);
+        }
+    }
+    Ok(())
 }
 
 /// Asks Windows whether it would accept the setup, without changing anything.
@@ -88,6 +108,25 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         }
     }
     Ok(())
+}
+
+/// The exact rate for a target: its current one if unchanged, else the display's own
+/// exact rate for the staged one (the driver lists 59.94 Hz as "59"), else the staged rate
+/// as given. Read before the path's source is reassigned.
+fn refresh_rate(path: &DISPLAYCONFIG_PATH_INFO, setup: &MonitorSetup) -> DISPLAYCONFIG_RATIONAL {
+    let now = &path.targetInfo.refreshRate;
+    let current = Some((now.Numerator, now.Denominator));
+    let staged = setup.mode.refresh_mhz;
+    let pick = |exact: &[(u32, u32)]| seraphim_core::model::pick_rate(staged, current, exact);
+    let picked = pick(&[]).or_else(|| {
+        let name = source_name(path.sourceInfo.adapterId, path.sourceInfo.id)?;
+        pick(&exact_rates(&name, setup.mode.width, setup.mode.height))
+    });
+    let (n, d) = picked.unwrap_or((staged, 1000));
+    DISPLAYCONFIG_RATIONAL {
+        Numerator: n,
+        Denominator: d,
+    }
 }
 
 fn find<'a>(
@@ -186,13 +225,12 @@ fn build(
 
     for (i, path) in paths.iter_mut().enumerate() {
         let setup = setups[i];
+        // Looks the display up by its current source, so before that's reassigned.
+        let rate = refresh_rate(path, setup);
         path.sourceInfo.id = new_id[i];
         path.sourceInfo.Anonymous.modeInfoIdx = mode_of[i];
         path.targetInfo.rotation = rotation(setup.rotation);
-        path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
-            Numerator: setup.mode.refresh_mhz,
-            Denominator: 1000,
-        };
+        path.targetInfo.refreshRate = rate;
         // Let Windows pick the signal timing for the new refresh rate and size.
         path.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
     }
@@ -233,5 +271,12 @@ fn rotation(r: Rotation) -> DISPLAYCONFIG_ROTATION {
         Rotation::Portrait => DISPLAYCONFIG_ROTATION_ROTATE90,
         Rotation::LandscapeFlipped => DISPLAYCONFIG_ROTATION_ROTATE180,
         Rotation::PortraitFlipped => DISPLAYCONFIG_ROTATION_ROTATE270,
+    }
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot").finish_non_exhaustive()
     }
 }

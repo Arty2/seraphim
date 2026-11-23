@@ -29,16 +29,20 @@ enum Head {
 }
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if let Some(state) = app
+    let audio = app
         .audio_state
         .as_ref()
-        .filter(|s| s.default_output().is_some())
-    {
+        .filter(|s| s.default_output().is_some());
+    if let Some(state) = audio {
         views::audio::bar(ui, app, state, out);
     }
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {
+            // Without an audio bar (no sound output), the usage readout sits bottom left.
+            let usage_at = audio
+                .is_none()
+                .then(|| ui.max_rect().left_bottom() + egui::vec2(12.0, -10.0));
             let message = match &app.displays {
                 Displays::Reading => Some(app.i18n.t("canvas-reading")),
                 Displays::Failed(e) => Some(
@@ -59,6 +63,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 return;
             }
             table(ui, app, out);
+            if let Some(at) = usage_at {
+                views::usage::readout(ui, app, at, Align2::LEFT_BOTTOM);
+            }
         });
 }
 
@@ -390,7 +397,10 @@ fn cells(
     row.col(|ui| {
         text(
             ui,
-            &bits.map_or_else(|| dash.into(), |b| format!("{b}-bit")),
+            &bits.map_or_else(
+                || dash.into(),
+                |b| i18n.t_args("bits-value", &[("n", b.into())]),
+            ),
             normal,
         )
     });
@@ -440,6 +450,13 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
     {
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(tex.id(), r, uv, Color32::WHITE);
+    }
+    // The ring maps the pointer on the monitor as it is now; a staged rotation or
+    // resolution reshapes the thumbnail, so then there's no ring here (a move doesn't).
+    if let Some(now) = app.monitors().iter().find(|c| {
+        c.key == m.key && c.rect.w == m.rect.w && c.rect.h == m.rect.h && c.rotation == m.rotation
+    }) {
+        super::find_mouse::paint(ui, app, now, r);
     }
     ui.painter().rect_stroke(
         r,

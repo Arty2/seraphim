@@ -1,4 +1,4 @@
-//! Top-level state and command dispatch (PLAN.md §4).
+//! Top-level state and command dispatch (docs/architecture.md, "Threads and state").
 //!
 //! Views never change state directly: they return [`Command`]s, which [`SeraphimApp`]
 //! applies after the frame is laid out. Settings are written to disk whenever they change.
@@ -142,6 +142,9 @@ pub struct Pending {
     pub description: String,
 }
 
+/// How often Seraphim samples its own CPU and memory use.
+const USAGE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Facts from startup, shown in Settings → Debug.
 pub struct Startup {
     pub dirs: DataDirs,
@@ -149,8 +152,13 @@ pub struct Startup {
     pub settings_load: String,
     /// Values fixed while reading it.
     pub settings_fixes: Vec<String>,
+    /// False when saving would destroy a file Seraphim couldn't read or keep a copy of
+    /// (`LoadOutcome::may_overwrite`): settings then last for this session only.
+    pub settings_writable: bool,
     /// `--demo`: made-up monitors, nothing read from or done to the system.
     pub demo: Option<crate::demo::DemoRun>,
+    /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
+    pub instance: Option<seraphim_win::instance::SingleInstance>,
 }
 
 /// What the display watcher last said.
@@ -197,8 +205,11 @@ pub struct SeraphimApp {
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
-    /// Cursor locator flash: monitor, pointer position (desktop px), when.
-    pub locate_flash: Option<(String, (i32, i32), std::time::Instant)>,
+    /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
+    find_mouse: Option<seraphim_win::findmouse::FindMouse>,
+    find_mouse_cfg: Option<seraphim_core::settings::FindMouseSettings>,
+    /// The Find My Mouse ring on the tile previews, while it's up.
+    pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
     pub save_as_open: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
@@ -246,6 +257,10 @@ pub struct SeraphimApp {
     pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
     pub audio_state: Option<seraphim_core::audio::AudioState>,
+    /// Seraphim's own CPU and memory use, sampled every few seconds.
+    usage: Option<seraphim_win::usage::UsageMonitor>,
+    /// Set when a second launch asked this one to come forward.
+    show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The last state taken from the audio thread, so optimistic local changes (a slider
     /// drag) aren't overwritten by the thread's previous report.
     audio_seen: Option<seraphim_core::audio::AudioState>,
@@ -256,10 +271,24 @@ impl SeraphimApp {
         cc: &eframe::CreationContext<'_>,
         settings: Settings,
         settings_path: PathBuf,
-        startup: Startup,
+        mut startup: Startup,
         i18n: I18n,
     ) -> Self {
         let ctx = &cc.egui_ctx;
+        let show_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(instance) = &mut startup.instance {
+            let flag = std::sync::Arc::clone(&show_requested);
+            let repaint = ctx.clone();
+            let listening = instance.listen(move || {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                repaint.request_repaint();
+            });
+            if let Err(e) = listening {
+                // Without a way to be asked forward, don't make later launches quit.
+                tracing::warn!("single instance off: can't listen for later launches: {e}");
+                startup.instance = None;
+            }
+        }
         egui_extras::install_image_loaders(ctx);
         crate::fonts::install(ctx);
         theme::apply(ctx);
@@ -303,7 +332,7 @@ impl SeraphimApp {
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
         for e in &profile_errors {
-            tracing::warn!("profile not loaded: {e}");
+            tracing::warn!("profile not loaded: {}", crate::redact::text(e));
         }
         tracing::info!("{} profile(s)", loaded_profiles.len());
 
@@ -313,10 +342,19 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
-        let history = seraphim_core::history::History::load(
-            &startup.dirs.history_file(),
-            settings.safety.history_size as usize,
-        );
+        let history = {
+            let path = startup.dirs.history_file();
+            let loaded =
+                seraphim_core::history::History::load(&path, settings.safety.history_size as usize);
+            if let Some(problem) = &loaded.problem {
+                tracing::warn!(
+                    "history {}: {}",
+                    crate::redact::path(&path),
+                    crate::redact::text(problem)
+                );
+            }
+            loaded.history
+        };
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
         let mut app = Self {
             saved,
@@ -357,6 +395,15 @@ impl SeraphimApp {
                 })
                 .flatten(),
             audio_state: None,
+            show_requested,
+            usage: {
+                let repaint = ctx.clone();
+                seraphim_win::usage::UsageMonitor::start(USAGE_INTERVAL, move || {
+                    repaint.request_repaint();
+                })
+                .inspect_err(|e| tracing::warn!("no usage readout: {e}"))
+                .ok()
+            },
             audio_seen: None,
             ddc: (!demo)
                 .then(|| {
@@ -382,7 +429,9 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
-            locate_flash: None,
+            find_mouse: None,
+            find_mouse_cfg: None,
+            mouse_ring: None,
             profiles_open: false,
             save_as_open: false,
             staging: seraphim_core::staging::Staging::default(),
@@ -410,6 +459,11 @@ impl SeraphimApp {
             app.sync_update_check(ctx);
         }
         app
+    }
+
+    /// Seraphim's own CPU and memory use, latest reading.
+    pub fn usage(&self) -> Option<seraphim_core::usage::Usage> {
+        self.usage.as_ref()?.latest()
     }
 
     /// Running with `--demo`.
@@ -663,12 +717,15 @@ impl SeraphimApp {
                 if to.is_empty() || taken || to == from {
                     return;
                 }
-                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == from) {
+                if let Some(i) = self.profiles.iter().position(|p| p.name == from) {
+                    let mut p = self.profiles[i].clone();
                     p.name.clone_from(&to);
-                    let p = p.clone();
+                    // Only what's on disk changes the list.
                     if let Err(e) = self.profile_store.rename(&from, &p) {
-                        tracing::error!("renaming profile {from}: {e}");
+                        self.profile_error("profile-save-failed", &from, &e);
+                        return;
                     }
+                    self.profiles[i] = p;
                     if self.settings.ui.profile == from {
                         self.settings.ui.profile = to;
                     }
@@ -684,8 +741,10 @@ impl SeraphimApp {
                 }
             }
             Command::DeleteProfile(name) => {
+                // Only what's gone from disk leaves the list.
                 if let Err(e) = self.profile_store.delete(&name) {
-                    tracing::error!("deleting profile {name}: {e}");
+                    self.profile_error("profile-delete-failed", &name, &e);
+                    return;
                 }
                 self.profiles.retain(|p| p.name != name);
                 if self.settings.ui.profile == name {
@@ -694,9 +753,9 @@ impl SeraphimApp {
             }
             Command::UpdateProfileFromCurrent(name) => self.save_profile(&name),
             Command::SetProfileStored(name, stored) => {
-                if let Some(p) = self.profiles.iter_mut().find(|p| p.name == name) {
+                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+                    let mut p = p.clone();
                     p.stored = stored;
-                    let p = p.clone();
                     self.store_profile(p);
                 }
             }
@@ -731,29 +790,7 @@ impl SeraphimApp {
             Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
             Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
             Command::StageMirror(key, of) => {
-                // Only onto a monitor that isn't itself mirroring.
-                let ok = of.as_ref().is_none_or(|o| {
-                    o != &key
-                        && self
-                            .staging
-                            .target(o)
-                            .is_some_and(|t| t.mirror_of.is_none())
-                });
-                if ok {
-                    // Anything mirroring this one now mirrors the new source.
-                    let followers: Vec<MonitorKey> = self
-                        .staging
-                        .targets()
-                        .iter()
-                        .filter(|t| t.mirror_of.as_ref() == Some(&key))
-                        .map(|t| t.key.clone())
-                        .collect();
-                    for f in followers {
-                        let to = of.clone().filter(|o| o != &f);
-                        self.staging.set_mirror(&f, to);
-                    }
-                    self.staging.set_mirror(&key, of);
-                }
+                self.staging.stage_mirror(&key, of);
             }
             Command::Unstage(change) => {
                 let monitors = match &self.displays {
@@ -866,7 +903,7 @@ impl SeraphimApp {
         let image = self
             .pattern_image
             .as_ref()
-            .map(|i| (i.rgba.clone(), i.width, i.height));
+            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
         let has_image = image.is_some();
         let fit = self.settings.test_pattern.fit;
         let render: seraphim_win::pattern::Render =
@@ -965,13 +1002,16 @@ impl SeraphimApp {
                     texture: tex,
                 });
             }
-            Err(e) => tracing::warn!("test pattern image {}: {e}", path.display()),
+            Err(e) => tracing::warn!("test pattern image {}: {e}", crate::redact::path(&path)),
         }
     }
 
     fn choose_pattern_image(&mut self, ctx: &Context) {
         let Some(src) = rfd::FileDialog::new()
-            .add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "webp"])
+            .add_filter(
+                self.i18n.t("filter-pictures"),
+                &["png", "jpg", "jpeg", "bmp", "webp"],
+            )
             .pick_file()
         else {
             return;
@@ -987,7 +1027,11 @@ impl SeraphimApp {
             Ok(())
         });
         if let Err(e) = copied {
-            tracing::error!("copying {} into {}: {e}", src.display(), dir.display());
+            tracing::error!(
+                "copying {} into {}: {e}",
+                crate::redact::path(&src),
+                crate::redact::path(&dir)
+            );
             return;
         }
         self.settings.test_pattern.image = name;
@@ -995,21 +1039,62 @@ impl SeraphimApp {
         self.reopen_patterns(ctx);
     }
 
-    /// The cursor locator: a ring around the pointer and a flash on its monitor's tile.
-    fn locate_cursor(&mut self) {
-        let Some(pos) = seraphim_win::shell::cursor_pos() else {
+    /// Find My Mouse: (re)starts the hooks when the setting changes, takes their
+    /// decisions, and moves or fades the ring.
+    fn find_mouse(&mut self, ctx: &Context) {
+        use seraphim_core::findmouse::{Output, Ring};
+        let want = (self.settings.find_mouse.enabled && !self.is_demo())
+            .then(|| self.settings.find_mouse.clone());
+        if want != self.find_mouse_cfg {
+            // Old hooks out before new ones in.
+            self.find_mouse = None;
+            self.mouse_ring = None;
+            if let Some(cfg) = &want {
+                let repaint = ctx.clone();
+                match seraphim_win::findmouse::FindMouse::start(
+                    cfg.trigger,
+                    cfg.shake_distance_px,
+                    cfg.on_screen == seraphim_core::settings::FindMouseScreen::WhenHidden,
+                    move || repaint.request_repaint(),
+                ) {
+                    Ok(f) => self.find_mouse = Some(f),
+                    Err(e) => tracing::error!("find my mouse: {e}"),
+                }
+            }
+            self.find_mouse_cfg = want;
+        }
+        let Some(f) = &self.find_mouse else {
             return;
         };
-        let Some(m) = self
-            .monitors()
-            .iter()
-            .find(|m| m.rect.contains(pos.0, pos.1))
-        else {
-            return;
-        };
-        let size = 260 * u32::from(m.scale_pct.unwrap_or(100)) / 100;
-        seraphim_win::pattern::locate(pos, size, [0x45, 0x89, 0xff]);
-        self.locate_flash = Some((m.gdi_name.clone(), pos, std::time::Instant::now()));
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        f.set_app_hidden(self.hidden || minimized);
+        let now = std::time::Instant::now();
+        match f.take() {
+            Some(Output::Show) => match seraphim_win::shell::cursor_pos() {
+                Some(pos) => self.mouse_ring = Some(Ring::new(pos, now)),
+                None => f.ring_ended(),
+            },
+            Some(Output::Dismiss) => {
+                if let Some(r) = &mut self.mouse_ring {
+                    r.dismiss(now);
+                }
+            }
+            None => {}
+        }
+        if let Some(r) = &mut self.mouse_ring {
+            if let Some(pos) = seraphim_win::shell::cursor_pos() {
+                r.track(pos, now);
+            }
+            // Fully faded: the hooks stop treating keys as dismissals (`ring_ended` ignores
+            // this if a newer Show is waiting). Until then it can come back if moved.
+            if r.done(now) {
+                f.ring_ended();
+                self.mouse_ring = None;
+            } else {
+                // Follow the pointer at ~30 fps while the ring is up; nothing otherwise.
+                ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            }
+        }
     }
 
     /// The profile picked in the bottom bar, if it still exists.
@@ -1040,26 +1125,40 @@ impl SeraphimApp {
                 d.input = s.input;
             }
         }
-        self.store_profile(p);
-        self.settings.ui.profile = name.to_owned();
+        if self.store_profile(p) {
+            self.settings.ui.profile = name.to_owned();
+        }
     }
 
-    /// Writes a profile and puts it in the list (replacing one of the same name).
-    fn store_profile(&mut self, p: Profile) {
+    /// Writes a profile and puts it in the list (replacing one of the same name). If the
+    /// write fails the list is left alone and the user is told. Returns whether it saved.
+    fn store_profile(&mut self, p: Profile) -> bool {
         if let Err(e) = self.profile_store.save(&p) {
-            tracing::error!("saving profile {}: {e}", p.name);
+            self.profile_error("profile-save-failed", &p.name, &e);
+            return false;
         }
         self.profiles.retain(|o| o.name != p.name);
         self.profiles.push(p);
         self.sort_profiles();
+        true
+    }
+
+    /// Logs a profile file error and shows it.
+    /// `title` is the Fluent id of what failed: "profile-save-failed" or
+    /// "profile-delete-failed".
+    fn profile_error(&self, title: &str, name: &str, e: &std::io::Error) {
+        tracing::error!(error = %e, "{title}");
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title(self.i18n.t_args(title, &[("name", name.to_owned().into())]))
+            .set_description(crate::messages::profile_save_error(&self.i18n, e))
+            .show();
     }
 
     fn sort_profiles(&mut self) {
         self.profiles.sort_by_key(|p| p.name.to_lowercase());
     }
 
-    /// Loading stages the profile's display settings; staging and Apply arrive with
-    /// editing (M3).
     /// Applies the staged setup and starts the keep-or-revert countdown.
     #[cfg(feature = "apply")]
     fn apply_staged(&mut self) {
@@ -1102,7 +1201,7 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
-                self.apply_error = Some(e.to_string());
+                self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
             }
         }
     }
@@ -1114,7 +1213,7 @@ impl SeraphimApp {
                 Ok(()) => tracing::info!("reverted"),
                 Err(e) => {
                     tracing::error!("revert: {e}");
-                    self.apply_error = Some(e.to_string());
+                    self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
                 }
             }
         }
@@ -1173,7 +1272,7 @@ impl SeraphimApp {
 
     fn import_profiles(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Seraphim profiles", &["json"])
+            .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .pick_file()
         else {
             return;
@@ -1191,11 +1290,11 @@ impl SeraphimApp {
                 }
             }
             Err(e) => {
-                tracing::error!("importing {}: {e}", path.display());
+                tracing::error!("importing {}: {e}", crate::redact::path(&path));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title(self.i18n.t("import"))
-                    .set_description(e.to_string())
+                    .set_description(crate::messages::profile_error(&self.i18n, &e))
                     .show();
             }
         }
@@ -1206,7 +1305,7 @@ impl SeraphimApp {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Seraphim profiles", &["json"])
+            .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .set_file_name("seraphim-profiles.json")
             .save_file()
         else {
@@ -1214,7 +1313,7 @@ impl SeraphimApp {
         };
         let bundle = profiles::export_bundle(&self.profiles);
         if let Err(e) = seraphim_core::settings::write_atomic(&path, bundle.as_bytes()) {
-            tracing::error!("exporting to {}: {e}", path.display());
+            tracing::error!("exporting to {}: {e}", crate::redact::path(&path));
         }
     }
 
@@ -1508,28 +1607,12 @@ impl SeraphimApp {
         }
     }
 
-    /// Tells the DDC/CI reader which monitors to read. Mirrors share an `HMONITOR`; their
-    /// place in the clone group (by target id) picks the physical monitor.
+    /// Tells the DDC/CI reader which monitors to read.
     fn watch_ddc(&self, monitors: &[Monitor]) {
         let Some(ddc) = &self.ddc else {
             return;
         };
-        let targets = monitors
-            .iter()
-            .map(|m| {
-                let mut group: Vec<&Monitor> = monitors
-                    .iter()
-                    .filter(|o| o.gdi_name == m.gdi_name)
-                    .collect();
-                group.sort_by_key(|o| o.target.target_id);
-                seraphim_win::ddc::DdcTarget {
-                    id: m.key.id(),
-                    point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
-                    index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
-                }
-            })
-            .collect();
-        ddc.watch(targets);
+        ddc.watch(seraphim_win::ddc::targets_for(monitors));
     }
 
     /// The monitor's DDC/CI values, if it answered.
@@ -1622,7 +1705,10 @@ impl SeraphimApp {
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
-                            tracing::info!("staged changes for {} dropped: disconnected", k.id());
+                            tracing::info!(
+                                monitor = %seraphim_core::settings::redacted_id(&k.id()),
+                                "staged changes dropped: monitor disconnected"
+                            );
                         }
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
@@ -1673,19 +1759,22 @@ impl SeraphimApp {
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
-        if self.settings == self.saved {
+        if self.settings == self.saved || !self.startup.settings_writable {
             return;
         }
-        if let Some(ctx) = ctx {
-            if self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP) {
-                ctx.request_repaint_after(MIN_GAP);
-                return;
-            }
+        if let Some(ctx) = ctx
+            && self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP)
+        {
+            ctx.request_repaint_after(MIN_GAP);
+            return;
         }
         self.last_save = Some(std::time::Instant::now());
         match self.settings.save(&self.settings_path) {
-            Ok(()) => tracing::debug!("saved {}", self.settings_path.display()),
-            Err(e) => tracing::error!("couldn't save {}: {e}", self.settings_path.display()),
+            Ok(()) => tracing::debug!("saved {}", crate::redact::path(&self.settings_path)),
+            Err(e) => tracing::error!(
+                "couldn't save {}: {e}",
+                crate::redact::path(&self.settings_path)
+            ),
         }
         // Don't retry every frame on failure; the next change tries again.
         self.saved = self.settings.clone();
@@ -1793,6 +1882,12 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self
+            .show_requested
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.dispatch(ctx, Command::ShowWindow);
+        }
         let actions = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for action in actions {
             let cmd = match action {
@@ -1815,12 +1910,21 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.track_window(ctx);
+        if let Some(u) = &self.usage {
+            u.set_notify(self.settings.show_usage);
+        }
+        self.find_mouse(ctx);
         self.pattern_events();
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);
             for action in h.poll() {
                 match action {
-                    crate::hotkeys::HotkeyAction::LocateCursor => self.locate_cursor(),
+                    crate::hotkeys::HotkeyAction::FindMouse => {
+                        // Another Find My Mouse trigger: off with the feature.
+                        if let Some(f) = &self.find_mouse {
+                            f.show();
+                        }
+                    }
                     crate::hotkeys::HotkeyAction::Identify => self.dispatch(ctx, Command::Identify),
                     crate::hotkeys::HotkeyAction::ToggleWidget => {
                         // From the tray or hidden, the shortcut brings the widget up.
@@ -1856,10 +1960,10 @@ impl eframe::App for SeraphimApp {
         if self.is_demo() {
             // Still pictures, no capture; Seraphim's own window isn't on the made-up screens.
             self.self_rect = None;
-            if let Some(mut shots) = self.shots.take() {
-                if !shots.step(self, ctx) {
-                    self.shots = Some(shots);
-                }
+            if let Some(mut shots) = self.shots.take()
+                && !shots.step(self, ctx)
+            {
+                self.shots = Some(shots);
             }
             return;
         }
@@ -1937,6 +2041,13 @@ impl eframe::App for SeraphimApp {
         };
         // Overlays never outlive Seraphim.
         self.blackouts.clear();
+        // Quitting during the keep-or-revert countdown is not a Keep: put the old setup
+        // back, as when the countdown runs out.
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            tracing::info!("exit during the countdown: reverting");
+            self.revert_applied();
+        }
         self.persist(None);
         if self.settings.safety.clear_history_on_exit {
             self.history.clear();

@@ -27,21 +27,21 @@ concurrency:
 permissions:
   contents: read
 
+# No RUSTFLAGS here: it would replace .cargo/config.toml's target-cpu. Warnings fail
+# the build through clippy's -D warnings instead.
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
 
 jobs:
   check:
-    name: Check (fmt, clippy, test, deny)
+    name: Check (fmt, clippy, test, deny + audit)
     # Adding a label other than `build` changes nothing worth re-checking.
     if: github.event.action != 'labeled' || github.event.label.name == 'build'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # The toolchain, components and targets in rust-toolchain.toml.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -51,8 +51,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      # No network crates (PLAN.md §11.1) and allowed licences only.
-      - run: cargo deny check bans licenses
+      # Known vulnerabilities (RustSec, as cargo-audit), no network crates (PLAN.md §11.1)
+      # and allowed licences only.
+      - run: cargo deny check advisories bans licenses
 
   build:
     name: Build ${{ matrix.arch }}
@@ -75,13 +76,12 @@ jobs:
             target: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      - run: rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p seraphim-app --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }}
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
       # through its main views and saves a PNG of each. Never fails the build: a runner
@@ -116,7 +116,9 @@ jobs:
           $dir = "stage/$name"
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/seraphim.exe" $dir
+          Copy-Item "target/${{ matrix.target }}/release/seraphim-cli.exe" $dir
           Copy-Item LICENSE "$dir/LICENSE.txt"
+          Copy-Item "assets/dist/Seraphim demo.bat" $dir
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item TESTING.md $dir
           # README.txt with the version and zip name filled in, CRLF for Notepad.

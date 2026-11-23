@@ -1,5 +1,6 @@
 //! Undo history (PLAN.md §6 "History and undo"): each kept change pushes the setup from
 //! before it; Undo re-applies that snapshot through the normal Apply and countdown.
+//!
 //! The size comes from Settings → Safety.
 
 use std::collections::VecDeque;
@@ -8,6 +9,10 @@ use std::path::Path;
 
 use crate::staging::MonitorSetup;
 
+/// `history.json`'s format version.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// One kept change: when, what, and the setup from before it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     /// Seconds since the Unix epoch.
@@ -18,17 +23,22 @@ pub struct Entry {
     pub before: Vec<MonitorSetup>,
 }
 
+/// Kept changes, newest first, up to a maximum.
 #[derive(Debug, Clone, Default)]
 pub struct History {
     entries: VecDeque<Entry>,
     max: usize,
+    /// Set when the file on disk must not be replaced (see `load`).
+    read_only: bool,
 }
 
 impl History {
+    /// An empty history keeping at most `max` entries.
     pub fn new(max: usize) -> Self {
         Self {
             entries: VecDeque::new(),
             max,
+            read_only: false,
         }
     }
 
@@ -46,6 +56,7 @@ impl History {
         self.entries.pop_front()
     }
 
+    /// Changes the limit, dropping the oldest entries beyond it.
     pub fn set_max(&mut self, max: usize) {
         self.max = max;
         self.entries.truncate(max);
@@ -56,43 +67,108 @@ impl History {
         self.entries.iter()
     }
 
+    /// Number of entries.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether there are no entries.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    /// Forgets every entry.
     pub fn clear(&mut self) {
         self.entries.clear();
     }
 
-    /// Reads `history.json`; a missing or unreadable file gives an empty history (it's
-    /// only a convenience, never worth failing over).
-    pub fn load(path: &Path, max: usize) -> Self {
-        let mut h = Self::new(max);
-        if let Ok(text) = std::fs::read_to_string(path) {
-            if let Ok(list) = serde_json::from_str::<Vec<Entry>>(&text) {
-                h.entries = list.into();
-                h.entries.truncate(max);
+    /// Reads `history.json`. A missing file gives an empty history. A file that isn't
+    /// valid, or that a newer Seraphim wrote, is renamed to `history.json.bad` first so
+    /// nothing is lost; if that rename fails, the history isn't saved this session.
+    pub fn load(path: &Path, max: usize) -> Loaded {
+        let mut history = Self::new(max);
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Loaded {
+                    history,
+                    problem: None,
+                };
             }
+            Err(e) => {
+                history.read_only = true;
+                return Loaded {
+                    history,
+                    problem: Some(format!("unreadable ({e}); not saved this session")),
+                };
+            }
+        };
+        let why = match serde_json::from_str::<File>(&text) {
+            Ok(f) if f.schema_version <= SCHEMA_VERSION => {
+                history.entries = f.entries.into();
+                history.entries.truncate(max);
+                return Loaded {
+                    history,
+                    problem: None,
+                };
+            }
+            Ok(f) => format!("from a newer Seraphim (schema {})", f.schema_version),
+            Err(e) => format!("not valid ({e})"),
+        };
+        let bad = crate::settings::aside_path(path, "bad");
+        let problem = match std::fs::rename(path, &bad) {
+            Ok(()) => format!("{why}; moved to {}", bad.display()),
+            Err(e) => {
+                history.read_only = true;
+                format!("{why}; couldn't move it aside ({e}); not saved this session")
+            }
+        };
+        Loaded {
+            history,
+            problem: Some(problem),
         }
-        h
     }
 
-    /// Writes `history.json` atomically, or removes it when empty.
+    /// Writes `history.json` atomically, or removes it when empty. Does nothing when the
+    /// file on disk couldn't be read or moved aside (see `load`).
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        if self.read_only {
+            return Ok(());
+        }
         if self.entries.is_empty() {
             return match std::fs::remove_file(path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             };
         }
-        let list: Vec<&Entry> = self.entries.iter().collect();
-        let text = serde_json::to_string_pretty(&list).map_err(io::Error::other)?;
+        let file = FileRef {
+            schema_version: SCHEMA_VERSION,
+            entries: self.entries.iter().collect(),
+        };
+        let text = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
         crate::settings::write_atomic(path, text.as_bytes())
     }
+}
+
+/// What `History::load` found.
+#[derive(Debug)]
+pub struct Loaded {
+    pub history: History,
+    /// Why the file on disk wasn't used, for the log.
+    pub problem: Option<String>,
+}
+
+/// `history.json` on disk.
+#[derive(serde::Deserialize)]
+struct File {
+    schema_version: u32,
+    entries: Vec<Entry>,
+}
+
+#[derive(serde::Serialize)]
+struct FileRef<'a> {
+    schema_version: u32,
+    entries: Vec<&'a Entry>,
 }
 
 #[cfg(test)]
@@ -129,10 +205,59 @@ mod tests {
         h.push(e(1));
         h.push(e(2));
         h.save(&path).unwrap();
-        let back = History::load(&path, 1);
+        let back = History::load(&path, 1).history;
         assert_eq!(back.iter().map(|x| x.when).collect::<Vec<_>>(), vec![2]);
         h.clear();
         h.save(&path).unwrap();
         assert!(!path.exists());
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("seraphim-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn writes_a_versioned_file() {
+        let dir = temp("history-version");
+        let path = dir.join("history.json");
+        let mut h = History::new(5);
+        h.push(e(1));
+        h.save(&path).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["schema_version"], SCHEMA_VERSION);
+        assert_eq!(v["entries"][0]["when"], 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newer_or_broken_file_is_moved_aside_not_overwritten() {
+        for (name, text) in [
+            (
+                "newer",
+                r#"{"schema_version": 9, "entries": [], "more": 1}"#,
+            ),
+            ("broken", "[{"),
+        ] {
+            let dir = temp(&format!("history-{name}"));
+            let path = dir.join("history.json");
+            std::fs::write(&path, text).unwrap();
+            let loaded = History::load(&path, 5);
+            assert!(loaded.history.is_empty());
+            assert!(loaded.problem.is_some(), "{name}");
+            let bad = dir.join("history.json.bad");
+            assert_eq!(std::fs::read_to_string(&bad).unwrap(), text, "{name}");
+            assert!(!path.exists());
+
+            let mut h = loaded.history;
+            h.push(e(1));
+            h.save(&path).unwrap();
+            assert!(path.exists(), "saving after the move is fine");
+            assert_eq!(std::fs::read_to_string(&bad).unwrap(), text);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }

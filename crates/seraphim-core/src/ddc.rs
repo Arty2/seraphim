@@ -1,6 +1,8 @@
 //! DDC/CI values (PLAN.md §5 "Monitor brightness / contrast / input"): what a monitor
 //! reports for VCP 0x10 (brightness), 0x12 (contrast) and 0x60 (input source), and its
-//! capabilities string. Reading only for now; writing comes with M4.
+//! capabilities string.
+//!
+//! Reading only for now; writing comes with M4.
 
 /// A continuous VCP value and its maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -54,6 +56,7 @@ pub struct Capabilities {
     pub inputs: Vec<u16>,
 }
 
+/// Reads a monitor's MCCS capabilities string; unknown parts are skipped.
 pub fn parse_capabilities(s: &str) -> Capabilities {
     let mut caps = Capabilities {
         model: group(s, "model")

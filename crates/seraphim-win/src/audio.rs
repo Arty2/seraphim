@@ -59,7 +59,7 @@ impl Audio {
     pub fn start(on_change: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
         let state: Arc<Mutex<Option<AudioState>>> = Arc::default();
-        let shared = state.clone();
+        let shared = std::sync::Arc::clone(&state);
         let thread = std::thread::Builder::new()
             .name("audio".into())
             .spawn(move || worker(&rx, &shared, &on_change))?;
@@ -165,8 +165,8 @@ fn worker(rx: &Receiver<Cmd>, shared: &Mutex<Option<AudioState>>, on_change: &dy
             // SAFETY: plain COM calls on interfaces owned by this thread.
             unsafe {
                 state.volume = b.volume.GetMasterVolumeLevelScalar().unwrap_or(0.0);
-                state.muted = b.volume.GetMute().map(|m| m.as_bool()).unwrap_or(false);
-            }
+                state.muted = b.volume.GetMute().map(|m| m.as_bool()).unwrap_or(false)
+            };
             state.playing = b.sessions.as_ref().is_some_and(any_session_active);
         }
         if published.as_ref() != Some(&state) {
@@ -328,7 +328,7 @@ fn take_pwstr(p: PWSTR) -> String {
 
 mod policy {
     //! The method names are Windows'.
-    #![allow(non_snake_case)]
+    #![expect(non_snake_case, reason = "COM method names follow Windows' own")]
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::PROPERTYKEY;
@@ -397,6 +397,13 @@ mod policy {
     }
 }
 use policy::set_default_endpoint;
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Audio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Audio").finish_non_exhaustive()
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -260,13 +260,12 @@ Tick what works; note what doesn't.
       canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
-### Test patterns and locator
+### Test patterns
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
       `images\`.
-- [ ] Cursor locator shortcut (Settings → Shortcuts): a ring flashes around the pointer
-      and the tile glows on the canvas. Identify's global shortcut works too.
+- [ ] Identify's global shortcut works too.
 
 ### Editing (staged only — nothing is applied)
 - [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
@@ -323,6 +322,36 @@ Tick what works; note what doesn't.
       works at once. Esc cancels (Settings stays open). A bare key or Shift+key is refused,
       as is one that's already used (e.g. Ctrl+T). ↺ restores the default.
 
+### Find My Mouse
+- [ ] Settings → Shortcuts → Find My Mouse is on, with Left Ctrl twice. Tap Left Ctrl twice
+      quickly (from any app): a ring appears on the preview where the pointer is
+      (canvas, widget and Tabular thumbnails). Click anywhere, or press any key: it goes.
+- [ ] Show it again and move the mouse: the ring follows; it fades about a second after you
+      stop. Moving again while it fades brings it back.
+- [ ] Ctrl+C / Ctrl+V, holding Ctrl, or two slow taps don't show it. Right Ctrl twice does
+      nothing until Right Ctrl is chosen; then only Right Ctrl works.
+- [ ] Choose Shaking the mouse: a quick left-right shake shows it; a fast straight move
+      doesn't. At 600 px it shows easily, at 3600 px only with a big shake.
+- [ ] Hide Seraphim to the tray (or minimize it), tap Ctrl twice: a ring appears around the
+      real pointer and follows it; a click or key ends it, or it fades after you stop
+      moving. With On the Screen → Never, nothing appears while hidden. It never shows in
+      Seraphim's own previews.
+- [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
+      feature off it does nothing.
+- [ ] Turn it off: nothing shows it.
+- [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
+      Seraphim's hooks, so they neither show nor dismiss the ring there.
+
+### Usage readout and one instance
+- [ ] Settings → Debug → Show Seraphim's CPU and Memory Use (off by default). Top right of
+      the canvas, two lines: "CPU 03%" over "RAM 12%" (always two digits); in Tabular, at the left of the audio bar
+      (bottom left without one). Hover: tooltip with MB. Compare with Task Manager (CPU is a
+      share of all cores, as in its Processes tab). The Debug report lists it under [Window]
+      either way.
+- [ ] Start `seraphim.exe` again while it runs (also from the tray-hidden and widget
+      states): no second copy; the running one comes to the front as the full window.
+      `seraphim.exe --demo` still opens beside it.
+
 ### Update check
 - [ ] Settings → Window & Tray → Check for Updates is on. Debug → [Update check] says what the
       last check found (with no public release yet: "no published release" or an HTTP
@@ -331,9 +360,9 @@ Tick what works; note what doesn't.
       version shows the new version with a Download button.
 
 ### Demo mode
-- [ ] `seraphim.exe --demo`: five monitors, the projector as a mirror of 1; everything
+- [ ] Double-click `Seraphim demo.bat` in the unpacked zip (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
-- [ ] `seraphim.exe --screenshots C:\temp\shots`: eleven PNGs appear, then it quits.
+- [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 
 ### Blackout
 - [ ] Eye on a canvas header (or inspector, table, widget): that monitor goes black; clicks

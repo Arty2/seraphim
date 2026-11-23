@@ -1,10 +1,13 @@
-//! The update check: GitHub's "latest release" answer and whether it's newer than this
-//! build. The request itself is made by `seraphim-win` (WinHTTP); it's the only network
-//! request Seraphim makes, and Settings → Window & Tray turns it off.
+//! The update check: reading GitHub's answer.
+//!
+//! GitHub's "latest release" answer and whether it's newer than this build. The request
+//! itself is made by `seraphim-win` (WinHTTP); it's the only network request Seraphim
+//! makes, and Settings → Window & Tray turns it off.
 
 /// Where releases are published.
 pub const REPO: &str = "Arty2/oculi";
 
+/// The latest release GitHub reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     /// "v0.2.0".

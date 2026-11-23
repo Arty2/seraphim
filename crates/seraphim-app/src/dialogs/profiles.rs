@@ -521,21 +521,20 @@ fn footer_row(
                 .enabled(can)
                 .show(ui)
                 .clicked()
+                && let Some(p) = profile
             {
-                if let Some(p) = profile {
-                    out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
-                }
+                out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let load = Btn::new(Icon::Checkmark, &t("load-profile"))
                     .kind(Kind::Primary)
                     .enabled(profile.is_some())
                     .show(ui);
-                if load.clicked() {
-                    if let Some(p) = profile {
-                        out.push(Command::SelectProfile(p.name.clone()));
-                        out.push(Command::OpenProfiles(false));
-                    }
+                if load.clicked()
+                    && let Some(p) = profile
+                {
+                    out.push(Command::SelectProfile(p.name.clone()));
+                    out.push(Command::OpenProfiles(false));
                 }
                 if Btn::text(&t("close")).show(ui).clicked() {
                     out.push(Command::OpenProfiles(false));

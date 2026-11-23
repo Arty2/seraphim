@@ -282,7 +282,20 @@ shortcuts-global = Global
 shortcuts-app = In Seraphim
 sc-toggle-widget = Toggle Widget Mode
 sc-identify = Identify Displays
-sc-cursor-locator = Cursor Locator
+sc-find-mouse = Find My Mouse
+find-mouse = Find My Mouse
+find-mouse-sub = A ring on the previews where the pointer is (also its shortcut below). A click or any key hides it.
+find-mouse-trigger = Show It With
+find-mouse-left-ctrl = Left Ctrl twice
+find-mouse-right-ctrl = Right Ctrl twice
+find-mouse-shake = Shaking the mouse
+find-mouse-distance = Shake Distance
+find-mouse-distance-sub = Lower is more sensitive; too low and quick moves show it.
+find-mouse-px = { $px } px
+find-mouse-screen = On the Screen
+find-mouse-screen-sub = A ring around the real pointer too, when the previews can't be seen.
+find-mouse-when-hidden = When Seraphim is hidden
+find-mouse-never = Never (previews only)
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
@@ -297,11 +310,17 @@ shortcut-taken = { $keys } is already used
 sc-apply = Apply Staged Changes
 sc-undo = Undo Last Applied Change
 about-changelog = Changelog
-about-licences = MIT Licence · IBM Carbon Icons (Apache-2.0)
+about-licences = GNU GPL v3 · IBM Carbon Icons (Apache-2.0)
 about-offline = Seraphim only connects to the network to check for new releases.
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports and development. Nothing here leaves this PC unless you copy it.
 debug-copy-tip = Copy debug information
+debug-show-usage = Show Seraphim's CPU and Memory Use
+debug-show-usage-sub = Top right of the canvas, or at the left of the Tabular audio bar.
+usage-tip = Seraphim's own use: CPU (share of all cores) and memory (share of this PC's RAM)
+usage-cpu = CPU { $pct }%
+usage-ram = RAM { $pct }%
+usage-mb = { $mb } MB in use
 
 ## Profiles
 
@@ -315,6 +334,8 @@ status-profile-missing = { $count ->
 }
 save-profile-as = Save Profile As
 profile-name = Name
+profile-save-failed = Couldn't save the profile “{ $name }”
+profile-delete-failed = Couldn't delete the profile “{ $name }”
 cancel = Cancel
 manage-profiles-title = Manage Profiles
 duplicate = Duplicate
@@ -414,3 +435,19 @@ tray-exit = Exit
 
 unsupported-windows-title = Seraphim
 unsupported-windows = Seraphim needs Windows 11 24H2 or later. This PC is running build { $build }.
+
+## Messages for errors and file dialogs (app/src/messages.rs)
+filter-pictures = Pictures
+err-no-data-folder = Seraphim couldn't find your application data folder.
+err-no-window = Seraphim couldn't open its window.
+filter-profiles = Seraphim profiles
+err-profile-json = This isn't a Seraphim profile ({ $detail }).
+err-profile-newer = A newer Seraphim made this profile. Update Seraphim to open it.
+err-profile-in-the-way = A file for this profile name is already there and can't be read (perhaps a newer Seraphim's). Move it away or pick another name.
+err-apply-query = Couldn't read the display setup ({ $detail }).
+err-apply-invalid = Windows can't use this setup (error { $code }).
+err-apply-failed = Windows couldn't apply the setup (error { $code }).
+err-apply-missing = A display is no longer connected.
+err-apply-topology = This mirroring setup isn't possible (a mirror of a mirror, or no free source).
+err-apply-cross-adapter = Windows can't mirror across two graphics cards.
+bits-value = { $n }-bit

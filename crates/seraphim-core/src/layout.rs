@@ -10,6 +10,7 @@ use crate::model::IRect;
 /// Fallback density when no monitor reports a size: 96 dpi.
 pub const MM_PER_PX_96DPI: f64 = 25.4 / 96.0;
 
+/// A rectangle in canvas units (floating point).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RectF {
     pub x: f64,
@@ -19,12 +20,15 @@ pub struct RectF {
 }
 
 impl RectF {
+    /// A rectangle at `x`, `y` of size `w` × `h`.
     pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
         Self { x, y, w, h }
     }
+    /// The right edge.
     pub fn right(&self) -> f64 {
         self.x + self.w
     }
+    /// The bottom edge.
     pub fn bottom(&self) -> f64 {
         self.y + self.h
     }
@@ -225,8 +229,9 @@ pub fn touches(a: &IRect, b: &IRect) -> bool {
 
 /// Where a dragged monitor lands (PLAN.md §6 "Layout maths"): touching at least one other
 /// monitor along an edge, overlapping none, as near as possible to where it was dropped.
-/// Within `threshold` px its edges and centre snap to the others' edges and centres;
-/// the guides for those alignments come back for drawing.
+///
+/// Within `threshold` px its edges and centre snap to the others' edges and centres; the
+/// guides for those alignments come back for drawing.
 ///
 /// `others` are the other monitors' rectangles; `proposed` is the dragged one.
 pub fn snap_drop(others: &[IRect], proposed: IRect, threshold: i32) -> (IRect, Vec<Guide>) {

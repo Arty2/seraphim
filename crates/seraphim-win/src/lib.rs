@@ -1,5 +1,5 @@
 //! Every Windows API call Seraphim makes lives in this crate, so `unsafe` code stays in
-//! one place (PLAN.md §3). Seraphim is Windows-only.
+//! one place (docs/architecture.md). Seraphim is Windows-only.
 
 #[cfg(not(windows))]
 compile_error!("seraphim-win only builds for Windows targets");
@@ -9,11 +9,14 @@ pub mod audio;
 pub mod capture;
 pub mod ddc;
 pub mod display;
+pub mod findmouse;
+pub mod instance;
 pub mod os;
 pub mod overlay;
 pub mod pattern;
 pub mod shell;
 pub mod update;
+pub mod usage;
 pub mod watcher;
 pub mod winlist;
 

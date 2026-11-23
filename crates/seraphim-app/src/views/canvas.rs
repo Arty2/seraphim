@@ -61,6 +61,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 interactive_hints(ui, app, rect);
             }
             units_button(ui, app, rect, out);
+            super::usage::readout(
+                ui,
+                app,
+                pos2(rect.right() - 12.0, rect.top() + 10.0),
+                Align2::RIGHT_TOP,
+            );
         });
 }
 
@@ -167,43 +173,43 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(drag_id()));
     }
     let drag: Option<Drag> = ui.ctx().data(|d| d.get_temp(drag_id()));
-    if let Some(d) = &drag {
-        if let Some(i) = monitors.iter().position(|m| m.key == d.key) {
-            let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
-            let delta = (pointer - d.grab) / scale.max(1e-6);
-            let proposed = IRect::new(
-                d.start.x + delta.x.round() as i32,
-                d.start.y + delta.y.round() as i32,
-                d.start.w,
-                d.start.h,
+    if let Some(d) = &drag
+        && let Some(i) = monitors.iter().position(|m| m.key == d.key)
+    {
+        let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
+        let delta = (pointer - d.grab) / scale.max(1e-6);
+        let proposed = IRect::new(
+            d.start.x + delta.x.round() as i32,
+            d.start.y + delta.y.round() as i32,
+            d.start.w,
+            d.start.h,
+        );
+        let others = app.staging.others(&d.key);
+        let threshold = if app.settings.canvas.snap {
+            (app.settings.canvas.snap_threshold_px as f32 / scale.max(1e-6)).round() as i32
+        } else {
+            0
+        };
+        let (live, _) = layout::snap_drop(&others, proposed, threshold);
+        let r0 = rects[i];
+        let moved = vec2(
+            (live.x - d.start.x) as f32 * scale,
+            (live.y - d.start.y) as f32 * scale,
+        );
+        rects[i] = r0.translate(moved).round_to_pixels(ppp);
+        if app.settings.canvas.guides {
+            // Desktop → canvas through the dragged tile's own frame.
+            let frame = Rect::from_min_size(
+                r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
+                vec2(scale, scale),
             );
-            let others = app.staging.others(&d.key);
-            let threshold = if app.settings.canvas.snap {
-                (app.settings.canvas.snap_threshold_px as f32 / scale.max(1e-6)).round() as i32
-            } else {
-                0
-            };
-            let (live, _) = layout::snap_drop(&others, proposed, threshold);
-            let r0 = rects[i];
-            let moved = vec2(
-                (live.x - d.start.x) as f32 * scale,
-                (live.y - d.start.y) as f32 * scale,
-            );
-            rects[i] = r0.translate(moved).round_to_pixels(ppp);
-            if app.settings.canvas.guides {
-                // Desktop → canvas through the dragged tile's own frame.
-                let frame = Rect::from_min_size(
-                    r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
-                    vec2(scale, scale),
-                );
-                guides = layout::guides_for(&others, &live)
-                    .into_iter()
-                    .map(|g| (frame, g))
-                    .collect();
-            }
-            ui.ctx()
-                .data_mut(|m| m.insert_temp(Id::unique("canvas_drop"), (live.x, live.y)));
+            guides = layout::guides_for(&others, &live)
+                .into_iter()
+                .map(|g| (frame, g))
+                .collect();
         }
+        ui.ctx()
+            .data_mut(|m| m.insert_temp(Id::unique("canvas_drop"), (live.x, live.y)));
     }
     // Tell the capture side how big each tile is, in physical pixels.
     let tile_px: HashMap<String, u32> = monitors
@@ -269,16 +275,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     for (m, r) in monitors.iter().zip(&rects) {
         let resp = tile(ui, app, m, *r, preview, &ia_map, out);
-        if pixels && resp.drag_started() {
-            if let Some(grab) = resp.interact_pointer_pos() {
-                let d = Drag {
-                    key: m.key.clone(),
-                    start: m.rect,
-                    grab,
-                };
-                ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
-                out.push(Command::Select(m.key.clone()));
-            }
+        if pixels
+            && resp.drag_started()
+            && let Some(grab) = resp.interact_pointer_pos()
+        {
+            let d = Drag {
+                key: m.key.clone(),
+                start: m.rect,
+                grab,
+            };
+            ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
+            out.push(Command::Select(m.key.clone()));
         }
         if resp.drag_stopped() {
             let drop: Option<(i32, i32)> = ui.ctx().data_mut(|x| {
@@ -444,11 +451,14 @@ fn tile(
     let p = ui.painter();
     p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
     let inner = r.shrink(2.0);
+    // A staged rotation or resize reshapes the tile: then points on the screen don't map
+    // straight onto it (the self marker and Find My Mouse ring skip it).
+    let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
+    let same_shape = turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
     if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
         // A staged rotation turns the current picture into the new shape.
-        let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
         rotated_image(p, tex.id(), inner, turns as usize);
-        if turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h {
+        if same_shape {
             self_marker(ui, app, now, inner);
         }
     }
@@ -465,7 +475,9 @@ fn tile(
         StrokeKind::Inside,
     );
 
-    locate_flash(ui, app, now, r);
+    if same_shape {
+        super::find_mouse::paint(ui, app, now, inner);
+    }
 
     let sense = if app.settings.ui.canvas_units == CanvasUnits::Pixels {
         Sense::click_and_drag()
@@ -1006,39 +1018,4 @@ fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
     Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
     Icon::Seraphim.paint(ui, glyph, fg);
-}
-
-/// The cursor locator on the canvas (mockup 06f): for a moment after the shortcut, the
-/// pointer's monitor tile glows and a ring grows at the pointer's spot in its preview.
-fn locate_flash(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    const FLASH: f32 = 1.2;
-    let Some((gdi, (px, py), at)) = &app.locate_flash else {
-        return;
-    };
-    if gdi != &m.gdi_name {
-        return;
-    }
-    let t = at.elapsed().as_secs_f32() / FLASH;
-    if t >= 1.0 {
-        return;
-    }
-    let fade = 1.0 - t;
-    let p = ui.painter();
-    p.rect_stroke(
-        r.expand(2.0),
-        CornerRadius::ZERO,
-        Stroke::new(3.0, theme::ACCENT.gamma_multiply(fade)),
-        StrokeKind::Outside,
-    );
-    let c = pos2(
-        r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
-        r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
-    );
-    let radius = 6.0 + 30.0 * t;
-    p.with_clip_rect(r).circle_stroke(
-        c,
-        radius,
-        Stroke::new(2.5, theme::ACCENT.gamma_multiply(fade)),
-    );
-    ui.ctx().request_repaint();
 }

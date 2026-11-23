@@ -1,8 +1,9 @@
 //! DDC/CI reads on a worker thread (PLAN.md §5): brightness (VCP 0x10), contrast (0x12),
-//! input (0x60) and the capabilities string, through `dxva2`. Monitors answer slowly
-//! (tens of milliseconds per value, a second or more for capabilities), so nothing here
-//! runs on the UI thread. Values are re-read every few seconds, since they can change
-//! from the monitor's own buttons.
+//! input (0x60) and the capabilities string, through `dxva2`.
+//!
+//! Monitors answer slowly (tens of milliseconds per value, a second or more for
+//! capabilities), so nothing here runs on the UI thread. Values are re-read every few
+//! seconds, since they can change from the monitor's own buttons.
 //!
 //! Read-only: nothing here calls `SetVCPFeature`. Writing comes with M4.
 
@@ -45,7 +46,7 @@ impl Ddc {
     pub fn start(wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
         let state: Arc<Mutex<HashMap<String, DdcState>>> = Arc::default();
-        let shared = state.clone();
+        let shared = std::sync::Arc::clone(&state);
         std::thread::Builder::new()
             .name("ddc".into())
             .spawn(move || run(&rx, &shared, &wake))?;
@@ -61,6 +62,36 @@ impl Ddc {
     pub fn state(&self) -> HashMap<String, DdcState> {
         self.state.lock().map(|s| s.clone()).unwrap_or_default()
     }
+}
+
+/// What to read for each monitor. Mirrors share an `HMONITOR`; their place in the clone
+/// group (by target id) picks the physical monitor.
+pub fn targets_for(monitors: &[seraphim_core::model::Monitor]) -> Vec<DdcTarget> {
+    monitors
+        .iter()
+        .map(|m| {
+            let mut group: Vec<&seraphim_core::model::Monitor> = monitors
+                .iter()
+                .filter(|o| o.gdi_name == m.gdi_name)
+                .collect();
+            group.sort_by_key(|o| o.target.target_id);
+            DdcTarget {
+                id: m.key.id(),
+                point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
+                index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
+            }
+        })
+        .collect()
+}
+
+/// Reads every target once, here and now (slow: a second or more per monitor), by
+/// monitor id. Monitors that don't answer are left out.
+pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
+    let mut caps = HashMap::new();
+    targets
+        .iter()
+        .filter_map(|t| Some((t.id.clone(), read(t, &mut caps)?)))
+        .collect()
 }
 
 fn run(rx: &Receiver<Vec<DdcTarget>>, state: &Mutex<HashMap<String, DdcState>>, wake: &dyn Fn()) {
@@ -134,10 +165,10 @@ fn read(
         s.input = vcp(handle, 0x60).map(|v| (v.current & 0xFF) as u16);
         // Kept only once read: monitors often miss the first capabilities request, and an
         // empty result cached here would hide the inputs until the monitor reconnects.
-        if !caps.contains_key(&t.id) {
-            if let Some(text) = capabilities(handle) {
-                caps.insert(t.id.clone(), parse_capabilities(&text));
-            }
+        if !caps.contains_key(&t.id)
+            && let Some(text) = capabilities(handle)
+        {
+            caps.insert(t.id.clone(), parse_capabilities(&text));
         }
         if let Some(c) = caps.get(&t.id) {
             s.inputs.clone_from(&c.inputs);
@@ -172,4 +203,11 @@ fn capabilities(handle: HANDLE) -> Option<String> {
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     Some(String::from_utf8_lossy(&buf[..end]).into_owned())
+}
+
+/// Opaque: it holds system handles, threads or large tables.
+impl std::fmt::Debug for Ddc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ddc").finish_non_exhaustive()
+    }
 }

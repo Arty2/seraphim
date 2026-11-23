@@ -6,7 +6,7 @@
 //!   ignored. Every such fix is reported so the app can log it.
 //! - A file that doesn't parse at all is renamed to `seraphim.conf.bad` and defaults are used.
 //!
-//! Every field is described once, in [`Settings::visit`]; the reader and the writer both
+//! Every field is described once, in `Settings::visit`; the reader and the writer both
 //! walk that description, so they can't drift apart.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -108,6 +108,28 @@ choice!(
     default Fit
 );
 choice!(
+    /// Settings → Shortcuts → Find My Mouse: what shows the ring.
+    FindMouseTrigger {
+        /// Left Ctrl pressed twice: fast, and unlikely by accident.
+        LeftCtrl = "double_left_ctrl",
+        /// Right Ctrl pressed twice: for heavy Left Ctrl shortcut users.
+        RightCtrl = "double_right_ctrl",
+        /// Shaking the mouse, past `shake_distance_px` of back-and-forth.
+        Shake = "shake",
+    }
+    default LeftCtrl
+);
+choice!(
+    /// Settings → Shortcuts → Find My Mouse → On the Screen.
+    FindMouseScreen {
+        /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
+        WhenHidden = "when_hidden",
+        /// Only on Seraphim's previews.
+        Never = "never",
+    }
+    default WhenHidden
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -134,11 +156,17 @@ pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
 pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
+/// Allowed history sizes (0 keeps none).
 pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
+/// Allowed snapping distances, screen pixels.
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
+/// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
+/// second. Lower is more sensitive; too low and fast moves set it off.
+pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
+/// Everything in `seraphim.conf`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub preview: PreviewSettings,
@@ -147,6 +175,9 @@ pub struct Settings {
     pub window: WindowSettings,
     pub profiles: ProfileSettings,
     pub shortcuts: ShortcutSettings,
+    pub find_mouse: FindMouseSettings,
+    /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
+    pub show_usage: bool,
     /// Toolbar and layout state, remembered between runs instead of being settings.
     pub ui: UiState,
     /// Version of the last run, for the "what's new" dot on the version label.
@@ -173,6 +204,7 @@ pub struct MonitorPrefs {
 }
 
 impl MonitorPrefs {
+    /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
         self.nickname.is_none() && self.size_mm.is_none()
     }
@@ -183,6 +215,7 @@ pub const NICKNAME_MAX: usize = 40;
 /// Accepted physical sizes, mm per side.
 pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
 
+/// Settings → Preview.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
@@ -192,6 +225,7 @@ pub struct PreviewSettings {
     pub widget_fps: u32,
 }
 
+/// Settings → Canvas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasSettings {
     pub snap: bool,
@@ -200,6 +234,7 @@ pub struct CanvasSettings {
     pub nudge_shift_px: u32,
 }
 
+/// Settings → Safety.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SafetySettings {
     pub revert_seconds: u32,
@@ -209,6 +244,7 @@ pub struct SafetySettings {
     pub clear_history_on_exit: bool,
 }
 
+/// Settings → Window & Tray.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
@@ -229,6 +265,7 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSettings {
     pub store_ddc: bool,
@@ -236,13 +273,36 @@ pub struct ProfileSettings {
     pub match_by: MatchBy,
 }
 
+/// Settings → Shortcuts: the global shortcuts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShortcutSettings {
     pub toggle_widget: Shortcut,
     pub identify: Shortcut,
-    pub cursor_locator: Shortcut,
+    /// Another Find My Mouse trigger.
+    pub find_mouse: Shortcut,
 }
 
+/// Find My Mouse: a ring on the tile previews where the pointer is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindMouseSettings {
+    pub enabled: bool,
+    pub trigger: FindMouseTrigger,
+    pub shake_distance_px: u32,
+    pub on_screen: FindMouseScreen,
+}
+
+impl Default for FindMouseSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            trigger: FindMouseTrigger::default(),
+            shake_distance_px: 1200,
+            on_screen: FindMouseScreen::default(),
+        }
+    }
+}
+
+/// Toolbar and layout state, remembered between runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiState {
     pub view: View,
@@ -294,6 +354,8 @@ impl Default for Settings {
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),
+            find_mouse: FindMouseSettings::default(),
+            show_usage: false,
             ui: UiState {
                 view: View::default(),
                 preview: true,
@@ -318,7 +380,7 @@ impl Default for ShortcutSettings {
         Self {
             toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
-            cursor_locator: Shortcut::ctrl_shift(Key::Letter('L')),
+            find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
         }
     }
 }
@@ -380,7 +442,20 @@ impl Settings {
         let k = &mut self.shortcuts;
         v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
         v.shortcut("shortcuts", "identify", &mut k.identify);
-        v.shortcut("shortcuts", "cursor_locator", &mut k.cursor_locator);
+        v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
+
+        let f = &mut self.find_mouse;
+        v.bool("find_mouse", "enabled", &mut f.enabled);
+        v.choice("find_mouse", "trigger", &mut f.trigger);
+        v.one_of(
+            "find_mouse",
+            "shake_distance_px",
+            &mut f.shake_distance_px,
+            SHAKE_DISTANCES,
+        );
+        v.choice("find_mouse", "on_screen", &mut f.on_screen);
+
+        v.bool("debug", "show_usage", &mut self.show_usage);
 
         let u = &mut self.ui;
         v.choice("ui", "view", &mut u.view);
@@ -403,7 +478,7 @@ impl Settings {
     /// Checks rules that span several values. Called after reading.
     fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
         let k = &self.shortcuts;
-        let all = [k.toggle_widget, k.identify, k.cursor_locator];
+        let all = [k.toggle_widget, k.identify, k.find_mouse];
         let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
         if has_duplicates {
             fixes.push(Fix::new(
@@ -498,6 +573,8 @@ impl Settings {
                     outcome: LoadOutcome::Missing,
                 };
             }
+            // Not UTF-8 (e.g. saved by an ANSI editor): as broken as bad TOML.
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return corrupt(path, e),
             Err(e) => {
                 return Loaded {
                     settings: Settings::default(),
@@ -507,23 +584,24 @@ impl Settings {
             }
         };
         match Settings::from_toml(&text) {
-            Ok((settings, fixes)) => Loaded {
-                settings,
-                fixes,
-                outcome: LoadOutcome::Loaded,
-            },
-            Err(e) => {
-                let bad = bad_path(path);
-                let backup = fs::rename(path, &bad).ok().map(|()| bad);
+            Ok((settings, fixes)) => {
+                let outcome = match file_schema(&text) {
+                    // Saving would drop what this version doesn't understand: keep a copy
+                    // of the file as it was first.
+                    Some(version) if version > SCHEMA_VERSION => {
+                        let copy = aside_path(path, &format!("v{version}"));
+                        let backup = fs::copy(path, &copy).ok().map(|_| copy);
+                        LoadOutcome::Newer { version, backup }
+                    }
+                    _ => LoadOutcome::Loaded,
+                };
                 Loaded {
-                    settings: Settings::default(),
-                    fixes: Vec::new(),
-                    outcome: LoadOutcome::Corrupt {
-                        error: e.to_string(),
-                        backup,
-                    },
+                    settings,
+                    fixes,
+                    outcome,
                 }
             }
+            Err(e) => corrupt(path, e),
         }
     }
 
@@ -531,6 +609,25 @@ impl Settings {
     /// the old file. Creates the folder if needed.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         write_atomic(path, self.to_toml().as_bytes())
+    }
+}
+
+/// `DEL-A1D2-7F2K3J3` → `DEL-A1D2-<serial>`: a monitor id (`MonitorKey::id`) without the
+/// serial or device path, for anything shown in Settings → Debug.
+///
+/// An id of another shape (edited by hand) becomes `<id>`.
+pub fn redacted_id(id: &str) -> String {
+    let mut parts = id.splitn(3, '-');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(pnp), Some(product), Some(_))
+            if pnp.len() == 3
+                && product.len() == 4
+                && pnp.chars().all(|c| c.is_ascii_alphanumeric())
+                && product.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            format!("{pnp}-{product}-<serial>")
+        }
+        _ => "<id>".to_owned(),
     }
 }
 
@@ -542,10 +639,12 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
         return out;
     };
     for (id, entry) in t {
-        let at = |k: &str| format!("monitors.{id}.{k}");
+        // Fixes show in Settings → Debug, so they name the monitor without its serial.
+        let shown = redacted_id(id);
+        let at = |k: &str| format!("monitors.{shown}.{k}");
         let Some(e) = entry.as_table() else {
             fixes.push(Fix::new(
-                format!("monitors.{id}"),
+                format!("monitors.{shown}"),
                 "expected a table; ignored",
             ));
             continue;
@@ -617,18 +716,53 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
-        f.sync_all()?;
-    }
+        f.sync_all()?
+    };
     // `rename` replaces an existing file on Windows too (MoveFileExW + REPLACE_EXISTING).
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
 }
 
-fn bad_path(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".bad");
-    PathBuf::from(s)
+/// The `schema_version` a settings file declares, if it parses and has one.
+fn file_schema(text: &str) -> Option<i64> {
+    text.parse::<Table>()
+        .ok()?
+        .get("schema_version")?
+        .as_integer()
+}
+
+/// Moves a file that isn't valid settings aside and gives defaults.
+fn corrupt(path: &Path, error: impl std::fmt::Display) -> Loaded {
+    let bad = aside_path(path, "bad");
+    let backup = fs::rename(path, &bad).ok().map(|()| bad);
+    Loaded {
+        settings: Settings::default(),
+        fixes: Vec::new(),
+        outcome: LoadOutcome::Corrupt {
+            error: error.to_string(),
+            backup,
+        },
+    }
+}
+
+/// A free name beside `path` for keeping a file aside: `seraphim.conf.bad`, or
+/// `seraphim.conf.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
+/// copy is never replaced.
+pub fn aside_path(path: &Path, suffix: &str) -> PathBuf {
+    let with = |extra: &str| {
+        let mut s = path.as_os_str().to_owned();
+        s.push(format!(".{suffix}{extra}"));
+        PathBuf::from(s)
+    };
+    let first = with("");
+    if !first.exists() {
+        return first;
+    }
+    (2u32..)
+        .map(|n| with(&format!(".{n}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// The result of [`Settings::load`].
@@ -640,6 +774,7 @@ pub struct Loaded {
     pub outcome: LoadOutcome,
 }
 
+/// How reading `seraphim.conf` went.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
     Loaded,
@@ -652,6 +787,25 @@ pub enum LoadOutcome {
         error: String,
         backup: Option<PathBuf>,
     },
+    /// The file comes from a newer Seraphim (`schema_version` above ours). What was
+    /// understood is loaded; the file was first copied to `backup` if that worked.
+    Newer {
+        version: i64,
+        backup: Option<PathBuf>,
+    },
+}
+
+impl LoadOutcome {
+    /// Whether saving over the file is safe: it would lose nothing the user hasn't got a
+    /// copy of. False for a file that couldn't be read, or that couldn't be moved or
+    /// copied aside; the app then keeps changes for this session only.
+    pub fn may_overwrite(&self) -> bool {
+        match self {
+            Self::Loaded | Self::Missing => true,
+            Self::Unreadable(_) => false,
+            Self::Corrupt { backup, .. } | Self::Newer { backup, .. } => backup.is_some(),
+        }
+    }
 }
 
 /// One value fixed while loading.
@@ -992,6 +1146,13 @@ mod tests {
             maximized: false,
         });
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
+        s.find_mouse = FindMouseSettings {
+            enabled: false,
+            trigger: FindMouseTrigger::Shake,
+            shake_distance_px: 600,
+            on_screen: FindMouseScreen::Never,
+        };
+        s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {
             image: "sunset.png".into(),
@@ -1080,9 +1241,25 @@ mod tests {
     }
 
     #[test]
+    fn monitor_fixes_never_show_the_serial() {
+        let (_, fixes) = read(
+            "schema_version = 1\n[monitors.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
+             [monitors.\"my own name\"]\nnickname = 3\n",
+        );
+        let text = format!("{fixes:?}");
+        assert!(text.contains("DEL-A1D2-<serial>"), "{text}");
+        assert!(
+            !text.contains("7F2K3J3") && !text.contains("my own name"),
+            "{text}"
+        );
+        assert_eq!(redacted_id("DEL-A1D2-7F2K3J3"), "DEL-A1D2-<serial>");
+        assert_eq!(redacted_id("DEL-A1D2"), "<id>");
+    }
+
+    #[test]
     fn duplicate_shortcuts_reset() {
         let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\ncursor_locator = \"Ctrl+K\"\n",
+            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\nfind_mouse = \"Ctrl+K\"\n",
         );
         assert_eq!(s.shortcuts, ShortcutSettings::default());
         assert_eq!(fixes.len(), 1);
@@ -1126,6 +1303,95 @@ mod tests {
         assert!(backup.exists());
         assert!(!path.exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newer_file_is_copied_before_it_can_be_overwritten() {
+        let dir = std::env::temp_dir().join(format!("seraphim-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        let text = "schema_version = 3\n[ui]\npinned = true\n[future]\nx = 1\n";
+        fs::write(&path, text).unwrap();
+
+        let loaded = Settings::load(&path);
+        assert!(loaded.settings.ui.pinned, "what's understood is read");
+        let LoadOutcome::Newer {
+            version: 3,
+            backup: Some(ref backup),
+        } = loaded.outcome
+        else {
+            panic!(
+                "expected a newer file with a copy, got {:?}",
+                loaded.outcome
+            );
+        };
+        assert_eq!(backup, &dir.join("seraphim.conf.v3"));
+        assert_eq!(fs::read_to_string(backup).unwrap(), text);
+        assert!(loaded.outcome.may_overwrite());
+
+        // Saving now replaces the file, but the newer one survives beside it.
+        loaded.settings.save(&path).unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), text);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn non_utf8_file_is_moved_aside_like_bad_toml() {
+        let dir = std::env::temp_dir().join(format!("seraphim-ansi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
+        fs::write(&path, bytes).unwrap();
+        let loaded = Settings::load(&path);
+        let LoadOutcome::Corrupt {
+            backup: Some(ref backup),
+            ..
+        } = loaded.outcome
+        else {
+            panic!("expected a moved file, got {:?}", loaded.outcome);
+        };
+        assert!(loaded.outcome.may_overwrite());
+        assert_eq!(fs::read(backup).unwrap(), bytes);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn earlier_copies_kept_aside_are_never_replaced() {
+        let dir = std::env::temp_dir().join(format!("seraphim-aside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        for n in 1..=3 {
+            fs::write(&path, format!("broken {n} [")).unwrap();
+            Settings::load(&path);
+        }
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(read("seraphim.conf.bad"), "broken 1 [");
+        assert_eq!(read("seraphim.conf.bad.2"), "broken 2 [");
+        assert_eq!(read("seraphim.conf.bad.3"), "broken 3 [");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn may_overwrite_only_what_is_kept_elsewhere() {
+        assert!(LoadOutcome::Loaded.may_overwrite());
+        assert!(LoadOutcome::Missing.may_overwrite());
+        assert!(!LoadOutcome::Unreadable("locked".into()).may_overwrite());
+        let corrupt = |backup| LoadOutcome::Corrupt {
+            error: String::new(),
+            backup,
+        };
+        assert!(corrupt(Some(PathBuf::from("x.bad"))).may_overwrite());
+        assert!(!corrupt(None).may_overwrite());
+        assert!(
+            !LoadOutcome::Newer {
+                version: 2,
+                backup: None
+            }
+            .may_overwrite()
+        );
     }
 
     mod prop {

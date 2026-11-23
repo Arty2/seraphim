@@ -237,10 +237,10 @@ pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Secti
         i18n.t("off")
     };
     color.row(i18n, "k-hdr", hdr);
-    if m.color.hdr_enabled {
-        if let Some(n) = m.color.sdr_white_nits {
-            color.row(i18n, "k-sdr-brightness", format!("{n:.0} nits"));
-        }
+    if m.color.hdr_enabled
+        && let Some(n) = m.color.sdr_white_nits
+    {
+        color.row(i18n, "k-sdr-brightness", format!("{n:.0} nits"));
     }
     vec![conn, mode, size, color]
 }

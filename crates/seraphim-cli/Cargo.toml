@@ -1,0 +1,25 @@
+[package]
+name = "seraphim-cli"
+description = "Seraphim without the window: monitors, profiles and staged changes as JSON"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "seraphim-cli"
+path = "src/main.rs"
+
+[dependencies]
+seraphim-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The real monitors come from Windows; elsewhere only --demo works (tests, CI on Linux).
+[target.'cfg(windows)'.dependencies]
+seraphim-win.workspace = true
+
+[lints]
+workspace = true

@@ -124,7 +124,7 @@ fn elevated(pid: u32) -> bool {
 }
 
 fn h(hwnd: isize) -> HWND {
-    HWND(hwnd as *mut _)
+    HWND(hwnd as *mut std::ffi::c_void)
 }
 
 /// Click: brings the window to the front (allowed: Seraphim had the last input).

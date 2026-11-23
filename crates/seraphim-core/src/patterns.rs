@@ -1,6 +1,7 @@
 //! Test patterns (PLAN.md §1 "Test patterns"), rendered on the CPU into BGRA pixels the
-//! size of the monitor, and the cursor locator's ring. Pure functions so they're tested
-//! here; `seraphim-win` only puts the pixels on screen.
+//! size of the monitor, and Find My Mouse's on-screen ring.
+//!
+//! Pure functions so they're tested here; `seraphim-win` only puts the pixels on screen.
 
 use crate::settings::ImageFit;
 
@@ -22,6 +23,7 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// Every pattern, in the order ← → cycles through them.
     pub const ALL: [Pattern; 10] = [
         Pattern::ColourBars,
         Pattern::White,
@@ -51,6 +53,7 @@ impl Pattern {
         }
     }
 
+    /// Position in [`Pattern::ALL`].
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
     }
@@ -141,6 +144,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
 }
 
 /// Places an RGBA picture (`sw`×`sh`) on a black BGRA canvas of `w`×`h`:
+///
 /// Tile repeats it at 1:1 from the top-left, Fit shows all of it (letterboxed), Cover fills
 /// the screen (cropped). Nearest-neighbour sampling: patterns are for checking pixels.
 pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit) -> Vec<u8> {
@@ -199,28 +203,28 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     out
 }
 
-/// The cursor locator's ring at time `t` (0.0–1.0) in a `size`×`size` square: a circle
-/// growing from 20 % to 100 % of the square and fading out. Premultiplied BGRA, for a
-/// per-pixel-alpha layered window. `rgb` is the ring colour.
-pub fn locator_ring(size: u32, t: f32, rgb: [u8; 3]) -> Vec<u8> {
+/// Find My Mouse's on-screen ring in a `size`×`size` square: a steady accent circle with
+/// a dark halo so it shows on any background. Premultiplied BGRA.
+pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     let n = size.max(1) as usize;
     let mut out = vec![0u8; n * n * 4];
-    let t = t.clamp(0.0, 1.0);
     let c = (n as f32 - 1.0) / 2.0;
-    let radius = c * (0.2 + 0.8 * t);
-    let thickness = (n as f32 * 0.035).max(2.0);
-    let fade = 1.0 - t * t;
+    let thickness = (n as f32 * 0.04).max(2.5);
+    let radius = c - thickness * 1.5;
+    let halo = thickness * 2.2;
     for y in 0..n {
         for x in 0..n {
             let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            // Anti-aliased band around the radius.
-            let cover = (thickness / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
-            let a = cover * fade;
+            let band = |w: f32| (w / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
+            let ring = band(thickness);
+            let dark = band(halo) * 0.55;
+            // Accent over the dark halo, premultiplied.
+            let a = ring + dark * (1.0 - ring);
             if a <= 0.0 {
                 continue;
             }
             let i = (y * n + x) * 4;
-            let pm = |v: u8| (f32::from(v) * a).round() as u8;
+            let pm = |v: u8| (f32::from(v) * ring).round() as u8;
             out[i..i + 4].copy_from_slice(&[
                 pm(rgb[2]),
                 pm(rgb[1]),
@@ -235,6 +239,26 @@ pub fn locator_ring(size: u32, t: f32, rgb: [u8; 3]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_mouse_ring_is_premultiplied_and_hollow() {
+        let size = 120;
+        let buf = find_mouse_ring(size, [0x45, 0x89, 0xff]);
+        assert_eq!(buf.len(), (size * size * 4) as usize);
+        let at = |x: u32, y: u32| {
+            let i = ((y * size + x) * 4) as usize;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+        assert_eq!(at(60, 60)[3], 0, "the middle is clear");
+        assert_eq!(at(0, 0)[3], 0, "the corner is clear");
+        // Every pixel's colour is at most its alpha (premultiplied).
+        assert!(
+            buf.chunks(4)
+                .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
+        );
+        // Somewhere on the ring it's the accent, opaque.
+        assert!(buf.chunks(4).any(|p| p[3] == 255 && p[0] > 200));
+    }
 
     fn px(buf: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * w + x) * 4) as usize;
@@ -295,21 +319,6 @@ mod tests {
         assert_eq!(
             px(&compose_image(&[1, 2], 2, 2, 2, 2, ImageFit::Fit), 2, 1, 1),
             [0, 0, 0, 255]
-        );
-    }
-
-    #[test]
-    fn ring_grows_and_fades() {
-        let early = locator_ring(101, 0.0, [69, 137, 255]);
-        let late = locator_ring(101, 0.9, [69, 137, 255]);
-        // At t=0 the ring is near the centre (radius 10), at 0.9 near the edge.
-        assert!(px(&early, 101, 60, 50)[3] > 200);
-        assert_eq!(px(&early, 101, 95, 50)[3], 0);
-        assert!(px(&late, 101, 50 + 46, 50)[3] > 0);
-        assert!(px(&late, 101, 50 + 46, 50)[3] < 255, "fading");
-        assert!(
-            locator_ring(101, 1.0, [255; 3]).iter().all(|&b| b == 0),
-            "gone at the end"
         );
     }
 }

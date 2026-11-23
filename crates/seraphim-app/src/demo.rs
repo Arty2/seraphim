@@ -239,9 +239,40 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenHistory(true));
         }
     }),
-    ("11-widget", |app, ctx, frame| {
+    ("11-find-mouse", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenHistory(false));
+            // The Find My Mouse ring, as if Ctrl was tapped twice with the pointer on
+            // display 1; started a second ago so it has finished growing in.
+            let at = app.monitors().iter().find(|m| m.number == 1).map(|m| {
+                (
+                    m.rect.x + m.rect.w * 62 / 100,
+                    m.rect.y + m.rect.h * 40 / 100,
+                )
+            });
+            let then = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(1))
+                .unwrap_or_else(std::time::Instant::now);
+            app.mouse_ring = at.map(|p| seraphim_core::findmouse::Ring::new(p, then));
+            app.settings.show_usage = true;
+        }
+    }),
+    ("12-tabular-usage", |app, _, frame| {
+        if frame == 0 {
+            app.mouse_ring = None;
+            app.settings.ui.view = View::Tabular;
+        }
+    }),
+    ("13-find-mouse-settings", |app, ctx, frame| {
+        if frame == 0 {
+            app.settings.ui.view = View::Graphical;
+            app.settings.show_usage = false;
+            app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::Shortcuts));
+        }
+    }),
+    ("14-widget", |app, ctx, frame| {
+        if frame == 0 {
+            app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
             app.dispatch(ctx, Command::WidgetMode);
@@ -276,7 +307,7 @@ impl Shots {
             0 => {
                 self.state.store(1, Ordering::Release);
                 let path = self.dir.join(format!("{name}.png"));
-                let state = self.state.clone();
+                let state = std::sync::Arc::clone(&self.state);
                 let repaint = ctx.clone();
                 ctx.request_screenshot(move |image| {
                     let [w, h] = image.size;

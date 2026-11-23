@@ -1,12 +1,13 @@
 //! Seraphim's logic without FFI: settings, layout maths, EDID, profiles.
 //!
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
-//! See `PLAN.md` §3 for how the modules fit together.
+//! See `docs/architecture.md` for how the modules fit together.
 
 pub mod audio;
 pub mod ddc;
 pub mod demo;
 pub mod edid;
+pub mod findmouse;
 pub mod gamut;
 pub mod history;
 pub mod layout;
@@ -19,6 +20,7 @@ pub mod settings;
 pub mod shortcut;
 pub mod staging;
 pub mod update;
+pub mod usage;
 pub mod vendors;
 
 /// The app's version, shown in the toolbar and on the About page.

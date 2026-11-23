@@ -3,6 +3,12 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- "Seraphim demo.bat" in the zip starts the demo with a double-click
+- `seraphim-cli.exe` in the zip: monitors (with `--ddc`, brightness, contrast and input too), profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents, or `--format table` for people; `watch` prints a line on every display change (changes nothing; `--demo` works anywhere)
+- Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity, and a global shortcut (Ctrl+Shift+L) shows it too. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
+- Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
+- Only one Seraphim runs at a time: starting it again brings the running one forward
+- Settings, history and profiles are never overwritten when Seraphim can't read them: a newer version's `seraphim.conf` is copied to `seraphim.conf.v<N>` first; a broken `seraphim.conf` or `history.json` is moved to `.bad` (`.bad.2`, … if one is already there); a profile file that can't be read blocks saving over it; if a file can't be moved aside, changes last for the session only
 - Update check: a dot after the version number when a newer release is out; the changelog shows it with a Download button (Settings → Window & Tray turns the check off; it's the only network request)
 - Interactive mode: over a preview, hover outlines and names a window, click focuses it, drag moves it (across monitors too), double-click maximizes or restores
 - Blackout: a click-through black overlay per monitor (eye buttons on the canvas, in the inspector, the table and the widget), with the always-a-way-out rules
@@ -25,7 +31,7 @@
 - Monitor nicknames, shown instead of the model everywhere
 - Physical size override (diagonal or width × height, linked) for the Physical canvas and pixel density
 - Copy specs as text or Markdown
-- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture), and a cursor locator shortcut
+- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture)
 - Audio controls: volume slider and menu, sound output menu (monitor speakers and other devices), mute; follows changes made elsewhere in Windows
 - On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
 - Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there
@@ -43,6 +49,28 @@
 - Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
 - Start with Windows
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
+
+### Changed
+- Licence: GNU GPL v3 (was MIT)
+
+### Fixed
+- Apply builds: a staged refresh rate is applied as the display's own exact rate (picking "59 Hz" sets 59.94 Hz, "144 Hz" the monitor's 143.98 Hz), and an unchanged rate is left exactly as it was
+- 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
+- After applying, the Staged list no longer shows a phantom move that would undo it
+- Loading a profile with a monitor missing closes the gap it leaves; a mirror moves with its source when a resolution change pushes it aside
+- "Current layout matches profile" no longer depends on scale (loading a profile doesn't change scale yet)
+- Two profile files with the same name load once (the extra copy is reported, not shown twice)
+- The Refresh dropdown was blank on monitors running at a fractional rate (e.g. 143.98 Hz), and "Current layout matches profile" could miss a match for the same reason
+- A profile whose file couldn't be deleted no longer disappears from the list; Seraphim says why
+- Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it
+- Removing one mirroring change from the Staged list could make a monitor mirror a mirror
+- Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`, and a one-character serial no longer blanks every matching character in the report
+- A display change made in Windows Settings no longer shows up as staged changes that would undo it
+- Loading a profile no longer leaves a monitor mirroring a mirror
+- Loading a profile no longer stages its scale, which Apply can't change yet (it's still saved in the profile)
+- A monitor whose Windows name isn't in English (and has no EDID name) could crash Seraphim
+- A profile that couldn't be saved or renamed no longer appears saved; Seraphim says why
+- Apply builds: Revert and the countdown also put HDR back; quitting during the countdown reverts
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
