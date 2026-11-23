@@ -101,6 +101,7 @@ tab-settings = Settings
 tab-specs = Specs
 inspector-empty = Select a monitor to see its settings.
 copy = Copy
+copy-settings-tip = Copy this monitor's settings
 copy-specs-tip = Copy all specs as text
 spec-search-tip = Search specifications on DuckDuckGo
 primary-tip = Primary display

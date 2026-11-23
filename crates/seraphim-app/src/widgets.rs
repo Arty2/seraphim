@@ -424,6 +424,17 @@ pub fn dropdown<T: PartialEq + Copy>(
     options: &[(T, String)],
     width: f32,
 ) -> Option<T> {
+    dropdown_strong(ui, current, options, width, false)
+}
+
+/// [`dropdown`], with the current value in semibold when `strong` (a native mode).
+pub fn dropdown_strong<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+    strong: bool,
+) -> Option<T> {
     let label = options
         .iter()
         .find(|(v, _)| *v == current)
@@ -442,9 +453,17 @@ pub fn dropdown<T: PartialEq + Copy>(
         Stroke::new(1.0, theme::LINE),
         StrokeKind::Inside,
     );
-    let g = truncated(ui, label, theme::body(), theme::TEXT, width - 36.0);
+    let font = if strong {
+        FontId::new(theme::body().size, theme::semibold())
+    } else {
+        theme::body()
+    };
+    let g = truncated(ui, label, font, theme::TEXT, width - 36.0);
     p.galley(
-        pos2(rect.left() + 9.0, rect.center().y - g.size().y / 2.0),
+        pos2(
+            rect.left() + VALUE_INSET,
+            rect.center().y - g.size().y / 2.0,
+        ),
         g,
         theme::TEXT,
     );
@@ -472,17 +491,26 @@ pub fn dropdown<T: PartialEq + Copy>(
 
 /// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a
 /// chevron on hover; a click opens a menu of `options`. Returns the newly picked value.
+///
+/// `width`: the whole column's width, so the chevrons line up down the column (at least
+/// the label's); `strong` sets the label in semibold (a native mode).
 pub fn cell_dropdown<T: PartialEq + Copy>(
     ui: &mut Ui,
     label: &str,
     current: T,
     options: &[(T, String)],
     changed: bool,
+    width: f32,
+    strong: bool,
 ) -> Option<T> {
-    let font = FontId::proportional(12.5);
+    let font = if strong {
+        FontId::new(12.5, theme::semibold())
+    } else {
+        FontId::proportional(12.5)
+    };
     let color = if changed { theme::ACCENT } else { theme::TEXT };
     let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
-    let size = vec2(g.size().x + 30.0, 28.0);
+    let size = vec2((g.size().x + 30.0).max(width), 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     if resp.hovered() || open {
@@ -588,6 +616,17 @@ pub fn caps_heading(ui: &mut Ui, text: &str) {
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
 /// (full text on hover).
 pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
+    kv_row_strong(ui, key, value, false)
+}
+
+/// Width of the value column in key–value rows and the inspector's dropdowns: values start
+/// at the same x as the dropdowns' text.
+pub const VALUE_W: f32 = 170.0;
+/// Where text starts inside a dropdown (and so a plain value), from its left edge.
+pub const VALUE_INSET: f32 = 9.0;
+
+/// [`kv_row`], with the value in semibold when `strong` (a native mode).
+pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let kg = ui
         .painter()
@@ -598,22 +637,23 @@ pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
         kg,
         theme::TEXT2,
     );
-    let vg = truncated(
-        ui,
-        value,
-        theme::body(),
-        theme::TEXT,
-        rect.width() - key_w - 16.0,
-    );
+    // Left-aligned in the value column, like the dropdowns' text; further right only when
+    // the key is too long for it.
+    let x = (rect.right() - VALUE_W + VALUE_INSET).max(rect.left() + key_w + 16.0);
+    let font = if strong {
+        FontId::new(theme::body().size, theme::semibold())
+    } else {
+        theme::body()
+    };
+    let color = if value == "—" {
+        theme::TEXT3
+    } else {
+        theme::TEXT
+    };
+    let vg = truncated(ui, value, font, color, rect.right() - x);
     let elided = vg.elided;
-    ui.painter().galley(
-        pos2(
-            rect.right() - vg.size().x,
-            rect.center().y - vg.size().y / 2.0,
-        ),
-        vg,
-        theme::TEXT,
-    );
+    ui.painter()
+        .galley(pos2(x, rect.center().y - vg.size().y / 2.0), vg, color);
     if elided {
         resp.on_hover_text(value)
     } else {

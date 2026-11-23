@@ -11,7 +11,7 @@ use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
-use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, truncated};
+use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated};
 use crate::{specs, theme};
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -222,14 +222,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
         .map_or(sub_rect.bottom() - 3.0, |y| sub_rect.top() + y);
     ui.painter().galley(sub_rect.min, sg, theme::TEXT3);
-    let link = Rect::from_min_size(
-        pos2(sub_rect.right() + 5.0, baseline - 13.0),
-        egui::Vec2::splat(14.0),
-    );
-    let resp = ui.interact(link, Id::unique("spec_search"), Sense::click());
+    let link = Icon::on_baseline(pos2(sub_rect.right() + 5.0, baseline), 12.0);
+    let resp = ui.interact(link.expand(2.0), Id::unique("spec_search"), Sense::click());
     Icon::Launch.paint(
         ui,
-        link.shrink(1.0),
+        link,
         if resp.hovered() {
             theme::TEXT
         } else {
@@ -287,9 +284,15 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.painter()
         .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
 
-    if app.settings.ui.inspector_tab == InspectorTab::Specs {
+    // Copy on both tabs: the specs, or the settings as they're staged.
+    {
+        let settings = app.settings.ui.inspector_tab == InspectorTab::Settings;
         let copy = app.i18n.t("copy");
-        let tip = app.i18n.t("copy-specs-tip");
+        let tip = if settings {
+            app.i18n.t("copy-settings-tip")
+        } else {
+            app.i18n.t("copy-specs-tip")
+        };
         let r = Rect::from_min_size(
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
@@ -310,7 +313,14 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             &app.i18n.t("copy-as-text"),
             &app.i18n.t("copy-as-markdown"),
         ) {
-            out.push(Command::CopyText(specs::export(&app.i18n, m, markdown)));
+            let text = if settings {
+                let staged = app.staging.overlay(std::slice::from_ref(m));
+                let shown = staged.first().unwrap_or(m);
+                specs::settings_export(&app.i18n, shown, markdown)
+            } else {
+                specs::export(&app.i18n, m, markdown)
+            };
+            out.push(Command::CopyText(text));
         }
     }
 }
@@ -504,19 +514,29 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
     let Some(t) = app.staging.target(&m.key) else {
         return;
     };
-    const W: f32 = 170.0;
+    const W: f32 = crate::widgets::VALUE_W;
     let f = edit::fields(app, m, t);
 
+    // The staged resolution in semibold when it's the panel's native one.
+    let (w, h) = f.resolution.value;
+    let native = m.is_native(t.rotation, w, h);
     edit_row(ui, &i18n.t("k-resolution"), f.resolution.changed, |ui| {
-        if let Some(r) = dropdown(ui, f.resolution.value, &f.resolution.options, W) {
+        if let Some(r) = crate::widgets::dropdown_strong(
+            ui,
+            f.resolution.value,
+            &f.resolution.options,
+            W,
+            native,
+        ) {
             out.push(edit::stage_resolution(m, t, r));
         }
     });
     if let Some(n) = m.native_mode() {
-        kv_row(
+        kv_row_strong(
             ui,
             &i18n.t("k-native-mode"),
             &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+            true,
         );
     }
     edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {

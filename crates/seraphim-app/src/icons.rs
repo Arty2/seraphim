@@ -13,6 +13,18 @@ impl Icon {
         }
     }
 
+    /// The square of `size` for an icon whose drawn glyph rests on `baseline`, its left
+    /// edge at `at.x` (`at.y` is the baseline). Carbon draws its glyphs ending 4 of 32
+    /// units above the box's bottom, so the box hangs that far below the baseline.
+    pub fn on_baseline(at: egui::Pos2, size: f32) -> Rect {
+        /// Carbon's 32-unit artboard leaves 4 units under its glyphs.
+        const BOTTOM_PAD: f32 = 4.0 / 32.0;
+        Rect::from_min_size(
+            egui::pos2(at.x, at.y - size * (1.0 - BOTTOM_PAD)),
+            egui::Vec2::splat(size),
+        )
+    }
+
     /// Paints the icon to fill `rect`, tinted `color`.
     ///
     /// Rasterised at exactly the drawn size in physical pixels, on whole pixels: drawing

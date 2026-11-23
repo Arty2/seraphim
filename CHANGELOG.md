@@ -56,6 +56,8 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- Tabular view: thinner rows; the blackout column comes first; dropdowns in a column share one width so their arrows line up; a native resolution is in bold, and "—" is always grey
+- Inspector: values line up on the left with the dropdowns; a native resolution is in bold; Copy is on the Settings tab too (text or Markdown)
 - "Mirror" is now "Duplicate", as in Windows' Win+P (UI text only)
 - The canvas draws monitors touching, as Windows places them; titles and specs go above, below or inside each tile, wherever there's room
 - Interactive mode's tip is one line, and fades out after 5 s until Interactive is switched on again
@@ -69,6 +71,7 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- The spec-search icon after a monitor's name sits on the text's baseline
 - Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
 - In tile headers the subtitle sits on the number box's bottom edge, and a middle dot separates the title from DUPLICATE @ N
 - Sound sent to a monitor that says it has no audio is flagged: the cable and the mute button turn yellow

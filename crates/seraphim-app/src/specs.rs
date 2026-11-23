@@ -61,6 +61,58 @@ pub fn export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     out
 }
 
+/// The Settings tab's values as text or Markdown, for its Copy button: the mode, scale,
+/// duplicate and HDR as staged (`m` is the staged monitor).
+pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
+    let heading = format!("{} {} — {}", m.number, title(m), m.gdi_name);
+    let mut s = Section::new(i18n, "tab-settings");
+    let (w, h) = (m.mode.width, m.mode.height);
+    let res = if m.is_native(m.rotation, w, h) {
+        format!("{w} × {h} · {}", i18n.t("native"))
+    } else {
+        format!("{w} × {h}")
+    };
+    s.row(i18n, "k-resolution", res);
+    if let Some(n) = m.native_mode() {
+        s.row(
+            i18n,
+            "k-native-mode",
+            format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
+    s.row(i18n, "k-refresh-rate", format_hz(m.mode.refresh_mhz));
+    s.row(i18n, "k-orientation", orientation_label(i18n, m.rotation));
+    s.row(
+        i18n,
+        "k-scale",
+        m.scale_pct
+            .map_or_else(|| i18n.t("unknown"), |p| format!("{p} %")),
+    );
+    s.row(
+        i18n,
+        "k-mirror",
+        m.mirror_of
+            .map_or_else(|| i18n.t("mirror-none"), |n| n.to_string()),
+    );
+    let hdr = if !m.color.hdr_supported {
+        i18n.t("not-supported")
+    } else if m.color.hdr_enabled {
+        i18n.t("on")
+    } else {
+        i18n.t("off")
+    };
+    s.row(i18n, "k-hdr", hdr);
+    if let Some(nits) = m.color.sdr_white_nits.filter(|_| m.color.hdr_enabled) {
+        s.row(i18n, "k-sdr-brightness", format!("{nits:.0} nits"));
+    }
+    let sections = [s];
+    if markdown {
+        to_markdown(&heading, &sections)
+    } else {
+        to_text(&heading, &sections)
+    }
+}
+
 /// Markdown rendering: a heading, then a two-column table per section.
 pub fn to_markdown(heading: &str, sections: &[Section]) -> String {
     let esc = |s: &str| s.replace('|', "\\|");
