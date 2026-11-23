@@ -12,7 +12,7 @@ lives in Git and `CHANGELOG.md`.
 | --- | --- |
 | M0 Scaffold | Done |
 | M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug) |
-| M2 Live previews | Done (WGC, rate/size control, HDR tone-map) |
+| M2 Live previews | Done (WGC, rate/size control; 8-bit for every screen, only changed regions read back and uploaded — untested on Windows) |
 | M3 Editing | Staging, drag/snap/guides/nudge, inspector and table edits, history list and Undo (stages the earlier setup). **Apply and keep-or-revert are built but behind the app's `apply` feature, off by default**, untested on hardware. |
 | M4 Hardware | DDC/CI read-only. No DDC writes, no scale changes (profiles store scale but don't stage it), SDR white level read-only. |
 | M5 / M5b | Profiles (save, load, manage, import/export), nicknames, size override, test patterns, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |

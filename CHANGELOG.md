@@ -37,7 +37,7 @@
 - On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
 - Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there
 - Mirrored displays: the mirroring monitor's header floats above its source with a cable between the badges; the source's title line reads "▪ MIRROR @ N"
-- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate; HDR screens are tone-mapped
+- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate
 - Previews slow to 1 fps or pause in the background, and pause when minimized or in the tray (Settings → Preview)
 - Seraphim's own window shows in previews as an outline with ꙮ, since capture leaves it out
 - Tabular view thumbnails update at 1 fps
@@ -54,7 +54,7 @@
 ### Changed
 - Less work per frame: the canvas dot grid is one repeating picture, preview frames reach the screen without an extra copy, and DDC/CI and audio values are copied only when they change
 - Less memory and a faster start: Seraphim draws with DirectX 12 only (no Vulkan or OpenGL drivers loaded) and on the power-saving GPU, so laptops don't wake their discrete GPU for it
-- Faster previews: converting each captured frame takes about half the time, and HDR monitors' frames skip the floating-point maths
+- Faster, lighter previews: only the parts of a screen that changed are read back from the GPU, converted and uploaded (a still desktop costs next to nothing); every screen, HDR ones included, is captured as 8-bit, so HDR previews may look a little flatter; converting a frame takes about half the time
 - Volume, mute and output changes made elsewhere show at once; the audio thread sleeps until Windows reports a change, and checks for playback only while the equalizer can be seen. No more 30 fps redraws for the equalizer in widget mode, which doesn't show it
 - Licence: GNU GPL v3 (was MIT)
 

@@ -41,7 +41,7 @@ crates/
 │  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
 │  ├─ shortcut.rs   global-shortcut strings   ddc.rs  MCCS capabilities parser
 │  ├─ audio.rs      audio state, output↔monitor matching
-│  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA/f16 conversion, tone-map
+│  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ update.rs     release JSON parsing, version comparison
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
 │  ├─ usage.rs      own CPU % / RAM % from process samples
@@ -122,15 +122,19 @@ backwards compatibility for older formats before v0.1.0 ships.
 ## Implementation notes
 
 - **Previews:** `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
-  monitor has a free-threaded WGC frame pool (BGRA8, or FP16 scRGB when HDR is on).
-  Frames are copied into a mip-mapped texture, downscaled with `GenerateMips` (no
-  shaders), read back from one small staging texture and converted on the CPU
-  (`seraphim-core/pixels.rs`: BGRA swizzle, f16 decode, LUT tone-map with a soft knee
-  above SDR white). Pacing uses `MinUpdateInterval` plus a per-session interval check;
-  borderless capture is requested once. The app picks rate and size per frame
-  (`previews.rs`): toolbar fps, Tabular 1 fps at 136 px, Settings → Preview background
-  rule and quality (tile width × 0.5 / 1 / 1.5). Upload is a CPU copy per new frame;
-  zero-copy into wgpu is still a later optimisation.
+  monitor has a free-threaded WGC frame pool, always BGRA8: Windows converts HDR screens
+  itself (previews don't need accurate colour, and it's half the data of FP16). Frames
+  are copied into a mip-mapped texture and downscaled with `GenerateMips` (no shaders).
+  Only the rectangles Windows reports as changed (`DirtyRegionMode::ReportOnly`, 24H2)
+  are copied to the staging texture, read back, converted (`seraphim-core/pixels.rs`)
+  into the monitor's `Mirror` (its latest preview image) and handed to the UI, which
+  uploads them with `set_partial`. The whole image goes instead when Windows doesn't
+  report regions, after a resize, when the UI has no texture of that size, and every
+  2 s as a safety net. Pacing uses `MinUpdateInterval` plus a per-session interval
+  check (dropped frames' regions carry over); borderless capture is requested once. The
+  app picks rate and size per frame (`previews.rs`): toolbar fps, Tabular 1 fps at
+  136 px, Settings → Preview background rule and quality (tile width × 0.5 / 1 / 1.5).
+  Zero-copy into wgpu is still a later optimisation.
 - **Self marker:** egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
   black or white depending on the preview's brightness under the window (a stand-in
   for the inverted colours in PLAN.md §1).

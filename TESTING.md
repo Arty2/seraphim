@@ -218,7 +218,10 @@ Tick what works; note what doesn't.
 - [ ] No yellow capture border (Windows may ask once to allow borderless capture).
 - [ ] Seraphim's own window shows in its monitor's preview as an outline with ꙮ (black or
       white depending on the background), not as itself.
-- [ ] An HDR monitor's preview looks normal (not washed out or blown out).
+- [ ] An HDR monitor's preview is recognisable (colours may look a little flat and
+      highlights may clip: previews are 8-bit on purpose).
+- [ ] Previews follow changes cleanly: type in a window, play a video, drag a window
+      around. No stale patches or trails; anything odd clears within 2 s.
 - [ ] Settings → Preview: background rule (focus another app: previews slow to 1 fps or
       pause), pause when minimized, quality, mouse cursor.
 - [ ] Tabular thumbnails update about once a second.

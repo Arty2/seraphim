@@ -1856,9 +1856,6 @@ impl SeraphimApp {
                 Target {
                     gdi_name: m.gdi_name.clone(),
                     rect: m.rect,
-                    hdr: m.color.hdr_enabled,
-                    sdr_white_nits: m.color.sdr_white_nits.unwrap_or(200.0),
-                    peak_nits: m.color.max_nits.unwrap_or(1000.0),
                     width,
                     interval_ms,
                     cursor: s.preview.show_cursor,
