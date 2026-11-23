@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::{Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
 
+/// Profile files' format version.
 pub const PROFILE_SCHEMA: u32 = 1;
 
 /// Which settings a profile stores (Manage Profiles → Stored settings).
@@ -91,6 +92,7 @@ pub struct ProfileDisplay {
     pub mirror_of: Option<MonitorKey>,
 }
 
+/// A saved display setup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub schema_version: u32,
@@ -100,6 +102,7 @@ pub struct Profile {
     pub displays: Vec<ProfileDisplay>,
 }
 
+/// Why a profile file couldn't be read.
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error("not a Seraphim profile: {0}")]
@@ -148,10 +151,16 @@ impl Profile {
         }
     }
 
+    /// The profile as its file's JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("profiles always serialise")
     }
 
+    /// Reads a profile file's JSON.
+    ///
+    /// # Errors
+    /// [`ProfileError::Json`] when it isn't a profile, [`ProfileError::Newer`] when a newer
+    /// Seraphim wrote it.
     pub fn from_json(text: &str) -> Result<Self, ProfileError> {
         let p: Profile = serde_json::from_str(text)?;
         if p.schema_version > PROFILE_SCHEMA {
@@ -242,7 +251,8 @@ pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> 
                     && d.mode.height == mon.mode.height
                     && crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)))
             && (!s.orientation || d.rotation == mon.rotation)
-            && (!s.scale || d.scale_pct.is_none() || d.scale_pct == mon.scale_pct)
+            // Scale isn't compared: loading a profile doesn't stage it yet (M4), so the
+            // match would never show after loading one saved at another scale.
             && (!s.hdr || d.hdr.is_none() || d.hdr == Some(mon.color.hdr_enabled))
     })
 }
@@ -295,6 +305,7 @@ struct Bundle {
     profiles: Vec<Profile>,
 }
 
+/// Several profiles in one file, for Export.
 pub fn export_bundle(profiles: &[Profile]) -> String {
     serde_json::to_string_pretty(&Bundle {
         schema_version: PROFILE_SCHEMA,
@@ -330,6 +341,7 @@ pub struct ProfileStore {
 }
 
 impl ProfileStore {
+    /// The store in folder `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }
@@ -354,11 +366,22 @@ impl ProfileStore {
                     // A file under another name (copied in by hand, older build) moves to
                     // the one Save and Delete use, unless that's taken.
                     let canonical = self.path_for(&p.name);
-                    if path != canonical
-                        && !canonical.exists()
-                        && let Err(e) = fs::rename(&path, &canonical)
-                    {
-                        errors.push(format!("{}: not renamed: {e}", path.display()));
+                    if path != canonical {
+                        // Another file already holds this name: one profile per name, so
+                        // this copy is left alone and reported (Delete would only remove
+                        // the other, and this one would come back).
+                        if canonical.exists() {
+                            errors.push(format!(
+                                "{}: a profile named \"{}\" is already in {}; not loaded",
+                                path.display(),
+                                p.name,
+                                canonical.display()
+                            ));
+                            continue;
+                        }
+                        if let Err(e) = fs::rename(&path, &canonical) {
+                            errors.push(format!("{}: not renamed: {e}", path.display()));
+                        }
                     }
                     profiles.push(p);
                 }
@@ -369,6 +392,7 @@ impl ProfileStore {
         (profiles, errors)
     }
 
+    /// The file a profile named `name` is saved in.
     pub fn path_for(&self, name: &str) -> PathBuf {
         self.dir.join(file_name(name))
     }
@@ -396,6 +420,10 @@ impl ProfileStore {
         write_atomic(&path, p.to_json().as_bytes())
     }
 
+    /// Deletes the profile's file; a missing one is fine.
+    ///
+    /// # Errors
+    /// When the file exists but can't be removed.
     pub fn delete(&self, name: &str) -> io::Result<()> {
         match fs::remove_file(self.path_for(name)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -412,6 +440,7 @@ impl ProfileStore {
         Ok(())
     }
 
+    /// Whether `dir` is a folder.
     pub fn exists(dir: &Path) -> bool {
         dir.is_dir()
     }
@@ -576,13 +605,42 @@ mod tests {
 
     #[test]
     fn a_fractional_refresh_rate_still_matches() {
-        // Saved from the driver's list at 60 Hz; Windows reports 59.94 Hz, and back.
-        let ms = vec![mon(1, 10, 0, true)];
+        // Saved at the listed 144 Hz; Windows reports the exact 143.981 Hz.
+        let mut ms = vec![mon(1, 10, 0, true)];
+        ms[0].mode.refresh_mhz = 144_000;
         let p = Profile::from_current("P", &ms, Stored::default());
         let mut now = ms.clone();
-        now[0].mode.refresh_mhz = 59_940;
+        now[0].mode.refresh_mhz = 143_981;
         assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
         now[0].mode.refresh_mhz = 75_000;
         assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+    }
+
+    #[test]
+    fn two_files_with_one_name_load_once() {
+        let dir = std::env::temp_dir().join(format!("seraphim-dupe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store = ProfileStore::new(&dir);
+        let p = Profile::from_current("Work", &[mon(1, 10, 0, true)], Stored::default());
+        store.save(&p).unwrap();
+        fs::write(dir.join("work-copy.json"), p.to_json()).unwrap();
+        let (all, errors) = store.load_all();
+        assert_eq!(all.len(), 1, "one profile per name");
+        assert_eq!(errors.len(), 1);
+        assert!(
+            dir.join("work-copy.json").exists(),
+            "the copy is left alone"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scale_doesnt_stop_a_match() {
+        // Loading doesn't stage scale, so it mustn't decide "matches" either.
+        let ms = vec![mon(1, 10, 0, true)];
+        let p = Profile::from_current("P", &ms, Stored::default());
+        let mut now = ms.clone();
+        now[0].scale_pct = Some(125);
+        assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
     }
 }

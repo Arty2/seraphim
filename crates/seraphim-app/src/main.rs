@@ -16,6 +16,7 @@ mod i18n;
 mod icons;
 mod messages;
 mod previews;
+mod redact;
 mod specs;
 mod theme;
 mod tray;
@@ -107,7 +108,7 @@ fn run(
     let dirs = dirs.with_context(|| i18n.t("err-no-data-folder"))?;
     tracing::info!(
         "data folder {} (portable: {})",
-        dirs.root.display(),
+        redact::path(&dirs.root),
         dirs.portable
     );
     let settings_path = dirs.settings_file();
@@ -219,10 +220,18 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool
     };
     match &loaded.outcome {
         LoadOutcome::Loaded | LoadOutcome::Missing => {
-            tracing::info!("settings {}: {summary}", path.display());
+            tracing::info!(
+                "settings {}: {}",
+                redact::path(path),
+                redact::text(&summary)
+            );
         }
         // Worth the toolbar's warning sign: the user's settings were replaced.
-        _ => tracing::warn!("settings {}: {summary}", path.display()),
+        _ => tracing::warn!(
+            "settings {}: {}",
+            redact::path(path),
+            redact::text(&summary)
+        ),
     }
     let fixes: Vec<String> = loaded.fixes.iter().map(ToString::to_string).collect();
     for fix in &fixes {

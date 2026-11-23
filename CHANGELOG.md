@@ -54,6 +54,11 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
+- After applying, the Staged list no longer shows a phantom move that would undo it
+- Loading a profile with a monitor missing closes the gap it leaves; a mirror moves with its source when a resolution change pushes it aside
+- "Current layout matches profile" no longer depends on scale (loading a profile doesn't change scale yet)
+- Two profile files with the same name load once (the extra copy is reported, not shown twice)
 - The Refresh dropdown was blank on monitors running at a fractional rate (e.g. 143.98 Hz), and "Current layout matches profile" could miss a match for the same reason
 - A profile whose file couldn't be deleted no longer disappears from the list; Seraphim says why
 - Loading a profile, or Undo, could leave the wrong monitor primary when another connected monitor wasn't part of it

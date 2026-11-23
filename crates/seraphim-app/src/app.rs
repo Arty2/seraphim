@@ -334,7 +334,7 @@ impl SeraphimApp {
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
         for e in &profile_errors {
-            tracing::warn!("profile not loaded: {e}");
+            tracing::warn!("profile not loaded: {}", crate::redact::text(e));
         }
         tracing::info!("{} profile(s)", loaded_profiles.len());
 
@@ -349,7 +349,11 @@ impl SeraphimApp {
             let loaded =
                 seraphim_core::history::History::load(&path, settings.safety.history_size as usize);
             if let Some(problem) = &loaded.problem {
-                tracing::warn!("history {}: {problem}", path.display());
+                tracing::warn!(
+                    "history {}: {}",
+                    crate::redact::path(&path),
+                    crate::redact::text(problem)
+                );
             }
             loaded.history
         };
@@ -1001,7 +1005,7 @@ impl SeraphimApp {
                     texture: tex,
                 });
             }
-            Err(e) => tracing::warn!("test pattern image {}: {e}", path.display()),
+            Err(e) => tracing::warn!("test pattern image {}: {e}", crate::redact::path(&path)),
         }
     }
 
@@ -1026,7 +1030,11 @@ impl SeraphimApp {
             Ok(())
         });
         if let Err(e) = copied {
-            tracing::error!("copying {} into {}: {e}", src.display(), dir.display());
+            tracing::error!(
+                "copying {} into {}: {e}",
+                crate::redact::path(&src),
+                crate::redact::path(&dir)
+            );
             return;
         }
         self.settings.test_pattern.image = name;
@@ -1302,7 +1310,7 @@ impl SeraphimApp {
                 }
             }
             Err(e) => {
-                tracing::error!("importing {}: {e}", path.display());
+                tracing::error!("importing {}: {e}", crate::redact::path(&path));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title(self.i18n.t("import"))
@@ -1325,7 +1333,7 @@ impl SeraphimApp {
         };
         let bundle = profiles::export_bundle(&self.profiles);
         if let Err(e) = seraphim_core::settings::write_atomic(&path, bundle.as_bytes()) {
-            tracing::error!("exporting to {}: {e}", path.display());
+            tracing::error!("exporting to {}: {e}", crate::redact::path(&path));
         }
     }
 
@@ -1798,8 +1806,11 @@ impl SeraphimApp {
         }
         self.last_save = Some(std::time::Instant::now());
         match self.settings.save(&self.settings_path) {
-            Ok(()) => tracing::debug!("saved {}", self.settings_path.display()),
-            Err(e) => tracing::error!("couldn't save {}: {e}", self.settings_path.display()),
+            Ok(()) => tracing::debug!("saved {}", crate::redact::path(&self.settings_path)),
+            Err(e) => tracing::error!(
+                "couldn't save {}: {e}",
+                crate::redact::path(&self.settings_path)
+            ),
         }
         // Don't retry every frame on failure; the next change tries again.
         self.saved = self.settings.clone();

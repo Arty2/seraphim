@@ -12,6 +12,7 @@ use crate::staging::MonitorSetup;
 /// `history.json`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// One kept change: when, what, and the setup from before it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     /// Seconds since the Unix epoch.
@@ -22,6 +23,7 @@ pub struct Entry {
     pub before: Vec<MonitorSetup>,
 }
 
+/// Kept changes, newest first, up to a maximum.
 #[derive(Debug, Clone, Default)]
 pub struct History {
     entries: VecDeque<Entry>,
@@ -31,6 +33,7 @@ pub struct History {
 }
 
 impl History {
+    /// An empty history keeping at most `max` entries.
     pub fn new(max: usize) -> Self {
         Self {
             entries: VecDeque::new(),
@@ -53,6 +56,7 @@ impl History {
         self.entries.pop_front()
     }
 
+    /// Changes the limit, dropping the oldest entries beyond it.
     pub fn set_max(&mut self, max: usize) {
         self.max = max;
         self.entries.truncate(max);
@@ -63,14 +67,17 @@ impl History {
         self.entries.iter()
     }
 
+    /// Number of entries.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    /// Whether there are no entries.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    /// Forgets every entry.
     pub fn clear(&mut self) {
         self.entries.clear();
     }

@@ -56,6 +56,7 @@ pub struct Capabilities {
     pub inputs: Vec<u16>,
 }
 
+/// Reads a monitor's MCCS capabilities string; unknown parts are skipped.
 pub fn parse_capabilities(s: &str) -> Capabilities {
     let mut caps = Capabilities {
         model: group(s, "model")

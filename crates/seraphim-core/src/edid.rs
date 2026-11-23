@@ -9,6 +9,7 @@ use crate::model::Chromaticity;
 const HEADER: [u8; 8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
 const BLOCK: usize = 128;
 
+/// Why bytes aren't an EDID.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EdidError {
     #[error("EDID is {0} bytes; needs at least 128")]
@@ -17,6 +18,7 @@ pub enum EdidError {
     BadHeader,
 }
 
+/// What an EDID says about a monitor (base block and the extensions read).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Edid {
     /// PNP id, e.g. `DEL`.
@@ -55,6 +57,7 @@ pub struct Edid {
     pub checksum_ok: bool,
 }
 
+/// The digital interface the base block declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interface {
     Dvi,
@@ -64,6 +67,7 @@ pub enum Interface {
     DisplayPort,
 }
 
+/// A video timing: size and refresh rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
     pub width: u32,
@@ -72,6 +76,7 @@ pub struct Timing {
     pub interlaced: bool,
 }
 
+/// The monitor's range limits descriptor (refresh and pixel clock bounds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RangeLimits {
     pub min_v_hz: u16,
@@ -95,6 +100,7 @@ pub struct HdrMetadata {
     pub min_nits: Option<f32>,
 }
 
+/// Wide colour spaces the CTA-861 colorimetry block declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Colorimetry {
     pub bt2020_rgb: bool,
@@ -127,6 +133,12 @@ impl Edid {
     }
 }
 
+/// Decodes an EDID: the base block and any CTA-861 and DisplayID extensions.
+///
+/// Damaged extensions are skipped rather than failing the whole EDID.
+///
+/// # Errors
+/// [`EdidError`] when there's no full base block or it lacks the EDID header.
 pub fn parse(bytes: &[u8]) -> Result<Edid, EdidError> {
     if bytes.len() < BLOCK {
         return Err(EdidError::TooShort(bytes.len()));

@@ -41,10 +41,12 @@ const VENDORS: &[(&str, &str, &str)] = &[
     ("XMI", "Xiaomi", "Xiaomi"),
 ];
 
+/// Short maker name for a PNP id ("DEL" → "Dell").
 pub fn short_name(pnp: &str) -> Option<&'static str> {
     VENDORS.iter().find(|v| v.0 == pnp).map(|v| v.1)
 }
 
+/// Full maker name for a PNP id ("DEL" → "Dell Inc.").
 pub fn long_name(pnp: &str) -> Option<&'static str> {
     VENDORS.iter().find(|v| v.0 == pnp).map(|v| v.2)
 }

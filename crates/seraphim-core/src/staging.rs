@@ -1,9 +1,9 @@
 //! Staged changes (PLAN.md §1 "Editing", §6 "Apply with keep-or-revert").
 //!
-//! The canvas and inspector edit a target [`Setup`]; [`Staging::changes`] diffs it
-//! against what's connected for the Staged list and "Apply will change". Nothing here
-//! touches Windows; applying lives in `seraphim-win` and is switched off until it has been
-//! tested on real hardware.
+//! The canvas and inspector edit a target [`MonitorSetup`] per monitor;
+//! [`Staging::changes`] diffs it against what's connected for the Staged list and "Apply
+//! will change". Nothing here touches Windows; applying lives in `seraphim-win` and is
+//! switched off until it has been tested on real hardware.
 
 use crate::layout::{normalize, snap_drop};
 use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation, same_rate};
@@ -28,6 +28,7 @@ pub struct MonitorSetup {
 }
 
 impl MonitorSetup {
+    /// The setup a connected monitor has now (`all` resolves its mirror source).
     pub fn from_monitor(m: &Monitor, all: &[Monitor]) -> Self {
         Self {
             key: m.key.clone(),
@@ -83,6 +84,7 @@ pub enum Change {
 }
 
 impl Change {
+    /// The monitor the change is for.
     pub fn key(&self) -> &MonitorKey {
         match self {
             Change::Position { key, .. }
@@ -102,12 +104,14 @@ impl Change {
     }
 }
 
+/// The setup being edited: a target per connected monitor.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Staging {
     target: Vec<MonitorSetup>,
 }
 
 impl Staging {
+    /// Staging that matches what's connected: no changes yet.
     pub fn new(current: &[Monitor]) -> Self {
         Self {
             target: current
@@ -125,6 +129,22 @@ impl Staging {
     pub fn reconcile(&mut self, previous: &[Monitor], current: &[Monitor]) -> Vec<MonitorKey> {
         let before = self.changes(previous);
         let edited: Vec<&MonitorKey> = before.iter().map(Change::key).collect();
+        // Kept (edited) targets are in staging's own coordinates; the others are about to
+        // take Windows' new ones (which move when Apply puts the primary at 0, 0). Move the
+        // kept ones by the same amount: staging's offset from `previous`, then how far an
+        // unedited monitor moved between `previous` and `current`.
+        let staged_offset = self.shift(previous);
+        let frame_move = previous
+            .iter()
+            .filter(|p| p.mirror_of.is_none() && !edited.contains(&&p.key))
+            .filter_map(|p| {
+                let c = current
+                    .iter()
+                    .find(|c| c.key == p.key && c.mirror_of.is_none())?;
+                Some((p.primary, (c.rect.x - p.rect.x, c.rect.y - p.rect.y)))
+            })
+            .max_by_key(|(primary, _)| *primary)
+            .map(|(_, d)| d);
         let staged_primary = before.iter().find_map(|c| match c {
             Change::Primary { key } => Some(key.clone()),
             _ => None,
@@ -139,7 +159,13 @@ impl Staging {
             .retain(|t| current.iter().any(|m| m.key == t.key));
         for m in current {
             match self.target.iter_mut().find(|t| t.key == m.key) {
-                Some(t) if edited.contains(&&t.key) => t.number = m.number,
+                Some(t) if edited.contains(&&t.key) => {
+                    t.number = m.number;
+                    if let Some((dx, dy)) = frame_move {
+                        t.rect.x += dx - staged_offset.0;
+                        t.rect.y += dy - staged_offset.1;
+                    }
+                }
                 Some(t) => *t = MonitorSetup::from_monitor(m, current),
                 None => self.target.push(MonitorSetup::from_monitor(m, current)),
             }
@@ -183,10 +209,12 @@ impl Staging {
         }
     }
 
+    /// Every monitor's target setup.
     pub fn targets(&self) -> &[MonitorSetup] {
         &self.target
     }
 
+    /// One monitor's target setup.
     pub fn target(&self, key: &MonitorKey) -> Option<&MonitorSetup> {
         self.target.iter().find(|t| &t.key == key)
     }
@@ -292,6 +320,7 @@ impl Staging {
             .map_or((0, 0), |c| c.0)
     }
 
+    /// Whether nothing differs from `current`.
     pub fn is_empty(&self, current: &[Monitor]) -> bool {
         self.changes(current).is_empty()
     }
@@ -335,6 +364,7 @@ impl Staging {
             .collect()
     }
 
+    /// Makes `key` the primary monitor (and no other).
     pub fn set_primary(&mut self, key: &MonitorKey) {
         for t in &mut self.target {
             t.primary = &t.key == key;
@@ -368,12 +398,14 @@ impl Staging {
         self.resolve(key);
     }
 
+    /// Sets the scale, in percent.
     pub fn set_scale(&mut self, key: &MonitorKey, pct: u16) {
         if let Some(t) = self.target_mut(key) {
             t.scale_pct = Some(pct);
         }
     }
 
+    /// Turns HDR on or off, if the monitor supports it.
     pub fn set_hdr(&mut self, key: &MonitorKey, on: bool) {
         if let Some(t) = self.target_mut(key)
             && t.hdr.is_some()
@@ -615,6 +647,13 @@ impl Staging {
                 let key = current[mi].key.clone();
                 self.resolve(&key);
             }
+            // A missing monitor leaves a gap: close it, so the desktop stays in one piece.
+            if !m.missing.is_empty() {
+                for &(_, mi) in &m.pairs {
+                    let key = current[mi].key.clone();
+                    self.resolve(&key);
+                }
+            }
         }
         m.missing.len()
     }
@@ -652,7 +691,10 @@ impl Staging {
             || (!others.iter().any(|o| o.overlaps(&me))
                 && others.iter().any(|o| crate::layout::touches(o, &me)));
         if !fine {
-            self.target[i].rect = snap_drop(&others, me, 0).0;
+            let r = snap_drop(&others, me, 0).0;
+            // Through set_position, so its mirrors move with it.
+            let key = self.target[i].key.clone();
+            self.set_position(&key, r.x, r.y);
         }
     }
 }
@@ -989,5 +1031,65 @@ mod tests {
         s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
         assert_eq!(s.target(&k1).unwrap().mirror_of, Some(k2.clone()));
         assert_eq!(s.target(&k3).unwrap().mirror_of, Some(k2));
+    }
+
+    #[test]
+    fn after_apply_nothing_is_left_staged() {
+        // A (primary) | B. Drag A to the right of B: the change reads as B moving left.
+        let cur = setup();
+        let (a, b) = (cur[0].key.clone(), cur[1].key.clone());
+        let mut s = Staging::new(&cur);
+        s.set_position(&a, 3840, 0);
+        assert!(!s.is_empty(&cur));
+        // Applied: Windows keeps the primary at 0, 0 and puts B to its left.
+        let mut now = cur.clone();
+        now[1].rect.x = -1920;
+        s.reconcile(&cur, &now);
+        assert!(s.is_empty(&now), "{:?}", s.changes(&now));
+        assert_eq!(s.target(&b).unwrap().rect.x, -1920);
+    }
+
+    #[test]
+    fn a_missing_monitor_leaves_no_gap() {
+        // Profile: A | B | C. Only A and C are connected.
+        let all = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 1920, 1920, 1080),
+            mon(3, 3840, 1920, 1080),
+        ];
+        let p = Profile::from_current("P", &all, crate::profiles::Stored::default());
+        let mut cur = vec![all[0].clone(), all[2].clone()];
+        cur[1].rect.x = 1920;
+        let mut s = Staging::new(&cur);
+        assert_eq!(s.stage_profile(&p, &cur, MatchBy::ModelAndSerial), 1);
+        let (ra, rc) = (
+            s.target(&cur[0].key).unwrap().rect,
+            s.target(&cur[1].key).unwrap().rect,
+        );
+        assert!(crate::layout::touches(&ra, &rc), "{ra:?} {rc:?}");
+        assert!(!ra.overlaps(&rc));
+    }
+
+    #[test]
+    fn a_mirror_follows_its_source_when_pushed_aside() {
+        // A | B, and C mirrors A. A gets wider and overlaps B, so it moves.
+        let cur = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 1920, 1920, 1080),
+            mon(3, 4000, 1920, 1080),
+        ];
+        let (a, c) = (cur[0].key.clone(), cur[2].key.clone());
+        let mut s = Staging::new(&cur);
+        assert!(s.stage_mirror(&c, Some(a.clone())));
+        s.set_mode(
+            &a,
+            Mode {
+                width: 3840,
+                height: 2160,
+                refresh_mhz: 60_000,
+            },
+        );
+        let (ra, rc) = (s.target(&a).unwrap().rect, s.target(&c).unwrap().rect);
+        assert_eq!((rc.x, rc.y), (ra.x, ra.y), "the mirror sits on its source");
     }
 }

@@ -15,6 +15,7 @@ pub fn mip_level(width: u32, target: u32) -> u32 {
     k
 }
 
+/// Size of mip `level` of a `width` × `height` texture (halved per level, at least 1).
 pub fn mip_size(width: u32, height: u32, level: u32) -> (u32, u32) {
     ((width >> level).max(1), (height >> level).max(1))
 }
@@ -68,6 +69,7 @@ const LUT_SIZE: usize = 1 << 16;
 const KNEE: f32 = 0.8;
 
 impl ToneMap {
+    /// A tone map for HDR content with the given SDR white and peak brightness.
     pub fn new(sdr_white_nits: f32, peak_nits: f32) -> Self {
         let white = (sdr_white_nits.max(1.0)) / 80.0;
         let max = (peak_nits.max(sdr_white_nits).max(80.0) / 80.0).max(white * 1.25);
@@ -86,6 +88,7 @@ impl ToneMap {
         Self { lut, scale }
     }
 
+    /// An scRGB channel value to an 8-bit sRGB one.
     pub fn map(&self, scrgb: f32) -> u8 {
         if scrgb.is_nan() || scrgb <= 0.0 {
             return 0;

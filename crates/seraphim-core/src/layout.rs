@@ -10,6 +10,7 @@ use crate::model::IRect;
 /// Fallback density when no monitor reports a size: 96 dpi.
 pub const MM_PER_PX_96DPI: f64 = 25.4 / 96.0;
 
+/// A rectangle in canvas units (floating point).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RectF {
     pub x: f64,
@@ -19,12 +20,15 @@ pub struct RectF {
 }
 
 impl RectF {
+    /// A rectangle at `x`, `y` of size `w` × `h`.
     pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
         Self { x, y, w, h }
     }
+    /// The right edge.
     pub fn right(&self) -> f64 {
         self.x + self.w
     }
+    /// The bottom edge.
     pub fn bottom(&self) -> f64 {
         self.y + self.h
     }

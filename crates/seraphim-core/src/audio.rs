@@ -16,6 +16,7 @@ pub enum OutputKind {
     Other,
 }
 
+/// One sound output (render endpoint) Windows offers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioOutput {
     /// Endpoint id (`{0.0.0.00000000}.{guid}`), for setting it as default.
@@ -31,6 +32,7 @@ pub struct AudioOutput {
     pub container_id: Option<u128>,
 }
 
+/// The sound outputs and the default one's volume and mute.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AudioState {
     pub outputs: Vec<AudioOutput>,
@@ -44,6 +46,7 @@ pub struct AudioState {
 }
 
 impl AudioState {
+    /// The output Windows plays to by default, if any.
     pub fn default_output(&self) -> Option<&AudioOutput> {
         let id = self.default_id.as_ref()?;
         self.outputs.iter().find(|o| &o.id == id)

@@ -12,6 +12,7 @@ pub const PORTABLE_MARKER: &str = "portable";
 /// Name of the settings file.
 pub const SETTINGS_FILE: &str = "seraphim.conf";
 
+/// Where Seraphim keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirs {
     /// Holds `seraphim.conf`, `profiles\` and `images\`.
@@ -45,14 +46,17 @@ impl DataDirs {
         })
     }
 
+    /// `seraphim.conf`.
     pub fn settings_file(&self) -> PathBuf {
         self.root.join(SETTINGS_FILE)
     }
 
+    /// The `profiles\` folder.
     pub fn profiles(&self) -> PathBuf {
         self.root.join("profiles")
     }
 
+    /// The `images\` folder (test pattern pictures).
     pub fn images(&self) -> PathBuf {
         self.root.join("images")
     }

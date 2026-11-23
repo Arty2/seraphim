@@ -6,7 +6,7 @@
 //!   ignored. Every such fix is reported so the app can log it.
 //! - A file that doesn't parse at all is renamed to `seraphim.conf.bad` and defaults are used.
 //!
-//! Every field is described once, in [`Settings::visit`]; the reader and the writer both
+//! Every field is described once, in `Settings::visit`; the reader and the writer both
 //! walk that description, so they can't drift apart.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -156,7 +156,9 @@ pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
 pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
+/// Allowed history sizes (0 keeps none).
 pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
+/// Allowed snapping distances, screen pixels.
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
 /// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
 /// second. Lower is more sensitive; too low and fast moves set it off.
@@ -164,6 +166,7 @@ pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
+/// Everything in `seraphim.conf`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub preview: PreviewSettings,
@@ -201,6 +204,7 @@ pub struct MonitorPrefs {
 }
 
 impl MonitorPrefs {
+    /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
         self.nickname.is_none() && self.size_mm.is_none()
     }
@@ -211,6 +215,7 @@ pub const NICKNAME_MAX: usize = 40;
 /// Accepted physical sizes, mm per side.
 pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
 
+/// Settings → Preview.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
@@ -220,6 +225,7 @@ pub struct PreviewSettings {
     pub widget_fps: u32,
 }
 
+/// Settings → Canvas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasSettings {
     pub snap: bool,
@@ -228,6 +234,7 @@ pub struct CanvasSettings {
     pub nudge_shift_px: u32,
 }
 
+/// Settings → Safety.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SafetySettings {
     pub revert_seconds: u32,
@@ -237,6 +244,7 @@ pub struct SafetySettings {
     pub clear_history_on_exit: bool,
 }
 
+/// Settings → Window & Tray.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
@@ -257,6 +265,7 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSettings {
     pub store_ddc: bool,
@@ -264,6 +273,7 @@ pub struct ProfileSettings {
     pub match_by: MatchBy,
 }
 
+/// Settings → Shortcuts: the global shortcuts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShortcutSettings {
     pub toggle_widget: Shortcut,
@@ -291,6 +301,7 @@ impl Default for FindMouseSettings {
     }
 }
 
+/// Toolbar and layout state, remembered between runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiState {
     pub view: View,
@@ -762,6 +773,7 @@ pub struct Loaded {
     pub outcome: LoadOutcome,
 }
 
+/// How reading `seraphim.conf` went.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
     Loaded,

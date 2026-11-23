@@ -4,10 +4,14 @@
 
 use crate::model::Chromaticity;
 
+/// A CIE 1931 xy chromaticity.
 pub type Xy = (f64, f64);
 
+/// sRGB / BT.709 primaries (red, green, blue).
 pub const SRGB: [Xy; 3] = [(0.640, 0.330), (0.300, 0.600), (0.150, 0.060)];
+/// DCI-P3 primaries (red, green, blue).
 pub const DCI_P3: [Xy; 3] = [(0.680, 0.320), (0.265, 0.690), (0.150, 0.060)];
+/// BT.2020 primaries (red, green, blue).
 pub const BT2020: [Xy; 3] = [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)];
 
 /// Share of `reference`'s area inside the panel's triangle, 0.0–1.0.

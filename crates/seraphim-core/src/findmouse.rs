@@ -16,6 +16,7 @@ pub enum Ctrl {
     Right,
 }
 
+/// A raw input event, as the low-level hooks see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     /// A key press or release; `ctrl` is set for the Ctrl keys.
@@ -30,6 +31,7 @@ pub enum Input {
     Move { x: i32, y: i32, at: u32 },
 }
 
+/// What to do with the ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
     Show,
@@ -53,6 +55,7 @@ const SHAKE_MIN_TURNS: u32 = 3;
 const SHAKE_MIN_STEP_PX: i32 = 4;
 const SHAKE_MAX_POINTS: usize = 256;
 
+/// Decides from input events when the ring shows or goes.
 #[derive(Debug, Clone)]
 pub struct Detector {
     trigger: FindMouseTrigger,
@@ -70,6 +73,7 @@ pub struct Detector {
 }
 
 impl Detector {
+    /// A detector for `trigger`; `shake_distance_px` sets shake sensitivity.
     pub fn new(trigger: FindMouseTrigger, shake_distance_px: u32) -> Self {
         Self {
             trigger,
@@ -283,6 +287,7 @@ const RING_FADE: Duration = Duration::from_millis(400);
 const RING_DISMISS: Duration = Duration::from_millis(150);
 
 impl Ring {
+    /// A ring at `pos` (desktop pixels), shown at `now`.
     pub fn new(pos: (i32, i32), now: Instant) -> Self {
         Self {
             pos,
@@ -300,6 +305,7 @@ impl Ring {
         }
     }
 
+    /// Starts the quick fade after a key or click.
     pub fn dismiss(&mut self, now: Instant) {
         self.dismissed.get_or_insert(now);
     }

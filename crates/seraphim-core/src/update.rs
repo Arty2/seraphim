@@ -7,6 +7,7 @@
 /// Where releases are published.
 pub const REPO: &str = "Arty2/oculi";
 
+/// The latest release GitHub reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     /// "v0.2.0".

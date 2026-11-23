@@ -23,6 +23,7 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// Every pattern, in the order ← → cycles through them.
     pub const ALL: [Pattern; 10] = [
         Pattern::ColourBars,
         Pattern::White,
@@ -52,6 +53,7 @@ impl Pattern {
         }
     }
 
+    /// Position in [`Pattern::ALL`].
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
     }

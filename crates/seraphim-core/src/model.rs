@@ -6,8 +6,10 @@
 use crate::edid::Edid;
 use crate::vendors;
 
-/// Stable identity of a physical monitor, from its EDID. Survives reboots and port
-/// changes. Two identical monitors without serial numbers fall back to the device path.
+/// Stable identity of a physical monitor, from its EDID.
+///
+/// Survives reboots and port changes. Two identical monitors without serial numbers fall
+/// back to the device path.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -67,18 +69,23 @@ pub struct IRect {
 }
 
 impl IRect {
+    /// A rectangle at `x`, `y` of size `w` × `h`.
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Self { x, y, w, h }
     }
+    /// The right edge (exclusive).
     pub const fn right(&self) -> i32 {
         self.x + self.w
     }
+    /// The bottom edge (exclusive).
     pub const fn bottom(&self) -> i32 {
         self.y + self.h
     }
+    /// Whether the point is inside.
     pub fn contains(&self, px: i32, py: i32) -> bool {
         px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
     }
+    /// Whether the two share any area (touching edges don't count).
     pub fn overlaps(&self, o: &IRect) -> bool {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
@@ -88,6 +95,7 @@ impl IRect {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
+/// Display orientation, as Windows names it.
 #[serde(rename_all = "snake_case")]
 pub enum Rotation {
     #[default]
@@ -98,6 +106,7 @@ pub enum Rotation {
 }
 
 impl Rotation {
+    /// Clockwise rotation in degrees.
     pub const fn degrees(self) -> u16 {
         match self {
             Rotation::Landscape => 0,
@@ -134,6 +143,7 @@ pub enum OutputTech {
 }
 
 impl OutputTech {
+    /// A built-in panel (laptop screen).
     pub const fn is_internal(self) -> bool {
         matches!(self, OutputTech::DisplayPortEmbedded | OutputTech::Internal)
     }
@@ -143,6 +153,7 @@ impl OutputTech {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
+/// A display mode: size in pixels and the exact refresh rate in mHz.
 pub struct Mode {
     pub width: u32,
     pub height: u32,
@@ -151,6 +162,7 @@ pub struct Mode {
 }
 
 impl Mode {
+    /// The refresh rate in hertz.
     pub fn refresh_hz(&self) -> f64 {
         f64::from(self.refresh_mhz) / 1000.0
     }
@@ -178,6 +190,7 @@ pub enum ColorEncoding {
 }
 
 impl ColorEncoding {
+    /// How the encoding is shown ("RGB 4:4:4", "YCbCr 4:2:2"…).
     pub const fn label(self) -> &'static str {
         match self {
             ColorEncoding::Rgb => "RGB 4:4:4",
@@ -245,6 +258,7 @@ pub struct TargetRef {
     pub source_id: u32,
 }
 
+/// Everything Seraphim knows about one connected monitor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Monitor {
     pub key: MonitorKey,
@@ -355,6 +369,7 @@ impl Monitor {
         })
     }
 
+    /// Screen diagonal in inches, from the physical size.
     pub fn diagonal_in(&self) -> Option<f64> {
         self.native_size_mm()
             .map(|(w, h)| (w * w + h * h).sqrt() / 25.4)
@@ -471,9 +486,21 @@ impl Monitor {
     }
 }
 
-/// Whether two refresh rates name the same driver rate (the driver lists 59.94 Hz as 59).
+/// Whether two refresh rates (mHz) name the same mode.
+///
+/// Windows reports exact rates (143 981 mHz); the driver's mode list has whole hertz,
+/// floored for the NTSC-style rates (59.94 Hz is listed as 59, and is a different mode
+/// from 60) and otherwise the nearest (143.98 Hz is listed as 144). So rates are the same
+/// if their whole hertz are, or if they're within 0.1 Hz and neither is an NTSC rate.
 pub fn same_rate(a_mhz: u32, b_mhz: u32) -> bool {
-    a_mhz / 1000 == b_mhz / 1000 || a_mhz.abs_diff(b_mhz) < 100
+    a_mhz / 1000 == b_mhz / 1000
+        || (a_mhz.abs_diff(b_mhz) < 100 && !is_ntsc_rate(a_mhz) && !is_ntsc_rate(b_mhz))
+}
+
+/// A rate of N × 1000/1001 Hz (23.976, 29.97, 59.94, 119.88…), within 5 mHz.
+fn is_ntsc_rate(mhz: u32) -> bool {
+    let n = (u64::from(mhz) * 1001 + 500_000) / 1_000_000;
+    n > 0 && (n * 1_000_000 / 1001).abs_diff(u64::from(mhz)) <= 5
 }
 
 /// Marks clone groups (paths that share one source).
@@ -696,5 +723,46 @@ mod tests {
         assert_eq!(k.device_path, None);
         let k = MonitorKey::new("DEL", 0xA1D2, None, None, r"\\?\DISPLAY#DEL41B5");
         assert_eq!(k.device_path.as_deref(), Some(r"\\?\display#del41b5"));
+    }
+
+    #[test]
+    fn rates_that_name_the_same_mode() {
+        assert!(
+            same_rate(143_981, 144_000),
+            "the driver lists 143.98 Hz as 144"
+        );
+        assert!(same_rate(59_940, 59_000), "and 59.94 Hz as 59");
+        assert!(
+            !same_rate(59_940, 60_000),
+            "59.94 and 60 Hz are different modes"
+        );
+        assert!(!same_rate(23_976, 24_000));
+        assert!(!same_rate(119_880, 120_000));
+        assert!(same_rate(59_997, 60_000), "jitter on a 60 Hz mode");
+        assert!(same_rate(60_001, 60_000));
+        assert!(!same_rate(75_000, 60_000));
+    }
+
+    #[test]
+    fn a_59_94_monitor_can_still_pick_60() {
+        let mut m = bare(1, 0, 10);
+        m.mode = Mode {
+            width: 1920,
+            height: 1080,
+            refresh_mhz: 59_940,
+        };
+        m.modes = [60_000, 59_000]
+            .into_iter()
+            .map(|r| Mode {
+                refresh_mhz: r,
+                ..m.mode
+            })
+            .collect();
+        let rates = m.refresh_rates(Rotation::Landscape, 1920, 1080);
+        assert!(rates.contains(&60_000), "{rates:?}");
+        assert!(
+            rates.contains(&59_940) && !rates.contains(&59_000),
+            "{rates:?}"
+        );
     }
 }
