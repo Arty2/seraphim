@@ -231,6 +231,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(150),
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,

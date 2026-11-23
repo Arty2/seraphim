@@ -210,6 +210,10 @@ fn read_path(
             refresh_mhz,
         },
         scale_pct: scale_pct(hmonitor),
+        scale_options: scale_pct(hmonitor)
+            .zip(scale_range(src.adapterId, src.id))
+            .map(|(cur, r)| seraphim_core::model::scale_options(cur, r))
+            .unwrap_or_default(),
         mirror_of: None,
         nickname: None,
         size_override_mm: None,
@@ -613,6 +617,43 @@ fn monitor_at(r: IRect) -> HMONITOR {
     };
     // SAFETY: plain Win32 call.
     unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }
+}
+
+/// `DISPLAYCONFIG_SOURCE_DPI_SCALE_GET` (undocumented; Windows' own Settings uses it):
+/// a source's scale steps relative to its recommended one. Declared here because the
+/// `windows` crate doesn't have it.
+#[repr(C)]
+#[derive(Default)]
+struct DpiScaleGet {
+    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    min_rel: i32,
+    cur_rel: i32,
+    max_rel: i32,
+}
+
+/// Its device-info type: -3.
+const GET_DPI_SCALE: DISPLAYCONFIG_DEVICE_INFO_TYPE = DISPLAYCONFIG_DEVICE_INFO_TYPE(-3);
+
+/// A source's scale range, or `None` when Windows won't say.
+pub(crate) fn scale_range(
+    adapter: LUID,
+    source_id: u32,
+) -> Option<seraphim_core::model::ScaleRange> {
+    let mut p = DpiScaleGet {
+        header: header::<DpiScaleGet>(GET_DPI_SCALE, adapter, source_id),
+        ..Default::default()
+    };
+    // SAFETY: packet type and size match.
+    unsafe { device_info(&mut p) }.then_some(seraphim_core::model::ScaleRange {
+        min_rel: p.min_rel,
+        cur_rel: p.cur_rel,
+        max_rel: p.max_rel,
+    })
+}
+
+/// The effective scale of the monitor showing desktop rectangle `r`, percent.
+pub(crate) fn scale_at(r: IRect) -> Option<u16> {
+    scale_pct(monitor_at(r))
 }
 
 /// Effective scale: effective DPI / 96. The process is per-monitor-v2 aware, so this is

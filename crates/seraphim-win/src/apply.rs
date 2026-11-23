@@ -13,7 +13,8 @@ use windows::Win32::Devices::Display::*;
 use windows::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
 
 use crate::display::{
-    DisplayError, advanced_color, exact_rates, luid_i64, query_config, source_name,
+    DisplayError, advanced_color, exact_rates, luid_i64, query_config, scale_at, scale_range,
+    source_name,
 };
 
 /// What was active before applying, to put back on Revert.
@@ -22,6 +23,8 @@ pub struct Snapshot {
     modes: Vec<DISPLAYCONFIG_MODE_INFO>,
     /// HDR on or off per target that supports it: `SetDisplayConfig` doesn't restore it.
     hdr: Vec<(windows::Win32::Foundation::LUID, u32, bool)>,
+    /// Each source's scale step (relative to recommended), to put back the same way.
+    scale: Vec<(windows::Win32::Foundation::LUID, u32, i32)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +54,19 @@ pub fn snapshot() -> Result<Snapshot, ApplyError> {
                 .then_some((t.adapterId, t.id, c.hdr_enabled))
         })
         .collect();
-    Ok(Snapshot { paths, modes, hdr })
+    let scale = paths
+        .iter()
+        .filter_map(|p| {
+            let s = &p.sourceInfo;
+            scale_range(s.adapterId, s.id).map(|r| (s.adapterId, s.id, r.cur_rel))
+        })
+        .collect();
+    Ok(Snapshot {
+        paths,
+        modes,
+        hdr,
+        scale,
+    })
 }
 
 /// Puts a snapshot back: topology and modes, then HDR.
@@ -65,6 +80,11 @@ pub fn restore(s: &Snapshot) -> Result<(), ApplyError> {
     for &(adapter, id, on) in &s.hdr {
         if advanced_color(adapter, id).hdr_enabled != on {
             set_hdr(adapter, id, on);
+        }
+    }
+    for &(adapter, id, rel) in &s.scale {
+        if scale_range(adapter, id).is_some_and(|r| r.cur_rel != rel) {
+            set_scale(adapter, id, rel);
         }
     }
     Ok(())
@@ -83,7 +103,7 @@ pub fn validate(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError>
     .map_err(ApplyError::Invalid)
 }
 
-/// Applies the setup (topology and modes, then HDR).
+/// Applies the setup (topology and modes, then HDR and scale).
 pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
     let (paths, modes) = build(targets)?;
     set(
@@ -106,8 +126,47 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         if let Some(on) = setup.hdr {
             set_hdr(t.adapterId, t.id, on);
         }
+        // Scale is per source, in steps relative to the recommended one.
+        let s = &path.sourceInfo;
+        if let Some(target) = setup.scale_pct
+            && let Some(r) = scale_range(s.adapterId, s.id)
+            && let Some(current) = scale_at(setup.rect)
+            && target != current
+        {
+            match seraphim_core::model::scale_relative(target, current, r) {
+                Some(rel) => set_scale(s.adapterId, s.id, rel),
+                None => tracing::warn!(target, "scale not offered for this display; left as is"),
+            }
+        }
     }
     Ok(())
+}
+
+/// `DISPLAYCONFIG_SOURCE_DPI_SCALE_SET` (undocumented; Windows' own Settings uses it).
+#[repr(C)]
+struct DpiScaleSet {
+    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    scale_rel: i32,
+}
+
+/// Its device-info type: -4.
+const SET_DPI_SCALE: DISPLAYCONFIG_DEVICE_INFO_TYPE = DISPLAYCONFIG_DEVICE_INFO_TYPE(-4);
+
+fn set_scale(adapter: windows::Win32::Foundation::LUID, id: u32, rel: i32) {
+    let packet = DpiScaleSet {
+        header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: SET_DPI_SCALE,
+            size: size_of::<DpiScaleSet>() as u32,
+            adapterId: adapter,
+            id,
+        },
+        scale_rel: rel,
+    };
+    // SAFETY: the packet starts with a header whose type and size match it.
+    let r = unsafe { DisplayConfigSetDeviceInfo(&packet.header) };
+    if r != 0 {
+        tracing::warn!(error = r, source = id, "setting the scale failed");
+    }
 }
 
 /// The exact rate for a target: its current one if unchanged, else the display's own

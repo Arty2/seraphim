@@ -276,7 +276,7 @@ pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> M
 
 /// How many of the profile's stored settings the connected setup differs in.
 ///
-/// Per matched monitor: position, primary, mode, orientation and HDR (each as the
+/// Per matched monitor: position, primary, mode, orientation, scale and HDR (each as the
 /// profile stores them), plus one for each connected monitor the profile doesn't have.
 /// Missing monitors aren't counted (they're reported on their own).
 pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
@@ -296,8 +296,7 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
                         || d.mode.height != mon.mode.height
                         || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)),
                 s.orientation && d.rotation != mon.rotation,
-                // Scale isn't compared: loading a profile doesn't stage it yet (M4), so the
-                // match would never show after loading one saved at another scale.
+                s.scale && d.scale_pct.is_some_and(|p| Some(p) != mon.scale_pct),
                 s.hdr && d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
             ]
             .into_iter()
@@ -529,6 +528,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(150),
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -787,12 +787,21 @@ mod tests {
     }
 
     #[test]
-    fn scale_doesnt_stop_a_match() {
-        // Loading doesn't stage scale, so it mustn't decide "matches" either.
+    fn scale_counts_only_when_stored() {
         let ms = vec![mon(1, 10, 0, true)];
         let p = Profile::from_current("P", &ms, Stored::default());
         let mut now = ms.clone();
         now[0].scale_pct = Some(125);
-        assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 1);
+        let without = Profile::from_current(
+            "Q",
+            &ms,
+            Stored {
+                scale: false,
+                ..Stored::default()
+            },
+        );
+        assert!(matches_current(&without, &now, MatchBy::ModelAndSerial));
     }
 }

@@ -216,6 +216,13 @@ request #3, in rough order of risk.
 - [ ] **Canvas** (*Canvas*): monitors touch; labels above, below or inside; duplicates.
 - [ ] **Toolbar, inspector, Tabular** (*Window and toolbar*, *Table editing*): crisp icons,
       nothing overlapping, aligned values and dropdown arrows.
+- [ ] **Scale** (*Editing*): the dropdown in the inspector and Tabular view lists the
+      same steps as Windows Settings → Display → Scale; a profile with another scale
+      shows as unsaved changes.
+- [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
+      tile; right-click a tile → Bring All Windows Here. Also in the widget.
+- [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the
+      bar moves smoothly, missed frames stay near 0 when nothing else is busy.
 - [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
 
 ### Window and toolbar
@@ -374,7 +381,8 @@ request #3, in rough order of risk.
       specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
 - [ ] Duplicate → another monitor: the tile collapses to a floating header over that one.
       Back to None: it gets its tile again.
-- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale shows but can't be changed.
+- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale offers the steps Windows allows for that monitor and stages the pick; a custom
+      scale shows without a dropdown.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
 - [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
       reads Confirm while the list is open (still disabled); Esc or a click outside closes.

@@ -87,7 +87,7 @@ staged-extend = Display { $n } → extend
 before = PREVIOUS
     POSITION
 native = native
-scale-later-tip = Changing scale comes later; use Windows Settings for now.
+scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
 
 ## Canvas, table and inspector
 

@@ -550,14 +550,33 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
             out.push(Command::StageRotation(m.key.clone(), r));
         }
     });
-    kv_row_strong(
-        ui,
-        &i18n.t("k-scale"),
-        &m.scale_pct
-            .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
-        false,
-    )
-    .on_hover_text(i18n.t("scale-later-tip"));
+    // Scale: a dropdown of the steps Windows offers this display; just the value when
+    // it didn't say (or the scale is a custom one).
+    let staged_scale = t.scale_pct.or(m.scale_pct);
+    match staged_scale.filter(|_| !m.scale_options.is_empty()) {
+        Some(current) => {
+            let options: Vec<(u16, String)> = m
+                .scale_options
+                .iter()
+                .map(|&p| (p, format!("{p} %")))
+                .collect();
+            edit_row(ui, &i18n.t("k-scale"), t.scale_pct != m.scale_pct, |ui| {
+                if let Some(p) = dropdown(ui, current, &options, W) {
+                    out.push(Command::StageScale(m.key.clone(), p));
+                }
+            });
+        }
+        None => {
+            kv_row_strong(
+                ui,
+                &i18n.t("k-scale"),
+                &m.scale_pct
+                    .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
+                false,
+            )
+            .on_hover_text(i18n.t("scale-fixed-tip"));
+        }
+    }
     edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
         if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
             out.push(edit::stage_mirror(&f, m, pick));

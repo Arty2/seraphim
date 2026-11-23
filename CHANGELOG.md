@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Scale: pick any scale Windows offers for a monitor from the inspector, the Tabular view or a profile (staged; applied by builds with Apply, and undone by Revert). A monitor with a custom scale shows it without a choice
 - Motion test pattern: a frame ticker, a bar sweeping at constant speed, and the refresh rate the monitor actually delivers with the frames missed so far, timed to that monitor's own refresh
 - Interactive mode in the widget: hover, click to focus, drag (onto another tile to send it there) and double-click to maximize windows from the widget's previews
 - Send a window to another monitor: in Interactive mode, drag it from one preview onto another tile; it lands where you drop it, sized to take the same share of that screen (maximized windows stay maximized). Right-click a tile → Bring All Windows Here
@@ -88,7 +89,6 @@
 - 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
 - After applying, the Staged list no longer shows a phantom move that would undo it
 - Loading a profile with a monitor missing closes the gap it leaves; a mirror moves with its source when a resolution change pushes it aside
-- "Current layout matches profile" no longer depends on scale (loading a profile doesn't change scale yet)
 - Two profile files with the same name load once (the extra copy is reported, not shown twice)
 - The Refresh dropdown was blank on monitors running at a fractional rate (e.g. 143.98 Hz), and "Current layout matches profile" could miss a match for the same reason
 - A profile whose file couldn't be deleted no longer disappears from the list; Seraphim says why
@@ -97,12 +97,11 @@
 - Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`, and a one-character serial no longer blanks every matching character in the report
 - A display change made in Windows Settings no longer shows up as staged changes that would undo it
 - Loading a profile no longer leaves a monitor mirroring a mirror
-- Loading a profile no longer stages its scale, which Apply can't change yet (it's still saved in the profile)
 - A monitor whose Windows name isn't in English (and has no EDID name) could crash Seraphim
 - A profile that couldn't be saved or renamed no longer appears saved; Seraphim says why
 - Apply builds: Revert and the countdown also put HDR back; quitting during the countdown reverts
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
-- Scale can't be changed yet; DDC/CI is read-only
+- DDC/CI is read-only
 - Interactive mode works in the Graphical view, not yet in the widget

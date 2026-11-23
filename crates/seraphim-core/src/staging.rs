@@ -601,8 +601,11 @@ impl Staging {
                 };
                 self.set_mode(&key, mode);
             }
-            // `s.scale` is stored but not staged: Apply can't change scale yet (M4), so
-            // it would sit in the Staged list and never happen.
+            if s.scale
+                && let Some(pct) = d.scale_pct
+            {
+                self.set_scale(&key, pct);
+            }
             if s.hdr
                 && let Some(on) = d.hdr
             {
@@ -728,6 +731,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(100),
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -894,10 +898,10 @@ mod tests {
         assert_eq!(s.stage_profile(&p, &cur, MatchBy::ModelAndSerial), 0);
         let t = s.target(&cur[1].key).unwrap();
         assert_eq!(t.rect, IRect::new(-1080, -400, 1080, 1920));
-        // Scale is stored in the profile but not staged until Apply can set it.
-        assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(100)));
+        // Scale is stored, so it's staged too.
+        assert_eq!((t.rotation, t.scale_pct), (Rotation::Portrait, Some(125)));
         let kinds = s.changes(&cur).len();
-        assert_eq!(kinds, 2, "{:?}", s.changes(&cur));
+        assert_eq!(kinds, 3, "{:?}", s.changes(&cur));
     }
 
     #[test]

@@ -221,6 +221,7 @@ fn all_specs(app: &SeraphimApp, markdown: bool) -> String {
 /// the chevrons line up down the column.
 struct Widths {
     resolution: f32,
+    scale: f32,
     refresh: f32,
     rotation: f32,
     hdr: f32,
@@ -251,6 +252,7 @@ fn column_widths(
     };
     let mut out = Widths {
         resolution: 0.0,
+        scale: 0.0,
         refresh: 0.0,
         rotation: 0.0,
         hdr: 0.0,
@@ -265,6 +267,9 @@ fn column_widths(
             .resolution
             .max(w(&format!("{} × {}", m.mode.width, m.mode.height), native));
         out.refresh = out.refresh.max(w(f.refresh.label(), false));
+        for p in &m.scale_options {
+            out.scale = out.scale.max(w(&format!("{p}%"), false));
+        }
         out.rotation = out.rotation.max(w(f.rotation.label(), false));
         out.hdr = out
             .hdr
@@ -466,12 +471,29 @@ fn cells(
         }
         _ => text(ui, &format_hz(m.mode.refresh_mhz), normal),
     });
-    row.col(|ui| {
-        text(
-            ui,
-            &m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%")),
-            normal,
-        )
+    // Scale: the steps Windows offers this display, staged like the other cells.
+    let scale_text = m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%"));
+    row.col(|ui| match (target, m.scale_pct) {
+        (Some(_), Some(current)) if !now.scale_options.is_empty() => {
+            ui.add_space(2.0);
+            let options: Vec<(u16, String)> = now
+                .scale_options
+                .iter()
+                .map(|&p| (p, format!("{p}%")))
+                .collect();
+            if let Some(p) = cell_dropdown(
+                ui,
+                &scale_text,
+                current,
+                &options,
+                m.scale_pct != now.scale_pct,
+                widths.scale,
+                false,
+            ) {
+                out.push(Command::StageScale(m.key.clone(), p));
+            }
+        }
+        _ => text(ui, &scale_text, normal),
     });
     row.col(|ui| match &fields {
         Some(f) => {

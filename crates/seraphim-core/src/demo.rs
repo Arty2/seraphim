@@ -12,6 +12,9 @@ use crate::model::{
     assign_mirrors,
 };
 
+/// The scales the demo monitors offer.
+const SCALE_STEPS_DEMO: [u16; 5] = [100, 125, 150, 175, 200];
+
 struct Spec {
     pnp: &'static str,
     product: u16,
@@ -156,6 +159,7 @@ fn monitor(
             refresh_mhz: hz,
         },
         scale_pct: Some(scale),
+        scale_options: SCALE_STEPS_DEMO.to_vec(),
         mirror_of: None,
         nickname: None,
         size_override_mm: None,

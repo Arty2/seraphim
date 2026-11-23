@@ -153,6 +153,48 @@ pub fn remember_shared_serials(
     }
 }
 
+/// Windows' display scale steps, percent (Settings → Display → Scale).
+pub const SCALE_STEPS: [u16; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+
+/// A monitor's scale range as Windows reports it: steps relative to its recommended scale
+/// (`DISPLAYCONFIG_SOURCE_DPI_SCALE_GET`: smallest, current, largest).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScaleRange {
+    pub min_rel: i32,
+    pub cur_rel: i32,
+    pub max_rel: i32,
+}
+
+/// Index of the recommended scale in [`SCALE_STEPS`], from the current scale and range.
+fn recommended_step(current: u16, r: ScaleRange) -> Option<i32> {
+    let cur = SCALE_STEPS.iter().position(|&s| s == current)? as i32;
+    Some(cur - r.cur_rel)
+}
+
+/// The scales a monitor offers, from its current scale and range; empty if the current
+/// scale isn't one of Windows' steps.
+pub fn scale_options(current: u16, r: ScaleRange) -> Vec<u16> {
+    let Some(rec) = recommended_step(current, r) else {
+        return Vec::new();
+    };
+    (rec + r.min_rel..=rec + r.max_rel)
+        .filter_map(|i| {
+            usize::try_from(i)
+                .ok()
+                .and_then(|i| SCALE_STEPS.get(i).copied())
+        })
+        .collect()
+}
+
+/// The relative step to ask Windows for to get `target` (`DPI_SCALE_SET`), or `None` when
+/// it's outside the range or not a step.
+pub fn scale_relative(target: u16, current: u16, r: ScaleRange) -> Option<i32> {
+    let rec = recommended_step(current, r)?;
+    let t = SCALE_STEPS.iter().position(|&s| s == target)? as i32;
+    let rel = t - rec;
+    (r.min_rel..=r.max_rel).contains(&rel).then_some(rel)
+}
+
 /// A rectangle in desktop pixels. `x`, `y` can be negative (left of / above the primary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct IRect {
@@ -378,6 +420,9 @@ pub struct Monitor {
     pub mode: Mode,
     /// Effective scale in percent (100, 125, 150 …).
     pub scale_pct: Option<u16>,
+    /// The scales Windows offers for this monitor, smallest first; empty when it didn't
+    /// say ([`scale_options`]).
+    pub scale_options: Vec<u16>,
     /// Display number of the monitor this one mirrors (clone paths sharing a source).
     pub mirror_of: Option<u32>,
     /// The user's name for it ("Left Dell"), from `seraphim.conf`; shown instead of the model.
@@ -746,6 +791,7 @@ mod tests {
             rotation: Rotation::Landscape,
             mode: Mode::default(),
             scale_pct: None,
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -881,6 +927,31 @@ mod tests {
         let mut other = vec![bare(3, 2, 12)];
         remember_shared_serials(&mut other, &mut shared);
         assert_eq!(other[0].key.device_path, None);
+    }
+
+    #[test]
+    fn scale_steps_relative_to_the_recommended_one() {
+        // At 150 %, which is the recommended one; Windows allows 100 % to 175 %.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: 0,
+            max_rel: 1,
+        };
+        assert_eq!(scale_options(150, r), vec![100, 125, 150, 175]);
+        assert_eq!(scale_relative(100, 150, r), Some(-2));
+        assert_eq!(scale_relative(175, 150, r), Some(1));
+        assert_eq!(scale_relative(200, 150, r), None, "beyond the range");
+        assert_eq!(scale_relative(130, 150, r), None, "not a step");
+        // At 125 % with 150 % recommended.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: -1,
+            max_rel: 2,
+        };
+        assert_eq!(scale_options(125, r), vec![100, 125, 150, 175, 200]);
+        assert_eq!(scale_relative(150, 125, r), Some(0));
+        // A custom scale: no options.
+        assert!(scale_options(110, r).is_empty());
     }
 
     #[test]

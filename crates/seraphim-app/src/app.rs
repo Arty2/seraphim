@@ -136,6 +136,8 @@ pub enum Command {
     StageMode(MonitorKey, seraphim_core::model::Mode),
     StageRotation(MonitorKey, seraphim_core::model::Rotation),
     StageHdr(MonitorKey, bool),
+    /// Display scale, percent (one of the monitor's `scale_options`).
+    StageScale(MonitorKey, u16),
     /// Mirror onto another monitor, or extend again with `None`.
     StageMirror(MonitorKey, Option<MonitorKey>),
     /// Removes one staged change (× in the Staged list).
@@ -884,6 +886,7 @@ impl SeraphimApp {
             Command::StagePrimary(key) => self.staging.set_primary(&key),
             Command::StageMode(key, mode) => self.staging.set_mode(&key, mode),
             Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
+            Command::StageScale(key, pct) => self.staging.set_scale(&key, pct),
             Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
             Command::StageMirror(key, of) => {
                 self.staging.stage_mirror(&key, of);

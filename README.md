@@ -6,9 +6,9 @@
 computer, with a live picture of each one and the details each screen reports about
 itself. It can also arrange screens and save setups.
 
-Seraphim is being tested. For now it doesn't change display settings (arranging and
-profiles only stage changes), doesn't change monitor brightness over DDC/CI, and doesn't
-change scaling. See [what works](docs/status.md).
+Seraphim is being tested. For now it doesn't change display settings (arranging, scale
+and profiles only stage changes) and doesn't change monitor brightness over DDC/CI. See
+[what works](docs/status.md).
 
 ## How to use
 
