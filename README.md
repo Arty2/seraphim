@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/seraphim-app.svg" width="96" height="96" alt="ꙮ, the Seraphim logo"></p>
+
 # ꙮ SERAPHIM
 
 **Seraphim** is a small program for Windows 11. It shows every screen connected to the
