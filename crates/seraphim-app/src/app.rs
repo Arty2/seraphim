@@ -1607,28 +1607,12 @@ impl SeraphimApp {
         }
     }
 
-    /// Tells the DDC/CI reader which monitors to read. Mirrors share an `HMONITOR`; their
-    /// place in the clone group (by target id) picks the physical monitor.
+    /// Tells the DDC/CI reader which monitors to read.
     fn watch_ddc(&self, monitors: &[Monitor]) {
         let Some(ddc) = &self.ddc else {
             return;
         };
-        let targets = monitors
-            .iter()
-            .map(|m| {
-                let mut group: Vec<&Monitor> = monitors
-                    .iter()
-                    .filter(|o| o.gdi_name == m.gdi_name)
-                    .collect();
-                group.sort_by_key(|o| o.target.target_id);
-                seraphim_win::ddc::DdcTarget {
-                    id: m.key.id(),
-                    point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
-                    index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
-                }
-            })
-            .collect();
-        ddc.watch(targets);
+        ddc.watch(seraphim_win::ddc::targets_for(monitors));
     }
 
     /// The monitor's DDC/CI values, if it answered.

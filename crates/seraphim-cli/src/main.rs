@@ -4,12 +4,16 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use seraphim_cli::{Args, CliError, Command, Demo, Source, USAGE};
+use seraphim_cli::{Args, CliError, Command, Demo, Format, Source, USAGE};
 
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
-        Err(e) => return fail(&e, false),
+        Err(e) => return fail(&e, Out::default()),
+    };
+    let out = Out {
+        pretty: args.pretty,
+        format: args.format,
     };
     // Neither needs the system or the data folder.
     match args.command {
@@ -17,7 +21,7 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        Command::Version => return print(&seraphim_cli::version(), args.pretty),
+        Command::Version => return print(&args.command, &seraphim_cli::version(), out),
         _ => {}
     }
     let data = args.data.clone().or_else(|| default_data(args.demo));
@@ -31,43 +35,81 @@ fn main() -> ExitCode {
                     &CliError::Usage(
                         "real monitors are only readable on Windows; use --demo".into(),
                     ),
-                    args.pretty,
+                    out,
                 );
             }
         }
     };
+    if args.command == Command::Watch {
+        // One reply per line (JSON lines), flushed as it comes; ends when stdout closes.
+        let mut result = ExitCode::SUCCESS;
+        seraphim_cli::watch(source.as_ref(), data.as_deref(), &mut |v| match write(
+            &args.command,
+            &v,
+            Out {
+                pretty: false,
+                ..out
+            },
+        ) {
+            Ok(()) => true,
+            Err(code) => {
+                result = code;
+                false
+            }
+        });
+        return result;
+    }
     match seraphim_cli::run(&args.command, source.as_ref(), data.as_deref()) {
-        Ok(v) => print(&v, args.pretty),
-        Err(e) => fail(&e, args.pretty),
+        Ok(v) => print(&args.command, &v, out),
+        Err(e) => fail(&e, out),
     }
 }
 
-/// Writes the reply. A reader that went away (`| head`) is fine; any other write error
-/// (a full disk) is a failure, so a script never takes a cut-off reply for success.
-fn print(v: &serde_json::Value, pretty: bool) -> ExitCode {
-    let text = if pretty {
-        serde_json::to_string_pretty(v)
-    } else {
-        serde_json::to_string(v)
-    }
-    .unwrap_or_default();
-    match writeln!(std::io::stdout().lock(), "{text}") {
-        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
-            fail(&CliError::Failed(format!("writing the reply: {e}")), pretty)
-        }
-        _ => ExitCode::SUCCESS,
+/// How to print: JSON (indented or not) or a table.
+#[derive(Clone, Copy, Default)]
+struct Out {
+    pretty: bool,
+    format: Format,
+}
+
+fn text(command: &Command, v: &serde_json::Value, out: Out) -> String {
+    match out.format {
+        Format::Table => seraphim_cli::table::render(command, v),
+        Format::Json if out.pretty => serde_json::to_string_pretty(v).unwrap_or_default() + "\n",
+        Format::Json => serde_json::to_string(v).unwrap_or_default() + "\n",
     }
 }
 
-fn fail(e: &CliError, pretty: bool) -> ExitCode {
+fn print(command: &Command, v: &serde_json::Value, out: Out) -> ExitCode {
+    write(command, v, out).err().unwrap_or(ExitCode::SUCCESS)
+}
+
+/// Writes one reply and flushes. A reader that went away (`| head`) ends quietly; any
+/// other write error (a full disk) is a failure, so a script never takes a cut-off reply
+/// for success.
+fn write(command: &Command, v: &serde_json::Value, out: Out) -> Result<(), ExitCode> {
+    let mut stdout = std::io::stdout().lock();
+    match stdout
+        .write_all(text(command, v, out).as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Err(ExitCode::SUCCESS),
+        Err(e) => Err(fail(
+            &CliError::Failed(format!("writing the reply: {e}")),
+            out,
+        )),
+    }
+}
+
+fn fail(e: &CliError, out: Out) -> ExitCode {
     let v = e.to_json();
-    let text = if pretty {
-        serde_json::to_string_pretty(&v)
-    } else {
-        serde_json::to_string(&v)
-    }
-    .unwrap_or_default();
-    let _ = writeln!(std::io::stderr().lock(), "{text}");
+    let text = match out.format {
+        Format::Table => seraphim_cli::table::error(&v),
+        Format::Json if out.pretty => serde_json::to_string_pretty(&v).unwrap_or_default() + "\n",
+        Format::Json => serde_json::to_string(&v).unwrap_or_default() + "\n",
+    };
+    let _ = std::io::stderr().lock().write_all(text.as_bytes());
     ExitCode::from(e.exit_code() as u8)
 }
 
@@ -98,7 +140,10 @@ fn system() -> Option<Box<dyn Source>> {
 
 #[cfg(windows)]
 mod windows {
+    use std::collections::HashMap;
+
     use seraphim_cli::ValidateError;
+    use seraphim_core::ddc::DdcState;
     use seraphim_core::model::{Monitor, TargetRef};
     use seraphim_core::staging::MonitorSetup;
 
@@ -108,6 +153,30 @@ mod windows {
     impl seraphim_cli::Source for System {
         fn monitors(&self) -> Result<Vec<Monitor>, String> {
             seraphim_win::display::enumerate().map_err(|e| e.to_string())
+        }
+
+        fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
+            seraphim_win::ddc::read_now(&seraphim_win::ddc::targets_for(monitors))
+        }
+
+        /// The app's display watcher: a report now, then one per settled display change.
+        fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let watcher = seraphim_win::watcher::Watcher::start(move |r| {
+                let _ = tx.send(r);
+            });
+            let _watcher = match watcher {
+                Ok(w) => w,
+                Err(e) => {
+                    report(Err(e.to_string()));
+                    return;
+                }
+            };
+            while let Ok(r) = rx.recv() {
+                if !report(r) {
+                    return;
+                }
+            }
         }
 
         fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {

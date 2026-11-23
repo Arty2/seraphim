@@ -64,6 +64,36 @@ impl Ddc {
     }
 }
 
+/// What to read for each monitor. Mirrors share an `HMONITOR`; their place in the clone
+/// group (by target id) picks the physical monitor.
+pub fn targets_for(monitors: &[seraphim_core::model::Monitor]) -> Vec<DdcTarget> {
+    monitors
+        .iter()
+        .map(|m| {
+            let mut group: Vec<&seraphim_core::model::Monitor> = monitors
+                .iter()
+                .filter(|o| o.gdi_name == m.gdi_name)
+                .collect();
+            group.sort_by_key(|o| o.target.target_id);
+            DdcTarget {
+                id: m.key.id(),
+                point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
+                index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
+            }
+        })
+        .collect()
+}
+
+/// Reads every target once, here and now (slow: a second or more per monitor), by
+/// monitor id. Monitors that don't answer are left out.
+pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
+    let mut caps = HashMap::new();
+    targets
+        .iter()
+        .filter_map(|t| Some((t.id.clone(), read(t, &mut caps)?)))
+        .collect()
+}
+
 fn run(rx: &Receiver<Vec<DdcTarget>>, state: &Mutex<HashMap<String, DdcState>>, wake: &dyn Fn()) {
     let mut targets: Vec<DdcTarget> = Vec::new();
     // Capabilities don't change while connected; read them once per monitor.

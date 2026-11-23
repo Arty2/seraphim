@@ -39,7 +39,7 @@ fn args(words: &[&str]) -> Result<Args, CliError> {
 
 #[test]
 fn monitors_lists_the_demo_setup() {
-    let v = run(&Command::Monitors, &Demo, None).unwrap();
+    let v = run(&Command::Monitors { ddc: false }, &Demo, None).unwrap();
     assert_eq!(v["version"], 1);
     let list = v["monitors"].as_array().unwrap();
     assert_eq!(list.len(), seraphim_core::demo::monitors().len());
@@ -249,4 +249,115 @@ fn version_needs_no_system() {
     );
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["seraphim"], seraphim_core::VERSION);
+}
+
+#[test]
+fn ddc_values_only_when_asked() {
+    let plain = run(&Command::Monitors { ddc: false }, &Demo, None).unwrap();
+    assert!(plain["monitors"][0].get("ddc").is_none());
+    let v = run(&Command::Monitors { ddc: true }, &Demo, None).unwrap();
+    let list = v["monitors"].as_array().unwrap();
+    assert!(
+        list.iter().all(|m| m.get("ddc").is_some()),
+        "present for every monitor"
+    );
+    assert!(
+        list.iter().any(|m| m["ddc"]["brightness_pct"]
+            .as_u64()
+            .is_some_and(|b| b <= 100)),
+        "some demo monitor answers"
+    );
+}
+
+#[test]
+fn watch_reports_once_for_the_demo_and_skips_repeats() {
+    /// Reports the same monitors three times, then a change.
+    struct Repeats;
+    impl Source for Repeats {
+        fn monitors(&self) -> Result<Vec<Monitor>, String> {
+            Demo.monitors()
+        }
+        fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+            Ok(())
+        }
+        fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
+            let ms = Demo.monitors().unwrap();
+            for _ in 0..3 {
+                if !report(Ok(ms.clone())) {
+                    return;
+                }
+            }
+            report(Ok(ms[..1].to_vec()));
+        }
+    }
+    let mut lines = Vec::new();
+    seraphim_cli::watch(&Demo, None, &mut |v| {
+        lines.push(v);
+        true
+    });
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["event"], "displays");
+    let mut lines = Vec::new();
+    seraphim_cli::watch(&Repeats, None, &mut |v| {
+        lines.push(v);
+        true
+    });
+    assert_eq!(lines.len(), 2, "unchanged reports are skipped");
+    assert_eq!(lines[1]["monitors"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn tables_for_people() {
+    let v = run(&Command::Monitors { ddc: true }, &Demo, None).unwrap();
+    let t = seraphim_cli::table::render(&Command::Monitors { ddc: true }, &v);
+    let lines: Vec<&str> = t.lines().collect();
+    assert!(lines[0].starts_with("#  Name"), "{t}");
+    assert!(lines[0].contains("Bright"), "DDC columns");
+    assert_eq!(lines.len(), 1 + v["monitors"].as_array().unwrap().len());
+    let dir = data_dir("table");
+    let s = run(&Command::Stage("Desk".into()), &Demo, Some(&dir)).unwrap();
+    let t = seraphim_cli::table::render(&Command::Stage("Desk".into()), &s);
+    assert!(t.starts_with("Profile Desk:"), "{t}");
+    assert!(t.contains("orientation"), "{t}");
+    let e = CliError::NotFound("no profile".into()).to_json();
+    assert_eq!(seraphim_cli::table::error(&e), "error: no profile\n");
+}
+
+#[test]
+fn format_and_ddc_arguments() {
+    let a = args(&["--format", "table", "monitors", "--ddc"]).unwrap();
+    assert_eq!(a.format, seraphim_cli::Format::Table);
+    assert_eq!(a.command, Command::Monitors { ddc: true });
+    assert_eq!(args(&["watch"]).unwrap().command, Command::Watch);
+    for bad in [
+        &["--format", "xml", "monitors"][..],
+        &["--ddc", "profiles"],
+        &["watch", "x"],
+    ] {
+        assert_eq!(args(bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
+}
+
+#[test]
+fn the_binary_streams_watch_and_prints_tables() {
+    let out = Process::new(exe())
+        .args(["--demo", "watch"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.lines().count(), 1, "one JSON line for the demo");
+    let v: Value = serde_json::from_str(text.trim()).unwrap();
+    assert_eq!(v["event"], "displays");
+    let out = Process::new(exe())
+        .args(["--demo", "--format", "table", "monitors"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("#  Name"));
+    let out = Process::new(exe())
+        .args(["--demo", "--format", "table", "edid", "99"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: "));
 }

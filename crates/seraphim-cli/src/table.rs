@@ -1,0 +1,213 @@
+//! `--format table`: the JSON replies laid out for people at a terminal.
+//!
+//! Built from the same JSON the default format prints, so both always say the same
+//! thing. Not a contract: columns may change; scripts should read the JSON.
+
+use std::fmt::Write as _;
+
+use serde_json::Value;
+
+use crate::Command;
+
+/// The reply to `command` as text.
+pub fn render(command: &Command, v: &Value) -> String {
+    match command {
+        Command::Monitors { .. } | Command::Watch => monitors(v),
+        Command::Profiles => profiles(v),
+        Command::Stage(_) => stage(v),
+        Command::Validate(_) => format!(
+            "Profile {}: Windows would accept it ({} change(s)).\n",
+            text(&v["profile"]),
+            text(&v["changes"])
+        ),
+        Command::Edid(_) => edid(v),
+        Command::Help | Command::Version => format!(
+            "seraphim-cli for Seraphim {} (JSON contract version {})\n",
+            text(&v["seraphim"]),
+            text(&v["version"])
+        ),
+    }
+}
+
+/// An error reply as text.
+pub fn error(v: &Value) -> String {
+    format!("error: {}\n", text(&v["error"]["message"]))
+}
+
+/// A JSON value as plain text: strings without quotes, null as "—".
+fn text(v: &Value) -> String {
+    match v {
+        Value::Null => "—".to_owned(),
+        Value::String(s) => s.clone(),
+        Value::Bool(true) => "yes".to_owned(),
+        Value::Bool(false) => "no".to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// Left-aligned columns, two spaces apart, with a header row.
+fn columns(header: &[&str], rows: &[Vec<String>]) -> String {
+    let mut widths: Vec<usize> = header.iter().map(|h| h.chars().count()).collect();
+    for row in rows {
+        for (w, cell) in widths.iter_mut().zip(row) {
+            *w = (*w).max(cell.chars().count());
+        }
+    }
+    let mut out = String::new();
+    let mut line = |cells: &mut dyn Iterator<Item = &str>| {
+        let mut l = String::new();
+        for (i, (cell, w)) in cells.zip(&widths).enumerate() {
+            if i > 0 {
+                l.push_str("  ");
+            }
+            let _ = write!(l, "{cell:<w$}");
+        }
+        out.push_str(l.trim_end());
+        out.push('\n');
+    };
+    line(&mut header.iter().copied());
+    for row in rows {
+        line(&mut row.iter().map(String::as_str));
+    }
+    out
+}
+
+fn monitors(v: &Value) -> String {
+    let list = v["monitors"].as_array().map_or(&[][..], Vec::as_slice);
+    let with_ddc = list.iter().any(|m| m.get("ddc").is_some());
+    let mut header = vec![
+        "#", "Name", "Mode", "Position", "Scale", "Primary", "HDR", "Mirrors",
+    ];
+    if with_ddc {
+        header.extend(["Bright", "Contrast", "Input"]);
+    }
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .map(|m| {
+            let hz = m["mode"]["refresh_hz"].as_f64().unwrap_or(0.0);
+            let mut row = vec![
+                text(&m["number"]),
+                text(&m["name"]),
+                format!(
+                    "{}×{} @ {}",
+                    text(&m["mode"]["width"]),
+                    text(&m["mode"]["height"]),
+                    seraphim_core::model::format_hz((hz * 1000.0).round() as u32)
+                ),
+                format!("{}, {}", text(&m["rect"]["x"]), text(&m["rect"]["y"])),
+                m["scale_pct"]
+                    .as_u64()
+                    .map_or_else(|| "—".to_owned(), |s| format!("{s}%")),
+                text(&m["primary"]),
+                if m["hdr_enabled"] == true {
+                    "on".to_owned()
+                } else if m["hdr_supported"] == true {
+                    "off".to_owned()
+                } else {
+                    "—".to_owned()
+                },
+                text(&m["mirror_of"]),
+            ];
+            if with_ddc {
+                let d = &m["ddc"];
+                let pct = |k: &str| {
+                    d[k].as_u64()
+                        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"))
+                };
+                row.extend([
+                    pct("brightness_pct"),
+                    pct("contrast_pct"),
+                    d["input"]
+                        .as_u64()
+                        .map_or_else(|| "—".to_owned(), |i| format!("0x{i:02X}")),
+                ]);
+            }
+            row
+        })
+        .collect();
+    let mut out = String::new();
+    if v["event"] == "error" {
+        let _ = writeln!(out, "error: {}", text(&v["message"]));
+        return out;
+    }
+    if v["event"] == "displays" {
+        out.push_str("Displays:\n");
+    }
+    out.push_str(&columns(&header, &rows));
+    out
+}
+
+fn profiles(v: &Value) -> String {
+    let rows: Vec<Vec<String>> = v["profiles"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|p| {
+            vec![
+                text(&p["name"]),
+                text(&p["displays"]),
+                text(&p["connected"]),
+                text(&p["missing"]),
+            ]
+        })
+        .collect();
+    let mut out = columns(&["Profile", "Displays", "Connected", "Missing"], &rows);
+    for u in v["unreadable"].as_array().map_or(&[][..], Vec::as_slice) {
+        let _ = writeln!(out, "not read: {}", text(u));
+    }
+    out
+}
+
+fn stage(v: &Value) -> String {
+    let changes = v["changes"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut out = format!(
+        "Profile {}: {} change(s), {} of its monitor(s) missing.\n",
+        text(&v["profile"]),
+        changes.len(),
+        text(&v["missing"])
+    );
+    let value = |x: &Value| match x {
+        Value::Object(o) if o.contains_key("refresh_hz") => format!(
+            "{}×{} @ {} Hz",
+            text(&x["width"]),
+            text(&x["height"]),
+            text(&x["refresh_hz"])
+        ),
+        Value::Object(o) if o.contains_key("x") => {
+            format!("{}, {}", text(&x["x"]), text(&x["y"]))
+        }
+        other => text(other),
+    };
+    let rows: Vec<Vec<String>> = changes
+        .iter()
+        .map(|c| {
+            vec![
+                text(&c["number"]),
+                text(&c["kind"]),
+                value(&c["from"]),
+                value(&c["to"]),
+            ]
+        })
+        .collect();
+    if !rows.is_empty() {
+        out.push_str(&columns(&["#", "Change", "From", "To"], &rows));
+    }
+    out
+}
+
+fn edid(v: &Value) -> String {
+    let mut out = format!("Display {} ({})\n", text(&v["number"]), text(&v["id"]));
+    if let Some(d) = v["decoded"].as_object() {
+        for (k, x) in d {
+            let _ = writeln!(out, "  {k}: {}", text(x));
+        }
+    }
+    if let Some(hex) = v["hex"].as_str() {
+        out.push_str("  hex:\n");
+        for chunk in hex.as_bytes().chunks(32) {
+            let line = String::from_utf8_lossy(chunk);
+            let _ = writeln!(out, "    {line}");
+        }
+    }
+    out
+}

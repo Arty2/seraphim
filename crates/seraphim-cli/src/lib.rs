@@ -9,8 +9,10 @@
 //! `"version": 1`; errors go to stderr as `{"version":1,"error":{"code":…,"message":…}}`
 //! with the exit codes in [`CliError::exit_code`].
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use seraphim_core::ddc::DdcState;
 use seraphim_core::edid::Edid;
 use seraphim_core::model::{Monitor, MonitorKey, OutputTech, TargetRef};
 use seraphim_core::profiles::Profile;
@@ -19,16 +21,20 @@ use seraphim_core::staging::{Change, MonitorSetup, Staging};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub mod table;
+
 /// The JSON contract's version; bumped when a field changes meaning or goes away.
 pub const VERSION: u32 = 1;
 
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing.
 
-Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] <command>
+Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
 Commands:
-  monitors           Connected monitors: ids, modes, positions, colour, sizes
+  monitors [--ddc]   Connected monitors: ids, modes, positions, colour, sizes; with --ddc
+                     also brightness, contrast and input over DDC/CI (slow: seconds)
+  watch              One line per display change (plug, unplug, mode), until stopped
   profiles           Saved profiles and how many of their monitors are connected
   stage <profile>    What loading the profile would change (the Staged list)
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
@@ -39,6 +45,7 @@ Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
   --data <dir>  Folder holding seraphim.conf and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
+  --format      json (default) or table, for people at a terminal
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
 
@@ -100,6 +107,19 @@ pub trait Source {
     /// [`ValidateError::Refused`] when it wouldn't, [`ValidateError::Failed`] when the
     /// check couldn't be made.
     fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError>;
+
+    /// DDC/CI values (brightness, contrast, input) by monitor id; monitors that don't
+    /// answer are left out. Slow: it talks to each monitor. None by default.
+    fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
+        let _ = monitors;
+        HashMap::new()
+    }
+
+    /// Calls `report` with the monitors now, then after every display change, until it
+    /// returns false (or forever). By default, a source that can't watch reports once.
+    fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
+        report(self.monitors());
+    }
 }
 
 /// `--demo`: the app's made-up monitors; `validate` always agrees.
@@ -114,6 +134,20 @@ impl Source for Demo {
     fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
         Ok(())
     }
+
+    fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
+        seraphim_core::demo::ddc(monitors).into_iter().collect()
+    }
+}
+
+/// How replies are printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    /// One JSON object (or one per line for `watch`): the contract.
+    #[default]
+    Json,
+    /// Aligned columns for people; not for parsing.
+    Table,
 }
 
 /// Parsed command line.
@@ -122,6 +156,7 @@ pub struct Args {
     pub demo: bool,
     pub data: Option<PathBuf>,
     pub pretty: bool,
+    pub format: Format,
     pub command: Command,
 }
 
@@ -129,7 +164,11 @@ pub struct Args {
 pub enum Command {
     Help,
     Version,
-    Monitors,
+    /// `ddc`: also read DDC/CI.
+    Monitors {
+        ddc: bool,
+    },
+    Watch,
     Profiles,
     Stage(String),
     Validate(String),
@@ -141,12 +180,22 @@ impl Args {
         let mut demo = false;
         let mut data = None;
         let mut pretty = false;
+        let mut format = Format::Json;
+        let mut ddc = false;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
             match a.as_str() {
                 "--demo" => demo = true,
                 "--pretty" => pretty = true,
+                "--ddc" => ddc = true,
+                "--format" => {
+                    format = match it.next().as_deref() {
+                        Some("json") => Format::Json,
+                        Some("table") => Format::Table,
+                        _ => return Err(CliError::Usage("--format needs json or table".into())),
+                    };
+                }
                 "--data" => {
                     let dir = it
                         .next()
@@ -170,20 +219,25 @@ impl Args {
         let command = match words.first().map(String::as_str) {
             None | Some("help") => Command::Help,
             Some("version") => Command::Version,
-            Some("monitors") if words.len() == 1 => Command::Monitors,
+            Some("monitors") if words.len() == 1 => Command::Monitors { ddc },
+            Some("watch") if words.len() == 1 => Command::Watch,
             Some("profiles") if words.len() == 1 => Command::Profiles,
             Some("stage") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
-            Some(w @ ("monitors" | "profiles")) => {
+            Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
             }
             Some(other) => return Err(CliError::Usage(format!("unknown command {other}"))),
         };
+        if ddc && !matches!(command, Command::Monitors { .. }) {
+            return Err(CliError::Usage("--ddc goes with monitors".into()));
+        }
         Ok(Self {
             demo,
             data,
             pretty,
+            format,
             command,
         })
     }
@@ -199,11 +253,14 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
     let settings = data.map(read_settings).unwrap_or_default();
     match command {
         Command::Help | Command::Version => Ok(version()),
-        Command::Monitors => {
+        Command::Monitors { ddc } => {
             let monitors = monitors(source, &settings)?;
-            let list: Vec<MonitorOut> = monitors.iter().map(MonitorOut::new).collect();
-            Ok(json!({ "version": VERSION, "monitors": list }))
+            let ddc = ddc.then(|| source.ddc(&monitors));
+            Ok(monitors_reply(&monitors, ddc.as_ref()))
         }
+        Command::Watch => Err(CliError::Usage(
+            "watch streams replies: use the watch function".into(),
+        )),
         Command::Profiles => {
             let monitors = monitors(source, &settings)?;
             let (profiles, unreadable) = read_profiles(data);
@@ -282,16 +339,59 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
     }
 }
 
+/// `watch`: a `monitors` reply now and after every display change that changes it.
+///
+/// Each goes to `emit` with `"event": "displays"`, or `"event": "error"` when the system
+/// can't be read; until `emit` returns false.
+pub fn watch(source: &dyn Source, data: Option<&Path>, emit: &mut dyn FnMut(Value) -> bool) {
+    let settings = data.map(read_settings).unwrap_or_default();
+    let mut last: Option<Value> = None;
+    source.watch(&mut |report| {
+        let v = match report {
+            Ok(mut monitors) => {
+                with_prefs(&mut monitors, &settings);
+                let mut v = monitors_reply(&monitors, None);
+                v["event"] = json!("displays");
+                v
+            }
+            Err(e) => json!({ "version": VERSION, "event": "error", "message": e }),
+        };
+        // Windows also reports changes that leave the monitors as they were.
+        if last.as_ref() == Some(&v) {
+            return true;
+        }
+        last = Some(v.clone());
+        emit(v)
+    });
+}
+
+/// The `monitors` reply, with DDC/CI values when read.
+fn monitors_reply(monitors: &[Monitor], ddc: Option<&HashMap<String, DdcState>>) -> Value {
+    let list: Vec<MonitorOut> = monitors
+        .iter()
+        .map(|m| {
+            let mut out = MonitorOut::new(m);
+            out.ddc = ddc.map(|d| d.get(&m.key.id()).map(DdcOut::new));
+            out
+        })
+        .collect();
+    json!({ "version": VERSION, "monitors": list })
+}
+
 /// The monitors, with the user's nicknames and size overrides as in the app.
 fn monitors(source: &dyn Source, settings: &Settings) -> Result<Vec<Monitor>, CliError> {
     let mut monitors = source.monitors().map_err(CliError::Failed)?;
-    for m in &mut monitors {
+    with_prefs(&mut monitors, settings);
+    Ok(monitors)
+}
+
+fn with_prefs(monitors: &mut [Monitor], settings: &Settings) {
+    for m in monitors.iter_mut() {
         if let Some(p) = settings.monitors.get(&m.key.id()) {
             m.nickname.clone_from(&p.nickname);
             m.size_override_mm = p.size_mm;
         }
     }
-    Ok(monitors)
 }
 
 /// `seraphim.conf`, read only (a broken file is left alone, not moved aside).
@@ -407,6 +507,30 @@ struct MonitorOut {
     size_mm: Option<(f64, f64)>,
     diagonal_in: Option<f64>,
     ppi: Option<f64>,
+    /// With `--ddc`: the values, or null when the monitor didn't answer. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ddc: Option<Option<DdcOut>>,
+}
+
+/// DDC/CI values as read (percentages of the monitor's own range).
+#[derive(Serialize)]
+struct DdcOut {
+    brightness_pct: Option<u8>,
+    contrast_pct: Option<u8>,
+    /// VCP 0x60 input source code.
+    input: Option<u16>,
+    mccs: Option<String>,
+}
+
+impl DdcOut {
+    fn new(s: &DdcState) -> Self {
+        Self {
+            brightness_pct: s.brightness.map(seraphim_core::ddc::Vcp::percent),
+            contrast_pct: s.contrast.map(seraphim_core::ddc::Vcp::percent),
+            input: s.input,
+            mccs: s.mccs.clone(),
+        }
+    }
 }
 
 impl MonitorOut {
@@ -438,6 +562,7 @@ impl MonitorOut {
             size_mm: m.size_mm().map(|(w, h)| (round1(w), round1(h))),
             diagonal_in: m.diagonal_in().map(round1),
             ppi: m.ppi().map(round1),
+            ddc: None,
         }
     }
 }
