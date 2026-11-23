@@ -327,16 +327,36 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(r, l)| place_labels(*r, *l, preview))
         .collect();
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
-    // Each duplicate floats right above its source; one that would overlap an earlier
-    // one (a second copy of the same source, or a neighbour's) goes beside it.
-    let mut floating: Vec<(&Monitor, Floating)> = Vec::with_capacity(duplicates.len());
-    for &(si, di) in &duplicates {
-        let taken: Vec<Rect> = floating.iter().map(|(_, f)| f.tile).collect();
-        floating.push((
-            &all[di],
-            self::floating(placed[si].header, rects[si], &taken, rect),
-        ));
-    }
+    // Each duplicate floats above its source, in one row: they narrow when there are too
+    // many for full width, and move aside (left or right) so none overlaps another.
+    let lo = rect.left() + FLOAT_MARGIN;
+    let hi = rect.right() - FLOAT_MARGIN;
+    let n = duplicates.len() as f32;
+    let box_w = ((hi - lo - FLOAT_GAP * (n - 1.0)) / n.max(1.0))
+        .min(FLOAT_W + 2.0 * MIRROR_PAD.x)
+        // Never narrower than the number badge (a tiny window): then they may overlap.
+        .max(BADGE + 2.0 * MIRROR_PAD.x);
+    let prefs: Vec<f64> = duplicates
+        .iter()
+        .map(|&(si, _)| f64::from(rects[si].left() - MIRROR_PAD.x))
+        .collect();
+    let lefts = layout::pack_row(
+        &prefs,
+        f64::from(box_w),
+        f64::from(FLOAT_GAP),
+        f64::from(lo),
+        f64::from(hi),
+    );
+    let floating: Vec<(&Monitor, Floating)> = duplicates
+        .iter()
+        .zip(&lefts)
+        .map(|(&(si, di), &left)| {
+            (
+                &all[di],
+                self::floating(placed[si].header, left as f32, box_w, rect),
+            )
+        })
+        .collect();
     for (_, f) in &floating {
         cable(ui, f);
     }
@@ -518,28 +538,14 @@ struct Floating {
     to: egui::Pos2,
 }
 
-fn floating(source_header: Rect, source: Rect, taken: &[Rect], canvas: Rect) -> Floating {
+/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), in the
+/// strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and header.
+fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
         vec2(BADGE, BADGE),
     );
-    let width = 320.0f32.min(canvas.width() - 24.0);
-    let box_w = width + 2.0 * MIRROR_PAD.x;
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    // Lined up with the source's left edge (its badge under this one's), moved right
-    // past any floating box already there; in the strip kept above the whole layout
-    // (`MIRROR_RISE`), clear of every tile and header.
-    let mut left = source.left() - MIRROR_PAD.x;
-    while let Some(t) = taken
-        .iter()
-        .find(|t| left < t.right() + FLOAT_GAP && left + box_w + FLOAT_GAP > t.left())
-    {
-        left = t.right() + FLOAT_GAP;
-    }
-    let left = left.clamp(
-        canvas.left() + 12.0,
-        (canvas.right() - 12.0 - box_w).max(canvas.left() + 12.0),
-    );
     let top = canvas.top() + 8.0;
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
@@ -578,6 +584,10 @@ fn cable(ui: &Ui, f: &Floating) {
     }
 }
 
+/// A floating duplicate header's width, when there's room: about a tile header's.
+const FLOAT_W: f32 = 320.0;
+/// Floating boxes keep this far from the canvas's sides.
+const FLOAT_MARGIN: f32 = 12.0;
 /// Space between two floating duplicate boxes side by side.
 const FLOAT_GAP: f32 = 8.0;
 

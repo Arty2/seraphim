@@ -468,9 +468,59 @@ pub fn normalize(rects: &mut [IRect], primary: usize) {
     }
 }
 
+/// Lefts for boxes of `width` in one row between `lo` and `hi`, in the input's order.
+///
+/// Each is as near its preferred left as it can be without overlapping another (`gap`
+/// apart). When they don't all fit, the ones that can't move further pile up at `lo`.
+pub fn pack_row(prefs: &[f64], width: f64, gap: f64, lo: f64, hi: f64) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..prefs.len()).collect();
+    order.sort_by(|&a, &b| prefs[a].total_cmp(&prefs[b]).then(a.cmp(&b)));
+    let mut left = vec![0.0; prefs.len()];
+    // Left to right: each at its preference, pushed right past the one before.
+    let mut next = lo;
+    for &i in &order {
+        left[i] = prefs[i].max(next);
+        next = left[i] + width + gap;
+    }
+    // Right to left: pulled back inside `hi`, and past the one after.
+    let mut limit = hi - width;
+    for &i in order.iter().rev() {
+        left[i] = left[i].min(limit).max(lo);
+        limit = left[i] - gap - width;
+    }
+    left
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_of_boxes_never_overlaps_or_leaves_it() {
+        let ok = |lefts: &[f64], w: f64, gap: f64, lo: f64, hi: f64| {
+            let mut l = lefts.to_vec();
+            l.sort_by(f64::total_cmp);
+            l.windows(2).all(|p| p[1] - p[0] >= w + gap - 1e-9)
+                && l.iter().all(|&x| x >= lo && x + w <= hi + 1e-9)
+        };
+        // Room for all: each stays where it wants.
+        assert_eq!(
+            pack_row(&[0.0, 500.0], 300.0, 10.0, 0.0, 1000.0),
+            vec![0.0, 500.0]
+        );
+        // Two wanting the same spot: the second goes beside the first.
+        assert_eq!(
+            pack_row(&[100.0, 100.0], 300.0, 10.0, 0.0, 1000.0),
+            vec![100.0, 410.0]
+        );
+        // Near the right edge: pushed back left, still apart (what clamping used to break).
+        let l = pack_row(&[600.0, 650.0, 700.0], 300.0, 10.0, 0.0, 1000.0);
+        assert!(ok(&l, 300.0, 10.0, 0.0, 1000.0), "{l:?}");
+        assert_eq!(l, vec![80.0, 390.0, 700.0]);
+        // Order of input is kept in the output, whatever the preferences' order.
+        let l = pack_row(&[700.0, 0.0], 300.0, 10.0, 0.0, 1000.0);
+        assert!(ok(&l, 300.0, 10.0, 0.0, 1000.0) && l[1] < l[0], "{l:?}");
+    }
     use proptest::prelude::*;
 
     const BANDS: Bands = Bands {
