@@ -18,7 +18,7 @@ lives in Git and `CHANGELOG.md`.
 | M5 / M5b | Profiles (save, load, manage, import/export), nicknames, size override, test patterns, cursor locator, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |
 | M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
 | M7 Interactive | Done in the Graphical view; not in the widget |
-| M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance. No code signing, no v0.1.0 tag yet. |
+| M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance; GPL v3 (LICENSE.txt in the zip), `Seraphim demo.bat` and `seraphim-cli.exe` in the zip. No code signing, no v0.1.0 tag yet. |
 | Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows |
 
 Saved files: settings, history and profiles are never overwritten when they came from a
@@ -41,8 +41,10 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 - Then switch Apply on (`apply` feature) and test it with care; then scale and DDC/CI writes.
 - Move windows on apply; interactive mode in the widget; code signing. More EDIDs in the
   corpus as monitors turn up (TVs with HDMI 2.1 VRR, DisplayID-only).
-- M9 automation: `seraphim-cli` (monitors, profiles, stage, validate, edid; JSON, exit codes;
-  `--demo` tested on Linux) is in. Next: the shared operation enum, then the MCP server.
+- M9 automation: `seraphim-cli` (monitors, profiles, stage, validate, edid; JSON, exit codes
+  2 usage / 3 not found / 4 failed / 5 refused; `--demo` tested on Linux, 10 tests) is in and
+  ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against
+  SetDisplayConfig. Next: the shared operation enum, then the MCP server.
 
 ## Next action
 

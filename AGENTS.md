@@ -59,7 +59,8 @@ as they fit a Windows desktop app. The workspace lints (`Cargo.toml`) enforce mu
   errors, every `expect`/`assert!` in production code says what went wrong.
 - **Unsafe.** Only in `seraphim-win`, only for FFI, each block with a `// SAFETY:` comment
   (`undocumented_unsafe_blocks`). No `unsafe impl Send` or transmute tricks.
-- **Lint overrides** use `#[expect(lint, reason = "…")]`, not `#[allow]`.
+- **Lint overrides** use `#[expect(lint, reason = "…")]`, not `#[allow]` (generated
+  code, like `build.rs`'s icon list, may `#[allow]` with a reason).
 - **Magic values** are named constants with a comment: why this value, what changing it
   does, which external thing it follows.
 - **Tests** check behaviour or properties, never restate a constant or mirror the code.

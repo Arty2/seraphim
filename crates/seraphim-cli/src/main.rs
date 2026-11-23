@@ -112,15 +112,24 @@ mod windows {
 
         fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
             use seraphim_win::apply::ApplyError;
+            /// `SetDisplayConfig` results that mean the setup itself is the problem:
+            /// ERROR_NOT_SUPPORTED (50), ERROR_INVALID_PARAMETER (87),
+            /// ERROR_BAD_CONFIGURATION (1610). Others (ERROR_ACCESS_DENIED when not on the
+            /// active console, ERROR_GEN_FAILURE…) mean the check didn't happen.
+            const REFUSALS: [i32; 3] = [50, 87, 1610];
             seraphim_win::apply::validate(targets).map_err(|e| match e {
-                // Windows (or the mirroring rules) won't take this setup.
-                ApplyError::Invalid(_) | ApplyError::Topology | ApplyError::CrossAdapter => {
+                ApplyError::Invalid(code) if REFUSALS.contains(&code) => {
                     ValidateError::Refused(e.to_string())
                 }
-                // The check didn't happen: worth retrying.
-                ApplyError::Query(_) | ApplyError::Failed(_) | ApplyError::Missing => {
-                    ValidateError::Failed(e.to_string())
+                // The mirroring rules won't take this setup.
+                ApplyError::Topology | ApplyError::CrossAdapter => {
+                    ValidateError::Refused(e.to_string())
                 }
+                // The check didn't happen: worth retrying (or run on the console).
+                ApplyError::Invalid(_)
+                | ApplyError::Query(_)
+                | ApplyError::Failed(_)
+                | ApplyError::Missing => ValidateError::Failed(e.to_string()),
             })
         }
     }

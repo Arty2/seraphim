@@ -159,7 +159,7 @@ pub fn mean_luminance(
     if n == 0 { 0.5 } else { sum / n as f32 }
 }
 
-/// Opaque: it holds system handles, threads or large tables.
+/// Without the lookup table (thousands of entries).
 impl std::fmt::Debug for ToneMap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ToneMap").finish_non_exhaustive()

@@ -183,11 +183,11 @@ pub fn frame_bounds(h: Hwnd) -> Option<seraphim_core::model::IRect> {
     ))
 }
 
-/// The mouse pointer's position in desktop pixels.
+/// Makes this process per-monitor (v2) DPI aware.
 ///
-/// Makes this process per-monitor (v2) DPI aware, as `seraphim.exe` is through its
-/// manifest, so display rectangles and scale factors read in physical pixels. For
-/// `seraphim-cli`, which has no manifest; call it first, before reading any display.
+/// As `seraphim.exe` is through its manifest, so display rectangles and scale factors
+/// read in physical pixels. For `seraphim-cli`, which has no manifest; call it first,
+/// before reading any display.
 pub fn set_per_monitor_dpi_aware() {
     use windows::Win32::UI::HiDpi::{
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -197,6 +197,7 @@ pub fn set_per_monitor_dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
+/// The mouse pointer's position in desktop pixels.
 pub fn cursor_pos() -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;

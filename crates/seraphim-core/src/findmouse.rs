@@ -59,6 +59,8 @@ pub struct Detector {
     shake_distance: u32,
     /// When the chosen Ctrl went down, if nothing else has been pressed since.
     ctrl_down: Option<u32>,
+    /// The chosen Ctrl is physically down (whatever the tap logic made of the press).
+    held: bool,
     /// The last press or key repeat of the chosen Ctrl, to tell a held key from one
     /// whose release never arrived.
     ctrl_seen: Option<u32>,
@@ -73,6 +75,7 @@ impl Detector {
             trigger,
             shake_distance: shake_distance_px,
             ctrl_down: None,
+            held: false,
             ctrl_seen: None,
             last_tap: None,
             points: VecDeque::new(),
@@ -128,6 +131,26 @@ impl Detector {
             FindMouseTrigger::RightCtrl => Some(Ctrl::Right),
             FindMouseTrigger::Shake => None,
         };
+        let chosen = wanted.is_some() && ctrl == wanted;
+        if chosen {
+            if down {
+                // Key repeat while held: still the same press, whatever happened meanwhile
+                // (a dismissal, a click). Repeats come every ~30 ms after a delay of at
+                // most 1 s, so a longer silence means the release was lost (to the secure
+                // desktop, say) and this is a new press.
+                let repeat = self.held
+                    && self
+                        .ctrl_seen
+                        .is_some_and(|t| at.wrapping_sub(t) <= REPEAT_SILENCE_MS);
+                self.held = true;
+                self.ctrl_seen = Some(at);
+                if repeat {
+                    return None;
+                }
+            } else {
+                self.held = false;
+            }
+        }
         if showing {
             if !down {
                 return None;
@@ -135,27 +158,15 @@ impl Detector {
             self.reset_taps();
             // The chosen Ctrl dismisses too, but also counts as the start of a tap, so
             // Ctrl twice while the ring is up (or fading) shows a fresh one.
-            if wanted.is_some() && ctrl == wanted {
+            if chosen {
                 self.ctrl_down = Some(at);
             }
             return Some(Output::Dismiss);
         }
         let wanted = wanted?;
         match (ctrl == Some(wanted), down) {
-            // Key repeat while held: still the same press. Repeats come every ~30 ms
-            // after a delay of at most 1 s, so a longer silence means the release was lost
-            // (to the secure desktop, say) and this is a new press.
-            (true, true)
-                if self.ctrl_down.is_some()
-                    && self
-                        .ctrl_seen
-                        .is_some_and(|t| at.wrapping_sub(t) <= REPEAT_SILENCE_MS) =>
-            {
-                self.ctrl_seen = Some(at);
-                None
-            }
+            // A fresh press (repeats returned above).
             (true, true) => {
-                self.ctrl_seen = Some(at);
                 // Too long since the first tap: this starts over.
                 if self
                     .last_tap
@@ -573,5 +584,42 @@ mod tests {
         d.feed(key(Some(Ctrl::Left), true, 0), false);
         let later: Vec<Input> = [tap(Ctrl::Left, 30_000), tap(Ctrl::Left, 30_200)].concat();
         assert_eq!(run(&mut d, &later, false), vec![Output::Show]);
+    }
+
+    #[test]
+    fn holding_ctrl_to_dismiss_then_one_tap_doesnt_show() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut showing = true;
+        let mut out = Vec::new();
+        let inputs = [
+            key(Some(Ctrl::Left), true, 0),
+            key(Some(Ctrl::Left), true, 500),
+            key(Some(Ctrl::Left), true, 530),
+            key(Some(Ctrl::Left), false, 600),
+            key(Some(Ctrl::Left), true, 800),
+            key(Some(Ctrl::Left), false, 850),
+        ];
+        for i in inputs {
+            if let Some(o) = d.feed(i, showing) {
+                showing = o == Output::Show;
+                out.push(o);
+            }
+        }
+        assert_eq!(out, vec![Output::Dismiss], "a hold isn't a tap");
+    }
+
+    #[test]
+    fn a_held_ctrl_click_then_one_tap_doesnt_show() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let inputs = [
+            key(Some(Ctrl::Left), true, 0),
+            Input::Button { at: 100 },
+            key(Some(Ctrl::Left), true, 500),
+            key(Some(Ctrl::Left), true, 530),
+            key(Some(Ctrl::Left), false, 600),
+            key(Some(Ctrl::Left), true, 800),
+            key(Some(Ctrl::Left), false, 850),
+        ];
+        assert!(run(&mut d, &inputs, false).is_empty());
     }
 }
