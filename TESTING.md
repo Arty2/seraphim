@@ -1,31 +1,48 @@
 # Testing Seraphim
 
-Everything so far (M0–M2, audio, mirroring, Settings, profiles and extras, and M3's
-staging) is built and checked by the compiler and clippy for Windows, and the logic in
-`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. The only network request is the update check (Settings → Window & Tray). Nothing in this
-build changes your display configuration: editing only *stages* changes, and **Apply is
-switched off** (it's compiled out unless you build with `--features apply`; don't, until
-the rest checks out). The only things it changes live are **audio volume, mute and the
-default sound output**, **Start with Windows** (a shortcut in your Startup folder) if you switch it on, and
-files in Seraphim's own folders (settings, profiles, pictures for the Image pattern).
+This guide is for testing the build of `main` (with pull request #3 merged): one exe made
+by GitHub Actions, tried on a real Windows 11 24H2 PC.
 
-## 0. Quickest: download a build from GitHub (no setup)
+Everything is built and checked by the compiler and clippy for Windows, the logic in
+`seraphim-core` is unit-tested, and CI runs the app's tests and demo-mode screenshots on
+Windows, but **none of it has been tried on real monitors yet**. That's what this is for.
 
-GitHub Actions can build Seraphim for you (`.github/workflows/ci.yml`), so you can test
-without installing anything. Builds don't run on every push, only when asked for:
+What the build can and can't change on your PC:
+- **Displays: nothing.** Editing only *stages* changes; **Apply is switched off** (compiled
+  out unless built with `--features apply`; don't, until the rest checks out).
+- **Audio:** volume, mute and the default sound output, and, while Seraphim's window is in
+  front, the keyboard's volume keys.
+- **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
+- **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
+  pattern.
+- **Network:** only the update check (Settings → Window & Tray turns it off).
 
-1. Start a build: <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to
-   GitHub) → **Run workflow** → branch `main` (or the branch you want to test) → **Run workflow**. (On a pull
-   request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
-   about 15 minutes for both jobs to get a green tick, then open the run.
-2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
-   It's a zip of the app's folder (nothing zipped inside it). (CI builds x64 only; on an
-   ARM64 PC, build locally.)
-3. Extract it anywhere, check `seraphim.exe`'s hash (see *Verifying a download* below),
-   and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it
-   isn't code-signed yet): **More info → Run anyway**.
-4. Go to section 4's checklist. The release build has no console; the log is in
-   `%LOCALAPPDATA%\Seraphim\logs`.
+## 0. Get the exe from GitHub (no setup)
+
+1. **After merging** pull request #3 into `main`, start a build:
+   <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to GitHub) →
+   **Run workflow** → branch `main` → **Run workflow**. Wait about 15 minutes for both
+   jobs (Check, Build x64) to get a green tick, then open the run.
+   - Or tag a test release instead (`git tag v0.1.0-rc.1 && git push --tags`): the same
+     build, published as a GitHub Release with the zip, its `.sha256` and
+     `SHA256SUMS.txt`.
+2. Under **Artifacts** at the bottom of the run, download
+   `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
+   inside it). Also worth a look: `screenshots-<commit>`, the demo-mode views CI took.
+   (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
+3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
+   `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
+   `seraphim.exe`'s hash against the run's **Summary** page (*Verifying a download*
+   below).
+4. Run `seraphim.exe--demo.bat` first (demo mode, below), then `seraphim.exe`. Windows
+   SmartScreen will warn that the app is unrecognised (it isn't code-signed yet):
+   **More info → Run anyway**.
+5. Work through **section 4**, starting with *New in this build*. The release build has no
+   console; the log is in `%LOCALAPPDATA%\Seraphim\logs`.
+
+**What to send back:** for anything that's wrong, a screenshot, Settings (gear, or the
+yellow warning sign in its place) → **Debug** → copy button pasted in, and anything odd in
+the log. Settings → Debug leaves out names, serials, ids and paths, so it's safe to share.
 
 ### Demo mode (try this first)
 
@@ -182,6 +199,25 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### New in this build (test these first)
+The rest of the checklist covers everything; these are the parts changed by pull
+request #3, in rough order of risk.
+- [ ] **Previews** (*Previews*): live and clean while typing, during a video, dragging
+      windows; the cursor leaves no trails; anything odd clears within 2 s. CPU and memory
+      in Task Manager next to an older build if you have one.
+- [ ] **Hot-plug** (*Displays*): unplug and replug a monitor; previews come back (none
+      frozen), blackouts stay on their own monitor, the active profile's layout comes back
+      staged.
+- [ ] **Audio** (*Audio*): changes from the Windows flyout show at once; volume keys with
+      Seraphim in front step 1 % and Windows' flyout doesn't show; with another app in
+      front they work as usual; a Bluetooth headset reconnecting keeps working.
+- [ ] **Profiles** (*Profiles*): the "unsaved changes" warning, the save prompt on quit,
+      two-click Delete, Manage Profiles from the profile button.
+- [ ] **Canvas** (*Canvas*): monitors touch; labels above, below or inside; duplicates.
+- [ ] **Toolbar, inspector, Tabular** (*Window and toolbar*, *Table editing*): crisp icons,
+      nothing overlapping, aligned values and dropdown arrows.
+- [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
+
 ### Window and toolbar
 - [ ] Window opens centred the first time, with rounded corners and no Windows title bar.
 - [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
@@ -189,7 +225,13 @@ Tick what works; note what doesn't.
 - [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
 - [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
-- [ ] Narrow the window below ~980 px: button labels collapse to icons.
+- [ ] Narrow the window: button labels collapse to icons before anything overlaps (the
+      buttons never run under the inspector toggle or the window buttons); widen it and
+      the labels come back.
+- [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
+- [ ] The version label sits on the SERAPHIM wordmark's baseline.
+- [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
+      opens Settings → Debug.
 - [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another monitor too, and with mixed scaling if you have it).
@@ -249,11 +291,12 @@ Tick what works; note what doesn't.
 - [ ] On a laptop with two GPUs: Task Manager's "GPU engine" column shows Seraphim on the
       integrated GPU (GPU 0), and the discrete GPU isn't woken by it.
 
-### Mirroring (read-only)
-- [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor
-      shows as a bordered header above its source with a cable between badges; the source
-      header reads "Name · DUPLICATE @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
-      side by side.
+### Duplicating (read-only)
+- [ ] Win+P → Duplicate (or duplicate one monitor in Windows Settings): the duplicate
+      shows as a bordered header above its source, with a cable (behind the tiles) between
+      badges; the source header reads "Name · DUPLICATE @ N"; Tabular's Duplicate column
+      shows N; Identify shows both numbers side by side. In Physical units the
+      duplicate's real size is a dashed outline over its source.
 
 ### Audio
 - [ ] Volume slider, the "65 %" menu and arrow keys (Shift for 10 %) change Windows' volume;
@@ -276,7 +319,7 @@ Tick what works; note what doesn't.
 ### Profiles
 - [ ] With no profiles: greyed "Profile" placeholder and Save. Save asks for a name; the
       file appears in `%APPDATA%\Seraphim\profiles\`.
-- [ ] + (Save As) makes a second profile; the profile button gets an arrow and lists both.
+- [ ] + (Save As) makes a second profile; the profile button's menu lists both.
 - [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
       something in Windows Settings; "N missing" with a monitor unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
@@ -324,7 +367,7 @@ Tick what works; note what doesn't.
       Compare with Windows Settings → Display → Advanced display.
 - [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
       specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
-- [ ] Mirror → another monitor: the tile collapses to a floating header over that one.
+- [ ] Duplicate → another monitor: the tile collapses to a floating header over that one.
       Back to None: it gets its tile again.
 - [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale shows but can't be changed.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
@@ -339,8 +382,14 @@ Tick what works; note what doesn't.
       and the Staged list opens. Ctrl+Z does the same for the newest.
 
 ### Table editing (staged only)
-- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Mirror cells open menus; picking
+- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
       stages (Staged count, accent text). ☐ in the primary column stages primary.
+- [ ] Tabular layout: compact rows; the blackout eye is the first column; the arrows of a
+      column's dropdowns line up; a native resolution is bold; "—" is always grey; the
+      search icon after the model sits on the text's baseline.
+- [ ] Inspector: Resolution and Native Mode values line up on the left; a native
+      resolution is bold; the Settings tab has Copy (text or Markdown, pastes sensibly,
+      a duplicate names its source).
 - [ ] Inspector and table agree on the staged values.
 
 ### DDC/CI (read-only)
@@ -403,6 +452,9 @@ Tick what works; note what doesn't.
       version shows the new version with a Download button.
 
 ### Demo mode
+- [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
+      `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
+      "built" and the date, and the build; it has a HOW TO USE section.
 - [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
@@ -417,7 +469,7 @@ Tick what works; note what doesn't.
       blackout follows.
 
 ### Interactive mode
-- [ ] Interactive on (Graphical, Preview on): hints top-left. Hover a window in a preview:
+- [ ] Interactive on (Graphical, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
 - [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
       release moves it there. A maximized window ends up maximized on the new monitor.
