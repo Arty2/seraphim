@@ -142,12 +142,11 @@ fn desktop(m: &Monitor) -> ColorImage {
             }
         }
     };
-    // Windows, back one first: outline, title bar (blue when in front), toolbar, page.
+    // Windows, back one first: outline, title bar (blue when in front), page.
     let windows = window_fractions(m.rect.h > m.rect.w);
     // Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it
     // at a few hundred pixels: details smaller than this vanish).
-    let title_h = 16;
-    let tool_h = 10;
+    let title_h = 14;
     for (i, &(fx0, fy0, fx1, fy1)) in windows.iter().enumerate() {
         let front = i == 1;
         let (x0, y0) = to_px(fx0, fy0);
@@ -157,41 +156,13 @@ fn desktop(m: &Monitor) -> ColorImage {
         } else {
             [ALUMINIUM[2], ALUMINIUM[3], ALUMINIUM[4]]
         };
+        // Just a frame, a plain title bar and an empty page with one short heading.
         fill(x0, y0, x1, y1, rgb(ALUMINIUM[5]));
-        // Title bar with a lighter top edge, and its title as a light bar.
         fill(x0 + 1, y0 + 1, x1 - 1, y0 + title_h, rgb(title[1]));
-        fill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, rgb(title[0]));
-        let text_w = ((x1 - x0) / 4).max(4);
-        let mid = y0 + title_h / 2;
-        fill(x0 + 8, mid - 2, x0 + 8 + text_w, mid + 2, rgb(ALUMINIUM[0]));
-        // Close button: a square in the title bar's darker shade.
-        let b = title_h - 6;
-        fill(x1 - 3 - b, y0 + 3, x1 - 3, y0 + 3 + b, rgb(title[2]));
-        // Toolbar strip with a dividing line, then the page.
-        let ty = y0 + title_h;
-        fill(x0 + 1, ty, x1 - 1, ty + tool_h, rgb(ALUMINIUM[1]));
-        fill(
-            x0 + 1,
-            ty + tool_h,
-            x1 - 1,
-            ty + tool_h + 1,
-            rgb(ALUMINIUM[2]),
-        );
-        let page_y = ty + tool_h + 1;
-        fill(x0 + 1, page_y, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
-        // A heading and one short paragraph, then empty page: a hint of text, not a wall.
-        let lines = [
-            (x0 + (x1 - x0) * 2 / 5, ALUMINIUM[4]),
-            (x1 - 16, ALUMINIUM[2]),
-            (x0 + (x1 - x0) * 3 / 5, ALUMINIUM[2]),
-        ];
-        let mut y = page_y + 12;
-        for (i, (right, shade)) in lines.into_iter().enumerate() {
-            if y + 4 >= y1.saturating_sub(10) {
-                break;
-            }
-            fill(x0 + 12, y, right, y + 4, rgb(shade));
-            y += if i == 0 { 14 } else { 10 };
+        fill(x0 + 1, y0 + title_h, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
+        let y = y0 + title_h + 12;
+        if y + 4 < y1.saturating_sub(10) {
+            fill(x0 + 12, y, x0 + (x1 - x0) * 2 / 5, y + 4, rgb(ALUMINIUM[2]));
         }
     }
     // The panel: light, with a highlight on top and the active task in blue.
