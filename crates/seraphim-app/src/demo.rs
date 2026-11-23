@@ -156,14 +156,10 @@ fn desktop(m: &Monitor) -> ColorImage {
         } else {
             [ALUMINIUM[2], ALUMINIUM[3], ALUMINIUM[4]]
         };
-        // Just a frame, a plain title bar and an empty page with one short heading.
+        // Just a frame, a plain title bar and a blank page.
         fill(x0, y0, x1, y1, rgb(ALUMINIUM[5]));
         fill(x0 + 1, y0 + 1, x1 - 1, y0 + title_h, rgb(title[1]));
         fill(x0 + 1, y0 + title_h, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
-        let y = y0 + title_h + 12;
-        if y + 4 < y1.saturating_sub(10) {
-            fill(x0 + 12, y, x0 + (x1 - x0) * 2 / 5, y + 4, rgb(ALUMINIUM[2]));
-        }
     }
     // The panel: light, with a highlight on top and the active task in blue.
     let panel = 20;
