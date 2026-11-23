@@ -261,9 +261,11 @@ pub struct SeraphimApp {
     usage: Option<seraphim_win::usage::UsageMonitor>,
     /// Set when a second launch asked this one to come forward.
     show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// The audio thread's last report taken: only a newer one replaces `audio_state`, so
-    /// optimistic local changes (a slider drag) aren't overwritten by an older report.
+    /// The audio thread's last report taken into `audio_state`.
     audio_seen: seraphim_core::published::Revision,
+    /// Volume and mute asked for but not yet reported back; reports that predate them
+    /// don't undo them (a dragged slider, a held volume key).
+    audio_requested: seraphim_core::audio::Requested,
     /// The DDC/CI thread's last report taken into `ddc_state`.
     ddc_seen: seraphim_core::published::Revision,
     /// Whether the audio thread was last told to check for playback.
@@ -415,6 +417,7 @@ impl SeraphimApp {
             audio_seen: seraphim_core::published::Revision::default(),
             ddc_seen: seraphim_core::published::Revision::default(),
             activity_watched: false,
+            audio_requested: seraphim_core::audio::Requested::default(),
             volume_keys: None,
             volume_keys_failed: false,
             ddc: (!demo)
@@ -662,7 +665,8 @@ impl SeraphimApp {
                 if let Some(a) = &self.audio {
                     a.set_volume(v);
                 }
-                // Show it at once; the audio thread confirms within 0.2 s.
+                // Show it at once, and keep it over reports that predate it.
+                self.audio_requested.volume(v, std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.volume = v;
                 }
@@ -671,11 +675,14 @@ impl SeraphimApp {
                 if let Some(a) = &self.audio {
                     a.set_mute(m);
                 }
+                self.audio_requested.muted(m, std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.muted = m;
                 }
             }
             Command::SetOutput(id) => {
+                // The new output has its own volume.
+                self.audio_requested.clear();
                 if let Some(a) = &self.audio {
                     a.set_default(&id);
                 }
@@ -1930,6 +1937,11 @@ impl SeraphimApp {
         }
     }
 
+    /// Whether the audio thread is checking for playback (`AudioState::playing` is current).
+    pub fn activity_watched(&self) -> bool {
+        self.activity_watched
+    }
+
     pub fn settings_path(&self) -> &std::path::Path {
         &self.settings_path
     }
@@ -2013,6 +2025,11 @@ impl eframe::App for SeraphimApp {
             .as_ref()
             .and_then(|a| a.newer(&mut self.audio_seen))
         {
+            let mut s = s;
+            if let Some(report) = &mut s {
+                self.audio_requested
+                    .reconcile(report, std::time::Instant::now());
+            }
             self.audio_state = s;
         }
         self.volume_keys(ctx);

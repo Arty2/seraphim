@@ -106,14 +106,64 @@ pub fn step(volume: f32, up: bool, big: bool) -> f32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VolumeKey {
     /// Volume Up; `big` with Shift held.
-    Up {
-        big: bool,
-    },
+    Up { big: bool },
     /// Volume Down; `big` with Shift held.
-    Down {
-        big: bool,
-    },
+    Down { big: bool },
+    /// Mute: toggles mute.
     Mute,
+}
+
+/// How long a requested volume or mute wins over the audio thread's reports that don't
+/// show it yet. The thread applies a request within milliseconds; this only has to outlast
+/// reports already on their way, and stays short so a refused change shows soon.
+const REQUEST_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Volume and mute the app asked for that the audio thread hasn't reported back yet.
+///
+/// Reports made before the thread took a request still carry the old value; without
+/// this, a held volume key or a dragged slider would jump back and step from it.
+#[derive(Debug, Default, Clone)]
+pub struct Requested {
+    volume: Option<(f32, std::time::Instant)>,
+    muted: Option<(bool, std::time::Instant)>,
+}
+
+impl Requested {
+    /// Notes a requested volume at `now`.
+    pub fn volume(&mut self, v: f32, now: std::time::Instant) {
+        self.volume = Some((v, now));
+    }
+
+    /// Notes a requested mute at `now`.
+    pub fn muted(&mut self, m: bool, now: std::time::Instant) {
+        self.muted = Some((m, now));
+    }
+
+    /// Forgets every request (the output changed).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Puts unconfirmed requests into `report`, and forgets those it confirms or that
+    /// are older than the grace period.
+    pub fn reconcile(&mut self, report: &mut AudioState, now: std::time::Instant) {
+        /// Volume scalars come back from Windows with float rounding.
+        const SAME: f32 = 0.005;
+        if let Some((v, at)) = self.volume {
+            if (report.volume - v).abs() < SAME || now.duration_since(at) >= REQUEST_GRACE {
+                self.volume = None;
+            } else {
+                report.volume = v;
+            }
+        }
+        if let Some((m, at)) = self.muted {
+            if report.muted == m || now.duration_since(at) >= REQUEST_GRACE {
+                self.muted = None;
+            } else {
+                report.muted = m;
+            }
+        }
+    }
 }
 
 /// The volume and mute after `key`, from `volume` and `muted`.
@@ -248,5 +298,56 @@ mod tests {
     fn mute_key_toggles_and_keeps_the_volume() {
         assert_eq!(press(0.3, false, VolumeKey::Mute), (0.3, true));
         assert_eq!(press(0.3, true, VolumeKey::Mute), (0.3, false));
+    }
+
+    #[test]
+    fn stale_reports_dont_undo_requests() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.53, t0);
+        req.muted(true, t0);
+        let mut report = AudioState {
+            volume: 0.52,
+            muted: false,
+            ..Default::default()
+        };
+        req.reconcile(&mut report, t0 + std::time::Duration::from_millis(30));
+        assert_eq!(
+            (report.volume, report.muted),
+            (0.53, true),
+            "old report overridden"
+        );
+
+        // Windows confirms (with float rounding): the request is done, later reports win.
+        let mut confirmed = AudioState {
+            volume: 0.53 - 0.001,
+            muted: true,
+            ..Default::default()
+        };
+        req.reconcile(&mut confirmed, t0 + std::time::Duration::from_millis(60));
+        let mut external = AudioState {
+            volume: 0.2,
+            muted: false,
+            ..Default::default()
+        };
+        req.reconcile(&mut external, t0 + std::time::Duration::from_millis(90));
+        assert_eq!(
+            (external.volume, external.muted),
+            (0.2, false),
+            "media keys elsewhere"
+        );
+    }
+
+    #[test]
+    fn a_refused_request_gives_way() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.9, t0);
+        let mut report = AudioState {
+            volume: 0.4,
+            ..Default::default()
+        };
+        req.reconcile(&mut report, t0 + REQUEST_GRACE);
+        assert_eq!(report.volume, 0.4);
     }
 }

@@ -304,9 +304,18 @@ fn worker(
     let mut listed: Option<Instant> = None;
 
     loop {
-        // Polled only when there's something Windows won't report.
-        let notified = devices.is_some() && bound.as_ref().is_none_or(|b| b.notify.is_some());
-        let first = if watch_activity || !notified {
+        // Polled only when there's something Windows won't report. Windows reports every
+        // change only with both callbacks in place: device events, and volume events on a
+        // bound default (no default at all is fine; one that couldn't be bound is retried
+        // by polling).
+        let notified = devices.is_some()
+            && bound
+                .as_ref()
+                .map_or(default_id.is_none(), |b| b.notify.is_some());
+        let first = if devices_changed {
+            // Due a re-read (always on the first pass): don't wait.
+            rx.try_recv().ok()
+        } else if watch_activity || !notified {
             match rx.recv_timeout(POLL) {
                 Ok(cmd) => Some(cmd),
                 Err(RecvTimeoutError::Timeout) => None,

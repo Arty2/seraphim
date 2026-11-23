@@ -963,7 +963,8 @@ const DOT: f32 = 1.5;
 /// 1 px dots every 16 px (`radial-gradient(circle, #2c2c2c 1px, transparent 1px) 0 0/16px 16px`).
 ///
 /// One quad with a repeating tile, so the grid costs the same at any window size; the tile
-/// is made once per pixel density and kept in egui's memory.
+/// is made once per pixel density and kept in egui's memory. The spacing is rounded to
+/// whole pixels, so every dot looks the same at fractional scales and zoom.
 fn dot_grid(ui: &Ui, rect: Rect) {
     let ctx = ui.ctx();
     let ppp = ctx.pixels_per_point();
@@ -981,7 +982,10 @@ fn dot_grid(ui: &Ui, rect: Rect) {
             t
         }
     };
-    let uv = Rect::from_min_size(egui::Pos2::ZERO, rect.size() / GRID);
+    // The tile is whole pixels (crisp dots), so it repeats every `n / ppp` points, within
+    // half a pixel of GRID.
+    let tile_pt = texture.size()[0] as f32 / ppp;
+    let uv = Rect::from_min_size(egui::Pos2::ZERO, rect.size() / tile_pt);
     ui.painter_at(rect)
         .image(texture.id(), rect, uv, Color32::WHITE);
 }
@@ -1057,11 +1061,14 @@ mod tests {
     /// The tile holds one dot of `DOT` points, centred, at any pixel density.
     #[test]
     fn dot_tile_is_one_centred_dot() {
-        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+        for ppp in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 3.0] {
             let tile = dot_tile(ppp);
             let n = tile.size[0];
             assert_eq!(tile.size, [n, n], "square tile at {ppp}");
-            assert_eq!(n as f32, (GRID * ppp).round(), "one grid cell at {ppp}");
+            assert!(
+                (n as f32 - GRID * ppp).abs() <= 0.5,
+                "dots {n} px apart at {ppp}, want about {GRID} points"
+            );
             let alpha = |x: usize, y: usize| f32::from(tile.pixels[y * n + x].a()) / 255.0;
             let area: f32 = (0..n * n).map(|k| alpha(k % n, k / n)).sum();
             let want = (DOT * ppp).powi(2);

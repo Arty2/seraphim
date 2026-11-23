@@ -164,7 +164,39 @@ const STARTUP_LINK: &str = "Seraphim.lnk";
 /// at. Once the shortcut is written (or when switching off) it also removes the
 /// `HKCU\…\Run\Seraphim` value earlier builds wrote, so Seraphim never starts twice, and
 /// a failed write leaves that value in place. Failures are logged.
+///
+/// The shell and file work runs on a background thread, so a slow Startup folder (a
+/// roaming profile) never stalls the window; requests are applied in order, and a burst
+/// only applies the last.
 pub fn set_autostart(enabled: bool) {
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Sender, channel};
+    static WORKER: OnceLock<Option<Sender<bool>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (tx, rx) = channel::<bool>();
+        std::thread::Builder::new()
+            .name("autostart".into())
+            .spawn(move || {
+                while let Ok(mut enabled) = rx.recv() {
+                    while let Ok(later) = rx.try_recv() {
+                        enabled = later;
+                    }
+                    apply_autostart(enabled);
+                }
+            })
+            .inspect_err(|e| tracing::warn!(error = %e, "Start with Windows: no thread"))
+            .ok()
+            .map(|_| tx)
+    });
+    match worker {
+        Some(tx) if tx.send(enabled).is_ok() => {}
+        // No thread: do it here rather than not at all.
+        _ => apply_autostart(enabled),
+    }
+}
+
+/// [`set_autostart`]'s work, on the calling thread.
+fn apply_autostart(enabled: bool) {
     let result = startup_link().and_then(|link| {
         if enabled {
             write_startup_link(&link)

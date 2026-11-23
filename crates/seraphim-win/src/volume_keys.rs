@@ -14,7 +14,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE,
@@ -35,6 +35,9 @@ struct Shared {
 
 thread_local! {
     static SHARED: RefCell<Option<Arc<Shared>>> = const { RefCell::new(None) };
+    /// Volume keys whose key-down was swallowed, by virtual-key code: only their key-ups
+    /// are swallowed, so Windows never sees half a press.
+    static HELD: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The running hook. Dropping it removes the hook and ends its thread.
@@ -140,41 +143,20 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     if code == HC_ACTION as i32 {
         // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        let is = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| {
-            k.vkCode == u32::from(vk.0)
-        };
+        let is = |vk: VIRTUAL_KEY| k.vkCode == u32::from(vk.0);
         if is(VK_VOLUME_UP) || is(VK_VOLUME_DOWN) || is(VK_VOLUME_MUTE) {
-            let taken = SHARED.with(|s| {
-                let s = s.borrow();
-                let Some(shared) = s.as_ref() else {
-                    return false;
-                };
-                // SAFETY: plain queries.
-                let front = unsafe { GetForegroundWindow() };
-                if front != HWND(shared.window as *mut std::ffi::c_void) {
-                    return false;
-                }
-                let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                if down {
-                    // SAFETY: a plain query; the high bit means the key is down.
-                    let big = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) } < 0;
-                    let key = if is(VK_VOLUME_UP) {
-                        VolumeKey::Up { big }
-                    } else if is(VK_VOLUME_DOWN) {
-                        VolumeKey::Down { big }
-                    } else {
-                        VolumeKey::Mute
-                    };
-                    shared
-                        .pending
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(key);
-                    (shared.wake)();
-                }
-                // Key-ups are swallowed too, so Windows never sees half a press.
-                true
-            });
+            let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let taken = if down {
+                take_down(k.vkCode)
+            } else {
+                // The key-up of a swallowed key-down, wherever the focus is now.
+                HELD.with(|h| {
+                    let mut h = h.borrow_mut();
+                    let held = h.contains(&k.vkCode);
+                    h.retain(|&v| v != k.vkCode);
+                    held
+                })
+            };
             if taken {
                 return LRESULT(1);
             }
@@ -182,4 +164,45 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: passing the event on, as every hook must.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// A volume key went down: hands it to the app and returns true (swallow it) if
+/// Seraphim's window is in front.
+fn take_down(vk: u32) -> bool {
+    let is = |key: VIRTUAL_KEY| vk == u32::from(key.0);
+    SHARED.with(|s| {
+        let s = s.borrow();
+        let Some(shared) = s.as_ref() else {
+            return false;
+        };
+        // SAFETY: plain queries.
+        let front = unsafe { GetForegroundWindow() };
+        if front != HWND(shared.window as *mut std::ffi::c_void) {
+            // Windows gets this press (or the rest of a held one), so its key-up too.
+            HELD.with(|h| h.borrow_mut().retain(|&v| v != vk));
+            return false;
+        }
+        // SAFETY: a plain query; the high bit means the key is down.
+        let big = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) } < 0;
+        let key = if is(VK_VOLUME_UP) {
+            VolumeKey::Up { big }
+        } else if is(VK_VOLUME_DOWN) {
+            VolumeKey::Down { big }
+        } else {
+            VolumeKey::Mute
+        };
+        shared
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(key);
+        (shared.wake)();
+        HELD.with(|h| {
+            let mut h = h.borrow_mut();
+            if !h.contains(&vk) {
+                h.push(vk);
+            }
+        });
+        true
+    })
 }

@@ -188,7 +188,12 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
                 "Volume {}% | muted {} | playing {}",
                 a.percent(),
                 a.muted,
-                a.playing
+                // Only checked while the equalizer is on screen.
+                if app.activity_watched() {
+                    if a.playing { "true" } else { "false" }
+                } else {
+                    "not checked"
+                }
             )?;
             for o in &a.outputs {
                 let monitor =
