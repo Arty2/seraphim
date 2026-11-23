@@ -46,16 +46,18 @@ impl SingleInstance {
     /// `Some` if this is the only copy; `None` if another is running (it has been asked
     /// to come forward). An error means the check itself failed: carry on without it.
     pub fn acquire() -> windows::core::Result<Option<Self>> {
-        // SAFETY: a named mutex with default security; the handle is closed on drop.
-        let mutex = unsafe { CreateMutexW(None, false, MUTEX) }?;
-        // SAFETY: reads this thread's last error, set by CreateMutexW just now.
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            // SAFETY: our own handle.
-            let _ = unsafe { CloseHandle(mutex) };
-            notify_running();
+        if let Some(mutex) = take_mutex()? {
+            return Ok(Some(Self {
+                mutex,
+                listener: None,
+            }));
+        }
+        if notify_running() {
             return Ok(None);
         }
-        Ok(Some(Self {
+        // Nobody answered: the other copy may have quit, or given single instance up.
+        // Try once more before quitting with nothing to show.
+        Ok(take_mutex()?.map(|mutex| Self {
             mutex,
             listener: None,
         }))
@@ -103,9 +105,23 @@ impl Drop for SingleInstance {
     }
 }
 
+/// The mutex, if no other copy holds it.
+fn take_mutex() -> windows::core::Result<Option<HANDLE>> {
+    // SAFETY: a named mutex with default security; the handle is closed on drop.
+    let mutex = unsafe { CreateMutexW(None, false, MUTEX) }?;
+    // SAFETY: reads this thread's last error, set by CreateMutexW just now.
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        // SAFETY: our own handle.
+        let _ = unsafe { CloseHandle(mutex) };
+        return Ok(None);
+    }
+    Ok(Some(mutex))
+}
+
 /// Asks the running copy to come forward, and lets it take the foreground. Its window
 /// appears a moment after it starts, so a quick second launch waits for it (up to 5 s).
-fn notify_running() {
+/// Returns whether it was found.
+fn notify_running() -> bool {
     let mut found = None;
     for _ in 0..50 {
         // SAFETY: looks up a message-only window by class.
@@ -117,7 +133,7 @@ fn notify_running() {
     }
     let Some(hwnd) = found else {
         tracing::warn!("the running Seraphim didn't answer");
-        return;
+        return false;
     };
     // SAFETY: posts to the window just found.
     unsafe {
@@ -129,6 +145,7 @@ fn notify_running() {
         }
         let _ = PostMessageW(Some(hwnd), WM_SHOW, WPARAM(0), LPARAM(0));
     }
+    true
 }
 
 fn create_window() -> Option<HWND> {

@@ -83,14 +83,17 @@ impl Detector {
     /// second): clicks and wheel turns must be seen then, so Ctrl+click and Ctrl+wheel
     /// don't count as taps.
     pub fn tap_pending(&self, now: u32) -> bool {
-        self.ctrl_down.is_some()
+        // A press held longer than a tap isn't one (and a key-up lost to a secure
+        // desktop mustn't keep the mouse hook on).
+        self.ctrl_down
+            .is_some_and(|t| now.wrapping_sub(t) <= TAP_MAX_MS)
             || self
                 .last_tap
                 .is_some_and(|t| now.wrapping_sub(t) <= DOUBLE_GAP_MS)
     }
 
     /// One event. `showing` is whether the ring is up now: then any key or click
-    /// dismisses it, and nothing shows it again.
+    /// dismisses it (and Ctrl twice dismisses it and shows a fresh one).
     pub fn feed(&mut self, input: Input, showing: bool) -> Option<Output> {
         match input {
             Input::Key { ctrl, down, at } => self.key(ctrl, down, at, showing),
@@ -120,11 +123,16 @@ impl Detector {
             FindMouseTrigger::Shake => None,
         };
         if showing {
-            if down {
-                self.reset_taps();
-                return Some(Output::Dismiss);
+            if !down {
+                return None;
             }
-            return None;
+            self.reset_taps();
+            // The chosen Ctrl dismisses too, but also counts as the start of a tap, so
+            // Ctrl twice while the ring is up (or fading) shows a fresh one.
+            if wanted.is_some() && ctrl == wanted {
+                self.ctrl_down = Some(at);
+            }
+            return Some(Output::Dismiss);
         }
         let wanted = wanted?;
         match (ctrl == Some(wanted), down) {
@@ -286,12 +294,6 @@ impl Ring {
             .min(1.0);
         let ease = 1.0 - (1.0 - t).powi(3);
         2.5 - 1.5 * ease
-    }
-
-    /// Fading on its own (the pointer stopped), not dismissed: a new trigger may show a
-    /// fresh ring now.
-    pub fn fading(&self, now: Instant) -> bool {
-        self.dismissed.is_none() && self.alpha(now) < 1.0
     }
 
     /// Fully faded: the app drops it.
@@ -525,15 +527,25 @@ mod tests {
     }
 
     #[test]
-    fn ring_fading_is_not_dismissed() {
-        let t0 = Instant::now();
-        let ms = |n| t0 + Duration::from_millis(n);
-        let mut r = Ring::new((0, 0), t0);
-        assert!(!r.fading(ms(5000)), "still, it stays");
-        r.track((9, 0), ms(100));
-        assert!(r.fading(ms(1000)));
-        let mut d = Ring::new((0, 0), t0);
-        d.dismiss(ms(10));
-        assert!(!d.fading(ms(50)), "dismissed isn't fading on its own");
+    fn ctrl_twice_while_showing_shows_a_fresh_ring() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        // The hooks flip `showing` on each decision; mirror that here.
+        let mut showing = true;
+        let mut out = Vec::new();
+        for i in [tap(Ctrl::Left, 0), tap(Ctrl::Left, 200)].concat() {
+            if let Some(o) = d.feed(i, showing) {
+                showing = o == Output::Show;
+                out.push(o);
+            }
+        }
+        assert_eq!(out, vec![Output::Dismiss, Output::Show]);
+    }
+
+    #[test]
+    fn a_long_held_ctrl_stops_being_a_pending_tap() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        d.feed(key(Some(Ctrl::Left), true, 0), false);
+        assert!(d.tap_pending(100));
+        assert!(!d.tap_pending(2000), "key-up never came");
     }
 }

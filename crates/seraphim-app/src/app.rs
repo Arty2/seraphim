@@ -1078,12 +1078,10 @@ impl SeraphimApp {
             if let Some(pos) = seraphim_win::shell::cursor_pos() {
                 r.track(pos, now);
             }
-            // Once it fades on its own, keys stop dismissing it and Ctrl twice shows a fresh
-            // one (`ring_ended` ignores this if a newer Show is waiting).
-            if r.fading(now) || r.done(now) {
-                f.ring_ended();
-            }
+            // Fully faded: the hooks stop treating keys as dismissals (`ring_ended` ignores
+            // this if a newer Show is waiting). Until then it can come back if moved.
             if r.done(now) {
+                f.ring_ended();
                 self.mouse_ring = None;
             } else {
                 // Follow the pointer at ~30 fps while the ring is up; nothing otherwise.

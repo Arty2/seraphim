@@ -81,7 +81,8 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ audio       COM MTA, polls every 200 ms
    ├─ overlays    Identify, blackout, test patterns, locator (own message loops)
    ├─ update      one request at start, then daily
-   ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake or while the ring is up;
+   ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
+   │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
    │              starts the on-screen ring (pattern.rs ScreenRing, own thread) when hidden
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
    └─ single-instance  message-only window; a second launch posts "come forward"
