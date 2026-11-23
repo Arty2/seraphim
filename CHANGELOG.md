@@ -53,6 +53,8 @@
 
 ### Changed
 - Less work per frame: the canvas dot grid is one repeating picture, preview frames reach the screen without an extra copy, and DDC/CI and audio values are copied only when they change
+- Less memory and a faster start: Seraphim draws with DirectX 12 only (no Vulkan or OpenGL drivers loaded) and on the power-saving GPU, so laptops don't wake their discrete GPU for it
+- Faster previews: converting each captured frame takes about half the time, and HDR monitors' frames skip the floating-point maths
 - Volume, mute and output changes made elsewhere show at once; the audio thread sleeps until Windows reports a change, and checks for playback only while the equalizer can be seen. No more 30 fps redraws for the equalizer in widget mode, which doesn't show it
 - Licence: GNU GPL v3 (was MIT)
 

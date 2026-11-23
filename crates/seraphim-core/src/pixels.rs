@@ -21,12 +21,27 @@ pub fn mip_size(width: u32, height: u32, level: u32) -> (u32, u32) {
 }
 
 /// BGRA8 rows (with `pitch` bytes per row) → tightly packed RGBA8, opaque.
+///
+/// Whole pixels as 32-bit words, so the compiler vectorises the loop. Rows missing from
+/// `src` (a short buffer) stay transparent black.
 pub fn bgra8_to_rgba8(src: &[u8], pitch: usize, width: u32, height: u32) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
-    let mut out = Vec::with_capacity(w * h * 4);
-    for row in src.chunks(pitch).take(h) {
-        for px in row[..w * 4].chunks_exact(4) {
-            out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    let mut out = vec![0u8; w * h * 4];
+    if w == 0 || pitch == 0 {
+        return out;
+    }
+    for (dst, row) in out.chunks_exact_mut(w * 4).zip(src.chunks(pitch)) {
+        let Some(row) = row.get(..w * 4) else {
+            break;
+        };
+        // Fixed-size pixels, so the loop has no bounds checks and vectorises.
+        let (dst, _) = dst.as_chunks_mut::<4>();
+        let (row, _) = row.as_chunks::<4>();
+        for (d, s) in dst.iter_mut().zip(row) {
+            // Little-endian B,G,R,A → R,G,B,255: swap the low and third bytes.
+            let p = u32::from_le_bytes(*s);
+            let q = (p & 0x0000_FF00) | ((p >> 16) & 0xFF) | ((p & 0xFF) << 16) | 0xFF00_0000;
+            *d = q.to_le_bytes();
         }
     }
     out
@@ -63,6 +78,8 @@ pub struct ToneMap {
     /// scRGB value → sRGB byte, over `0..=max`.
     lut: Vec<u8>,
     scale: f32,
+    /// The same, indexed by a channel's raw half-float bits: one lookup per channel.
+    by_half: Vec<u8>,
 }
 
 const LUT_SIZE: usize = 1 << 16;
@@ -85,7 +102,13 @@ impl ToneMap {
                 (srgb_encode(y.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8
             })
             .collect();
-        Self { lut, scale }
+        let mut tm = Self {
+            lut,
+            scale,
+            by_half: Vec::new(),
+        };
+        tm.by_half = (0..=u16::MAX).map(|h| tm.map(f16_to_f32(h))).collect();
+        tm
     }
 
     /// An scRGB channel value to an 8-bit sRGB one.
@@ -106,7 +129,8 @@ fn srgb_encode(l: f32) -> f32 {
     }
 }
 
-/// RGBA16F (scRGB) rows → tone-mapped RGBA8, opaque.
+/// RGBA16F (scRGB) rows → tone-mapped RGBA8, opaque. Rows missing from `src` stay
+/// transparent black.
 pub fn rgba16f_to_rgba8(
     src: &[u8],
     pitch: usize,
@@ -115,11 +139,19 @@ pub fn rgba16f_to_rgba8(
     tm: &ToneMap,
 ) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
-    let mut out = Vec::with_capacity(w * h * 4);
-    for row in src.chunks(pitch).take(h) {
-        for px in row[..w * 8].chunks_exact(8) {
-            let c = |i: usize| tm.map(f16_to_f32(u16::from_le_bytes([px[i], px[i + 1]])));
-            out.extend_from_slice(&[c(0), c(2), c(4), 255]);
+    let mut out = vec![0u8; w * h * 4];
+    if w == 0 || pitch == 0 {
+        return out;
+    }
+    let half = |b: [u8; 2]| tm.by_half[usize::from(u16::from_le_bytes(b))];
+    for (dst, row) in out.chunks_exact_mut(w * 4).zip(src.chunks(pitch)) {
+        let Some(row) = row.get(..w * 8) else {
+            break;
+        };
+        let (dst, _) = dst.as_chunks_mut::<4>();
+        let (row, _) = row.as_chunks::<8>();
+        for (d, &[r0, r1, g0, g1, b0, b1, ..]) in dst.iter_mut().zip(row) {
+            *d = [half([r0, r1]), half([g0, g1]), half([b0, b1]), 255];
         }
     }
     out
@@ -196,6 +228,30 @@ mod tests {
     }
 
     #[test]
+    fn bgra_short_buffer_doesnt_panic() {
+        // Two rows asked for, one and a half given.
+        let src = [1, 2, 3, 0, 4, 5, 6, 0, 7, 8];
+        let out = bgra8_to_rgba8(&src, 8, 2, 2);
+        assert_eq!(out.len(), 16);
+        assert_eq!(&out[..8], &[3, 2, 1, 255, 6, 5, 4, 255]);
+        assert_eq!(&out[8..], &[0; 8]);
+    }
+
+    #[test]
+    fn bgra_matches_a_plain_swizzle() {
+        let (w, h, pitch) = (37usize, 5usize, 37 * 4 + 12);
+        let src: Vec<u8> = (0..pitch * h).map(|i| (i * 31 % 251) as u8).collect();
+        let out = bgra8_to_rgba8(&src, pitch, w as u32, h as u32);
+        for y in 0..h {
+            for x in 0..w {
+                let s = &src[y * pitch + x * 4..][..4];
+                let d = &out[(y * w + x) * 4..][..4];
+                assert_eq!(d, [s[2], s[1], s[0], 255], "pixel ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
     fn half_floats() {
         assert_eq!(f16_to_f32(0x3C00), 1.0);
         assert_eq!(f16_to_f32(0xC000), -2.0);
@@ -241,6 +297,18 @@ mod tests {
         assert_eq!(out[1], 0);
         assert_eq!(out[3], 255);
         assert!(out[0] > 230 && out[0] == out[2]);
+    }
+
+    #[test]
+    fn rgba16f_matches_the_float_tone_map_for_every_half() {
+        let tm = ToneMap::new(240.0, 600.0);
+        for bits in 0..=u16::MAX {
+            let b = bits.to_le_bytes();
+            let src = [b, b, b, 0x3C00u16.to_le_bytes()].concat();
+            let out = rgba16f_to_rgba8(&src, 8, 1, 1, &tm);
+            let want = tm.map(f16_to_f32(bits));
+            assert_eq!(out, [want, want, want, 255], "half {bits:#06x}");
+        }
     }
 
     #[test]

@@ -53,4 +53,5 @@ Run the TESTING.md checklist on a Windows 11 machine, starting with
 `seraphim.exe --demo`, and record results here. For PR #3 in particular: Start with
 Windows (no admin prompt, `shell:startup`), the Audio section (volume keys with Seraphim
 in front and behind, changes from the Windows flyout showing at once, a headset plugged
-in), and the canvas dot grid at 100 %, 125 % and 150 % scaling.
+in), the canvas dot grid at 100 %, 125 % and 150 % scaling, and that the DirectX 12, power-saving
+renderer starts everywhere (note memory use against the `main` build).

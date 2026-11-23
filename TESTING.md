@@ -222,7 +222,10 @@ Tick what works; note what doesn't.
 - [ ] Settings → Preview: background rule (focus another app: previews slow to 1 fps or
       pause), pause when minimized, quality, mouse cursor.
 - [ ] Tabular thumbnails update about once a second.
-- [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers.
+- [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers, and
+      Seraphim's memory (Details tab, "Memory (active private working set)").
+- [ ] On a laptop with two GPUs: Task Manager's "GPU engine" column shows Seraphim on the
+      integrated GPU (GPU 0), and the discrete GPU isn't woken by it.
 
 ### Mirroring (read-only)
 - [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor

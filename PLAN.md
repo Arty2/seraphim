@@ -135,7 +135,7 @@ This document covers how to build it.
 
 | Purpose | Crate |
 |---|---|
-| UI | `eframe` / `egui` with the `wgpu` backend; `egui_extras` with `svg` and `image` for Carbon icons |
+| UI | `eframe` / `egui` with the `wgpu` backend, DirectX 12 only, on the power-saving GPU (`main.rs` `gpu_options`); `egui_extras` with `svg` and `image` for Carbon icons |
 | Windows APIs | `windows` (Win32 Devices.Display, Graphics.Dxgi/Direct3D11/Dwm/Gdi, UI.WindowsAndMessaging, UI.HiDpi, Graphics.Capture WinRT) |
 | Tray / global shortcuts | `tray-icon`, `global-hotkey` |
 | Persistence | `serde`, `serde_json`, `directories` |

@@ -151,6 +151,7 @@ fn run(
         viewport,
         // eframe's centring overrides any position, so only centre when none was restored.
         centered: !restored_position,
+        wgpu_options: gpu_options(),
         ..Default::default()
     };
     eframe::run_native(
@@ -167,6 +168,25 @@ fn run(
         }),
     )
     .map_err(|e| anyhow::anyhow!("{no_window} ({e})"))
+}
+
+/// The renderer: DirectX 12 only, on the power-saving GPU.
+///
+/// eframe's default starts Vulkan, DirectX 12 and OpenGL to pick one, loading every GPU
+/// vendor's Vulkan driver (tens of MB) for nothing; every GPU Windows 11 runs on has
+/// DirectX 12. It also asks for the high-performance GPU, which on a laptop wakes the
+/// discrete GPU and its power draw for a few rectangles. wgpu's own environment variables
+/// (`WGPU_BACKEND`, `WGPU_POWER_PREF`) still override both, for troubleshooting.
+fn gpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
+    setup.power_preference =
+        wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
 }
 
 /// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
