@@ -113,8 +113,8 @@ impl FindMouse {
         self.shared.app_hidden.store(hidden, Ordering::Relaxed);
     }
 
-    /// The app's ring has ended or is fading on its own: keys and clicks stop dismissing,
-    /// and a new trigger shows a fresh ring. Ignored when the hooks have a newer decision
+    /// The app's ring has fully faded: keys and clicks stop dismissing, and a new
+    /// trigger shows a fresh ring. Ignored when the hooks have a newer decision
     /// the app hasn't taken yet (a Show that raced the fade).
     pub fn ring_ended(&self) {
         let Ok(pending) = self.shared.pending.lock() else {

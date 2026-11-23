@@ -11,9 +11,14 @@ fn main() -> ExitCode {
         Ok(a) => a,
         Err(e) => return fail(&e, false),
     };
-    if args.command == Command::Help {
-        println!("{USAGE}");
-        return ExitCode::SUCCESS;
+    // Neither needs the system or the data folder.
+    match args.command {
+        Command::Help => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Command::Version => return print(&seraphim_cli::version(), args.pretty),
+        _ => {}
     }
     let data = args.data.clone().or_else(|| default_data(args.demo));
     let source: Box<dyn Source> = if args.demo {
@@ -32,19 +37,25 @@ fn main() -> ExitCode {
         }
     };
     match seraphim_cli::run(&args.command, source.as_ref(), data.as_deref()) {
-        Ok(v) => {
-            let text = if args.pretty {
-                serde_json::to_string_pretty(&v)
-            } else {
-                serde_json::to_string(&v)
-            }
-            .unwrap_or_default();
-            let mut out = std::io::stdout().lock();
-            // A closed pipe (`| head`) isn't worth a panic.
-            let _ = writeln!(out, "{text}");
-            ExitCode::SUCCESS
-        }
+        Ok(v) => print(&v, args.pretty),
         Err(e) => fail(&e, args.pretty),
+    }
+}
+
+/// Writes the reply. A reader that went away (`| head`) is fine; any other write error
+/// (a full disk) is a failure, so a script never takes a cut-off reply for success.
+fn print(v: &serde_json::Value, pretty: bool) -> ExitCode {
+    let text = if pretty {
+        serde_json::to_string_pretty(v)
+    } else {
+        serde_json::to_string(v)
+    }
+    .unwrap_or_default();
+    match writeln!(std::io::stdout().lock(), "{text}") {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            fail(&CliError::Failed(format!("writing the reply: {e}")), pretty)
+        }
+        _ => ExitCode::SUCCESS,
     }
 }
 
@@ -75,6 +86,8 @@ fn default_data(demo: bool) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn system() -> Option<Box<dyn Source>> {
+    // Physical pixels and real scale factors, as in the app (which has a manifest).
+    seraphim_win::shell::set_per_monitor_dpi_aware();
     Some(Box::new(windows::System))
 }
 
@@ -85,6 +98,7 @@ fn system() -> Option<Box<dyn Source>> {
 
 #[cfg(windows)]
 mod windows {
+    use seraphim_cli::ValidateError;
     use seraphim_core::model::{Monitor, TargetRef};
     use seraphim_core::staging::MonitorSetup;
 
@@ -96,8 +110,18 @@ mod windows {
             seraphim_win::display::enumerate().map_err(|e| e.to_string())
         }
 
-        fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), String> {
-            seraphim_win::apply::validate(targets).map_err(|e| e.to_string())
+        fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+            use seraphim_win::apply::ApplyError;
+            seraphim_win::apply::validate(targets).map_err(|e| match e {
+                // Windows (or the mirroring rules) won't take this setup.
+                ApplyError::Invalid(_) | ApplyError::Topology | ApplyError::CrossAdapter => {
+                    ValidateError::Refused(e.to_string())
+                }
+                // The check didn't happen: worth retrying.
+                ApplyError::Query(_) | ApplyError::Failed(_) | ApplyError::Missing => {
+                    ValidateError::Failed(e.to_string())
+                }
+            })
         }
     }
 }

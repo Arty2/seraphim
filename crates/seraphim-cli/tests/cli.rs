@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
-use seraphim_cli::{Args, CliError, Command, Demo, Source, run};
+use seraphim_cli::{Args, CliError, Command, Demo, Source, ValidateError, run};
 use seraphim_core::model::{Monitor, Rotation, TargetRef};
 use seraphim_core::profiles::{Profile, Stored};
 use seraphim_core::staging::MonitorSetup;
@@ -103,7 +103,7 @@ impl Source for Refusing {
         Demo.monitors()
     }
 
-    fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), String> {
+    fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
         assert!(!targets.is_empty());
         assert!(
             targets
@@ -111,7 +111,7 @@ impl Source for Refusing {
                 .any(|(_, t)| t.primary && (t.rect.x, t.rect.y) == (0, 0)),
             "normalised: the primary at 0, 0"
         );
-        Err("no".into())
+        Err(ValidateError::Refused("no".into()))
     }
 }
 
@@ -194,4 +194,59 @@ fn the_binary_prints_json_and_exits_with_the_codes() {
     let help = Process::new(exe()).arg("help").output().unwrap();
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).contains("Exit codes"));
+}
+
+/// A system whose check can't be made (a display went away).
+struct Flaky;
+
+impl Source for Flaky {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Demo.monitors()
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Err(ValidateError::Failed(
+            "a display is no longer connected".into(),
+        ))
+    }
+}
+
+#[test]
+fn a_failed_check_is_not_a_refusal() {
+    let dir = data_dir("flaky");
+    let err = run(&Command::Validate("Desk".into()), &Flaky, Some(&dir)).unwrap_err();
+    assert_eq!(err.exit_code(), 4, "retry, don't give up on the profile");
+}
+
+#[test]
+fn a_mirror_change_says_what_it_mirrored() {
+    // A profile with the demo projector extended instead of mirroring display 1.
+    let dir = data_dir("mirror");
+    let mut ms = seraphim_core::demo::monitors();
+    let projector = ms.iter_mut().find(|m| m.mirror_of.is_some()).unwrap();
+    projector.mirror_of = None;
+    projector.rect.x = 100_000;
+    let p = Profile::from_current("Extended", &ms, Stored::default());
+    std::fs::write(dir.join("profiles").join("extended.json"), p.to_json()).unwrap();
+    let v = run(&Command::Stage("Extended".into()), &Demo, Some(&dir)).unwrap();
+    let m = v["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "mirror")
+        .expect("the mirror change");
+    assert_eq!(m["from"], 1, "mirrored display 1");
+    assert_eq!(m["to"], Value::Null, "extended");
+}
+
+#[test]
+fn version_needs_no_system() {
+    let out = Process::new(exe()).arg("--version").output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["seraphim"], seraphim_core::VERSION);
 }

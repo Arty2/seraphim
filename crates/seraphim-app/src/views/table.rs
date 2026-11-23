@@ -451,13 +451,11 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         ui.painter().image(tex.id(), r, uv, Color32::WHITE);
     }
-    // The ring maps the pointer on the monitor as it is now; a staged move, rotation or
-    // resolution reshapes the row's monitor, so then there's no ring here.
-    if let Some(now) = app
-        .monitors()
-        .iter()
-        .find(|c| c.key == m.key && c.rect == m.rect && c.rotation == m.rotation)
-    {
+    // The ring maps the pointer on the monitor as it is now; a staged rotation or
+    // resolution reshapes the thumbnail, so then there's no ring here (a move doesn't).
+    if let Some(now) = app.monitors().iter().find(|c| {
+        c.key == m.key && c.rect.w == m.rect.w && c.rect.h == m.rect.h && c.rotation == m.rotation
+    }) {
         super::find_mouse::paint(ui, app, now, r);
     }
     ui.painter().rect_stroke(

@@ -40,6 +40,8 @@ pub enum Output {
 const TAP_MAX_MS: u32 = 350;
 /// The second tap's press must follow the first tap's release this soon.
 const DOUBLE_GAP_MS: u32 = 400;
+/// Longer than Windows' longest key-repeat delay (1 s): a held key repeats sooner.
+const REPEAT_SILENCE_MS: u32 = 1100;
 /// A shake is judged over this much recent movement.
 const SHAKE_WINDOW_MS: u32 = 1000;
 /// A change of direction counts once the stroke before it is this long.
@@ -57,6 +59,9 @@ pub struct Detector {
     shake_distance: u32,
     /// When the chosen Ctrl went down, if nothing else has been pressed since.
     ctrl_down: Option<u32>,
+    /// The last press or key repeat of the chosen Ctrl, to tell a held key from one
+    /// whose release never arrived.
+    ctrl_seen: Option<u32>,
     /// When the last clean tap ended.
     last_tap: Option<u32>,
     points: VecDeque<(i32, i32, u32)>,
@@ -68,6 +73,7 @@ impl Detector {
             trigger,
             shake_distance: shake_distance_px,
             ctrl_down: None,
+            ctrl_seen: None,
             last_tap: None,
             points: VecDeque::new(),
         }
@@ -136,9 +142,20 @@ impl Detector {
         }
         let wanted = wanted?;
         match (ctrl == Some(wanted), down) {
-            // Key repeat while held: still the same press.
-            (true, true) if self.ctrl_down.is_some() => None,
+            // Key repeat while held: still the same press. Repeats come every ~30 ms
+            // after a delay of at most 1 s, so a longer silence means the release was lost
+            // (to the secure desktop, say) and this is a new press.
+            (true, true)
+                if self.ctrl_down.is_some()
+                    && self
+                        .ctrl_seen
+                        .is_some_and(|t| at.wrapping_sub(t) <= REPEAT_SILENCE_MS) =>
+            {
+                self.ctrl_seen = Some(at);
+                None
+            }
             (true, true) => {
+                self.ctrl_seen = Some(at);
                 // Too long since the first tap: this starts over.
                 if self
                     .last_tap
@@ -547,5 +564,14 @@ mod tests {
         d.feed(key(Some(Ctrl::Left), true, 0), false);
         assert!(d.tap_pending(100));
         assert!(!d.tap_pending(2000), "key-up never came");
+    }
+
+    #[test]
+    fn a_lost_key_up_doesnt_eat_the_next_double_tap() {
+        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        // Pressed, then the release went to the secure desktop.
+        d.feed(key(Some(Ctrl::Left), true, 0), false);
+        let later: Vec<Input> = [tap(Ctrl::Left, 30_000), tap(Ctrl::Left, 30_200)].concat();
+        assert_eq!(run(&mut d, &later, false), vec![Output::Show]);
     }
 }

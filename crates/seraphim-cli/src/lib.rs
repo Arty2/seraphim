@@ -77,11 +77,29 @@ impl CliError {
     }
 }
 
+/// Why `validate` didn't say yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValidateError {
+    /// The system wouldn't accept the setup.
+    Refused(String),
+    /// The check itself failed (a display went away, the system couldn't be read).
+    Failed(String),
+}
+
 /// Where the monitors come from, and who answers `validate`.
 pub trait Source {
+    /// The connected monitors.
+    ///
+    /// # Errors
+    /// When the system can't be read; the message says why.
     fn monitors(&self) -> Result<Vec<Monitor>, String>;
+
     /// Asks the system whether it would accept `targets` (normalised, primary at 0, 0).
-    fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), String>;
+    ///
+    /// # Errors
+    /// [`ValidateError::Refused`] when it wouldn't, [`ValidateError::Failed`] when the
+    /// check couldn't be made.
+    fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError>;
 }
 
 /// `--demo`: the app's made-up monitors; `validate` always agrees.
@@ -92,7 +110,7 @@ impl Source for Demo {
         Ok(seraphim_core::demo::monitors())
     }
 
-    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), String> {
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
         Ok(())
     }
 }
@@ -170,14 +188,16 @@ impl Args {
     }
 }
 
+/// The `version` reply: the contract's version and Seraphim's.
+pub fn version() -> Value {
+    json!({ "version": VERSION, "seraphim": seraphim_core::VERSION })
+}
+
 /// Runs a command. `data` is the folder with `seraphim.conf` and `profiles\`, if known.
 pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Result<Value, CliError> {
     let settings = data.map(read_settings).unwrap_or_default();
     match command {
-        Command::Help | Command::Version => Ok(json!({
-            "version": VERSION,
-            "seraphim": seraphim_core::VERSION,
-        })),
+        Command::Help | Command::Version => Ok(version()),
         Command::Monitors => {
             let monitors = monitors(source, &settings)?;
             let list: Vec<MonitorOut> = monitors.iter().map(MonitorOut::new).collect();
@@ -233,7 +253,10 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                 })
                 .collect();
             let changes = staging.changes(&monitors).len();
-            source.validate(&targets).map_err(CliError::Invalid)?;
+            source.validate(&targets).map_err(|e| match e {
+                ValidateError::Refused(m) => CliError::Invalid(m),
+                ValidateError::Failed(m) => CliError::Failed(m),
+            })?;
             Ok(json!({
                 "version": VERSION,
                 "profile": name,
@@ -464,9 +487,17 @@ impl ChangeOut {
             }
             Change::Scale { from, to, .. } => ("scale", json!(from), json!(to)),
             Change::Hdr { on, .. } => ("hdr", json!(!on), json!(on)),
-            Change::Mirror { of, .. } => {
-                ("mirror", Value::Null, json!(of.as_ref().and_then(number)))
-            }
+            // Display numbers: the one it mirrors now, and after; null is extended.
+            Change::Mirror { key, of } => (
+                "mirror",
+                json!(
+                    monitors
+                        .iter()
+                        .find(|m| &m.key == key)
+                        .and_then(|m| m.mirror_of)
+                ),
+                json!(of.as_ref().and_then(number)),
+            ),
         };
         Self {
             kind,

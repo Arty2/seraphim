@@ -34,7 +34,8 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
 - User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for
   the log, and `app/src/messages.rs` maps them to Fluent. The Debug report and logs stay
-  English on purpose (bug reports). Visual tokens come from
+  English on purpose (bug reports), and so is `seraphim-cli` (help, error messages):
+  its users are scripts and agents reading JSON. Visual tokens come from
   `theme.rs`, shared controls from `widgets.rs`.
 - UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
