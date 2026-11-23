@@ -12,7 +12,9 @@ use seraphim_core::staging::MonitorSetup;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
 
-use crate::display::{DisplayError, advanced_color, luid_i64, query_config};
+use crate::display::{
+    DisplayError, advanced_color, exact_rates, luid_i64, query_config, source_name,
+};
 
 /// What was active before applying, to put back on Revert.
 pub struct Snapshot {
@@ -106,6 +108,25 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
         }
     }
     Ok(())
+}
+
+/// The exact rate for a target: its current one if unchanged, else the display's own
+/// exact rate for the staged one (the driver lists 59.94 Hz as "59"), else the staged rate
+/// as given. Read before the path's source is reassigned.
+fn refresh_rate(path: &DISPLAYCONFIG_PATH_INFO, setup: &MonitorSetup) -> DISPLAYCONFIG_RATIONAL {
+    let now = &path.targetInfo.refreshRate;
+    let current = Some((now.Numerator, now.Denominator));
+    let staged = setup.mode.refresh_mhz;
+    let pick = |exact: &[(u32, u32)]| seraphim_core::model::pick_rate(staged, current, exact);
+    let picked = pick(&[]).or_else(|| {
+        let name = source_name(path.sourceInfo.adapterId, path.sourceInfo.id)?;
+        pick(&exact_rates(&name, setup.mode.width, setup.mode.height))
+    });
+    let (n, d) = picked.unwrap_or((staged, 1000));
+    DISPLAYCONFIG_RATIONAL {
+        Numerator: n,
+        Denominator: d,
+    }
 }
 
 fn find<'a>(
@@ -204,13 +225,12 @@ fn build(
 
     for (i, path) in paths.iter_mut().enumerate() {
         let setup = setups[i];
+        // Looks the display up by its current source, so before that's reassigned.
+        let rate = refresh_rate(path, setup);
         path.sourceInfo.id = new_id[i];
         path.sourceInfo.Anonymous.modeInfoIdx = mode_of[i];
         path.targetInfo.rotation = rotation(setup.rotation);
-        path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
-            Numerator: setup.mode.refresh_mhz,
-            Denominator: 1000,
-        };
+        path.targetInfo.refreshRate = rate;
         // Let Windows pick the signal timing for the new refresh rate and size.
         path.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
     }

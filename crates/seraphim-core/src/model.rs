@@ -497,6 +497,34 @@ pub fn same_rate(a_mhz: u32, b_mhz: u32) -> bool {
         || (a_mhz.abs_diff(b_mhz) < 100 && !is_ntsc_rate(a_mhz) && !is_ntsc_rate(b_mhz))
 }
 
+/// The exact refresh rate (numerator, denominator in Hz) to ask Windows for.
+///
+/// `staged_mhz` is what the user picked, often a whole-hertz rate from the driver's list
+/// (59 000 for 59.94 Hz). `current` is the target's rate now: kept when it's the same, so
+/// an unchanged rate is never disturbed. Otherwise the display's own exact rates
+/// (`exact`, from its mode list) are searched for the nearest one that is the same rate.
+/// `None` when none is: the caller falls back to `staged_mhz` / 1000.
+pub fn pick_rate(
+    staged_mhz: u32,
+    current: Option<(u32, u32)>,
+    exact: &[(u32, u32)],
+) -> Option<(u32, u32)> {
+    let mhz = |(n, d): (u32, u32)| {
+        (d > 0).then(|| u32::try_from(u64::from(n) * 1000 / u64::from(d)).unwrap_or(u32::MAX))
+    };
+    if let Some(c) = current
+        && mhz(c).is_some_and(|m| same_rate(m, staged_mhz))
+    {
+        return Some(c);
+    }
+    exact
+        .iter()
+        .filter_map(|&r| Some((r, mhz(r)?)))
+        .filter(|&(_, m)| same_rate(m, staged_mhz))
+        .min_by_key(|&(_, m)| m.abs_diff(staged_mhz))
+        .map(|(r, _)| r)
+}
+
 /// A rate of N × 1000/1001 Hz (23.976, 29.97, 59.94, 119.88…), within 5 mHz.
 fn is_ntsc_rate(mhz: u32) -> bool {
     let n = (u64::from(mhz) * 1001 + 500_000) / 1_000_000;
@@ -764,5 +792,25 @@ mod tests {
             rates.contains(&59_940) && !rates.contains(&59_000),
             "{rates:?}"
         );
+    }
+
+    #[test]
+    fn picking_the_exact_rate_to_apply() {
+        let ntsc = (60_000, 1001);
+        let sixty = (60, 1);
+        let exact = [sixty, ntsc, (144_000, 1001), (143_981, 1000)];
+        // The listed 59 Hz is 59.94; the listed 60 is 60.
+        assert_eq!(pick_rate(59_000, None, &exact), Some(ntsc));
+        assert_eq!(pick_rate(60_000, None, &exact), Some(sixty));
+        // Listed 144 Hz is the 143.981 Hz mode, not 143.856 (NTSC 144).
+        assert_eq!(pick_rate(144_000, None, &exact), Some((143_981, 1000)));
+        // An unchanged rate keeps Windows' own fraction.
+        assert_eq!(
+            pick_rate(59_940, Some((59_940_059, 1_000_000)), &exact),
+            Some((59_940_059, 1_000_000))
+        );
+        // Nothing matching: the caller falls back.
+        assert_eq!(pick_rate(75_000, Some(sixty), &exact), None);
+        assert_eq!(pick_rate(60_000, Some((0, 0)), &[]), None);
     }
 }

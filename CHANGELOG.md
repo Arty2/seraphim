@@ -54,6 +54,7 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- Apply builds: a staged refresh rate is applied as the display's own exact rate (picking "59 Hz" sets 59.94 Hz, "144 Hz" the monitor's 143.98 Hz), and an unchanged rate is left exactly as it was
 - 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
 - After applying, the Staged list no longer shows a phantom move that would undo it
 - Loading a profile with a monitor missing closes the gap it leaves; a mirror moves with its source when a resolution change pushes it aside

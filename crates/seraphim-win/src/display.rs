@@ -312,7 +312,69 @@ unsafe fn device_info<T>(packet: &mut T) -> bool {
     unsafe { DisplayConfigGetDeviceInfo((packet as *mut T).cast()) == 0 }
 }
 
-fn source_name(adapter: LUID, id: u32) -> Option<String> {
+/// The exact refresh rates (numerator, denominator in Hz) the display on GDI device
+/// `gdi_name` offers at `width` × `height` (either orientation), from DXGI's mode list.
+/// Empty when DXGI can't tell.
+pub(crate) fn exact_rates(gdi_name: &str, width: u32, height: u32) -> Vec<(u32, u32)> {
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_DESC};
+    use windows::Win32::Graphics::Dxgi::{DXGI_ENUM_MODES, IDXGIOutput};
+    let mut out = Vec::new();
+    // SAFETY: plain COM calls; the mode buffer is sized from the first call's count.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return out;
+        };
+        let mut i = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let mut j = 0;
+            while let Ok(output) = adapter.EnumOutputs(j) {
+                j += 1;
+                let output: IDXGIOutput = output;
+                if !output
+                    .GetDesc()
+                    .is_ok_and(|d| wide(&d.DeviceName) == gdi_name)
+                {
+                    continue;
+                }
+                let mut n = 0u32;
+                let flags = DXGI_ENUM_MODES(0);
+                if output
+                    .GetDisplayModeList(DXGI_FORMAT_B8G8R8A8_UNORM, flags, &mut n, None)
+                    .is_err()
+                    || n == 0
+                {
+                    return out;
+                }
+                let mut modes = vec![DXGI_MODE_DESC::default(); n as usize];
+                if output
+                    .GetDisplayModeList(
+                        DXGI_FORMAT_B8G8R8A8_UNORM,
+                        flags,
+                        &mut n,
+                        Some(modes.as_mut_ptr()),
+                    )
+                    .is_err()
+                {
+                    return out;
+                }
+                modes.truncate(n as usize);
+                for m in modes {
+                    let size_fits = (m.Width, m.Height) == (width, height)
+                        || (m.Height, m.Width) == (width, height);
+                    let r = (m.RefreshRate.Numerator, m.RefreshRate.Denominator);
+                    if size_fits && r.1 > 0 && !out.contains(&r) {
+                        out.push(r);
+                    }
+                }
+                return out;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn source_name(adapter: LUID, id: u32) -> Option<String> {
     let mut p = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
         header: header::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
             DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
