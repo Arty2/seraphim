@@ -9,6 +9,7 @@ pub mod audio;
 pub mod capture;
 pub mod ddc;
 pub mod display;
+pub mod edges;
 pub mod findmouse;
 pub mod instance;
 pub mod os;

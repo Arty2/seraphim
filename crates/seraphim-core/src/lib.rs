@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod ddc;
 pub mod demo;
+pub mod edges;
 pub mod edid;
 pub mod findmouse;
 pub mod gamut;

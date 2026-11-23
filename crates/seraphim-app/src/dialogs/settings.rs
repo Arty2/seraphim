@@ -11,8 +11,8 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseScreen, FindMouseTrigger, MatchBy, NUDGE_STEPS,
-    PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
+    BackgroundPreview, CloseButton, FindMouseScreen, FindMouseTrigger, MatchBy, MouseEdges,
+    NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
 use seraphim_core::shortcut::Shortcut;
@@ -551,6 +551,17 @@ fn page(
                         );
                     }
                 }
+                caps_heading(ui, &t("mouse-edges"));
+                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
+                    let opts = [
+                        (MouseEdges::Off, t("mouse-edges-off")),
+                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
+                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
+                        s.mouse_edges = v;
+                    }
+                });
                 caps_heading(ui, &t("shortcuts-app"));
                 for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);

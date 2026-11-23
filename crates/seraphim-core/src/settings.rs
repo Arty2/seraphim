@@ -130,6 +130,18 @@ choice!(
     default WhenHidden
 );
 choice!(
+    /// Settings → Shortcuts → Mouse Between Screens.
+    MouseEdges {
+        /// Windows' own behaviour: the pointer stops where monitors' edges don't meet.
+        Off = "off",
+        /// Carried across past the end of an offset or smaller neighbour.
+        Bridge = "bridge",
+        /// That, and off the desktop's outer edges round to the far side.
+        Wrap = "wrap",
+    }
+    default Off
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -176,6 +188,7 @@ pub struct Settings {
     pub profiles: ProfileSettings,
     pub shortcuts: ShortcutSettings,
     pub find_mouse: FindMouseSettings,
+    pub mouse_edges: MouseEdges,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
     pub show_usage: bool,
     /// Toolbar and layout state, remembered between runs instead of being settings.
@@ -376,6 +389,7 @@ impl Default for Settings {
             },
             shortcuts: ShortcutSettings::default(),
             find_mouse: FindMouseSettings::default(),
+            mouse_edges: MouseEdges::default(),
             show_usage: false,
             ui: UiState {
                 view: View::default(),
@@ -475,6 +489,8 @@ impl Settings {
             SHAKE_DISTANCES,
         );
         v.choice("find_mouse", "on_screen", &mut f.on_screen);
+
+        v.choice("mouse", "edges", &mut self.mouse_edges);
 
         v.bool("debug", "show_usage", &mut self.show_usage);
 
@@ -1177,6 +1193,7 @@ mod tests {
             shake_distance_px: 600,
             on_screen: FindMouseScreen::Never,
         };
+        s.mouse_edges = MouseEdges::Wrap;
         s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {

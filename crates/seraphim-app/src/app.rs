@@ -12,8 +12,8 @@ use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
 use seraphim_core::profiles::{self, Profile, ProfileStore, Stored};
 use seraphim_core::settings::{
-    BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, PreviewQuality, Settings, View,
-    WindowGeometry,
+    BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, MouseEdges, PreviewQuality,
+    Settings, View, WindowGeometry,
 };
 use seraphim_win::Hwnd;
 use seraphim_win::capture::Target;
@@ -304,6 +304,12 @@ pub struct SeraphimApp {
     volume_keys: Option<seraphim_win::volume_keys::VolumeKeys>,
     /// The hook couldn't start; not retried this session.
     volume_keys_failed: bool,
+    /// Mouse between screens, while the setting is on.
+    mouse_edges: Option<seraphim_win::edges::MouseEdges>,
+    /// What the hook was last given: the setting and the monitors' rectangles.
+    mouse_edges_for: (MouseEdges, Vec<IRect>),
+    /// The hook couldn't start; not retried this session.
+    mouse_edges_failed: bool,
 }
 
 impl SeraphimApp {
@@ -450,6 +456,9 @@ impl SeraphimApp {
             audio_requested: seraphim_core::audio::Requested::default(),
             volume_keys: None,
             volume_keys_failed: false,
+            mouse_edges: None,
+            mouse_edges_for: (MouseEdges::Off, Vec::new()),
+            mouse_edges_failed: false,
             ddc: (!demo)
                 .then(|| {
                     let repaint = ctx.clone();
@@ -2108,6 +2117,41 @@ impl SeraphimApp {
             .collect()
     }
 
+    /// Mouse between screens: the hook runs while the setting is on (not in demo mode,
+    /// whose monitors aren't the real ones) and follows display changes.
+    fn mouse_edges(&mut self) {
+        use seraphim_win::edges::MouseEdges as Hook;
+        let mode = if self.is_demo() || self.mouse_edges_failed {
+            MouseEdges::Off
+        } else {
+            self.settings.mouse_edges
+        };
+        let (old_mode, old_rects) = &self.mouse_edges_for;
+        let same = *old_mode == mode
+            && old_rects.len() == self.monitors().len()
+            && old_rects
+                .iter()
+                .zip(self.monitors())
+                .all(|(r, m)| *r == m.rect);
+        if same {
+            return;
+        }
+        let rects: Vec<IRect> = self.monitors().iter().map(|m| m.rect).collect();
+        let wrap = mode == MouseEdges::Wrap;
+        match (mode, self.mouse_edges.is_some()) {
+            (MouseEdges::Off, _) => self.mouse_edges = None,
+            (_, true) => Hook::set(rects.clone(), wrap),
+            (_, false) => match Hook::start(rects.clone(), wrap) {
+                Ok(h) => self.mouse_edges = Some(h),
+                Err(e) => {
+                    tracing::warn!(error = %e, "mouse between screens: hook not installed");
+                    self.mouse_edges_failed = true;
+                }
+            },
+        }
+        self.mouse_edges_for = (mode, rects);
+    }
+
     /// The keyboard's volume keys move Seraphim's volume, in its own steps, while its
     /// window has focus and there's an output (not in demo mode, which leaves the real
     /// keyboard alone). Otherwise Windows handles them as usual.
@@ -2250,6 +2294,7 @@ impl eframe::App for SeraphimApp {
             u.set_notify(self.settings.show_usage);
         }
         self.find_mouse(ctx);
+        self.mouse_edges();
         self.pattern_events();
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);

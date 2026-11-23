@@ -227,6 +227,12 @@ request #3, in rough order of risk.
       USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
       box, and Specs → Connection → Through names the dock or adapter; monitors plugged
       straight in keep the square box. Note what each of yours shows.
+- [ ] **Mouse between screens** (*Find My Mouse*): with two monitors offset (one lower,
+      or a smaller one beside a bigger one) and Settings → Shortcuts → Mouse Between
+      Screens on Carry across, push the pointer sideways past the end of the shorter
+      edge: it lands on the other monitor's nearest point. With wrap, off the outer edges
+      it comes back on the far side. Off: Windows' usual stop. Dragging a window across
+      works too; games and remote desktop aren't disturbed.
 - [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
 
 ### Window and toolbar
