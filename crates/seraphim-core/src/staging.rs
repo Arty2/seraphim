@@ -108,6 +108,18 @@ impl Change {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Staging {
     target: Vec<MonitorSetup>,
+    /// Each monitor's mode, scale and offered scales now, to tell which scales a staged
+    /// mode offers.
+    now: Vec<NowScale>,
+}
+
+/// A connected monitor's mode and scales, as Windows reports them now.
+#[derive(Debug, Clone, PartialEq)]
+struct NowScale {
+    key: MonitorKey,
+    mode: Mode,
+    scale: Option<u16>,
+    options: Vec<u16>,
 }
 
 impl Staging {
@@ -117,6 +129,15 @@ impl Staging {
             target: current
                 .iter()
                 .map(|m| MonitorSetup::from_monitor(m, current))
+                .collect(),
+            now: current
+                .iter()
+                .map(|m| NowScale {
+                    key: m.key.clone(),
+                    mode: m.mode,
+                    scale: m.scale_pct,
+                    options: m.scale_options.clone(),
+                })
                 .collect(),
         }
     }
@@ -371,14 +392,32 @@ impl Staging {
         }
     }
 
-    /// A new resolution / refresh rate, in desktop orientation.
+    /// A new resolution / refresh rate, in desktop orientation. A staged scale the new
+    /// resolution doesn't offer is dropped (back to the scale now).
     pub fn set_mode(&mut self, key: &MonitorKey, mode: Mode) {
         if let Some(t) = self.target_mut(key) {
             t.mode = mode;
             t.rect.w = mode.width as i32;
             t.rect.h = mode.height as i32;
         }
+        let choices = self.scale_choices(key);
+        let now = self.now.iter().find(|n| &n.key == key).map(|n| n.scale);
+        if let (Some(t), Some(now)) = (self.target_mut(key), now)
+            && !choices.is_empty()
+            && t.scale_pct.is_some_and(|s| !choices.contains(&s))
+        {
+            t.scale_pct = now;
+        }
         self.resolve(key);
+    }
+
+    /// The scales `key` offers at its staged resolution (see
+    /// [`crate::model::scale_options_for`]); empty when Windows offers no choice.
+    pub fn scale_choices(&self, key: &MonitorKey) -> Vec<u16> {
+        match (self.target(key), self.now.iter().find(|n| &n.key == key)) {
+            (Some(t), Some(n)) => crate::model::scale_options_for(t.mode, n.mode, &n.options),
+            _ => Vec::new(),
+        }
     }
 
     /// A new orientation; the tile (and mode) swap sides when portrait-ness changes.
@@ -398,8 +437,12 @@ impl Staging {
         self.resolve(key);
     }
 
-    /// Sets the scale, in percent.
+    /// Sets the scale, in percent; one the staged resolution doesn't offer is ignored.
     pub fn set_scale(&mut self, key: &MonitorKey, pct: u16) {
+        let choices = self.scale_choices(key);
+        if !choices.is_empty() && !choices.contains(&pct) {
+            return;
+        }
         if let Some(t) = self.target_mut(key) {
             t.scale_pct = Some(pct);
         }
@@ -601,11 +644,11 @@ impl Staging {
                 };
                 self.set_mode(&key, mode);
             }
-            // Only a scale Windows offers this display: Apply can't set any other, so it
-            // would sit in the Staged list and never happen.
+            // Only a scale Windows offers this display at the staged resolution: Apply
+            // can't set any other, so it would sit in the Staged list and never happen.
             if s.scale
                 && let Some(pct) = d.scale_pct
-                && current[mi].scale_options.contains(&pct)
+                && self.scale_choices(&key).contains(&pct)
             {
                 self.set_scale(&key, pct);
             }
@@ -751,6 +794,34 @@ mod tests {
 
     fn setup() -> Vec<Monitor> {
         vec![mon(1, 0, 1920, 1080), mon(2, 1920, 1920, 1080)]
+    }
+
+    #[test]
+    fn a_new_resolution_drops_a_scale_it_doesnt_offer() {
+        let mut uhd = mon(1, 0, 3840, 2160);
+        uhd.scale_pct = Some(150);
+        uhd.scale_options = vec![100, 125, 150, 175, 200, 225, 250, 300, 350];
+        let cur = vec![uhd];
+        let k = cur[0].key.clone();
+        let mut s = Staging::new(&cur);
+        s.set_scale(&k, 250);
+        let fhd = Mode {
+            width: 1920,
+            height: 1080,
+            refresh_mhz: 60_000,
+        };
+        s.set_mode(&k, fhd);
+        // 1080p stops at 175 %: the staged 250 % goes back to the scale now.
+        assert_eq!(s.target(&k).unwrap().scale_pct, Some(150));
+        assert_eq!(s.scale_choices(&k), vec![100, 125, 150, 175]);
+        // And a scale it doesn't offer can't be staged at that resolution.
+        s.set_scale(&k, 300);
+        assert_eq!(s.target(&k).unwrap().scale_pct, Some(150));
+        s.set_scale(&k, 175);
+        assert_eq!(s.target(&k).unwrap().scale_pct, Some(175));
+        // A scale it does offer stays through a mode change.
+        s.set_mode(&k, cur[0].mode);
+        assert_eq!(s.target(&k).unwrap().scale_pct, Some(175));
     }
 
     #[test]

@@ -218,7 +218,8 @@ request #3, in rough order of risk.
       nothing overlapping, aligned values and dropdown arrows.
 - [ ] **Scale** (*Editing*): the dropdown in the inspector and Tabular view lists the
       same steps as Windows Settings → Display → Scale; a profile with another scale
-      shows as unsaved changes.
+      shows as unsaved changes. Stage a lower resolution: the list shortens to what
+      Windows offers there (compare after applying), and a bigger staged scale goes back.
 - [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
       tile; right-click a tile → Bring All Windows Here. Also in the widget.
 - [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the

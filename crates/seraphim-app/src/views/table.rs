@@ -473,14 +473,12 @@ fn cells(
     });
     // Scale: the steps Windows offers this display, staged like the other cells.
     let scale_text = m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%"));
+    let choices = app.staging.scale_choices(&m.key);
     row.col(|ui| match (target, m.scale_pct) {
-        (Some(_), Some(current)) if !now.scale_options.is_empty() => {
+        (Some(_), Some(current)) if !choices.is_empty() => {
             ui.add_space(2.0);
-            let options: Vec<(u16, String)> = now
-                .scale_options
-                .iter()
-                .map(|&p| (p, format!("{p}%")))
-                .collect();
+            let options: Vec<(u16, String)> =
+                choices.iter().map(|&p| (p, format!("{p}%"))).collect();
             if let Some(p) = cell_dropdown(
                 ui,
                 &scale_text,

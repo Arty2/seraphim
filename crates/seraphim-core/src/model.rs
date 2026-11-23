@@ -195,6 +195,30 @@ pub fn scale_relative(target: u16, current: u16, r: ScaleRange) -> Option<i32> {
     (r.min_rel..=r.max_rel).contains(&rel).then_some(rel)
 }
 
+/// Windows keeps the scaled desktop at least this big (long side, short side): a scale
+/// that would leave less isn't offered. Matches its lists: 1366 × 768 stops at 125 %,
+/// 1920 × 1080 at 175 %, 2560 × 1440 at 225 %, 3840 × 2160 at 350 %.
+const MIN_SCALED: (u32, u32) = (1024, 600);
+
+/// The scales Windows is expected to offer at `mode`.
+///
+/// Given what it offers at `now_mode` (`now_options`): the same list at the same size;
+/// at another size, every step up to the largest that keeps the desktop at least
+/// [`MIN_SCALED`]. Empty when Windows offers no choice now (a custom scale).
+pub fn scale_options_for(mode: Mode, now_mode: Mode, now_options: &[u16]) -> Vec<u16> {
+    if now_options.is_empty() || (mode.width, mode.height) == (now_mode.width, now_mode.height) {
+        return now_options.to_vec();
+    }
+    let (long, short) = (mode.width.max(mode.height), mode.width.min(mode.height));
+    SCALE_STEPS
+        .iter()
+        .copied()
+        .filter(|&s| {
+            long * 100 / u32::from(s) >= MIN_SCALED.0 && short * 100 / u32::from(s) >= MIN_SCALED.1
+        })
+        .collect()
+}
+
 /// The current scale from the range alone.
 ///
 /// Windows' lowest step is always 100 %, so the current one is `cur_rel - min_rel` steps
@@ -1079,6 +1103,40 @@ mod tests {
         let mut other = vec![bare(3, 2, 12)];
         remember_shared_serials(&mut other, &mut shared);
         assert_eq!(other[0].key.device_path, None);
+    }
+
+    #[test]
+    fn scales_offered_at_another_resolution() {
+        let mode = |w, h| Mode {
+            width: w,
+            height: h,
+            refresh_mhz: 60_000,
+        };
+        let now = [100, 125, 150, 175, 200, 225, 250, 300, 350];
+        let uhd = mode(3840, 2160);
+        // Same size: what Windows says now.
+        assert_eq!(scale_options_for(uhd, uhd, &now), now.to_vec());
+        assert_eq!(
+            scale_options_for(mode(1920, 1080), uhd, &now),
+            vec![100, 125, 150, 175]
+        );
+        assert_eq!(
+            scale_options_for(mode(1366, 768), uhd, &now),
+            vec![100, 125]
+        );
+        assert_eq!(
+            *scale_options_for(mode(2560, 1440), uhd, &now)
+                .last()
+                .unwrap(),
+            225
+        );
+        // Portrait counts the same.
+        assert_eq!(
+            scale_options_for(mode(1080, 1920), uhd, &now),
+            vec![100, 125, 150, 175]
+        );
+        // A custom scale: no choice at any size.
+        assert!(scale_options_for(mode(1920, 1080), uhd, &[]).is_empty());
     }
 
     #[test]
