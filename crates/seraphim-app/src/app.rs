@@ -205,8 +205,6 @@ pub struct SeraphimApp {
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
-    /// Cursor locator flash: monitor, pointer position (desktop px), when.
-    pub locate_flash: Option<(String, (i32, i32), std::time::Instant)>,
     /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
     find_mouse: Option<seraphim_win::findmouse::FindMouse>,
     find_mouse_cfg: Option<seraphim_core::settings::FindMouseSettings>,
@@ -431,7 +429,6 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
-            locate_flash: None,
             find_mouse: None,
             find_mouse_cfg: None,
             mouse_ring: None,
@@ -1098,23 +1095,6 @@ impl SeraphimApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(33));
             }
         }
-    }
-
-    /// The cursor locator: a ring around the pointer and a flash on its monitor's tile.
-    fn locate_cursor(&mut self) {
-        let Some(pos) = seraphim_win::shell::cursor_pos() else {
-            return;
-        };
-        let Some(m) = self
-            .monitors()
-            .iter()
-            .find(|m| m.rect.contains(pos.0, pos.1))
-        else {
-            return;
-        };
-        let size = 260 * u32::from(m.scale_pct.unwrap_or(100)) / 100;
-        seraphim_win::pattern::locate(pos, size, [0x45, 0x89, 0xff]);
-        self.locate_flash = Some((m.gdi_name.clone(), pos, std::time::Instant::now()));
     }
 
     /// The profile picked in the bottom bar, if it still exists.
@@ -1955,7 +1935,12 @@ impl eframe::App for SeraphimApp {
             h.sync(&self.settings.shortcuts);
             for action in h.poll() {
                 match action {
-                    crate::hotkeys::HotkeyAction::LocateCursor => self.locate_cursor(),
+                    crate::hotkeys::HotkeyAction::FindMouse => {
+                        // Another Find My Mouse trigger: off with the feature.
+                        if let Some(f) = &self.find_mouse {
+                            f.show();
+                        }
+                    }
                     crate::hotkeys::HotkeyAction::Identify => self.dispatch(ctx, Command::Identify),
                     crate::hotkeys::HotkeyAction::ToggleWidget => {
                         // From the tray or hidden, the shortcut brings the widget up.

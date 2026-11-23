@@ -1,13 +1,12 @@
-//! The test-pattern window and the cursor locator's ring (PLAN.md §1).
+//! The test-pattern window and Find My Mouse's ring on the real screen (PLAN.md §1).
 //!
 //! A pattern window is a borderless, topmost window covering one monitor, hidden from
 //! capture and with no on-screen text. ← → cycle the patterns, Esc closes it (so does
 //! Alt+F4, or Seraphim). Each window has its own thread; pixels come from a render
 //! callback (`seraphim_core::patterns`), drawn 1:1 with `SetDIBitsToDevice`.
 //!
-//! The locator ring is a click-through, per-pixel-alpha window that grows and fades
-//! around the pointer for about a second. Find My Mouse's [`ScreenRing`] is the same kind
-//! of window, following the pointer until it's dismissed or fades.
+//! Find My Mouse's [`ScreenRing`] is a click-through, per-pixel-alpha window that
+//! follows the pointer until it's dismissed or fades.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -18,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring, locator_ring};
+use seraphim_core::patterns::{Pattern, find_mouse_ring};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
@@ -312,117 +311,8 @@ fn bitmap_info(w: u32, h: u32) -> BITMAPINFO {
     }
 }
 
-/// Draws the locator ring centred on `at` (desktop pixels), `size` pixels across, for
-/// about a second. Returns at once; the ring runs on its own thread.
-pub fn locate(at: (i32, i32), size: u32, rgb: [u8; 3]) {
-    let spawned = std::thread::Builder::new()
-        .name("cursor-locator".into())
-        .spawn(move || run_locator(at, size, rgb));
-    if let Err(e) = spawned {
-        tracing::error!("cursor locator thread: {e}");
-    }
-}
-
-fn run_locator(at: (i32, i32), size: u32, rgb: [u8; 3]) {
-    const DURATION: Duration = Duration::from_millis(900);
-    let size = size.max(16);
-    let half = (size / 2) as i32;
-    // SAFETY: window, DCs and the DIB section are created and destroyed on this thread;
-    // the DIB's pixel pointer is only written while the section is alive.
-    unsafe {
-        let Ok(instance) = GetModuleHandleW(None) else {
-            return;
-        };
-        let class = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(locator_proc),
-            hInstance: instance.into(),
-            lpszClassName: w!("SeraphimLocator"),
-            ..Default::default()
-        };
-        RegisterClassExW(&class);
-        let Ok(hwnd) = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("SeraphimLocator"),
-            w!("Seraphim cursor locator"),
-            WS_POPUP,
-            at.0 - half,
-            at.1 - half,
-            size as i32,
-            size as i32,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        ) else {
-            return;
-        };
-        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-
-        let screen = GetDC(None);
-        let mem = CreateCompatibleDC(Some(screen));
-        let info = bitmap_info(size, size);
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            let _ = DeleteDC(mem);
-            ReleaseDC(None, screen);
-            let _ = DestroyWindow(hwnd);
-            return;
-        };
-        let old = SelectObject(mem, dib.into());
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-
-        let pos = POINT {
-            x: at.0 - half,
-            y: at.1 - half,
-        };
-        let extent = SIZE {
-            cx: size as i32,
-            cy: size as i32,
-        };
-        let src = POINT { x: 0, y: 0 };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let start = Instant::now();
-        loop {
-            let t = start.elapsed().as_secs_f32() / DURATION.as_secs_f32();
-            if t >= 1.0 {
-                break;
-            }
-            let frame = locator_ring(size, t, rgb);
-            std::ptr::copy_nonoverlapping(frame.as_ptr(), bits.cast::<u8>(), frame.len());
-            let _ = UpdateLayeredWindow(
-                hwnd,
-                Some(screen),
-                Some(&pos),
-                Some(&extent),
-                Some(mem),
-                Some(&src),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-            // Keep the window responsive while animating.
-            let mut msg = MSG::default();
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&msg);
-            }
-            std::thread::sleep(Duration::from_millis(16));
-        }
-
-        SelectObject(mem, old);
-        let _ = DeleteObject(dib.into());
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        let _ = DestroyWindow(hwnd);
-    }
-}
-
-extern "system" fn locator_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+/// The ring window: nothing to draw on request (layered), default handling.
+extern "system" fn ring_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // SAFETY: default handling.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
@@ -510,7 +400,7 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
         };
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(locator_proc),
+            lpfnWndProc: Some(ring_proc),
             hInstance: instance.into(),
             lpszClassName: w!("SeraphimFindMouse"),
             ..Default::default()

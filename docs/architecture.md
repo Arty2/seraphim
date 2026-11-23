@@ -52,7 +52,7 @@ crates/
 │  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
 │  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
 │  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
-│  ├─ overlay.rs    Identify and blackout windows   pattern.rs  test patterns, locator
+│  ├─ overlay.rs    Identify and blackout windows   pattern.rs  test patterns, on-screen ring
 │  ├─ winlist.rs    window enumeration, focus, move, maximize (interactive mode)
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread
@@ -83,7 +83,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ capture     one MTA thread, one WGC session per monitor; latest frame wins
    ├─ ddc         serial I²C reads
    ├─ audio       COM MTA, polls every 200 ms
-   ├─ overlays    Identify, blackout, test patterns, locator (own message loops)
+   ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen ring
    ├─ update      one request at start, then daily
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);

@@ -260,13 +260,12 @@ Tick what works; note what doesn't.
       canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
-### Test patterns and locator
+### Test patterns
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
       `images\`.
-- [ ] Cursor locator shortcut (Settings → Shortcuts): a ring flashes around the pointer
-      and the tile glows on the canvas. Identify's global shortcut works too.
+- [ ] Identify's global shortcut works too.
 
 ### Editing (staged only — nothing is applied)
 - [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
@@ -337,6 +336,8 @@ Tick what works; note what doesn't.
       real pointer and follows it; a click or key ends it, or it fades after you stop
       moving. With On the Screen → Never, nothing appears while hidden. It never shows in
       Seraphim's own previews.
+- [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
+      feature off it does nothing.
 - [ ] Turn it off: nothing shows it.
 - [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
       Seraphim's hooks, so they neither show nor dismiss the ring there.

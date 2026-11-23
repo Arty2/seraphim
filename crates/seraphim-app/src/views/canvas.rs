@@ -475,7 +475,6 @@ fn tile(
         StrokeKind::Inside,
     );
 
-    locate_flash(ui, app, now, r);
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
     }
@@ -1019,39 +1018,4 @@ fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
     Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
     Icon::Seraphim.paint(ui, glyph, fg);
-}
-
-/// The cursor locator on the canvas (mockup 06f): for a moment after the shortcut, the
-/// pointer's monitor tile glows and a ring grows at the pointer's spot in its preview.
-fn locate_flash(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    const FLASH: f32 = 1.2;
-    let Some((gdi, (px, py), at)) = &app.locate_flash else {
-        return;
-    };
-    if gdi != &m.gdi_name {
-        return;
-    }
-    let t = at.elapsed().as_secs_f32() / FLASH;
-    if t >= 1.0 {
-        return;
-    }
-    let fade = 1.0 - t;
-    let p = ui.painter();
-    p.rect_stroke(
-        r.expand(2.0),
-        CornerRadius::ZERO,
-        Stroke::new(3.0, theme::ACCENT.gamma_multiply(fade)),
-        StrokeKind::Outside,
-    );
-    let c = pos2(
-        r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
-        r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
-    );
-    let radius = 6.0 + 30.0 * t;
-    p.with_clip_rect(r).circle_stroke(
-        c,
-        radius,
-        Stroke::new(2.5, theme::ACCENT.gamma_multiply(fade)),
-    );
-    ui.ctx().request_repaint();
 }

@@ -72,7 +72,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
-    let recording_before: Vec<&str> = ["sc-toggle-widget", "sc-identify", "sc-cursor-locator"]
+    let recording_before: Vec<&str> = ["sc-toggle-widget", "sc-identify", "sc-find-mouse"]
         .into_iter()
         .filter(|id| {
             ctx.data(|d| d.get_temp::<bool>(Id::unique(("shortcut_recording", *id))))
@@ -474,11 +474,11 @@ fn page(
                 let globals = [
                     ("sc-toggle-widget", 0usize),
                     ("sc-identify", 1),
-                    ("sc-cursor-locator", 2),
+                    ("sc-find-mouse", 2),
                 ];
                 for (id, i) in globals {
                     let k = &mut s.shortcuts;
-                    let all = [k.toggle_widget, k.identify, k.cursor_locator];
+                    let all = [k.toggle_widget, k.identify, k.find_mouse];
                     let others: Vec<Shortcut> = all
                         .iter()
                         .enumerate()
@@ -488,12 +488,12 @@ fn page(
                     let default = [
                         defaults.toggle_widget,
                         defaults.identify,
-                        defaults.cursor_locator,
+                        defaults.find_mouse,
                     ][i];
                     let slot = match i {
                         0 => &mut k.toggle_widget,
                         1 => &mut k.identify,
-                        _ => &mut k.cursor_locator,
+                        _ => &mut k.find_mouse,
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }

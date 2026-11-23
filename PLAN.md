@@ -80,8 +80,9 @@ This document covers how to build it.
   window on that monitor with no on-screen text; ← → cycle and Esc closes.
 - **Move windows on apply:** after a layout or topology change, windows keep their monitor
   and relative position; any window left off-screen is moved onto the nearest visible monitor.
-- **Cursor locator:** a global shortcut (default Ctrl+Shift+L) draws an expanding ring
-  around the pointer on its screen for ~1 s and highlights that monitor's tile.
+- **Find My Mouse:** Ctrl twice, a mouse shake, or a global shortcut (default
+  Ctrl+Shift+L) rings the pointer on the previews, and on the real screen while Seraphim is
+  hidden; a click or key hides it, and it fades once the pointer stops.
 - **Copy specs:** a Copy button on the sidebar's tab row (shown while the Specs tab is open)
   and an icon at the top right of the Tabular view copy all monitor details as plain text or
   Markdown (one monitor or all).
@@ -283,7 +284,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
 | M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
-| M5b | **Extras** | Supported-mode filtering, mirror/duplicate, test patterns, move-windows-on-apply, cursor locator, copy specs, link details, nicknames |
+| M5b | **Extras** | Supported-mode filtering, mirror/duplicate, test patterns, move-windows-on-apply, Find My Mouse, copy specs, link details, nicknames |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |

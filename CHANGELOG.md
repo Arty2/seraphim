@@ -5,7 +5,7 @@
 ### Added
 - "Seraphim demo.bat" in the zip starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors, profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents (changes nothing; `--demo` works anywhere)
-- Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
+- Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity, and a global shortcut (Ctrl+Shift+L) shows it too. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
 - Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
 - Only one Seraphim runs at a time: starting it again brings the running one forward
 - Settings, history and profiles are never overwritten when Seraphim can't read them: a newer version's `seraphim.conf` is copied to `seraphim.conf.v<N>` first; a broken `seraphim.conf` or `history.json` is moved to `.bad` (`.bad.2`, … if one is already there); a profile file that can't be read blocks saving over it; if a file can't be moved aside, changes last for the session only
@@ -31,7 +31,7 @@
 - Monitor nicknames, shown instead of the model everywhere
 - Physical size override (diagonal or width × height, linked) for the Physical canvas and pixel density
 - Copy specs as text or Markdown
-- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture), and a cursor locator shortcut
+- Test patterns on any monitor (colour bars, solids, gradient, grid, outline or your own picture)
 - Audio controls: volume slider and menu, sound output menu (monitor speakers and other devices), mute; follows changes made elsewhere in Windows
 - On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
 - Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there

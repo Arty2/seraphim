@@ -113,6 +113,21 @@ impl FindMouse {
         self.shared.app_hidden.store(hidden, Ordering::Relaxed);
     }
 
+    /// Shows the ring now, as a trigger would (the Find My Mouse shortcut). Keys and
+    /// clicks then dismiss it, and the ring goes on the real screen too when Seraphim is
+    /// hidden.
+    pub fn show(&self) {
+        let Ok(mut pending) = self.shared.pending.lock() else {
+            return;
+        };
+        self.shared.showing.store(true, Ordering::Relaxed);
+        *pending = Some(Output::Show);
+        drop(pending);
+        // SAFETY: posting to a thread with a message queue; harmless if it's gone.
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_UPDATE, WPARAM(0), LPARAM(0)) };
+        (self.shared.wake)();
+    }
+
     /// The app's ring has fully faded: keys and clicks stop dismissing, and a new
     /// trigger shows a fresh ring. Ignored when the hooks have a newer decision
     /// the app hasn't taken yet (a Show that raced the fade).

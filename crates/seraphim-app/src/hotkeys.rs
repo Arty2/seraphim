@@ -1,5 +1,5 @@
 //! Global shortcuts (Settings → Shortcuts → Global): they work while another app has
-//! focus: widget mode, Identify and the cursor locator.
+//! focus: widget mode, Identify and Find My Mouse.
 //!
 //! Key presses arrive on another thread; they're queued here and the UI is woken.
 
@@ -13,7 +13,8 @@ use seraphim_core::shortcut::{Key, Shortcut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyAction {
-    LocateCursor,
+    /// Find My Mouse's shortcut.
+    FindMouse,
     Identify,
     ToggleWidget,
 }
@@ -66,7 +67,7 @@ impl Hotkeys {
         self.registered.clear();
         let mut ids = Vec::new();
         for (shortcut, action) in [
-            (s.cursor_locator, HotkeyAction::LocateCursor),
+            (s.find_mouse, HotkeyAction::FindMouse),
             (s.identify, HotkeyAction::Identify),
             (s.toggle_widget, HotkeyAction::ToggleWidget),
         ] {

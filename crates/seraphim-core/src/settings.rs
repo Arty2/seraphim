@@ -278,7 +278,8 @@ pub struct ProfileSettings {
 pub struct ShortcutSettings {
     pub toggle_widget: Shortcut,
     pub identify: Shortcut,
-    pub cursor_locator: Shortcut,
+    /// Another Find My Mouse trigger.
+    pub find_mouse: Shortcut,
 }
 
 /// Find My Mouse: a ring on the tile previews where the pointer is.
@@ -379,7 +380,7 @@ impl Default for ShortcutSettings {
         Self {
             toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
-            cursor_locator: Shortcut::ctrl_shift(Key::Letter('L')),
+            find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
         }
     }
 }
@@ -441,7 +442,7 @@ impl Settings {
         let k = &mut self.shortcuts;
         v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
         v.shortcut("shortcuts", "identify", &mut k.identify);
-        v.shortcut("shortcuts", "cursor_locator", &mut k.cursor_locator);
+        v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
@@ -477,7 +478,7 @@ impl Settings {
     /// Checks rules that span several values. Called after reading.
     fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
         let k = &self.shortcuts;
-        let all = [k.toggle_widget, k.identify, k.cursor_locator];
+        let all = [k.toggle_widget, k.identify, k.find_mouse];
         let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
         if has_duplicates {
             fixes.push(Fix::new(
@@ -1258,7 +1259,7 @@ mod tests {
     #[test]
     fn duplicate_shortcuts_reset() {
         let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\ncursor_locator = \"Ctrl+K\"\n",
+            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\nfind_mouse = \"Ctrl+K\"\n",
         );
         assert_eq!(s.shortcuts, ShortcutSettings::default());
         assert_eq!(fixes.len(), 1);
