@@ -208,23 +208,36 @@ mod callbacks {
             let _ = self.0.send(Cmd::DevicesChanged);
             Ok(())
         }
+
+        /// Reports a change, unless it's about a capture device (a microphone), which
+        /// Seraphim doesn't show. Windows' endpoint ids start `{0.0.1.` for capture and
+        /// `{0.0.0.` for playback; anything else counts.
+        fn changed_unless_capture(&self, id: &PCWSTR) -> windows::core::Result<()> {
+            // SAFETY: Windows passes a valid NUL-terminated id for the call's duration.
+            let capture = !id.is_null()
+                && unsafe { id.to_string() }.is_ok_and(|s| s.starts_with(CAPTURE_PREFIX));
+            if capture { Ok(()) } else { self.changed() }
+        }
     }
+
+    /// How Windows' capture (recording) endpoint ids start.
+    const CAPTURE_PREFIX: &str = "{0.0.1.";
 
     impl IMMNotificationClient_Impl for DeviceEvents_Impl {
         fn OnDeviceStateChanged(
             &self,
-            _id: &PCWSTR,
+            pwstrdeviceid: &PCWSTR,
             _state: DEVICE_STATE,
         ) -> windows::core::Result<()> {
-            self.changed()
+            self.changed_unless_capture(pwstrdeviceid)
         }
 
-        fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
-            self.changed()
+        fn OnDeviceAdded(&self, pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+            self.changed_unless_capture(pwstrdeviceid)
         }
 
-        fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
-            self.changed()
+        fn OnDeviceRemoved(&self, pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+            self.changed_unless_capture(pwstrdeviceid)
         }
 
         fn OnDefaultDeviceChanged(
@@ -243,12 +256,12 @@ mod callbacks {
 
         fn OnPropertyValueChanged(
             &self,
-            _id: &PCWSTR,
+            pwstrdeviceid: &PCWSTR,
             key: &PROPERTYKEY,
         ) -> windows::core::Result<()> {
             // Windows reports many properties, some often; only those `describe` reads count.
             if DESCRIBED.contains(key) {
-                self.changed()
+                self.changed_unless_capture(pwstrdeviceid)
             } else {
                 Ok(())
             }
@@ -441,7 +454,8 @@ fn bind(enumerator: &IMMDeviceEnumerator, id: &str, events: &Sender<Cmd>) -> Opt
                 None
             }
         };
-        tracing::info!("audio: default output {id}");
+        // Not the endpoint id: logs go into bug reports, and Settings → Debug leaves ids out.
+        tracing::info!("audio: default output bound");
         Some(Bound {
             id: id.to_owned(),
             volume,

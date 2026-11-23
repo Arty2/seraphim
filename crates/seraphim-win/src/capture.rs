@@ -514,6 +514,8 @@ struct Processor {
     origin: (i32, i32),
     /// Where the cursor was drawn last, in frame pixels.
     last_cursor: Option<Region>,
+    /// The cursor shape last seen, to notice a new shape in the same place.
+    last_shape: isize,
     mips: Option<MipTexture>,
     staging: Option<(ID3D11Texture2D, (u32, u32), DXGI_FORMAT)>,
     mirror: SharedMirror,
@@ -552,6 +554,7 @@ impl Processor {
             cursor: t.cursor,
             origin: (t.rect.x, t.rect.y),
             last_cursor: None,
+            last_shape: 0,
             mips: None,
             staging: None,
             mirror,
@@ -571,19 +574,24 @@ impl Processor {
         self.origin = (t.rect.x, t.rect.y);
     }
 
-    /// Notes the cursor's area as changed on every frame while it's shown.
+    /// Notes the cursor's area as changed when it moved or changed shape, while it's shown.
     ///
     /// Windows may not count cursor drawing as a change on screen, so a moved cursor
     /// would smear and a new cursor shape wouldn't show. After a move the area covers the
     /// whole way from the last position, since the frame may have drawn the cursor
     /// anywhere between the two readings.
     fn track_cursor(&mut self, size: SizeInt32) {
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        let mut p = POINT::default();
-        // SAFETY: out-pointer to a POINT.
-        if unsafe { GetCursorPos(&mut p) }.is_err() {
+        use windows::Win32::UI::WindowsAndMessaging::{CURSORINFO, GetCursorInfo};
+        let mut info = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: out-pointer to a CURSORINFO with its size set.
+        if unsafe { GetCursorInfo(&mut info) }.is_err() {
             return;
         }
+        let p = info.ptScreenPos;
+        let shape = info.hCursor.0 as isize;
         let (x, y) = (p.x - self.origin.0, p.y - self.origin.1);
         let now = Region::clipped(
             x - CURSOR_REACH,
@@ -593,6 +601,11 @@ impl Processor {
             size.Width as u32,
             size.Height as u32,
         );
+        // Neither moved nor changed shape: nothing to redraw.
+        if now == self.last_cursor && shape == self.last_shape {
+            return;
+        }
+        self.last_shape = shape;
         let area = match (self.last_cursor, now) {
             (Some(a), Some(b)) => Some(a.union(b)),
             (a, b) => a.or(b),
