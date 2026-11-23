@@ -49,10 +49,12 @@ impl Watcher {
             .name("display-watcher".into())
             .spawn(move || {
                 let mut on_change = on_change;
-                on_change(display::enumerate().map_err(|e| e.to_string()));
-                ON_CHANGE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
+                // The window first: the caller waits for it, not for the first reading
+                // (registry and driver queries that can take a while).
                 let hwnd = create_window();
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
+                on_change(display::enumerate().map_err(|e| e.to_string()));
+                ON_CHANGE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
                 if hwnd.is_some() {
                     pump();
                 }

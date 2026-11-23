@@ -574,7 +574,8 @@ impl SeraphimApp {
             }
             Command::TogglePreview => ui.preview = !ui.preview,
             Command::ToggleInteractive => {
-                if ui.preview && ui.view == View::Graphical {
+                // The widget is all previews, whatever the full window's view and Preview.
+                if self.widget.is_some() || (ui.preview && ui.view == View::Graphical) {
                     ui.interactive = !ui.interactive;
                 }
             }
@@ -775,9 +776,10 @@ impl SeraphimApp {
                 let keep_version = self.settings.last_seen_version.clone();
                 // Nicknames and sizes belong to the monitors, not to the settings.
                 let keep_monitors = self.settings.monitors.clone();
-                if self.settings.window.start_with_windows {
+                if self.settings.window.start_with_windows && !self.is_demo() {
                     seraphim_win::shell::set_autostart(false);
                 }
+                let had_image = !self.settings.test_pattern.image.is_empty();
                 self.settings = Settings {
                     ui: keep_ui,
                     last_seen_version: keep_version,
@@ -786,6 +788,12 @@ impl SeraphimApp {
                 };
                 tracing::info!("settings reset to defaults");
                 self.reapply_prefs();
+                // No picture is chosen any more: open patterns stop showing the old one.
+                if had_image {
+                    self.pattern_image = None;
+                    self.pattern_image_tried = false;
+                    self.reopen_patterns(ctx);
+                }
                 let history_size = self.settings.safety.history_size as usize;
                 let trimmed = history_size < self.history.len();
                 self.history.set_max(history_size);
@@ -964,10 +972,14 @@ impl SeraphimApp {
                 self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
-                let size = size.filter(|(w, h)| {
-                    seraphim_core::settings::SIZE_MM.contains(w)
-                        && seraphim_core::settings::SIZE_MM.contains(h)
-                });
+                // A size out of range is ignored; only `None` goes back to EDID.
+                let in_range = |(w, h): (f64, f64)| {
+                    seraphim_core::settings::SIZE_MM.contains(&w)
+                        && seraphim_core::settings::SIZE_MM.contains(&h)
+                };
+                if size.is_some_and(|s| !in_range(s)) {
+                    return;
+                }
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
@@ -1576,8 +1588,20 @@ impl SeraphimApp {
     /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
     fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
         use egui::{Key, KeyboardShortcut, Modifiers};
+        // A modal dialog (exit prompt, keep-or-revert countdown) takes the keyboard: the
+        // shortcuts would stage or apply behind it.
+        #[cfg(feature = "apply")]
+        let countdown = self.pending.is_some();
+        #[cfg(not(feature = "apply"))]
+        let countdown = false;
         // In widget mode the full window's shortcuts would act on things out of sight.
-        if self.settings_open || self.profiles_open || self.save_as_open || self.widget.is_some() {
+        if self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || countdown
+            || self.widget.is_some()
+        {
             return;
         }
         let ctrl = Modifiers::COMMAND;

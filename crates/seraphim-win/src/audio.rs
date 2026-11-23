@@ -631,11 +631,13 @@ mod policy {
         for role in [eConsole, eMultimedia, eCommunications] {
             // SAFETY: valid interface and NUL-terminated id for the duration of the call.
             let hr = unsafe { policy.SetDefaultEndpoint(PCWSTR(id_w.as_ptr()), role) };
+            // Not the endpoint id: logs go into bug reports, and Settings → Debug leaves
+            // ids out.
             if hr.is_err() {
-                tracing::warn!("audio: SetDefaultEndpoint({id}, {role:?}) failed: {hr:?}");
+                tracing::warn!(role = ?role, error = ?hr, "audio: SetDefaultEndpoint failed");
             }
         }
-        tracing::info!("audio: default output set to {id}");
+        tracing::info!("audio: default output set");
     }
 }
 use policy::set_default_endpoint;

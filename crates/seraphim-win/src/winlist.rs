@@ -140,8 +140,20 @@ pub fn focus(hwnd: isize) {
     }
 }
 
-/// Double-click: maximize, or restore if maximized.
+/// Runs `f` on a short-lived thread of its own: changing another app's window waits for
+/// that app, and a hung one mustn't freeze Seraphim.
+fn off_thread(name: &str, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
+        tracing::warn!(error = %e, "couldn't start changing a window");
+    }
+}
+
+/// Double-click: maximize, or restore if maximized. Returns at once (see [`move_all`]).
 pub fn toggle_maximize(hwnd: isize) {
+    off_thread("maximize-window", move || toggle_maximize_now(hwnd));
+}
+
+fn toggle_maximize_now(hwnd: isize) {
     // SAFETY: as in `focus`.
     unsafe {
         let cmd = if IsZoomed(h(hwnd)).as_bool() {
@@ -153,10 +165,15 @@ pub fn toggle_maximize(hwnd: isize) {
     }
 }
 
-/// Drag: moves the window by (dx, dy) desktop pixels. A maximized window is restored,
-/// moved so its restored frame keeps the same offset from the pointer's new monitor, and
-/// maximized again there.
+/// Drag: moves the window by (dx, dy) desktop pixels; returns at once (see [`move_all`]).
+///
+/// A maximized window is restored, moved so its restored frame keeps the same offset from
+/// the pointer's new monitor, and maximized again there.
 pub fn move_by(hwnd: isize, dx: i32, dy: i32) {
+    off_thread("move-window", move || move_by_now(hwnd, dx, dy));
+}
+
+fn move_by_now(hwnd: isize, dx: i32, dy: i32) {
     // SAFETY: as in `focus`.
     unsafe {
         let was_max = IsZoomed(h(hwnd)).as_bool();
@@ -191,16 +208,11 @@ pub fn move_all(moves: Vec<(isize, IRect)>) {
     if moves.is_empty() {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("move-windows".into())
-        .spawn(move || {
-            for (hwnd, rect) in moves {
-                move_to(hwnd, rect);
-            }
-        });
-    if let Err(e) = spawned {
-        tracing::warn!(error = %e, "couldn't start moving windows");
-    }
+    off_thread("move-windows", move || {
+        for (hwnd, rect) in moves {
+            move_to(hwnd, rect);
+        }
+    });
 }
 
 /// Sends the window to `rect` (its visible bounds, desktop px), sized to fit: restored

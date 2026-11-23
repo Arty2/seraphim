@@ -331,13 +331,19 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 );
                 let commit = resp.lost_focus()
                     || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
-                if commit && name.trim() != p.name {
-                    out.push(Command::RenameProfile {
-                        from: p.name.clone(),
-                        to: name.clone(),
-                    });
+                if commit {
+                    if name.trim() != p.name {
+                        out.push(Command::RenameProfile {
+                            from: p.name.clone(),
+                            to: name.clone(),
+                        });
+                    }
+                    // Back to the profile's own name: a refused rename doesn't linger, and
+                    // a later profile of this name doesn't inherit what was typed here.
+                    ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
+                } else {
+                    ui.ctx().data_mut(|d| d.insert_temp(buf_id, name));
                 }
-                ui.ctx().data_mut(|d| d.insert_temp(buf_id, name))
             };
             ui.add_space(6.0);
             ui.horizontal(|ui| {

@@ -78,6 +78,12 @@
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- The widget's Interactive button works when the full window has Preview off or shows the Tabular view
+- Moving or maximizing another app's window from a preview no longer freezes Seraphim when that app isn't responding
+- Dragging a physical size past its limits leaves the size where it was instead of going back to the EDID's
+- Shortcuts (Ctrl+Enter, Ctrl+Z, arrow keys) do nothing behind "Save before quitting?" and the keep-or-revert countdown
+- Reset Defaults in demo mode leaves Start with Windows alone, and test patterns stop showing a picture that's no longer chosen
+- A refused profile rename puts the name field back to the profile's name
 - Monitor numbers sit in the middle of their boxes, and the ☐ / ★ before a name is centred on it
 - The spec-search icon after a monitor's name sits on the text's baseline
 - Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
