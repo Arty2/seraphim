@@ -11,6 +11,7 @@ mod demo;
 mod dialogs;
 mod errors;
 mod fonts;
+mod freeze;
 mod hotkeys;
 mod i18n;
 mod icons;
@@ -59,6 +60,9 @@ fn main() {
     };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+    if let Some(d) = &dirs {
+        seraphim_win::crash::install(d.logs.clone(), seraphim_core::VERSION);
+    }
 
     let i18n = i18n::I18n::english();
     // The demo touches no display APIs, so it runs anywhere (CI's Windows Server too).
@@ -90,11 +94,95 @@ fn main() {
         }
     };
 
-    if let Err(e) = run(dirs, i18n, demo, instance) {
+    // The demo's data folder is a fresh temporary one: nothing to look back on.
+    let logs = dirs
+        .as_ref()
+        .filter(|_| demo.is_none())
+        .map(|d| d.logs.clone());
+    if let Some(logs) = &logs {
+        let unclean = check_last_run(logs);
+        announce_crashes(logs, unclean);
+    }
+    let result = run(dirs, i18n, demo, instance);
+    // A clean exit, however it went: the next start doesn't look for a crash.
+    if let Some(logs) = &logs {
+        let _ = std::fs::remove_file(logs.join(seraphim_core::crash::RUNNING));
+    }
+    if let Err(e) = result {
         tracing::error!("{e:#}");
         seraphim_win::shell::error_box("Seraphim", &format!("{e:#}"));
         std::process::exit(1);
     }
+}
+
+/// Whether the last run ended some other way than a clean exit (returned), and if so,
+/// why: a run that crashed in a way it couldn't report itself (stack overflow, fail-fast,
+/// a hang Windows ended) gets a report from Windows' own record. Then marks this run as
+/// running.
+fn check_last_run(logs: &std::path::Path) -> bool {
+    use seraphim_core::crash;
+    let marker = logs.join(crash::RUNNING);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let last = std::fs::read_to_string(&marker).ok();
+    let unclean = last.is_some();
+    if let Some((since, pid)) = last
+        .as_deref()
+        .and_then(|t| Some((crash::running_since(t)?, crash::running_pid(t))))
+    {
+        let names: Vec<String> = std::fs::read_dir(logs)
+            .map(|es| {
+                es.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Seraphim's own exception report, or a freeze it never recovered from, written
+        // during that run (a panic report can be from a background thread the run
+        // survived, and a recovered freeze from before however it ended: neither counts).
+        let first = crash::file_name(since);
+        let reported = crash::unseen(&names).iter().any(|n| {
+            crash::written_order(n).0 >= crash::written_order(&first).0
+                && std::fs::read_to_string(logs.join(n)).is_ok_and(|t| {
+                    let s = crash::summary(&t);
+                    s.starts_with("exception") || (s.starts_with("freeze") && !crash::recovered(&t))
+                })
+        });
+        if !reported {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.file_name()?.to_str().map(str::to_owned))
+                .unwrap_or_else(|| "seraphim.exe".into());
+            let record = seraphim_win::crash::windows_records_since(since)
+                .iter()
+                .filter_map(|x| crash::parse_event(x))
+                // That run's process: not another copy (the demo) that crashed meanwhile.
+                .find(|r| {
+                    r.app.eq_ignore_ascii_case(&exe)
+                        && (r.pid.is_none() || pid.is_none() || r.pid == pid)
+                });
+            match record {
+                Some(r) => {
+                    let report = crash::from_windows(
+                        &r,
+                        seraphim_core::VERSION,
+                        seraphim_win::os::windows_build(),
+                    );
+                    let _ = seraphim_win::crash::save(logs, now, &crash::render(&report));
+                }
+                None => tracing::warn!(
+                    "Seraphim didn't close normally last time, and Windows recorded no \
+                     crash: Windows shut down, it was ended from Task Manager, or the PC \
+                     lost power"
+                ),
+            }
+        }
+    }
+    let text = crash::running_text(now, std::process::id());
+    if let Err(e) = std::fs::create_dir_all(logs).and_then(|()| std::fs::write(&marker, text)) {
+        tracing::warn!(error = %e, "couldn't write the running marker");
+    }
+    unclean
 }
 
 fn run(
@@ -151,6 +239,7 @@ fn run(
         viewport,
         // eframe's centring overrides any position, so only centre when none was restored.
         centered: !restored_position,
+        wgpu_options: gpu_options(),
         ..Default::default()
     };
     eframe::run_native(
@@ -167,6 +256,25 @@ fn run(
         }),
     )
     .map_err(|e| anyhow::anyhow!("{no_window} ({e})"))
+}
+
+/// The renderer: DirectX 12 only, on the power-saving GPU.
+///
+/// eframe's default starts Vulkan, DirectX 12 and OpenGL to pick one, loading every GPU
+/// vendor's Vulkan driver (tens of MB) for nothing; every GPU Windows 11 runs on has
+/// DirectX 12. It also asks for the high-performance GPU, which on a laptop wakes the
+/// discrete GPU and its power draw for a few rectangles. wgpu's own environment variables
+/// (`WGPU_BACKEND`, `WGPU_POWER_PREF`) still override both, for troubleshooting.
+fn gpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
+    setup.power_preference =
+        wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
 }
 
 /// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
@@ -280,9 +388,76 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
         .init();
 
     let default_hook = std::panic::take_hook();
+    let logs = dir.clone();
     std::panic::set_hook(Box::new(move |info| {
-        tracing::error!("panic: {info}");
+        tracing::error!(panic = %redact::text(&info.to_string()), "panic");
+        // Written straight to its own file: the log's writer may not get to flush.
+        let what = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".into());
+        let report = seraphim_core::crash::Report {
+            kind: "panic",
+            what: redact::text(&what),
+            at: info
+                .location()
+                .map_or_else(|| "unknown".into(), ToString::to_string),
+            thread: std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_owned(),
+            version: seraphim_core::VERSION.to_owned(),
+            windows_build: seraphim_win::os::windows_build(),
+            exe_base: seraphim_win::crash::exe_base(),
+            backtrace: redact::text(&std::backtrace::Backtrace::force_capture().to_string()),
+        };
+        if let Ok(path) = seraphim_win::crash::write(&logs, &report) {
+            tracing::error!(report = %redact::path(&path), "crash report written");
+        }
         default_hook(info);
     }));
     guard
+}
+
+/// Reports from crashes since the last start: each is logged once, as an error when the
+/// last run didn't close normally (`unclean`) and as a warning when it survived (both
+/// show under the toolbar's warning sign), the newest is kept for the Debug report, and
+/// old ones are deleted.
+fn announce_crashes(logs: &std::path::Path, unclean: bool) {
+    use seraphim_core::crash;
+    let Ok(entries) = std::fs::read_dir(logs) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    for old in crash::to_prune(&names) {
+        let _ = std::fs::remove_file(logs.join(old));
+    }
+    for name in crash::unseen(&names) {
+        let path = logs.join(&name);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        // A run that still closed normally survived it (a background thread's panic).
+        let summary = redact::text(crash::summary(&text));
+        let froze = summary.starts_with("freeze");
+        if froze && unclean && !crash::recovered(&text) {
+            tracing::error!(report = %name, summary = %summary, "Seraphim froze and was closed last time");
+        } else if froze {
+            tracing::warn!(report = %name, summary = %summary, "Seraphim froze for a while last time");
+        } else if unclean {
+            tracing::error!(report = %name, summary = %summary, "Seraphim crashed last time");
+        } else {
+            tracing::warn!(
+                report = %name,
+                summary = %summary,
+                "part of Seraphim failed last time; it kept running"
+            );
+        }
+        errors::set_last_crash(text);
+        let _ = std::fs::rename(&path, logs.join(crash::seen_name(&name)));
+    }
 }

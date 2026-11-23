@@ -47,6 +47,8 @@ pub fn enumerate() -> Result<Vec<Monitor>, DisplayError> {
     }
     out.sort_by_key(|m| (m.number, m.target.target_id));
     seraphim_core::model::assign_mirrors(&mut out);
+    // Identical monitors sharing a (placeholder) serial get their port in the key.
+    seraphim_core::model::disambiguate_keys(&mut out);
     Ok(out)
 }
 
@@ -196,6 +198,7 @@ fn read_path(
         },
         friendly_name,
         container_id: container_id(&device_path),
+        via_usb: usb_ancestor(&device_path),
         device_path,
         adapter_name: dxgi.adapter_name(tgt.adapterId),
         output: output_tech(tgt.outputTechnology),
@@ -208,6 +211,10 @@ fn read_path(
             refresh_mhz,
         },
         scale_pct: scale_pct(hmonitor),
+        scale_options: scale_pct(hmonitor)
+            .zip(scale_range(src.adapterId, src.id))
+            .map(|(cur, r)| seraphim_core::model::scale_options(cur, r))
+            .unwrap_or_default(),
         mirror_of: None,
         nickname: None,
         size_override_mm: None,
@@ -550,6 +557,93 @@ pub(crate) fn container_id(device_path: &str) -> Option<u128> {
     (r == CR_SUCCESS && size == 16).then(|| guid_bytes_to_u128(&buf))
 }
 
+/// How far up the device tree to look for a USB device: monitor → display adapter →
+/// USB function → USB device is three steps; docks add a hub or two.
+const USB_SEARCH_DEPTH: usize = 8;
+
+/// The name of the USB device a monitor hangs off (a DisplayLink dock or USB display
+/// adapter), as the device itself reports it (empty without one). `None` for monitors
+/// on a graphics card,
+/// which have no USB ancestor (USB4 / Thunderbolt monitors hang off the graphics card).
+fn usb_ancestor(device_path: &str) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_Device_IDW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+    };
+    let id = HSTRING::from(instance_id(device_path)?);
+    let mut node = 0u32;
+    // SAFETY: out-pointer to a u32 and a valid NUL-terminated id.
+    if unsafe { CM_Locate_DevNodeW(&mut node, &id, CM_LOCATE_DEVNODE_NORMAL) } != CR_SUCCESS {
+        return None;
+    }
+    for _ in 0..USB_SEARCH_DEPTH {
+        let mut parent = 0u32;
+        // SAFETY: out-pointer to a u32; `node` came from the configuration manager.
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS {
+            return None;
+        }
+        node = parent;
+        let mut buf = [0u16; 256];
+        // SAFETY: `buf` is a writable buffer; the id is NUL-terminated within it.
+        if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } != CR_SUCCESS {
+            return None;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let id = String::from_utf16_lossy(&buf[..n]).to_ascii_uppercase();
+        // A whole USB device, not one of its interfaces (`&MI_nn`), which only names the
+        // function ("USB Display Device").
+        if id.starts_with(r"USB\VID_") && !id.contains("&MI_") {
+            return Some(usb_name(node).unwrap_or_default());
+        }
+        // A graphics card, or the top of the tree: not on USB.
+        if ["PCI\\", "ACPI\\", "HTREE\\"]
+            .iter()
+            .any(|p| id.starts_with(p))
+        {
+            return None;
+        }
+    }
+    None
+}
+
+/// The product name a USB device reports (its bus-reported description), else its
+/// description in Device Manager.
+fn usb_name(node: u32) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_DevNode_PropertyW, CR_SUCCESS,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_DeviceDesc, DEVPROPTYPE,
+    };
+    for key in [
+        &DEVPKEY_Device_BusReportedDeviceDesc,
+        &DEVPKEY_Device_DeviceDesc,
+    ] {
+        let mut kind = DEVPROPTYPE::default();
+        let mut buf = [0u16; 256];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` holds `size` bytes; string properties are UTF-16 with a NUL.
+        let r = unsafe {
+            CM_Get_DevNode_PropertyW(
+                node,
+                key,
+                &mut kind,
+                Some(buf.as_mut_ptr().cast()),
+                &mut size,
+                0,
+            )
+        };
+        if r != CR_SUCCESS {
+            continue;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let name = String::from_utf16_lossy(&buf[..n]).trim().to_owned();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    None
+}
+
 /// GUID in memory layout (little-endian first three fields) → its u128 value.
 pub(crate) fn guid_bytes_to_u128(b: &[u8; 16]) -> u128 {
     let d1 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
@@ -611,6 +705,43 @@ fn monitor_at(r: IRect) -> HMONITOR {
     };
     // SAFETY: plain Win32 call.
     unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }
+}
+
+/// `DISPLAYCONFIG_SOURCE_DPI_SCALE_GET` (undocumented; Windows' own Settings uses it):
+/// a source's scale steps relative to its recommended one. Declared here because the
+/// `windows` crate doesn't have it.
+#[repr(C)]
+#[derive(Default)]
+struct DpiScaleGet {
+    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    min_rel: i32,
+    cur_rel: i32,
+    max_rel: i32,
+}
+
+/// Its device-info type: -3.
+const GET_DPI_SCALE: DISPLAYCONFIG_DEVICE_INFO_TYPE = DISPLAYCONFIG_DEVICE_INFO_TYPE(-3);
+
+/// A source's scale range, or `None` when Windows won't say.
+pub(crate) fn scale_range(
+    adapter: LUID,
+    source_id: u32,
+) -> Option<seraphim_core::model::ScaleRange> {
+    let mut p = DpiScaleGet {
+        header: header::<DpiScaleGet>(GET_DPI_SCALE, adapter, source_id),
+        ..Default::default()
+    };
+    // SAFETY: packet type and size match.
+    unsafe { device_info(&mut p) }.then_some(seraphim_core::model::ScaleRange {
+        min_rel: p.min_rel,
+        cur_rel: p.cur_rel,
+        max_rel: p.max_rel,
+    })
+}
+
+/// The effective scale of the monitor showing desktop rectangle `r`, percent.
+pub(crate) fn scale_at(r: IRect) -> Option<u16> {
+    scale_pct(monitor_at(r))
 }
 
 /// Effective scale: effective DPI / 96. The process is per-monitor-v2 aware, so this is

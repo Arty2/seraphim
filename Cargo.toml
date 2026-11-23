@@ -61,4 +61,8 @@ literal_string_with_formatting_args = "allow"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+# Line tables in a separate .pdb (MSVC), so a crash report's backtrace can be turned into
+# function names and lines. The .exe only gains the .pdb's name; the .pdb isn't shipped
+# (CI keeps it as the build's symbols download).
+debug = "line-tables-only"
+strip = "none"

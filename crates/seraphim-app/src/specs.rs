@@ -3,7 +3,9 @@
 
 use seraphim_core::edid::Edid;
 use seraphim_core::gamut;
-use seraphim_core::model::{ColorSpace, Monitor, OutputTech, Rotation, aspect_label, format_hz};
+use seraphim_core::model::{
+    ColorSpace, Link, Monitor, OutputTech, Rotation, aspect_label, format_hz,
+};
 
 use crate::i18n::I18n;
 
@@ -61,6 +63,58 @@ pub fn export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     out
 }
 
+/// The Settings tab's values as text or Markdown, for its Copy button: the mode, scale,
+/// duplicate and HDR as staged (`m` is the staged monitor).
+pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
+    let heading = format!("{} {} — {}", m.number, title(m), m.gdi_name);
+    let mut s = Section::new(i18n, "tab-settings");
+    let (w, h) = (m.mode.width, m.mode.height);
+    let res = if m.is_native(m.rotation, w, h) {
+        format!("{w} × {h} · {}", i18n.t("native"))
+    } else {
+        format!("{w} × {h}")
+    };
+    s.row(i18n, "k-resolution", res);
+    if let Some(n) = m.native_mode() {
+        s.row(
+            i18n,
+            "k-native-mode",
+            format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
+    s.row(i18n, "k-refresh-rate", format_hz(m.mode.refresh_mhz));
+    s.row(i18n, "k-orientation", orientation_label(i18n, m.rotation));
+    s.row(
+        i18n,
+        "k-scale",
+        m.scale_pct
+            .map_or_else(|| i18n.t("unknown"), |p| format!("{p} %")),
+    );
+    s.row(
+        i18n,
+        "k-mirror",
+        m.mirror_of
+            .map_or_else(|| i18n.t("mirror-none"), |n| n.to_string()),
+    );
+    let hdr = if !m.color.hdr_supported {
+        i18n.t("not-supported")
+    } else if m.color.hdr_enabled {
+        i18n.t("on")
+    } else {
+        i18n.t("off")
+    };
+    s.row(i18n, "k-hdr", hdr);
+    if let Some(nits) = m.color.sdr_white_nits.filter(|_| m.color.hdr_enabled) {
+        s.row(i18n, "k-sdr-brightness", format!("{nits:.0} nits"));
+    }
+    let sections = [s];
+    if markdown {
+        to_markdown(&heading, &sections)
+    } else {
+        to_text(&heading, &sections)
+    }
+}
+
 /// Markdown rendering: a heading, then a two-column table per section.
 pub fn to_markdown(heading: &str, sections: &[Section]) -> String {
     let esc = |s: &str| s.replace('|', "\\|");
@@ -87,6 +141,25 @@ pub fn output_label(i18n: &I18n, o: OutputTech) -> String {
         OutputTech::Indirect => "output-indirect",
         OutputTech::Virtual => "output-virtual",
         OutputTech::Other => "output-other",
+    })
+}
+
+/// What sits between the computer and the monitor, in words; `None` when nothing does.
+pub fn link_label(i18n: &I18n, link: &Link) -> Option<String> {
+    Some(match link {
+        Link::Direct => return None,
+        Link::UsbGraphics { device: Some(d) } => {
+            i18n.t_args("link-usb-graphics-named", &[("device", d.as_str().into())])
+        }
+        Link::UsbGraphics { device: None } => i18n.t("link-usb-graphics"),
+        Link::UsbTunnel => i18n.t("link-usb-tunnel"),
+        Link::Converter { from, to } => i18n.t_args(
+            "link-converter",
+            &[
+                ("from", output_label(i18n, *from).into()),
+                ("to", output_label(i18n, *to).into()),
+            ],
+        ),
     })
 }
 
@@ -345,6 +418,18 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
 
     let mut conn = Section::new(i18n, "sec-connection");
     conn.row(i18n, "k-output", output_label(i18n, m.output));
+    if let Some(input) = m
+        .edid
+        .as_ref()
+        .and_then(seraphim_core::model::monitor_input)
+    {
+        conn.row(i18n, "k-monitor-input", output_label(i18n, input));
+    }
+    conn.row(
+        i18n,
+        "k-through",
+        link_label(i18n, &m.link()).unwrap_or_else(|| i18n.t("link-direct")),
+    );
     conn.row(i18n, "k-adapter", m.adapter_name.clone().unwrap_or_else(nr));
     conn.row(i18n, "k-device", m.gdi_name.clone());
 

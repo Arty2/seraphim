@@ -15,8 +15,12 @@ use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
 use crate::{specs, theme, views};
 
-const ROW_H: f32 = 64.0;
-const HEADER_H: f32 = 40.0;
+/// Row and header heights: compact rows, room for a thumbnail and a dropdown.
+const ROW_H: f32 = 44.0;
+const HEADER_H: f32 = 34.0;
+/// The thumbnail column, and the largest thumbnail in it.
+const THUMB_COL: f32 = 72.0;
+const THUMB_MAX: egui::Vec2 = egui::vec2(52.0, 30.0);
 const SELECTED_ROW: Color32 = Color32::from_rgb(0x22, 0x28, 0x31);
 
 /// A column header: text, an icon, or the copy-all button.
@@ -78,9 +82,21 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.style_mut().visuals.selection.bg_fill = SELECTED_ROW;
     ui.style_mut().visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x24, 0x24, 0x24);
     ui.spacing_mut().item_spacing.x = 0.0;
+    // Each row's edit fields, built once per frame for both the widths and the cells.
+    let fields: Vec<Option<views::edit::Fields>> = monitors
+        .iter()
+        .zip(&staged)
+        .map(|(n, m)| {
+            app.staging
+                .target(&m.key)
+                .map(|t| views::edit::fields(app, n, t))
+        })
+        .collect();
+    let widths = column_widths(ui, app, &staged, &fields);
 
     let headers = [
-        // The previews column: the toolbar's Preview icon.
+        // Blackout first, then the previews column (the toolbar's Preview icon).
+        Head::Blank,
         Head::Icon(Icon::Image, app.i18n.t("preview")),
         Head::Text(app.i18n.t("col-id")),
         Head::Blank,
@@ -89,7 +105,6 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         t("col-model"),
         t("col-brand"),
         t("col-size"),
-        Head::Blank,
         t("col-resolution"),
         t("col-refresh"),
         t("col-scale"),
@@ -106,10 +121,11 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .striped(false)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(86.0))
+        .column(Column::exact(34.0))
+        .column(Column::exact(THUMB_COL))
         .column(Column::exact(32.0))
         .column(Column::exact(30.0));
-    for _ in 3..headers.len() - 1 {
+    for _ in 4..headers.len() - 1 {
         builder = builder.column(Column::auto().at_least(36.0).clip(true));
     }
     builder = builder.column(Column::remainder().at_least(56.0));
@@ -125,7 +141,12 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let now = &monitors[row.index()];
                 let m = &staged[row.index()];
                 row.set_selected(app.selected.as_ref() == Some(&m.key));
-                cells(&mut row, app, now, m, time, out);
+                let f = fields[row.index()].as_ref();
+                let edit = RowEdit {
+                    fields: f,
+                    widths: &widths,
+                };
+                cells(&mut row, app, now, m, edit, time, out);
                 if row.response().clicked() {
                     out.push(Command::Select(m.key.clone()));
                 }
@@ -196,36 +217,131 @@ fn all_specs(app: &SeraphimApp, markdown: bool) -> String {
         .join("\n\n")
 }
 
+/// One width per editable column: its widest label in any row (plus the chevron), so
+/// the chevrons line up down the column.
+struct Widths {
+    resolution: f32,
+    scale: f32,
+    refresh: f32,
+    rotation: f32,
+    hdr: f32,
+    mirror: f32,
+}
+
+fn column_widths(
+    ui: &Ui,
+    app: &SeraphimApp,
+    staged: &[Monitor],
+    fields: &[Option<views::edit::Fields>],
+) -> Widths {
+    let w = |text: &str, strong: bool| {
+        let family = if strong {
+            theme::semibold()
+        } else {
+            egui::FontFamily::Proportional
+        };
+        ui.painter()
+            .layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::new(12.5, family),
+                theme::TEXT,
+            )
+            .size()
+            .x
+            + 30.0
+    };
+    let mut out = Widths {
+        resolution: 0.0,
+        scale: 0.0,
+        refresh: 0.0,
+        rotation: 0.0,
+        hdr: 0.0,
+        mirror: 0.0,
+    };
+    for (m, f) in staged.iter().zip(fields) {
+        let Some(f) = f else {
+            continue;
+        };
+        let native = m.is_native(m.rotation, m.mode.width, m.mode.height);
+        out.resolution = out
+            .resolution
+            .max(w(&format!("{} × {}", m.mode.width, m.mode.height), native));
+        out.refresh = out.refresh.max(w(f.refresh.label(), false));
+        for p in &m.scale_options {
+            out.scale = out.scale.max(w(&format!("{p}%"), false));
+        }
+        out.rotation = out.rotation.max(w(f.rotation.label(), false));
+        out.hdr = out
+            .hdr
+            .max(w(&app.i18n.t("on"), false))
+            .max(w(&app.i18n.t("off"), false));
+        let mirror = m
+            .mirror_of
+            .map_or_else(|| "—".to_owned(), |n| n.to_string());
+        out.mirror = out.mirror.max(w(&mirror, false));
+    }
+    out
+}
+
+/// A row's edit fields (when it's staged) and the editable columns' widths.
+struct RowEdit<'a> {
+    fields: Option<&'a views::edit::Fields>,
+    widths: &'a Widths,
+}
+
 /// `now` is the monitor as connected; `m` as staged.
 fn cells(
     row: &mut TableRow<'_, '_>,
     app: &SeraphimApp,
     now: &Monitor,
     m: &Monitor,
+    edit: RowEdit<'_>,
     time: f64,
     out: &mut Vec<Command>,
 ) {
+    let RowEdit { fields, widths } = edit;
     use crate::widgets::cell_dropdown;
     let target = app.staging.target(&m.key);
-    let fields = target.map(|t| views::edit::fields(app, now, t));
+    let fields = fields.filter(|_| target.is_some());
     let i18n = &app.i18n;
     let selected = app.selected.as_ref() == Some(&m.key);
-    let text = |ui: &mut Ui, s: &str, color: Color32| {
+    let dash = "—";
+    let cell_text = |ui: &mut Ui, s: &str, color: Color32, strong: bool| {
+        // Nothing reported: the dash is always the dim grey.
+        let color = if s == dash { theme::TEXT3 } else { color };
+        let family = if strong {
+            theme::semibold()
+        } else {
+            egui::FontFamily::Proportional
+        };
         ui.add_space(7.0);
         ui.add(
             egui::Label::new(
                 egui::RichText::new(s)
-                    .font(egui::FontId::proportional(12.5))
+                    .font(egui::FontId::new(12.5, family))
                     .color(color),
             )
             .truncate(),
         );
         ui.add_space(7.0);
     };
+    let text = |ui: &mut Ui, s: &str, color: Color32| cell_text(ui, s, color, false);
     let dim = theme::TEXT3;
     let normal = theme::TEXT;
-    let dash = "—";
 
+    // Blackout eye (PLAN.md "Blackout in the Tabular view"), first.
+    row.col(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::hover());
+        let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
+        crate::widgets::blackout_eye(
+            ui,
+            app,
+            &m.gdi_name,
+            eye,
+            egui::Id::unique(("table_eye", &m.key)),
+            out,
+        );
+    });
     row.col(|ui| thumbnail(ui, app, m));
     row.col(|ui| {
         text(
@@ -276,6 +392,8 @@ fn cells(
                 f.mirror.value,
                 &f.mirror.options,
                 f.mirror.changed,
+                widths.mirror,
+                false,
             ) {
                 out.push(views::edit::stage_mirror(f, now, pick));
             }
@@ -292,14 +410,23 @@ fn cells(
     });
     row.col(|ui| {
         ui.add_space(7.0);
-        ui.label(
-            egui::RichText::new(m.model())
-                .font(egui::FontId::proportional(12.5))
-                .color(dim),
-        );
+        let g = ui
+            .painter()
+            .layout_no_wrap(m.model(), egui::FontId::proportional(12.5), dim);
+        let (tr, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+        let baseline = tr.top() + crate::widgets::baseline(&g);
+        ui.painter().galley(tr.min, g, dim);
         ui.add_space(4.0);
-        let (r, resp) = ui.allocate_exact_size(egui::Vec2::splat(16.0), Sense::click());
-        Icon::Launch.paint(ui, r.shrink(2.0), if resp.hovered() { normal } else { dim });
+        // The icon's glyph rests on the model's baseline.
+        let (slot, _) = ui.allocate_exact_size(egui::Vec2::splat(14.0), Sense::hover());
+        let r = Icon::on_baseline(egui::pos2(slot.left(), baseline), 12.0);
+        // The click target is the drawn icon (a little larger), not the row slot.
+        let resp = ui.interact(
+            r.expand(2.0),
+            egui::Id::unique(("table_spec_search", &m.key)),
+            Sense::click(),
+        );
+        Icon::Launch.paint(ui, r, if resp.hovered() { normal } else { dim });
         if resp.on_hover_text(i18n.t("spec-search-tip")).clicked() {
             out.push(Command::Open(m.spec_search_url()));
         }
@@ -307,20 +434,9 @@ fn cells(
     });
     row.col(|ui| text(ui, &m.brand(), dim));
     row.col(|ui| text(ui, &specs::inches(m).unwrap_or_else(|| dash.into()), dim));
-    // Blackout eye (PLAN.md "Blackout in the Tabular view").
-    row.col(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(30.0, ui.available_height()), Sense::hover());
-        let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
-        crate::widgets::blackout_eye(
-            ui,
-            app,
-            &m.gdi_name,
-            eye,
-            egui::Id::unique(("table_eye", &m.key)),
-            out,
-        );
-    });
     let res_text = format!("{} × {}", m.mode.width, m.mode.height);
+    // The panel's native resolution in semibold.
+    let native = m.is_native(m.rotation, m.mode.width, m.mode.height);
     row.col(|ui| match (&fields, target) {
         (Some(f), Some(t)) => {
             ui.add_space(2.0);
@@ -330,11 +446,13 @@ fn cells(
                 f.resolution.value,
                 &f.resolution.options,
                 f.resolution.changed,
+                widths.resolution,
+                native,
             ) {
                 out.push(views::edit::stage_resolution(now, t, r));
             }
         }
-        _ => text(ui, &res_text, normal),
+        _ => cell_text(ui, &res_text, normal, native),
     });
     row.col(|ui| match (&fields, target) {
         (Some(f), Some(t)) => {
@@ -345,18 +463,35 @@ fn cells(
                 f.refresh.value,
                 &f.refresh.options,
                 f.refresh.changed,
+                widths.refresh,
+                false,
             ) {
                 out.push(views::edit::stage_refresh(now, t, r));
             }
         }
         _ => text(ui, &format_hz(m.mode.refresh_mhz), normal),
     });
-    row.col(|ui| {
-        text(
-            ui,
-            &m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%")),
-            normal,
-        )
+    // Scale: the steps Windows offers this display, staged like the other cells.
+    let scale_text = m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%"));
+    let choices = app.staging.scale_choices(&m.key);
+    row.col(|ui| match (target, m.scale_pct) {
+        (Some(_), Some(current)) if !choices.is_empty() => {
+            ui.add_space(2.0);
+            let options: Vec<(u16, String)> =
+                choices.iter().map(|&p| (p, format!("{p}%"))).collect();
+            if let Some(p) = cell_dropdown(
+                ui,
+                &scale_text,
+                current,
+                &options,
+                m.scale_pct != now.scale_pct,
+                widths.scale,
+                false,
+            ) {
+                out.push(Command::StageScale(m.key.clone(), p));
+            }
+        }
+        _ => text(ui, &scale_text, normal),
     });
     row.col(|ui| match &fields {
         Some(f) => {
@@ -367,6 +502,8 @@ fn cells(
                 f.rotation.value,
                 &f.rotation.options,
                 f.rotation.changed,
+                widths.rotation,
+                false,
             ) {
                 out.push(Command::StageRotation(m.key.clone(), r));
             }
@@ -384,7 +521,15 @@ fn cells(
         Some(on) => {
             ui.add_space(2.0);
             let opts = [(true, i18n.t("on")), (false, i18n.t("off"))];
-            if let Some(v) = cell_dropdown(ui, &hdr, on, &opts, on != now.color.hdr_enabled) {
+            if let Some(v) = cell_dropdown(
+                ui,
+                &hdr,
+                on,
+                &opts,
+                on != now.color.hdr_enabled,
+                widths.hdr,
+                false,
+            ) {
                 out.push(Command::StageHdr(m.key.clone(), v));
             }
         }
@@ -432,8 +577,8 @@ fn cells(
 
 /// The monitor's live thumbnail (1 fps), or an empty box in its shape.
 fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
-    let (cell, _) = ui.allocate_exact_size(vec2(86.0, ui.available_height()), Sense::hover());
-    let max = vec2(68.0, 40.0);
+    let (cell, _) = ui.allocate_exact_size(vec2(THUMB_COL, ui.available_height()), Sense::hover());
+    let max = THUMB_MAX;
     let aspect = m.mode.width.max(1) as f32 / m.mode.height.max(1) as f32;
     let size = if aspect >= max.x / max.y {
         vec2(max.x, max.x / aspect)

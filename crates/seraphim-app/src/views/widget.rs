@@ -1,7 +1,10 @@
 //! Widget mode (mockups 10, 11): the monitors' live previews to scale in a small window
 //! with no taskbar button. On hover, Interactive sits top-left, Pin and "exit widget
-//! mode" top-right. Drag anywhere else to move it; double-click or the tray icon returns
-//! to the full window. Previews run at Settings → Preview → Widget Frame Rate.
+//! mode" top-right. With Interactive on, the previews work as on the canvas: hover
+//! outlines a window, click focuses, drag moves (onto another tile: sends it there),
+//! double-click maximizes. Drag the background to move the widget; double-click it or
+//! use the tray icon to return to the full window. Previews run at Settings → Preview →
+//! Widget Frame Rate.
 
 use std::collections::HashMap;
 
@@ -84,9 +87,22 @@ fn tiles(
     let fitted = layout::fit(&world, area, bands);
     let ppp = ui.pixels_per_point();
     let mut tile_px: HashMap<String, u32> = HashMap::new();
-    for (m, r) in monitors.iter().zip(&fitted.rects) {
-        let r = Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32))
-            .round_to_pixels(ppp);
+    let rects: Vec<Rect> = fitted
+        .rects
+        .iter()
+        .map(|r| {
+            Rect::from_min_size(pos2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32))
+                .round_to_pixels(ppp)
+        })
+        .collect();
+    // Interactive mode, as on the canvas: each preview and the desktop area it shows.
+    let interactive = app.interactive_active() && app.widget.is_some();
+    let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
+        .iter()
+        .zip(&rects)
+        .map(|(m, r)| (*r, m.rect))
+        .collect();
+    for (m, &r) in monitors.iter().zip(&rects) {
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
         let p = ui.painter();
         p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
@@ -95,6 +111,9 @@ fn tiles(
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
         super::find_mouse::paint(ui, app, m, r);
+        if interactive && app.previews.texture(&m.gdi_name).is_some() {
+            super::canvas::interactive(ui, app, m, r, &map, true, out);
+        }
         let p = ui.painter();
         p.rect_stroke(
             r,
@@ -104,26 +123,22 @@ fn tiles(
         );
         // Number badge above the tile's left edge.
         let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
-        p.rect_filled(
+        let link = m.link();
+        crate::widgets::number_badge(
+            ui,
             badge,
-            CornerRadius::ZERO,
-            Color32::from_rgb(0x33, 0x33, 0x33),
-        );
-        p.rect_stroke(
-            badge,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a)),
-            StrokeKind::Inside,
-        );
-        p.text(
-            badge.center(),
-            Align2::CENTER_CENTER,
-            m.number.to_string(),
+            m.number,
             egui::FontId::new(11.0, theme::semibold()),
-            Color32::WHITE,
+            Color32::from_rgb(0x33, 0x33, 0x33),
+            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            link.is_indirect(),
         );
+        let tip = match crate::specs::link_label(&app.i18n, &link) {
+            Some(t) => format!("{}\n{t}", crate::specs::title(m)),
+            None => crate::specs::title(m),
+        };
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
-            .on_hover_text(crate::specs::title(m));
+            .on_hover_text(tip);
         let blacked = app.is_blacked_out(&m.gdi_name);
         if blacked {
             ui.painter()
@@ -141,6 +156,9 @@ fn tiles(
                 out,
             );
         }
+    }
+    if interactive {
+        super::canvas::window_drag_ghost(ui, &map);
     }
     // The capture side sizes frames to the tiles.
     ui.ctx()

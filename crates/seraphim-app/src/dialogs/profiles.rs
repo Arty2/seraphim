@@ -202,15 +202,13 @@ fn profile_list(
             .max_rect(bottom.shrink2(vec2(8.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
-            if Btn::icon(Icon::DocumentImport)
-                .tip(&app.i18n.t("import"))
+            if Btn::new(Icon::DocumentImport, &app.i18n.t("import"))
                 .show(ui)
                 .clicked()
             {
                 out.push(Command::ImportProfiles);
             }
-            if Btn::icon(Icon::DocumentExport)
-                .tip(&app.i18n.t("export-all"))
+            if Btn::new(Icon::DocumentExport, &app.i18n.t("export-all"))
                 .enabled(!app.profiles.is_empty())
                 .show(ui)
                 .clicked()
@@ -219,6 +217,40 @@ fn profile_list(
             }
         },
     );
+}
+
+/// How long the armed Delete waits for its second click.
+const DELETE_ARMED: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Delete, in two clicks: the first turns it into a red "Click again to delete" for
+/// [`DELETE_ARMED`], the second deletes. Profiles have no undo.
+fn delete_button(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) {
+    let id = Id::unique(("profile_delete_armed", &p.name));
+    let now = ui.input(|i| i.time);
+    let armed_at: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
+    let armed = armed_at.is_some_and(|t| now - t < DELETE_ARMED.as_secs_f64());
+    let label = if armed {
+        app.i18n.t("delete-again")
+    } else {
+        app.i18n.t("delete")
+    };
+    let mut btn = Btn::new(Icon::TrashCan, &label);
+    if armed {
+        btn = btn.kind(Kind::Danger);
+    }
+    if btn.show(ui).clicked() {
+        if armed {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            out.push(Command::DeleteProfile(p.name.clone()));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(id, now));
+        }
+    }
+    if armed {
+        // Back to plain Delete when the time is up.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(200));
+    }
 }
 
 /// "3 displays · current", "1 display · 1 missing".
@@ -283,14 +315,14 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
         .id_salt("profile_details")
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Name (rename on Enter or when leaving the field), duplicate, delete.
-            ui.horizontal(|ui| {
+            // Name (rename on Enter or when leaving the field), then Duplicate and Delete.
+            {
                 let buf_id = Id::unique(("profile_name", &p.name));
                 let mut name: String = ui
                     .ctx()
                     .data(|d| d.get_temp(buf_id))
                     .unwrap_or_else(|| p.name.clone());
-                let w = ui.available_width() - 2.0 * (34.0 + 8.0);
+                let w = ui.available_width();
                 let resp = ui.add_sized(
                     vec2(w, 30.0),
                     TextEdit::singleline(&mut name)
@@ -299,27 +331,26 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 );
                 let commit = resp.lost_focus()
                     || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
-                if commit && name.trim() != p.name {
-                    out.push(Command::RenameProfile {
-                        from: p.name.clone(),
-                        to: name.clone(),
-                    });
+                if commit {
+                    if name.trim() != p.name {
+                        out.push(Command::RenameProfile {
+                            from: p.name.clone(),
+                            to: name.clone(),
+                        });
+                    }
+                    // Back to the profile's own name: a refused rename doesn't linger, and
+                    // a later profile of this name doesn't inherit what was typed here.
+                    ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
+                } else {
+                    ui.ctx().data_mut(|d| d.insert_temp(buf_id, name));
                 }
-                ui.ctx().data_mut(|d| d.insert_temp(buf_id, name));
-                if Btn::icon(Icon::Copy)
-                    .tip(&t("duplicate"))
-                    .show(ui)
-                    .clicked()
-                {
+            };
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if Btn::new(Icon::Copy, &t("duplicate")).show(ui).clicked() {
                     out.push(Command::DuplicateProfile(p.name.clone()));
                 }
-                if Btn::icon(Icon::TrashCan)
-                    .tip(&t("delete"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::DeleteProfile(p.name.clone()));
-                }
+                delete_button(ui, app, p, out);
             });
             ui.add_space(10.0);
 

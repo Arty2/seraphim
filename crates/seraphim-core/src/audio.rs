@@ -87,6 +87,12 @@ pub fn monitor_for<'a>(output: &AudioOutput, monitors: &'a [Monitor]) -> Option<
     })
 }
 
+/// Whether a monitor says it takes no audio (its EDID has no audio support), so sound sent
+/// to it likely goes nowhere. Unknown (no CTA extension) isn't counted.
+pub fn takes_no_audio(m: &Monitor) -> bool {
+    m.edid.as_ref().and_then(|e| e.audio) == Some(false)
+}
+
 /// Whether a monitor has an audio output of its own (its speakers).
 pub fn monitor_has_output(m: &Monitor, outputs: &[AudioOutput]) -> bool {
     outputs
@@ -100,6 +106,101 @@ pub fn step(volume: f32, up: bool, big: bool) -> f32 {
     let d = if big { 10 } else { 1 };
     let next = if up { pct + d } else { pct - d };
     (next.clamp(0, 100) as f32) / 100.0
+}
+
+/// A keyboard volume key (Volume Up, Volume Down, Mute).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeKey {
+    /// Volume Up; `big` with Shift held.
+    Up { big: bool },
+    /// Volume Down; `big` with Shift held.
+    Down { big: bool },
+    /// Mute: toggles mute.
+    Mute,
+}
+
+/// How long a requested volume or mute wins over the audio thread's reports that don't
+/// show it yet. The thread applies a request within milliseconds; this only has to outlast
+/// reports already on their way, and stays short so a refused change shows soon.
+const REQUEST_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Volume and mute the app asked for that the audio thread hasn't reported back yet.
+///
+/// Reports made before the thread took a request still carry the old value; without
+/// this, a held volume key or a dragged slider would jump back and step from it.
+#[derive(Debug, Default, Clone)]
+pub struct Requested {
+    volume: Option<(f32, std::time::Instant)>,
+    muted: Option<(bool, std::time::Instant)>,
+    /// The output (endpoint id) the requests were for.
+    output: Option<String>,
+}
+
+impl Requested {
+    /// Notes a requested volume for `output` (its endpoint id) at `now`.
+    pub fn volume(&mut self, v: f32, output: Option<&str>, now: std::time::Instant) {
+        self.for_output(output);
+        self.volume = Some((v, now));
+    }
+
+    /// Notes a requested mute for `output` (its endpoint id) at `now`.
+    pub fn muted(&mut self, m: bool, output: Option<&str>, now: std::time::Instant) {
+        self.for_output(output);
+        self.muted = Some((m, now));
+    }
+
+    /// Forgets requests for another output.
+    fn for_output(&mut self, output: Option<&str>) {
+        if self.output.as_deref() != output {
+            *self = Self {
+                output: output.map(str::to_owned),
+                ..Self::default()
+            };
+        }
+    }
+
+    /// Forgets every request (the output changed).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Puts unconfirmed requests into `report`, and forgets those it confirms or that
+    /// are older than the grace period.
+    /// Requests for another output than the report's (the default changed) are dropped.
+    pub fn reconcile(&mut self, report: &mut AudioState, now: std::time::Instant) {
+        /// Volume scalars come back from Windows with float rounding.
+        const SAME: f32 = 0.005;
+        if report.default_id != self.output {
+            self.clear();
+            return;
+        }
+        if let Some((v, at)) = self.volume {
+            if (report.volume - v).abs() < SAME || now.duration_since(at) >= REQUEST_GRACE {
+                self.volume = None;
+            } else {
+                report.volume = v;
+            }
+        }
+        if let Some((m, at)) = self.muted {
+            if report.muted == m || now.duration_since(at) >= REQUEST_GRACE {
+                self.muted = None;
+            } else {
+                report.muted = m;
+            }
+        }
+    }
+}
+
+/// The volume and mute after `key`, from `volume` and `muted`.
+///
+/// Up and Down move in [`step`]s and unmute, as Windows' own handling of the keys does;
+/// Mute toggles.
+pub fn press(volume: f32, muted: bool, key: VolumeKey) -> (f32, bool) {
+    match key {
+        VolumeKey::Up { big } => (step(volume, true, big), false),
+        VolumeKey::Down { big } => (step(volume, false, big), false),
+        VolumeKey::Mute => (volume, !muted),
+    }
 }
 
 #[cfg(test)]
@@ -121,6 +222,7 @@ mod tests {
             container_id: container,
             adapter_name: None,
             output: OutputTech::DisplayPort,
+            via_usb: None,
             rect: IRect::new(0, 0, 3840, 2160),
             primary: true,
             rotation: Rotation::Landscape,
@@ -130,6 +232,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(150),
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -194,5 +297,109 @@ mod tests {
         };
         assert_eq!(s.default_output().unwrap().kind, OutputKind::Headphones);
         assert_eq!(s.percent(), 65);
+    }
+
+    #[test]
+    fn volume_keys_step_and_unmute_like_windows() {
+        assert_eq!(
+            press(0.5, false, VolumeKey::Up { big: false }),
+            (0.51, false)
+        );
+        assert_eq!(
+            press(0.5, false, VolumeKey::Down { big: true }),
+            (0.4, false)
+        );
+        assert_eq!(
+            press(0.5, true, VolumeKey::Up { big: false }),
+            (0.51, false),
+            "a volume key unmutes"
+        );
+        assert_eq!(press(1.0, false, VolumeKey::Up { big: true }), (1.0, false));
+        assert_eq!(
+            press(0.0, false, VolumeKey::Down { big: false }),
+            (0.0, false)
+        );
+    }
+
+    #[test]
+    fn mute_key_toggles_and_keeps_the_volume() {
+        assert_eq!(press(0.3, false, VolumeKey::Mute), (0.3, true));
+        assert_eq!(press(0.3, true, VolumeKey::Mute), (0.3, false));
+    }
+
+    #[test]
+    fn stale_reports_dont_undo_requests() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.53, None, t0);
+        req.muted(true, None, t0);
+        let mut report = AudioState {
+            volume: 0.52,
+            muted: false,
+            ..Default::default()
+        };
+        req.reconcile(&mut report, t0 + std::time::Duration::from_millis(30));
+        assert_eq!(
+            (report.volume, report.muted),
+            (0.53, true),
+            "old report overridden"
+        );
+
+        // Windows confirms (with float rounding): the request is done, later reports win.
+        let mut confirmed = AudioState {
+            volume: 0.53 - 0.001,
+            muted: true,
+            ..Default::default()
+        };
+        req.reconcile(&mut confirmed, t0 + std::time::Duration::from_millis(60));
+        let mut external = AudioState {
+            volume: 0.2,
+            muted: false,
+            ..Default::default()
+        };
+        req.reconcile(&mut external, t0 + std::time::Duration::from_millis(90));
+        assert_eq!(
+            (external.volume, external.muted),
+            (0.2, false),
+            "media keys elsewhere"
+        );
+    }
+
+    #[test]
+    fn a_refused_request_gives_way() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.9, None, t0);
+        let mut report = AudioState {
+            volume: 0.4,
+            ..Default::default()
+        };
+        req.reconcile(&mut report, t0 + REQUEST_GRACE);
+        assert_eq!(report.volume, 0.4);
+    }
+
+    #[test]
+    fn requests_dont_follow_the_default_to_another_output() {
+        let t0 = std::time::Instant::now();
+        let mut req = Requested::default();
+        req.volume(0.8, Some("speakers"), t0);
+        let mut headset = AudioState {
+            volume: 0.2,
+            default_id: Some("headset".into()),
+            ..Default::default()
+        };
+        req.reconcile(&mut headset, t0 + std::time::Duration::from_millis(30));
+        assert_eq!(
+            headset.volume, 0.2,
+            "the speakers' request isn't the headset's"
+        );
+        // And it's gone, even if the speakers come back.
+        let mut speakers = AudioState {
+            volume: 0.5,
+            default_id: Some("speakers".into()),
+            ..Default::default()
+        };
+        req.reconcile(&mut speakers, t0 + std::time::Duration::from_millis(60));
+        assert_eq!(speakers.volume, 0.5);
     }
 }

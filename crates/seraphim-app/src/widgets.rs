@@ -19,6 +19,8 @@ pub enum Kind {
     Quiet,
     /// Accent fill (`.btn.pri`): Apply, Keep.
     Primary,
+    /// Red fill: a destructive action waiting for its confirming click.
+    Danger,
 }
 
 /// A toolbar or bottom-bar button: optional icon, optional label, optional count badge
@@ -35,6 +37,8 @@ pub struct Btn<'a> {
     tip: Option<&'a str>,
     min_width: f32,
     muted_label: bool,
+    /// Outline and icon in this colour instead (a warning).
+    tint: Option<Color32>,
 }
 
 impl<'a> Btn<'a> {
@@ -63,7 +67,14 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             muted_label: false,
+            tint: None,
         }
+    }
+
+    /// Draws the outline and icon in `color` (a warning on the button).
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
+        self
     }
 
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -120,7 +131,7 @@ impl<'a> Btn<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        let font = if self.kind == Kind::Primary {
+        let font = if matches!(self.kind, Kind::Primary | Kind::Danger) {
             theme::button_strong()
         } else {
             theme::body()
@@ -191,6 +202,7 @@ impl<'a> Btn<'a> {
         let pressed = self.enabled && response.is_pointer_button_down_on();
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
+            (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
             (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },
@@ -205,7 +217,10 @@ impl<'a> Btn<'a> {
                 }
             }
         };
-        if self.kind == Kind::Primary && hovered {
+        if let Some(c) = self.tint {
+            (stroke, fg) = (c, c);
+        }
+        if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
         if pressed {
@@ -409,6 +424,17 @@ pub fn dropdown<T: PartialEq + Copy>(
     options: &[(T, String)],
     width: f32,
 ) -> Option<T> {
+    dropdown_strong(ui, current, options, width, false)
+}
+
+/// [`dropdown`], with the current value in semibold when `strong` (a native mode).
+pub fn dropdown_strong<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+    strong: bool,
+) -> Option<T> {
     let label = options
         .iter()
         .find(|(v, _)| *v == current)
@@ -427,9 +453,17 @@ pub fn dropdown<T: PartialEq + Copy>(
         Stroke::new(1.0, theme::LINE),
         StrokeKind::Inside,
     );
-    let g = truncated(ui, label, theme::body(), theme::TEXT, width - 36.0);
+    let font = if strong {
+        FontId::new(theme::body().size, theme::semibold())
+    } else {
+        theme::body()
+    };
+    let g = truncated(ui, label, font, theme::TEXT, width - 36.0);
     p.galley(
-        pos2(rect.left() + 9.0, rect.center().y - g.size().y / 2.0),
+        pos2(
+            rect.left() + VALUE_INSET,
+            rect.center().y - g.size().y / 2.0,
+        ),
         g,
         theme::TEXT,
     );
@@ -457,17 +491,26 @@ pub fn dropdown<T: PartialEq + Copy>(
 
 /// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a
 /// chevron on hover; a click opens a menu of `options`. Returns the newly picked value.
+///
+/// `width`: the whole column's width, so the chevrons line up down the column (at least
+/// the label's); `strong` sets the label in semibold (a native mode).
 pub fn cell_dropdown<T: PartialEq + Copy>(
     ui: &mut Ui,
     label: &str,
     current: T,
     options: &[(T, String)],
     changed: bool,
+    width: f32,
+    strong: bool,
 ) -> Option<T> {
-    let font = FontId::proportional(12.5);
+    let font = if strong {
+        FontId::new(12.5, theme::semibold())
+    } else {
+        FontId::proportional(12.5)
+    };
     let color = if changed { theme::ACCENT } else { theme::TEXT };
     let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
-    let size = vec2(g.size().x + 30.0, 28.0);
+    let size = vec2((g.size().x + 30.0).max(width), 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     if resp.hovered() || open {
@@ -573,6 +616,24 @@ pub fn caps_heading(ui: &mut Ui, text: &str) {
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
 /// (full text on hover).
 pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
+    kv_row_at(ui, key, value, false, None)
+}
+
+/// Width of the value column in key–value rows and the inspector's dropdowns: values start
+/// at the same x as the dropdowns' text.
+pub const VALUE_W: f32 = 170.0;
+/// Where text starts inside a dropdown (and so a plain value), from its left edge.
+pub const VALUE_INSET: f32 = 9.0;
+
+/// [`kv_row`] in the dropdowns' value column (left-aligned where their text starts), with
+/// the value in semibold when `strong` (a native mode). For rows among dropdowns.
+pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Response {
+    kv_row_at(ui, key, value, strong, Some(VALUE_W))
+}
+
+/// A key–value row: the value right-aligned in all the room after the key, or left-aligned
+/// in a column `column` wide at the right.
+fn kv_row_at(ui: &mut Ui, key: &str, value: &str, strong: bool, column: Option<f32>) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let kg = ui
         .painter()
@@ -583,25 +644,107 @@ pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
         kg,
         theme::TEXT2,
     );
-    let vg = truncated(
-        ui,
-        value,
-        theme::body(),
-        theme::TEXT,
-        rect.width() - key_w - 16.0,
-    );
+    let font = if strong {
+        FontId::new(theme::body().size, theme::semibold())
+    } else {
+        theme::body()
+    };
+    let color = if value == "—" {
+        theme::TEXT3
+    } else {
+        theme::TEXT
+    };
+    let room_from = rect.left() + key_w + 16.0;
+    let (vg, x) = match column {
+        // Left-aligned in the value column; further right only for a long key.
+        Some(w) => {
+            let x = (rect.right() - w + VALUE_INSET).max(room_from);
+            (truncated(ui, value, font, color, rect.right() - x), x)
+        }
+        // Right-aligned, using all the room after the key.
+        None => {
+            let g = truncated(ui, value, font, color, rect.right() - room_from);
+            let x = rect.right() - g.size().x;
+            (g, x)
+        }
+    };
     let elided = vg.elided;
-    ui.painter().galley(
-        pos2(
-            rect.right() - vg.size().x,
-            rect.center().y - vg.size().y / 2.0,
-        ),
-        vg,
-        theme::TEXT,
-    );
+    ui.painter()
+        .galley(pos2(x, rect.center().y - vg.size().y / 2.0), vg, color);
     if elided {
         resp.on_hover_text(value)
     } else {
         resp
     }
+}
+
+/// The first line's baseline in a laid-out text, from its top: for lining up texts in
+/// different fonts or sizes on one baseline.
+pub fn baseline(galley: &egui::Galley) -> f32 {
+    galley.rows.first().map_or(0.0, |r| {
+        r.pos.y + r.row.glyphs.first().map_or(r.row.size.y * 0.8, |g| g.pos.y)
+    })
+}
+
+/// Height of capitals and digits as a share of the font size (Segoe UI's cap height).
+pub(crate) const CAP_HEIGHT: f32 = 0.7;
+
+/// The y of a text's top so its capitals and digits are centred on `center_y`: by the
+/// glyphs' own height, not the line box, which has room for accents and descenders.
+pub fn cap_centred_top(galley: &egui::Galley, font_size: f32, center_y: f32) -> f32 {
+    center_y + font_size * CAP_HEIGHT / 2.0 - baseline(galley)
+}
+
+/// `text` centred in `rect` by its capitals' height (numbers in a badge sit mid-box).
+pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32) {
+    let size = font.size;
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let x = rect.center().x - g.size().x / 2.0;
+    let y = cap_centred_top(&g, size, rect.center().y);
+    ui.painter().galley(pos2(x, y), g, color);
+}
+
+/// The corner cut off a monitor-number badge for a monitor behind a dock or adapter, as
+/// a share of the badge's width.
+const BADGE_NOTCH: f32 = 0.3;
+
+/// A monitor's number in a square box (`.num`). `through` (a dock or adapter in between,
+/// see `Monitor::link`) cuts the box's bottom-right corner, like a plug.
+pub fn number_badge(
+    ui: &Ui,
+    rect: Rect,
+    number: u32,
+    font: FontId,
+    fill: Color32,
+    stroke: Color32,
+    through: bool,
+) {
+    let p = ui.painter();
+    if through {
+        let cut = (rect.width() * BADGE_NOTCH).round();
+        // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
+        let r = rect.shrink(0.5);
+        let points = vec![
+            r.left_top(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
+            r.left_bottom(),
+        ];
+        p.add(egui::Shape::convex_polygon(
+            points.clone(),
+            fill,
+            Stroke::NONE,
+        ));
+        p.add(egui::Shape::closed_line(points, Stroke::new(1.0, stroke)));
+    } else {
+        p.rect_filled(rect, CornerRadius::ZERO, fill);
+        p.rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, stroke),
+            StrokeKind::Inside,
+        );
+    }
+    centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
 }

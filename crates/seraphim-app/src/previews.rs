@@ -1,5 +1,5 @@
 //! Live previews on the UI side (docs/architecture.md, "Threads and state"): decides
-//! what each monitor should be captured at, uploads the newest frame per monitor to an
+//! what each monitor should be captured at, uploads what changed in each preview to an
 //! egui texture once per UI frame, and remembers whether the area under Seraphim's own window is light or dark so its
 //! marker can be drawn in a contrasting colour.
 
@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use seraphim_core::model::{IRect, Monitor};
-use seraphim_core::pixels::mean_luminance;
+use seraphim_core::pixels::Region;
 use seraphim_win::capture::{Capture, Target};
 
 /// Egui memory key where the canvas leaves each tile's width in physical pixels.
@@ -20,6 +20,8 @@ pub struct Previews {
     textures: HashMap<String, TextureHandle>,
     /// Per monitor: is the preview light where Seraphim's window is?
     light_under_self: HashMap<String, bool>,
+    /// Where Seraphim's window was when `light_under_self` was last sampled.
+    sampled_at: Option<IRect>,
     sent: Option<Vec<Target>>,
 }
 
@@ -33,6 +35,7 @@ impl Previews {
             capture,
             textures: HashMap::new(),
             light_under_self: HashMap::new(),
+            sampled_at: None,
             sent: None,
         }
     }
@@ -43,12 +46,22 @@ impl Previews {
             capture: None,
             textures: HashMap::new(),
             light_under_self: HashMap::new(),
+            sampled_at: None,
             sent: None,
         }
     }
 
     pub fn set_still(&mut self, gdi_name: &str, texture: TextureHandle) {
         self.textures.insert(gdi_name.to_owned(), texture);
+    }
+
+    /// After a display change: every capture starts afresh (a monitor that came back is
+    /// a new capture source); the textures stay until new frames replace them.
+    pub fn displays_changed(&mut self) {
+        if let Some(c) = &self.capture {
+            c.restart();
+            self.sent = None;
+        }
     }
 
     /// Sends the wanted capture set if it changed.
@@ -68,49 +81,61 @@ impl Previews {
         self.sent = Some(targets);
     }
 
-    /// Uploads any new frames.
+    /// Uploads what changed in each preview: only the changed parts when the texture is
+    /// already there, the whole image otherwise.
     pub fn upload(&mut self, ctx: &Context, monitors: &[Monitor], self_rect: Option<IRect>) {
         let Some(capture) = &self.capture else { return };
+        let self_moved = self_rect != self.sampled_at;
+        self.sampled_at = self_rect;
         for m in monitors {
-            let Some(frame) = capture.take(&m.gdi_name) else {
-                continue;
-            };
-            if let Some(w) = self_rect.and_then(|w| intersect(w, m.rect)) {
-                // Sample the middle third of Seraphim's window, in frame pixels.
+            let have = self.textures.get(&m.gdi_name).map(|t| {
+                let [w, h] = t.size();
+                (w as u32, h as u32)
+            });
+            let update = capture.take(&m.gdi_name, have);
+            // When the preview changed, or Seraphim's window moved: it's left out of
+            // capture, so moving it over a still screen changes nothing there.
+            let size = update.as_ref().map(|u| (u.width, u.height)).or(have);
+            if (update.is_some() || self_moved)
+                && let Some((pw, ph)) = size
+                && let Some(w) = self_rect.and_then(|w| intersect(w, m.rect))
+            {
+                // Sample the middle third of Seraphim's window, in preview pixels.
                 let sx = |x: i32| {
-                    ((x - m.rect.x).max(0) as u64 * u64::from(frame.width) / m.rect.w.max(1) as u64)
-                        as u32
+                    ((x - m.rect.x).max(0) as u64 * u64::from(pw) / m.rect.w.max(1) as u64) as u32
                 };
                 let sy = |y: i32| {
-                    ((y - m.rect.y).max(0) as u64 * u64::from(frame.height)
-                        / m.rect.h.max(1) as u64) as u32
+                    ((y - m.rect.y).max(0) as u64 * u64::from(ph) / m.rect.h.max(1) as u64) as u32
                 };
                 let (x0, x1) = (sx(w.x + w.w / 3), sx(w.right() - w.w / 3));
                 let (y0, y1) = (sy(w.y + w.h / 3), sy(w.bottom() - w.h / 3));
-                let lum = mean_luminance(
-                    &frame.rgba,
-                    frame.width,
-                    frame.height,
-                    x0,
-                    y0,
-                    x1.max(x0 + 1),
-                    y1.max(y0 + 1),
-                );
-                self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
+                if let Some(lum) =
+                    capture.mean_luminance(&m.gdi_name, x0, y0, x1.max(x0 + 1), y1.max(y0 + 1))
+                {
+                    self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
+                }
             }
-            let image = ColorImage::from_rgba_unmultiplied(
-                [frame.width as usize, frame.height as usize],
-                &frame.rgba,
-            );
-            match self.textures.get_mut(&m.gdi_name) {
-                Some(t) => t.set(image, TextureOptions::LINEAR),
-                None => {
-                    let t = ctx.load_texture(
-                        format!("preview {}", m.gdi_name),
-                        image,
-                        TextureOptions::LINEAR,
-                    );
-                    self.textures.insert(m.gdi_name.clone(), t);
+            let Some(update) = update else {
+                continue;
+            };
+            let whole = Region::full(update.width, update.height);
+            for patch in update.patches {
+                let r = patch.region;
+                let image =
+                    ColorImage::new([r.w as usize, r.h as usize], opaque_pixels(patch.rgba));
+                match self.textures.get_mut(&m.gdi_name) {
+                    Some(t) if r != whole => {
+                        t.set_partial([r.x as usize, r.y as usize], image, TextureOptions::LINEAR);
+                    }
+                    Some(t) => t.set(image, TextureOptions::LINEAR),
+                    None => {
+                        let t = ctx.load_texture(
+                            format!("preview {}", m.gdi_name),
+                            image,
+                            TextureOptions::LINEAR,
+                        );
+                        self.textures.insert(m.gdi_name.clone(), t);
+                    }
                 }
             }
         }
@@ -142,8 +167,8 @@ impl Previews {
                 for t in ts {
                     let tex = self.textures.get(&t.gdi_name).map(|t| t.size());
                     s.push_str(&format!(
-                        "{}: width {} px, every {} ms, hdr {} (white {:.0} / peak {:.0} nits), cursor {}, texture {:?}\n",
-                        t.gdi_name, t.width, t.interval_ms, t.hdr, t.sdr_white_nits, t.peak_nits, t.cursor, tex
+                        "{}: width {} px, every {} ms, cursor {}, texture {:?}\n",
+                        t.gdi_name, t.width, t.interval_ms, t.cursor, tex
                     ));
                 }
             }
@@ -151,6 +176,19 @@ impl Previews {
         }
         s
     }
+}
+
+/// Opaque RGBA8 bytes as egui pixels, reusing the buffer when it can.
+///
+/// The capture thread makes every pixel opaque, so its bytes are already egui's
+/// premultiplied `Color32`s. Only an unexpected buffer (not a whole number of pixels) is
+/// copied.
+fn opaque_pixels(rgba: Vec<u8>) -> Vec<egui::Color32> {
+    bytemuck::allocation::try_cast_vec(rgba).unwrap_or_else(|(_, rgba)| {
+        rgba.chunks_exact(4)
+            .map(|p| egui::Color32::from_rgb(p[0], p[1], p[2]))
+            .collect()
+    })
 }
 
 /// Overlap of two rectangles, if any.

@@ -117,12 +117,12 @@ pub struct Fitted {
     pub scale: f64,
 }
 
-/// Bands added around each tile.
+/// Room kept around the whole layout for labels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bands {
-    /// Header above each tile (badge, title).
+    /// Above the layout, for the top tiles' headers (badge, title).
     pub header: f64,
-    /// Specs below each tile.
+    /// Below the layout, for the bottom tiles' specs.
     pub footer: f64,
     /// Empty space around everything.
     pub margin: f64,
@@ -130,10 +130,12 @@ pub struct Bands {
     pub max_scale: f64,
 }
 
-/// Scales `world` rectangles into `area`, centred.
+/// Scales `world` rectangles into `area`, centred, keeping their relative places.
 ///
-/// Monitors are grouped into rows by how many others sit wholly above them; each row
-/// below the first is pushed down by one header + footer band so labels never collide.
+/// Monitors that touch on the desktop touch on the canvas (Windows
+/// allows no gaps). The bands are kept once above and once below the whole layout; a
+/// tile whose neighbour leaves no room for its labels puts them on another side or inside
+/// (the canvas decides).
 pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
     if world.is_empty() {
         return Fitted {
@@ -153,30 +155,26 @@ pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
         .fold(f64::NEG_INFINITY, f64::max);
     let (w, h) = ((max_x - min_x).max(1e-6), (max_y - min_y).max(1e-6));
 
-    let levels = row_levels(world);
-    let rows = levels.iter().max().map_or(1, |m| m + 1) as f64;
     let band = bands.header + bands.footer;
 
     let avail_w = (area.w - 2.0 * bands.margin).max(1.0);
-    let avail_h = (area.h - 2.0 * bands.margin - rows * band).max(1.0);
+    let avail_h = (area.h - 2.0 * bands.margin - band).max(1.0);
     let scale = (avail_w / w)
         .min(avail_h / h)
         .min(bands.max_scale)
         .max(1e-6);
 
     let content_w = w * scale;
-    let content_h = h * scale + rows * band;
+    let content_h = h * scale + band;
     let ox = area.x + bands.margin + (avail_w - content_w) / 2.0;
     let oy = area.y + bands.margin + ((area.h - 2.0 * bands.margin) - content_h).max(0.0) / 2.0;
 
     let rects = world
         .iter()
-        .zip(&levels)
-        .map(|(r, &level)| {
-            let level = level as f64;
+        .map(|r| {
             RectF::new(
                 ox + (r.x - min_x) * scale,
-                oy + bands.header * (level + 1.0) + bands.footer * level + (r.y - min_y) * scale,
+                oy + bands.header + (r.y - min_y) * scale,
                 r.w * scale,
                 r.h * scale,
             )
@@ -185,20 +183,145 @@ pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
     Fitted { rects, scale }
 }
 
-/// For each rect, the length of the longest chain of rects wholly above it.
-fn row_levels(world: &[RectF]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..world.len()).collect();
-    order.sort_by(|&a, &b| world[a].y.total_cmp(&world[b].y));
-    let mut level = vec![0usize; world.len()];
-    for (k, &i) in order.iter().enumerate() {
-        level[i] = order[..k]
-            .iter()
-            .filter(|&&j| world[j].bottom() <= world[i].y + 1e-6)
-            .map(|&j| level[j] + 1)
-            .max()
-            .unwrap_or(0);
-    }
-    level
+/// Where a tile's header or spec lines go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Above,
+    Below,
+    /// Beside the tile, level with its top.
+    Right,
+    Left,
+    /// Over the tile's own top (header) or bottom (specs) edge.
+    Inside,
+}
+
+/// Where one tile's labels go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Labels {
+    pub header: Slot,
+    pub specs: Slot,
+}
+
+/// Places each tile's header and spec lines where its neighbours leave room.
+///
+/// The header is `head` tall and the spec lines `foot`; beside a tile either takes `side`
+/// of width. Tiles touch, so each label tries, in order: its own side of the tile (header
+/// above, specs below), the opposite one, the right, the left, and last inside the tile.
+/// Specs never stack above a header; on a side they sit under the header when it's there
+/// too and the tile is tall enough.
+pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64, side: f64) -> Vec<Labels> {
+    const EPS: f64 = 1e-6;
+    (0..tiles.len())
+        .map(|i| {
+            let t = tiles[i];
+            let others = || {
+                tiles
+                    .iter()
+                    .enumerate()
+                    .filter(move |&(j, _)| j != i)
+                    .map(|(_, o)| o)
+            };
+            let across = |o: &RectF| o.x < t.right() - EPS && o.right() > t.x + EPS;
+            // Side labels hang from the tile's top and can reach below a short tile: a
+            // neighbour level with any of that strip is in the way.
+            let side_bottom = t.bottom().max(t.y + head + foot);
+            let beside = |o: &RectF| o.y < side_bottom - EPS && o.bottom() > t.y + EPS;
+            let up = others()
+                .filter(|o| across(o) && o.bottom() <= t.y + EPS)
+                .map(|o| t.y - o.bottom())
+                .fold(t.y - area.y, f64::min);
+            let down = others()
+                .filter(|o| across(o) && o.y >= t.bottom() - EPS)
+                .map(|o| o.y - t.bottom())
+                .fold(area.bottom() - t.bottom(), f64::min);
+            let right = others()
+                .filter(|o| beside(o) && o.x >= t.right() - EPS)
+                .map(|o| o.x - t.right())
+                .fold(area.right() - t.right(), f64::min);
+            let left = others()
+                .filter(|o| beside(o) && o.right() <= t.x + EPS)
+                .map(|o| t.x - o.right())
+                .fold(t.x - area.x, f64::min);
+            let header = if up >= head - EPS {
+                Slot::Above
+            } else if down >= head - EPS {
+                Slot::Below
+            } else if right >= side - EPS {
+                Slot::Right
+            } else if left >= side - EPS {
+                Slot::Left
+            } else {
+                Slot::Inside
+            };
+            let down_left = down - if header == Slot::Below { head } else { 0.0 };
+            let up_left = up - if header == Slot::Above { head } else { 0.0 };
+            // On a side shared with the header, the specs go under it: the tile must be
+            // tall enough for both.
+            let fits_beside = |s: Slot| header != s || t.h >= head + foot - EPS;
+            let specs = if down_left >= foot - EPS {
+                Slot::Below
+            } else if header != Slot::Above && up_left >= foot - EPS {
+                Slot::Above
+            } else if right >= side - EPS && fits_beside(Slot::Right) {
+                Slot::Right
+            } else if left >= side - EPS && fits_beside(Slot::Left) {
+                Slot::Left
+            } else {
+                Slot::Inside
+            };
+            Labels { header, specs }
+        })
+        .collect()
+}
+
+/// Smallest window side kept when a window is scaled onto a smaller monitor, px.
+const MIN_WINDOW: i32 = 160;
+
+/// Where a window lands when sent from monitor `from` to monitor `to`.
+///
+/// Scaled by the monitors' size ratio (so it takes the same share of the screen), its grab point
+/// (desktop px inside the window) at `drop`, and kept wholly on `to`.
+pub fn send_window(
+    window: IRect,
+    grab: (i32, i32),
+    drop: (i32, i32),
+    from: IRect,
+    to: IRect,
+) -> IRect {
+    let (sx, sy) = (
+        f64::from(to.w) / f64::from(from.w.max(1)),
+        f64::from(to.h) / f64::from(from.h.max(1)),
+    );
+    let side = |v: i32, s: f64, max: i32| {
+        ((f64::from(v) * s).round() as i32).clamp(MIN_WINDOW.min(max), max.max(1))
+    };
+    let (w, h) = (side(window.w, sx, to.w), side(window.h, sy, to.h));
+    // The grab point keeps its place within the window, as a fraction.
+    let fx = f64::from(grab.0 - window.x) / f64::from(window.w.max(1));
+    let fy = f64::from(grab.1 - window.y) / f64::from(window.h.max(1));
+    let x = drop.0 - (fx * f64::from(w)).round() as i32;
+    let y = drop.1 - (fy * f64::from(h)).round() as i32;
+    // `max` keeps the bounds ordered for a degenerate (empty) `to`, where `clamp` would panic.
+    IRect::new(
+        x.clamp(to.x, (to.right() - w).max(to.x)),
+        y.clamp(to.y, (to.bottom() - h).max(to.y)),
+        w,
+        h,
+    )
+}
+
+/// Where a window lands when brought from `from` to `to`, keeping its relative place.
+///
+/// That's [`send_window`] with its top-left corner as the grab point, dropped at the matching
+/// spot on `to`.
+pub fn bring_window(window: IRect, from: IRect, to: IRect) -> IRect {
+    let fx = f64::from(window.x - from.x) / f64::from(from.w.max(1));
+    let fy = f64::from(window.y - from.y) / f64::from(from.h.max(1));
+    let drop = (
+        to.x + (fx * f64::from(to.w)).round() as i32,
+        to.y + (fy * f64::from(to.h)).round() as i32,
+    );
+    send_window(window, (window.x, window.y), drop, from, to)
 }
 
 /// The monitor index under a canvas point.
@@ -345,9 +468,59 @@ pub fn normalize(rects: &mut [IRect], primary: usize) {
     }
 }
 
+/// Lefts for boxes of `width` in one row between `lo` and `hi`, in the input's order.
+///
+/// Each is as near its preferred left as it can be without overlapping another (`gap`
+/// apart). When they don't all fit, the ones that can't move further pile up at `lo`.
+pub fn pack_row(prefs: &[f64], width: f64, gap: f64, lo: f64, hi: f64) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..prefs.len()).collect();
+    order.sort_by(|&a, &b| prefs[a].total_cmp(&prefs[b]).then(a.cmp(&b)));
+    let mut left = vec![0.0; prefs.len()];
+    // Left to right: each at its preference, pushed right past the one before.
+    let mut next = lo;
+    for &i in &order {
+        left[i] = prefs[i].max(next);
+        next = left[i] + width + gap;
+    }
+    // Right to left: pulled back inside `hi`, and past the one after.
+    let mut limit = hi - width;
+    for &i in order.iter().rev() {
+        left[i] = left[i].min(limit).max(lo);
+        limit = left[i] - gap - width;
+    }
+    left
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_of_boxes_never_overlaps_or_leaves_it() {
+        let ok = |lefts: &[f64], w: f64, gap: f64, lo: f64, hi: f64| {
+            let mut l = lefts.to_vec();
+            l.sort_by(f64::total_cmp);
+            l.windows(2).all(|p| p[1] - p[0] >= w + gap - 1e-9)
+                && l.iter().all(|&x| x >= lo && x + w <= hi + 1e-9)
+        };
+        // Room for all: each stays where it wants.
+        assert_eq!(
+            pack_row(&[0.0, 500.0], 300.0, 10.0, 0.0, 1000.0),
+            vec![0.0, 500.0]
+        );
+        // Two wanting the same spot: the second goes beside the first.
+        assert_eq!(
+            pack_row(&[100.0, 100.0], 300.0, 10.0, 0.0, 1000.0),
+            vec![100.0, 410.0]
+        );
+        // Near the right edge: pushed back left, still apart (what clamping used to break).
+        let l = pack_row(&[600.0, 650.0, 700.0], 300.0, 10.0, 0.0, 1000.0);
+        assert!(ok(&l, 300.0, 10.0, 0.0, 1000.0), "{l:?}");
+        assert_eq!(l, vec![80.0, 390.0, 700.0]);
+        // Order of input is kept in the output, whatever the preferences' order.
+        let l = pack_row(&[700.0, 0.0], 300.0, 10.0, 0.0, 1000.0);
+        assert!(ok(&l, 300.0, 10.0, 0.0, 1000.0) && l[1] < l[0], "{l:?}");
+    }
     use proptest::prelude::*;
 
     const BANDS: Bands = Bands {
@@ -399,18 +572,175 @@ mod tests {
     }
 
     #[test]
-    fn fit_rows_get_bands() {
-        // Two stacked monitors: the lower one is pushed down by one band.
+    fn fit_keeps_monitors_touching() {
+        // Two stacked monitors stay stacked: no band between them.
         let world = vec![
             RectF::new(0.0, 0.0, 100.0, 50.0),
             RectF::new(0.0, 50.0, 100.0, 50.0),
         ];
-        let f = fit(&world, RectF::new(0.0, 0.0, 1000.0, 1000.0), BANDS);
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        let f = fit(&world, area, BANDS);
         assert_eq!(f.scale, 1.0);
-        let gap = f.rects[1].y - f.rects[0].bottom();
-        assert!((gap - (BANDS.header + BANDS.footer)).abs() < 1e-9);
+        assert!((f.rects[1].y - f.rects[0].bottom()).abs() < 1e-9);
+        // The bands are above and below the whole layout, inside the area.
+        assert!(f.rects[0].y - BANDS.header >= area.y);
+        assert!(f.rects[1].bottom() + BANDS.footer <= area.bottom());
         // Centred horizontally.
         assert!((f.rects[0].x - 450.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn labels_move_where_there_is_room() {
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        // Two stacked monitors: each keeps its labels on its free side, stacked.
+        let stacked = vec![
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(100.0, 300.0, 400.0, 200.0),
+        ];
+        let l = label_slots(&stacked, area, 40.0, 40.0, 1e9);
+        assert_eq!(
+            l[0],
+            Labels {
+                header: Slot::Above,
+                specs: Slot::Inside
+            }
+        );
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Below,
+                specs: Slot::Below
+            }
+        );
+        // Hemmed in above and below: inside.
+        let hemmed = vec![
+            RectF::new(100.0, 0.0, 400.0, 100.0),
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(100.0, 300.0, 400.0, 700.0),
+        ];
+        let l = label_slots(&hemmed, area, 40.0, 40.0, 1e9);
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Inside,
+                specs: Slot::Inside
+            }
+        );
+        // A lone monitor at the very top: header goes below, specs below it.
+        let top = vec![RectF::new(100.0, 0.0, 400.0, 200.0)];
+        let l = label_slots(&top, area, 40.0, 40.0, 1e9);
+        assert_eq!(
+            l[0],
+            Labels {
+                header: Slot::Below,
+                specs: Slot::Below
+            }
+        );
+        // Side by side, nothing above or below in the way.
+        let side = vec![
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(500.0, 100.0, 400.0, 200.0),
+        ];
+        assert!(label_slots(&side, area, 40.0, 40.0, 1e9).iter().all(|l| *l
+            == Labels {
+                header: Slot::Above,
+                specs: Slot::Below
+            }));
+    }
+
+    #[test]
+    fn labels_go_to_a_free_side_before_inside() {
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        // Hemmed in above and below, free to the right: header and specs go right.
+        let tiles = vec![
+            RectF::new(100.0, 0.0, 400.0, 100.0),
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(100.0, 300.0, 400.0, 700.0),
+        ];
+        let l = label_slots(&tiles, area, 40.0, 40.0, 200.0);
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Right,
+                specs: Slot::Right
+            }
+        );
+        // A neighbour on the right too: the left.
+        let mut boxed = tiles.clone();
+        boxed.push(RectF::new(500.0, 100.0, 400.0, 200.0));
+        let l = label_slots(&boxed, area, 40.0, 40.0, 100.0);
+        assert_eq!(l[1].header, Slot::Left);
+        // Nowhere: inside.
+        let l = label_slots(&boxed, area, 40.0, 40.0, 1000.0);
+        assert_eq!(
+            l[1],
+            Labels {
+                header: Slot::Inside,
+                specs: Slot::Inside
+            }
+        );
+    }
+
+    #[test]
+    fn side_labels_of_a_short_tile_avoid_a_neighbour_below_its_side() {
+        let area = RectF::new(0.0, 0.0, 1000.0, 1000.0);
+        // A 50-high tile hemmed above and below; a tile to its right starts just under its
+        // bottom, where 80 px of side labels would reach.
+        let tiles = vec![
+            RectF::new(100.0, 0.0, 400.0, 100.0),
+            RectF::new(100.0, 100.0, 400.0, 50.0),
+            RectF::new(100.0, 150.0, 400.0, 850.0),
+            RectF::new(500.0, 160.0, 400.0, 400.0),
+        ];
+        let l = label_slots(&tiles, area, 40.0, 40.0, 200.0);
+        assert_ne!(l[1].header, Slot::Right);
+        assert_ne!(l[1].specs, Slot::Right);
+    }
+
+    #[test]
+    fn sending_to_an_empty_rectangle_doesnt_panic() {
+        let w = IRect::new(0, 0, 800, 600);
+        let r = send_window(
+            w,
+            (10, 10),
+            (0, 0),
+            IRect::new(0, 0, 1920, 1080),
+            IRect::default(),
+        );
+        assert!(r.w >= 0 && r.h >= 0);
+    }
+
+    #[test]
+    fn sending_a_window_scales_it_and_keeps_it_on_screen() {
+        let big = IRect::new(0, 0, 3840, 2160);
+        let small = IRect::new(3840, 0, 1920, 1080);
+        // Half the big screen, grabbed at its middle, dropped in the small one's middle.
+        let w = IRect::new(960, 540, 1920, 1080);
+        let r = send_window(w, (1920, 1080), (4800, 540), big, small);
+        assert_eq!((r.w, r.h), (960, 540), "same share of the screen");
+        assert_eq!((r.x, r.y), (4320, 270), "grab point at the drop point");
+        // Dropped at the far corner: pulled back onto the screen.
+        let r = send_window(w, (1920, 1080), (5759, 1079), big, small);
+        assert!(r.right() <= small.right() && r.bottom() <= small.bottom());
+        // Bigger than the target: no bigger than it.
+        let huge = IRect::new(0, 0, 3840, 2160);
+        let r = send_window(
+            huge,
+            (10, 10),
+            (3900, 10),
+            IRect::new(0, 0, 1920, 1080),
+            small,
+        );
+        assert_eq!((r.w, r.h), (1920, 1080));
+        assert_eq!((r.x, r.y), (small.x, small.y));
+    }
+
+    #[test]
+    fn bringing_a_window_keeps_its_relative_place() {
+        let from = IRect::new(0, 0, 2000, 1000);
+        let to = IRect::new(-1000, 0, 1000, 500);
+        let r = bring_window(IRect::new(500, 250, 1000, 500), from, to);
+        assert_eq!(r, IRect::new(-750, 125, 500, 250));
     }
 
     #[test]
@@ -519,22 +849,21 @@ mod tests {
         }
 
         #[test]
-        fn fitted_tiles_with_bands_stay_inside_and_apart(rects in desktop(), aw in 300.0..2000.0f64, ah in 300.0..1500.0f64) {
+        fn fitted_tiles_stay_inside_and_apart(rects in desktop(), aw in 300.0..2000.0f64, ah in 300.0..1500.0f64) {
             let world: Vec<RectF> = rects.iter().copied().map(RectF::from).collect();
             let area = RectF::new(10.0, 20.0, aw, ah);
             let bands = Bands { max_scale: 10.0, ..BANDS };
             let f = fit(&world, area, bands);
-            let tiles: Vec<RectF> = f.rects.iter().map(|r| RectF::new(r.x, r.y - bands.header, r.w, r.h + bands.header + bands.footer)).collect();
-            for t in &tiles {
+            for t in &f.rects {
                 prop_assert!(t.x >= area.x - 1e-6 && t.right() <= area.right() + 1e-6);
-                // Vertically the bands can exceed tiny canvases; only check when there's room.
-                if ah > 6.0 * (bands.header + bands.footer) + 2.0 * bands.margin {
-                    prop_assert!(t.y >= area.y - 1e-6 && t.bottom() <= area.bottom() + 1e-6, "{t:?} in {area:?}");
+                // With the bands above and below everything.
+                if ah > 2.0 * (bands.header + bands.footer) + 2.0 * bands.margin {
+                    prop_assert!(t.y - bands.header >= area.y - 1e-6 && t.bottom() + bands.footer <= area.bottom() + 1e-6, "{t:?} in {area:?}");
                 }
             }
-            for i in 0..tiles.len() {
-                for j in i + 1..tiles.len() {
-                    prop_assert!(!tiles[i].overlaps(&tiles[j], 1e-6), "{:?} vs {:?}", tiles[i], tiles[j]);
+            for i in 0..f.rects.len() {
+                for j in i + 1..f.rects.len() {
+                    prop_assert!(!f.rects[i].overlaps(&f.rects[j], 1e-6), "{:?} vs {:?}", f.rects[i], f.rects[j]);
                 }
             }
         }

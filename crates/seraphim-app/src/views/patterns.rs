@@ -277,6 +277,21 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }
+        Some(Pattern::Motion) => {
+            // The swatch: a ticker row with one cell lit, and the bar.
+            solid(Color32::BLACK);
+            let cell = r.width() / 8.0;
+            let row = Rect::from_min_size(
+                pos2(r.left() + 3.0 * cell, r.top() + r.height() * 0.15),
+                vec2(cell - 1.0, r.height() * 0.15),
+            );
+            painter.rect_filled(row, CornerRadius::ZERO, Color32::WHITE);
+            let bar = Rect::from_min_size(
+                pos2(r.center().x - 1.5, r.top() + r.height() * 0.4),
+                vec2(3.0, r.height() * 0.45),
+            );
+            painter.rect_filled(bar, CornerRadius::ZERO, Color32::WHITE);
+        }
         Some(Pattern::Image) => match image {
             Some(tex) => {
                 solid(Color32::BLACK);

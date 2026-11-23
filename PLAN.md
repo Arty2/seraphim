@@ -17,7 +17,7 @@ This document covers how to build it.
   a Tabular view (no Interactive, thumbnails at a fixed 1 fps, one column per spec
   including model, brand, size, port and graphics card). Specs are always visible, and live previews can be toggled.
 - **Previews:** live per-monitor previews with an adjustable frame rate. They are
-  hidden from Seraphim's own capture, and HDR screens are tone-mapped so they display correctly.
+  hidden from Seraphim's own capture. Colour accuracy isn't a goal for previews: HDR screens are captured as 8-bit and converted by Windows, so highlights may clip.
 - **Inspector sidebar:**
   - *Settings tab:* connection, mode, colour and monitor hardware.
   - *Specs tab:* identity, panel, colour capability, connection and raw EDID.
@@ -135,7 +135,7 @@ This document covers how to build it.
 
 | Purpose | Crate |
 |---|---|
-| UI | `eframe` / `egui` with the `wgpu` backend; `egui_extras` with `svg` and `image` for Carbon icons |
+| UI | `eframe` / `egui` with the `wgpu` backend, DirectX 12 only, on the power-saving GPU (`main.rs` `gpu_options`); `egui_extras` with `svg` and `image` for Carbon icons |
 | Windows APIs | `windows` (Win32 Devices.Display, Graphics.Dxgi/Direct3D11/Dwm/Gdi, UI.WindowsAndMessaging, UI.HiDpi, Graphics.Capture WinRT) |
 | Tray / global shortcuts | `tray-icon`, `global-hotkey` |
 | Persistence | `serde`, `serde_json`, `directories` |
@@ -179,7 +179,7 @@ Seraphim writes, implementation notes, and where to start for common changes.
 | Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
 | Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
-| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8, or FP16 on HDR screens). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. GPU downscale to tile size, HDR → SDR tone-map, then copy to a staging texture and upload to egui (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
+| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
 | Hide Seraphim from its own previews (always on) | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs. The tile draws an outline + ꙮ at the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`). |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
 | Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Seraphim re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
@@ -221,7 +221,15 @@ Seraphim writes, implementation notes, and where to start for common changes.
 ### Profiles
 - JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.
 - **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
-  (default) or "Model only".
+  (default) or "Model only". "Model + serial" goes by the serial first, on any port: the
+  exact key, then the same make, model and serial wherever it's connected. Identical
+  monitors sharing a (placeholder) serial get their port in the key
+  (`model::disambiguate_keys`). A monitor without a serial pairs by port, or by model when
+  it's the only one of its model unpaired on both sides.
+- **Reconnecting:** when a monitor of the active profile connects, the profile is put back:
+  staged, and in builds with Apply applied at once without the keep-or-revert countdown
+  (it goes into History, so Undo takes it back). Not when the user has staged edits of
+  their own, or a countdown is running.
 - **Missing monitors:** the profile is shown as "N missing". Loading applies what matches.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
@@ -280,7 +288,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 |---|---|---|
 | M0 | **Scaffold** | Workspace, CI, chromeless window with toolbar and bottom bar, theme, Carbon icons, settings persistence, tray icon, logging |
 | M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Specs tab, Identify. Hot-plug refresh. |
-| M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, HDR tone-map, Preview toggle |
+| M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, Preview toggle |
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
 | M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
@@ -371,9 +379,10 @@ file access) — the ideas, not its method names.
    embedded) plus `LICENSE` and third-party notices. No installer and no MSIX.
    - Settings and profiles go in `%APPDATA%\Seraphim`. If a file named `portable` sits next to
      `seraphim.exe`, they go in a `data\` folder beside it instead.
-   - "Start with Windows" writes the exe's current path to
-     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and refreshes it if the exe moved.
-   - Removing Seraphim = delete the folder (and the Run entry, which Settings removes when
+   - "Start with Windows" puts a `Seraphim.lnk` to the exe's current path in the user's
+     Startup folder (`shell:startup`), and refreshes it if the exe moved. Per user, no
+     registry write and no administrator rights.
+   - Removing Seraphim = delete the folder (and the shortcut, which Settings removes when
      you switch it off).
 4. **Minimum Windows: 11 24H2.** Microsoft has ended home and Pro support for 22H2 and
    23H2, and 25H2 shares the 24H2 base. This removes the fallback code for the HDR toggle

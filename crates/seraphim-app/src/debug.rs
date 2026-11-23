@@ -188,7 +188,12 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
                 "Volume {}% | muted {} | playing {}",
                 a.percent(),
                 a.muted,
-                a.playing
+                // Only checked while the equalizer is on screen.
+                if app.activity_watched() {
+                    if a.playing { "true" } else { "false" }
+                } else {
+                    "not checked"
+                }
             )?;
             for o in &a.outputs {
                 let monitor =
@@ -267,6 +272,11 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     }
     for line in recent {
         writeln!(s, "{line}")?;
+    }
+    if let Some(crash) = crate::errors::last_crash() {
+        writeln!(s, "\n[Crash before this start]")?;
+        // The exception filter and Windows' record don't pass through `redact`.
+        write!(s, "{}", crate::redact::text(&crash))?;
     }
     Ok(())
 }

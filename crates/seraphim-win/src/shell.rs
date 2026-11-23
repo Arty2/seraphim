@@ -116,47 +116,194 @@ pub fn open(target: &str) {
     }
 }
 
-const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "Seraphim";
+/// COM set up on this thread for as long as it lives (the UI thread is a single-threaded
+/// apartment, as the shell objects here need).
+///
+/// Balances its own `CoInitializeEx` (including the `S_FALSE` it returns when the thread
+/// is already set up) with `CoUninitialize` on drop, and does nothing on a thread already
+/// in the multithreaded apartment.
+struct ComApartment {
+    /// Whether `CoInitializeEx` succeeded, so drop must call `CoUninitialize`.
+    entered: bool,
+    /// Not `Send`: CoUninitialize must run on the thread that called CoInitializeEx.
+    _thread: std::marker::PhantomData<*const ()>,
+}
 
-/// Settings → Start with Windows: writes or removes `HKCU\…\Run\Seraphim`, pointing at the
-/// running exe (so calling it at startup refreshes a moved exe's path).
+impl ComApartment {
+    /// Enters (or re-enters) the thread's single-threaded COM apartment.
+    fn enter() -> Self {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        // SAFETY: no reserved pointer; any result is fine, drop balances only a success.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self {
+            entered: hr.is_ok(),
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.entered {
+            // SAFETY: balances the successful CoInitializeEx in `enter` on this same thread
+            // (the type isn't Send); the COM objects made under it are already dropped.
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
+/// The shortcut's file name in the user's Startup folder.
+const STARTUP_LINK: &str = "Seraphim.lnk";
+
+/// Settings → Start with Windows: creates or removes `Seraphim.lnk` in the user's Startup
+/// folder (`shell:startup`), pointing at the running exe.
+///
+/// Per user, so it never needs administrator rights. Calling it at startup refreshes the
+/// shortcut when the exe has moved. One shortcut per user: whichever copy of Seraphim last
+/// changed the setting owns it, and switching it off removes it whichever exe it points
+/// at. Once the shortcut is written (or when switching off) it also removes the
+/// `HKCU\…\Run\Seraphim` value earlier builds wrote, so Seraphim never starts twice, and
+/// a failed write leaves that value in place. Failures are logged.
+///
+/// The shell and file work runs on a background thread, so a slow Startup folder (a
+/// roaming profile) never stalls the window; requests are applied in order, and a burst
+/// only applies the last.
 pub fn set_autostart(enabled: bool) {
-    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
-    use windows::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
-    };
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Sender, channel};
+    static WORKER: OnceLock<Option<Sender<bool>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (tx, rx) = channel::<bool>();
+        std::thread::Builder::new()
+            .name("autostart".into())
+            .spawn(move || {
+                while let Ok(mut enabled) = rx.recv() {
+                    let mut taken = 1;
+                    while let Ok(later) = rx.try_recv() {
+                        enabled = later;
+                        taken += 1;
+                    }
+                    apply_autostart(enabled);
+                    let (count, done) = &AUTOSTART_QUEUED;
+                    let mut n = count
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    *n = n.saturating_sub(taken);
+                    done.notify_all();
+                }
+            })
+            .inspect_err(|e| tracing::warn!(error = %e, "Start with Windows: no thread"))
+            .ok()
+            .map(|_| tx)
+    });
+    let queued = worker.as_ref().is_some_and(|tx| {
+        let (count, _) = &AUTOSTART_QUEUED;
+        let mut n = count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sent = tx.send(enabled).is_ok();
+        if sent {
+            *n += 1;
+        }
+        sent
+    });
+    if !queued {
+        // No thread: do it here rather than not at all.
+        apply_autostart(enabled);
+    }
+}
 
-    let key = HSTRING::from(RUN_KEY);
-    let name = HSTRING::from(RUN_VALUE);
-    let r = if enabled {
-        let Ok(exe) = std::env::current_exe() else {
-            return;
-        };
-        let command: Vec<u16> = format!("\"{}\"", exe.display())
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        // SAFETY: `command` is a NUL-terminated UTF-16 buffer of the given byte length.
-        unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &name,
-                REG_SZ.0,
-                Some(command.as_ptr().cast()),
-                (command.len() * 2) as u32,
-            )
+/// Requests [`set_autostart`] hasn't finished yet, and a signal when that count drops.
+static AUTOSTART_QUEUED: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Waits up to `timeout` for [`set_autostart`]'s requests to finish; call before exiting,
+/// so a change made just before quitting isn't lost with the process.
+pub fn finish_autostart(timeout: std::time::Duration) {
+    let (count, done) = &AUTOSTART_QUEUED;
+    let n = count
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (n, wait) = done
+        .wait_timeout_while(n, timeout, |n| *n > 0)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if wait.timed_out() {
+        tracing::warn!(pending = *n, "Start with Windows: not finished at exit");
+    }
+}
+
+/// [`set_autostart`]'s work, on the calling thread.
+fn apply_autostart(enabled: bool) {
+    let result = startup_link().and_then(|link| {
+        if enabled {
+            write_startup_link(&link)
+        } else {
+            match std::fs::remove_file(&link) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(windows::core::Error::from(e))
+                }
+                _ => Ok(()),
+            }
         }
-    } else {
-        // SAFETY: plain registry call with valid strings.
-        match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, &name) } {
-            ERROR_FILE_NOT_FOUND => ERROR_SUCCESS,
-            r => r,
-        }
+    });
+    match result {
+        Ok(()) => remove_legacy_run_value(),
+        Err(e) => tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated"),
+    }
+}
+
+/// The shortcut's path in the user's Startup folder (`FOLDERID_Startup`), creating the
+/// folder if the user has none.
+fn startup_link() -> windows::core::Result<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Startup, KF_FLAG_CREATE, SHGetKnownFolderPath};
+    // SAFETY: the known-folder id is a valid static GUID; no access token (current user).
+    let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_Startup, KF_FLAG_CREATE, None) }?;
+    // SAFETY: on success `raw` is a NUL-terminated UTF-16 string the shell allocated.
+    let dir = unsafe { raw.to_hstring() }.to_os_string();
+    // SAFETY: `raw` came from SHGetKnownFolderPath, which says to free it with CoTaskMemFree;
+    // it isn't used after this.
+    unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
+    Ok(std::path::PathBuf::from(dir).join(STARTUP_LINK))
+}
+
+/// Writes (or overwrites) the Startup shortcut to the running exe.
+fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::Interface;
+
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().unwrap_or(&exe);
+    // Declared first, so it outlives the COM objects below.
+    let _com = ComApartment::enter();
+    // SAFETY: COM is set up on this thread (`_com`). The strings are HSTRINGs that outlive
+    // the calls, and the shell link object is used only on this thread.
+    unsafe {
+        let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        shortcut.SetPath(&HSTRING::from(exe.as_path()))?;
+        shortcut.SetWorkingDirectory(&HSTRING::from(dir))?;
+        shortcut.SetDescription(w!("Seraphim"))?;
+        shortcut
+            .cast::<IPersistFile>()?
+            .Save(&HSTRING::from(link), true)
+    }
+}
+
+/// Removes the `HKCU\…\Run\Seraphim` value earlier builds used for Start with Windows.
+fn remove_legacy_run_value() {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
+    // SAFETY: plain registry call with valid static strings.
+    let r = unsafe {
+        RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Run"),
+            w!("Seraphim"),
+        )
     };
-    if r.is_err() {
-        tracing::warn!("set_autostart({enabled}) failed: {r:?}");
+    if r.is_err() && r != ERROR_FILE_NOT_FOUND {
+        tracing::warn!(error = ?r, "Start with Windows: old Run value not removed");
     }
 }
 
@@ -210,15 +357,13 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
 /// Shows or removes the window's taskbar button (widget mode has none; the tray icon
 /// stays).
 pub fn set_taskbar_button(h: Hwnd, shown: bool) {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
     let hwnd = HWND(h.0 as *mut std::ffi::c_void);
-    // SAFETY: COM on the UI thread, where it's normally initialised already (then this
-    // returns S_FALSE and changes nothing); the window is ours.
+    // Declared first, so it outlives the COM objects below.
+    let _com = ComApartment::enter();
+    // SAFETY: COM is set up on this thread (`_com`); the window is ours.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let list: windows::core::Result<ITaskbarList> =
             CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
         let result = list.and_then(|l| {

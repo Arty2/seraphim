@@ -4,8 +4,10 @@
 //! See `docs/architecture.md` for how the modules fit together.
 
 pub mod audio;
+pub mod crash;
 pub mod ddc;
 pub mod demo;
+pub mod edges;
 pub mod edid;
 pub mod findmouse;
 pub mod gamut;
@@ -16,6 +18,7 @@ pub mod paths;
 pub mod patterns;
 pub mod pixels;
 pub mod profiles;
+pub mod published;
 pub mod settings;
 pub mod shortcut;
 pub mod staging;

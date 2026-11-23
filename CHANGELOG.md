@@ -3,7 +3,19 @@
 ## v0.1.0 · unreleased
 
 ### Added
-- "Seraphim demo.bat" in the zip starts the demo with a double-click
+- Crash reports: if Seraphim crashes (a bug in Seraphim, or a driver failing inside it), it writes what went wrong, where and a backtrace to `crash-<date>-<time>.txt` in its logs folder; the next start shows it under the warning sign, and Settings → Debug's copy includes it. Freezes too: when the window doesn't respond for 5 s, a report says what Seraphim was doing and where it was stuck, and notes how long it took if it recovers. Crashes it can't report itself (a stack overflow, a fail-fast abort, a hang Windows closed) are read from Windows' own crash record at the next start; a run that ended with no record at all (shut down, ended from Task Manager, power loss) is noted as such. Each build's symbols (`seraphim.pdb`) are kept as a separate CI download, for function names in the backtrace
+- Mouse between screens (Settings → Shortcuts, off by default): where monitors' edges don't line up, the pointer is carried across to the nearest point of the monitor beside instead of stopping; "Carry across and wrap around" also takes it off the desktop's outer edges round to the far side
+- Docks and dongles: a monitor behind one has its number box's corner cut off, and Specs → Connection says what's in between: a USB graphics dock or adapter (by its own name when it reports one), USB4 / Thunderbolt, or an adapter that converts (the computer sends DisplayPort but the monitor's EDID is an HDMI input's, for example). Hover the number for the same. `seraphim-cli monitors` reports it as `through`. Passive cables and DisplayPort hubs that don't change the signal can't be seen
+- Scale: pick any scale Windows offers for a monitor from the inspector, the Tabular view or a profile (staged; applied by builds with Apply, and undone by Revert). With a new resolution staged, the list shows the scales that resolution allows (the scaled desktop stays at least 1024 × 600), and a staged scale it doesn't allow goes back to the current one. A monitor with a custom scale shows it without a choice
+- Motion test pattern: a frame ticker, a bar sweeping at constant speed, and the refresh rate the monitor actually delivers with the frames missed so far, timed to that monitor's own refresh
+- Interactive mode in the widget: hover, click to focus, drag (onto another tile to send it there) and double-click to maximize windows from the widget's previews
+- Send a window to another monitor: in Interactive mode, drag it from one preview onto another tile; it lands where you drop it, sized to take the same share of that screen (maximized windows stay maximized). Right-click a tile → Bring All Windows Here
+- Unsaved changes: the profile status shows a warning with how many settings differ from the active profile ("Unsaved setup" with none saved), and quitting asks to save them (Save, Quit without saving, Cancel)
+- The profile button always opens its menu, which always ends with Manage Profiles…
+- Manage Profiles: Duplicate, Delete, Import… and Export All… are labelled; Delete takes a second click to confirm
+- When a monitor of the active profile is plugged back in, the profile's layout is put back (staged; applied at once in builds with Apply)
+- While Seraphim is in front, the keyboard's Volume Up / Down keys move its volume 1 % at a time (10 % with Shift) and unmute, and Mute toggles mute
+- "seraphim.exe--demo.bat" in the download starts the demo with a double-click
 - `seraphim-cli.exe` in the zip: monitors (with `--ddc`, brightness, contrast and input too), profiles, what loading a profile would change, whether Windows would accept it, and EDIDs, as JSON for scripts and agents, or `--format table` for people; `watch` prints a line on every display change (changes nothing; `--demo` works anywhere)
 - Find My Mouse: tap Left Ctrl twice (or Right Ctrl, or shake the mouse; Settings → Shortcuts) and a ring shows where the pointer is on the previews; a click, a wheel turn or any key hides it (Ctrl twice while it's up shows a fresh one), and once you move it fades shortly after you stop. Ctrl+click and Ctrl+wheel don't count as taps. Shake has a distance setting for sensitivity, and a global shortcut (Ctrl+Shift+L) shows it too. While Seraphim is hidden or minimized, the ring also goes around the real pointer (or keep it to the previews: On the Screen → Never)
 - Seraphim's own CPU and memory use, two lines of two-digit percentages ("CPU 03%", "RAM 12%"), top right of the canvas or at the left of the Tabular audio bar (off by default; Settings → Debug turns it on)
@@ -36,7 +48,7 @@
 - On the canvas, a link from the sound output's monitor to the mute button, or a badge with an activity equalizer when sound plays elsewhere
 - Tabular view: Name, Mirror and Sound columns, icon headers for brightness and contrast, copy-all button, Audio bar; Interactive and frame rate are hidden there
 - Mirrored displays: the mirroring monitor's header floats above its source with a cable between the badges; the source's title line reads "▪ MIRROR @ N"
-- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate; HDR screens are tone-mapped
+- Live previews of every monitor (Windows.Graphics.Capture), at the toolbar's frame rate
 - Previews slow to 1 fps or pause in the background, and pause when minimized or in the tray (Settings → Preview)
 - Seraphim's own window shows in previews as an outline with ꙮ, since capture leaves it out
 - Tabular view thumbnails update at 1 fps
@@ -47,18 +59,45 @@
 - Spec search link opens a DuckDuckGo search in the browser
 - Updates by itself when monitors are plugged in, unplugged or changed
 - Settings window: preview, canvas, safety, window and tray, profiles, shortcuts, About, and Debug with a copyable report
-- Start with Windows
+- Start with Windows: a shortcut in your Startup folder (no administrator rights needed)
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- Tabular view: thinner rows; the blackout column comes first; dropdowns in a column share one width so their arrows line up; a native resolution is in bold, and "—" is always grey
+- Inspector: values line up on the left with the dropdowns; a native resolution is in bold; Copy is on the Settings tab too (text or Markdown)
+- "Mirror" is now "Duplicate", as in Windows' Win+P (UI text only)
+- The canvas draws monitors touching, as Windows places them; titles and specs go above, below, beside or inside each tile, wherever there's room; duplicates float right above their source
+- Interactive mode's tip is one line, and fades out after 5 s until Interactive is switched on again
+- The canvas audio controls have an AUDIO label, like the Tabular view's
+- While this session has logged problems, the warning sign takes the gear's place (it opens Settings → Debug)
+- Downloads are one folder (no zip inside a zip); the licences are in `licenses\`; README.txt shows the project page, version, release date and build
+- Less work per frame: the canvas dot grid is one repeating picture, and DDC/CI and audio values are copied only when they change
+- Less memory and a faster start: Seraphim draws with DirectX 12 only (no Vulkan or OpenGL drivers loaded) and on the power-saving GPU, so laptops don't wake their discrete GPU for it
+- Faster, lighter previews: only the parts of a screen that changed are read back from the GPU, converted and uploaded (a still desktop costs next to nothing); every screen, HDR ones included, is captured as 8-bit, so HDR previews may look a little flatter; converting a frame takes about half the time
+- Volume, mute and output changes made elsewhere show at once; the audio thread sleeps until Windows reports a change, and checks for playback only while the equalizer can be seen. No more 30 fps redraws for the equalizer in widget mode, which doesn't show it
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
+- The widget's Interactive button works when the full window has Preview off or shows the Tabular view
+- Moving or maximizing another app's window from a preview no longer freezes Seraphim when that app isn't responding
+- Dragging a physical size past its limits leaves the size where it was instead of going back to the EDID's
+- Shortcuts (Ctrl+Enter, Ctrl+Z, arrow keys) do nothing behind "Save before quitting?" and the keep-or-revert countdown
+- Reset Defaults in demo mode leaves Start with Windows alone, and test patterns stop showing a picture that's no longer chosen
+- A refused profile rename puts the name field back to the profile's name
+- Monitor numbers sit in the middle of their boxes, and the ☐ / ★ before a name is centred on it
+- The spec-search icon after a monitor's name sits on the text's baseline
+- Duplicate cables run behind tiles and number boxes; in Physical units duplicates show at their real size
+- In tile headers the subtitle sits on the number box's bottom edge, and a middle dot separates the title from DUPLICATE @ N
+- Sound sent to a monitor that says it has no audio is flagged: the cable and the mute button turn orange
+- Sharper icons: drawn at their exact size on whole pixels instead of scaled down from 32 px
+- The toolbar's buttons no longer run under the window buttons when the window is narrow; they collapse to icons
+- The version label sits on the wordmark's baseline; the Staged list is only as wide as it needs
+- Profiles find a monitor by its serial whichever port or cable it's on; two identical monitors reporting the same serial no longer get mixed up (nicknames, profiles, staging)
+- After a monitor is unplugged or plugged in: a blackout stays on its own monitor when Windows renumbers the displays, test patterns close instead of landing on another monitor, and previews of a monitor that came back no longer freeze
 - Apply builds: a staged refresh rate is applied as the display's own exact rate (picking "59 Hz" sets 59.94 Hz, "144 Hz" the monitor's 143.98 Hz), and an unchanged rate is left exactly as it was
 - 59.94 Hz and 60 Hz are told apart (60 Hz can be picked on a 59.94 Hz monitor, and staging it counts as a change), while 143.98 Hz still matches the listed 144 Hz
 - After applying, the Staged list no longer shows a phantom move that would undo it
 - Loading a profile with a monitor missing closes the gap it leaves; a mirror moves with its source when a resolution change pushes it aside
-- "Current layout matches profile" no longer depends on scale (loading a profile doesn't change scale yet)
 - Two profile files with the same name load once (the extra copy is reported, not shown twice)
 - The Refresh dropdown was blank on monitors running at a fractional rate (e.g. 143.98 Hz), and "Current layout matches profile" could miss a match for the same reason
 - A profile whose file couldn't be deleted no longer disappears from the list; Seraphim says why
@@ -67,12 +106,10 @@
 - Settings → Debug no longer shows the serial of an unplugged monitor named in `seraphim.conf`, and a one-character serial no longer blanks every matching character in the report
 - A display change made in Windows Settings no longer shows up as staged changes that would undo it
 - Loading a profile no longer leaves a monitor mirroring a mirror
-- Loading a profile no longer stages its scale, which Apply can't change yet (it's still saved in the profile)
 - A monitor whose Windows name isn't in English (and has no EDID name) could crash Seraphim
 - A profile that couldn't be saved or renamed no longer appears saved; Seraphim says why
 - Apply builds: Revert and the countdown also put HDR back; quitting during the countdown reverts
 
 ### Known issues
 - Apply is switched off: staged changes are only previewed until applying has been tested on real hardware (developers can build it with `--features apply`)
-- Scale can't be changed yet; DDC/CI is read-only
-- Interactive mode works in the Graphical view, not yet in the widget
+- DDC/CI is read-only

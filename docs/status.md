@@ -4,22 +4,22 @@ Current handoff: what works, how it was checked, and what's next. Keep it curren
 lives in Git and `CHANGELOG.md`.
 
 **Milestone:** v0.1.0 (M8), testing on Windows. Changing displays is still off.
-**Checkpoint:** branch `main` after PR #1, plus the "agent docs and safer saves" change.
+**Checkpoint:** PR #3 on `main` after PR #2: Start with Windows as a Startup folder shortcut, performance work, audio callbacks and volume keys.
 
 ## Working
 
 | Milestone | State |
 | --- | --- |
 | M0 Scaffold | Done |
-| M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug) |
-| M2 Live previews | Done (WGC, rate/size control, HDR tone-map) |
+| M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug); docks and adapters told from the connector, the EDID and the device tree — untested on Windows |
+| M2 Live previews | Done (WGC, rate/size control; 8-bit for every screen, only changed regions read back and uploaded — untested on Windows) |
 | M3 Editing | Staging, drag/snap/guides/nudge, inspector and table edits, history list and Undo (stages the earlier setup). **Apply and keep-or-revert are built but behind the app's `apply` feature, off by default**, untested on hardware. |
-| M4 Hardware | DDC/CI read-only. No DDC writes, no scale changes (profiles store scale but don't stage it), SDR white level read-only. |
-| M5 / M5b | Profiles (save, load, manage, import/export), nicknames, size override, test patterns, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |
+| M4 Hardware | DDC/CI read-only, no DDC writes. Scale: staged from the inspector, table and profiles, applied (Apply builds) through Windows' own DPI-scale request with keep-or-revert — untested on Windows. SDR white level read-only. |
+| M5 / M5b | Profiles (save, load, manage, import/export, trash can in the bar; serial-first matching on any port; the active profile restored when its monitor reconnects — untested on Windows), nicknames, size override, test patterns, copy specs, mirroring read-only (changes only via Apply). Move-windows-on-apply not built. |
 | M6 Window modes | Done (pin, widget, tray, global shortcuts, blackout) |
-| M7 Interactive | Done in the Graphical view; not in the widget |
-| M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance; GPL v3 (LICENSE.txt in the zip), `Seraphim demo.bat` and `seraphim-cli.exe` in the zip. No code signing, no v0.1.0 tag yet. |
-| Extras | Audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, own CPU/RAM readout, single instance — the last three untested on Windows |
+| M7 Interactive | Done in the Graphical view and the widget (widget untested on Windows); windows can be sent to another monitor |
+| M8 Release | Settings, About, changelog, update check, CI zips with SHA-256 and provenance; GPL v3 (`licenses\LICENSE.txt`), `seraphim.exe--demo.bat` and `seraphim-cli.exe` in the download (one folder, no zip in a zip). No code signing, no v0.1.0 tag yet. |
+| Extras | Crash and freeze reports (panics, unhandled exceptions with a watchdog, freezes of 5 s with the UI thread's stack, and Windows' own record for the rest, announced at the next start; untested on Windows), audio controls, demo mode (`--demo`, `--screenshots <dir>`), Find My Mouse, mouse between screens (low-level hook, only while on), own CPU/RAM readout, single instance — the last four untested on Windows. Start with Windows is a `Seraphim.lnk` in the user's Startup folder (no admin; removes the old HKCU Run value; written off the UI thread). Audio follows Windows' change callbacks (no polling; playback polled only while the equalizer shows), and the keyboard's volume keys step Seraphim's volume while it's focused (low-level hook, focus only) — all three untested on Windows |
 
 Saved files: settings, history and profiles are never overwritten when they came from a
 newer version, were unreadable, or couldn't be moved aside (docs/architecture.md,
@@ -50,4 +50,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, and record results here.
+`seraphim.exe --demo`, and record results here. For PR #3 in particular: Start with
+Windows (no admin prompt, `shell:startup`), the Audio section (volume keys with Seraphim
+in front and behind, changes from the Windows flyout showing at once, a headset plugged
+in), the canvas dot grid at 100 %, 125 % and 150 % scaling, and that the DirectX 12, power-saving
+renderer starts everywhere (note memory use against the `main` build).

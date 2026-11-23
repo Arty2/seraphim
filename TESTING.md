@@ -1,31 +1,48 @@
 # Testing Seraphim
 
-Everything so far (M0–M2, audio, mirroring, Settings, profiles and extras, and M3's
-staging) is built and checked by the compiler and clippy for Windows, and the logic in
-`seraphim-core` is unit-tested, but **none of it has run on Windows yet**. The only network request is the update check (Settings → Window & Tray). Nothing in this
-build changes your display configuration: editing only *stages* changes, and **Apply is
-switched off** (it's compiled out unless you build with `--features apply`; don't, until
-the rest checks out). The only things it changes live are **audio volume, mute and the
-default sound output**, **Start with Windows** (a registry entry) if you switch it on, and
-files in Seraphim's own folders (settings, profiles, pictures for the Image pattern).
+This guide is for testing the build of `main` (with pull request #3 merged): one exe made
+by GitHub Actions, tried on a real Windows 11 24H2 PC.
 
-## 0. Quickest: download a build from GitHub (no setup)
+Everything is built and checked by the compiler and clippy for Windows, the logic in
+`seraphim-core` is unit-tested, and CI runs the app's tests and demo-mode screenshots on
+Windows, but **none of it has been tried on real monitors yet**. That's what this is for.
 
-GitHub Actions can build Seraphim for you (`.github/workflows/ci.yml`), so you can test
-without installing anything. Builds don't run on every push, only when asked for:
+What the build can and can't change on your PC:
+- **Displays: nothing.** Editing only *stages* changes; **Apply is switched off** (compiled
+  out unless built with `--features apply`; don't, until the rest checks out).
+- **Audio:** volume, mute and the default sound output, and, while Seraphim's window is in
+  front, the keyboard's volume keys.
+- **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
+- **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
+  pattern.
+- **Network:** only the update check (Settings → Window & Tray turns it off).
 
-1. Start a build: <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to
-   GitHub) → **Run workflow** → branch `ccr-3af769a3-lrj76c` → **Run workflow**. (On a pull
-   request, adding the `build` label does the same, and rebuilds on later pushes.) Wait
-   about 15 minutes for both jobs to get a green tick, then open the run.
-2. Under **Artifacts** at the bottom, download `seraphim-dev-<commit>-windows-x64`.
-   GitHub wraps it in a zip of its own; inside are `seraphim-dev-<commit>-windows-x64.zip`
-   and its `.sha256`. (CI builds x64 only; on an ARM64 PC, build locally.)
-3. Check the hash before extracting (see *Verifying a download* below), then extract the
-   inner zip anywhere and run `seraphim.exe`. Windows SmartScreen will warn that the app is unrecognised (it isn't
-   code-signed yet): **More info → Run anyway**.
-4. Go to section 4's checklist. The release build has no console; the log is in
-   `%LOCALAPPDATA%\Seraphim\logs`.
+## 0. Get the exe from GitHub (no setup)
+
+1. **After merging** pull request #3 into `main`, start a build:
+   <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to GitHub) →
+   **Run workflow** → branch `main` → **Run workflow**. Wait about 15 minutes for both
+   jobs (Check, Build x64) to get a green tick, then open the run.
+   - Or tag a test release instead (`git tag v0.1.0-rc.1 && git push --tags`): the same
+     build, published as a GitHub Release with the zip, its `.sha256` and
+     `SHA256SUMS.txt`.
+2. Under **Artifacts** at the bottom of the run, download
+   `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
+   inside it). Also worth a look: `screenshots-<commit>`, the demo-mode views CI took.
+   (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
+3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
+   `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
+   `seraphim.exe`'s hash against the run's **Summary** page (*Verifying a download*
+   below).
+4. Run `seraphim.exe--demo.bat` first (demo mode, below), then `seraphim.exe`. Windows
+   SmartScreen will warn that the app is unrecognised (it isn't code-signed yet):
+   **More info → Run anyway**.
+5. Work through **section 4**, starting with *New in this build*. The release build has no
+   console; the log is in `%LOCALAPPDATA%\Seraphim\logs`.
+
+**What to send back:** for anything that's wrong, a screenshot, Settings (gear, or the
+yellow warning sign in its place) → **Debug** → copy button pasted in, and anything odd in
+the log. Settings → Debug leaves out names, serials, ids and paths, so it's safe to share.
 
 ### Demo mode (try this first)
 
@@ -38,11 +55,14 @@ each main view there and quits (CI does this; see the run's `screenshots-…` ar
 
 ### Verifying a download
 
-Each build prints the SHA-256 of its zip and of `seraphim.exe` in the run's **Summary**
-page, and puts a `.sha256` file next to the zip; inside the zip, `seraphim.exe.sha256` and a README.txt (about, credits, how to verify).
-A release also lists them in its notes and as `SHA256SUMS.txt`. In PowerShell:
+Each build prints the SHA-256 of `seraphim.exe` (and of the release zip) in the run's
+**Summary** page. A release has a `.sha256` file next to its zip and lists the hashes in
+its notes and in `SHA256SUMS.txt`; no hash files are inside the download. The folder's
+README.txt has the project page, version, release date and build, and how to verify. In
+PowerShell:
 
 ```powershell
+(Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()          # a run's artifact
 (Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
 Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
 ```
@@ -117,8 +137,10 @@ cargo install cargo-deny --locked
 cd $HOME
 git clone https://github.com/Arty2/oculi
 cd oculi
-git checkout ccr-3af769a3-lrj76c
 ```
+
+This checks out `main`. To test a pull request's branch instead:
+`git checkout <branch>`.
 
 (Later, to pick up new changes: `git pull`.)
 
@@ -170,12 +192,59 @@ A debug build also logs to the console. Logs are written to
 `%LOCALAPPDATA%\Seraphim\logs\seraphim.<date>.log` and settings to
 `%APPDATA%\Seraphim\seraphim.conf`.
 
+**If Seraphim crashes,** it writes `crash-<date>-<time>.txt` to the same `logs` folder:
+what went wrong, where, and a backtrace. A **freeze** of 5 s or more gets one too
+(what it was doing and where it was stuck, and "Recovered after N s" if it came back),
+whether you wait or end it from Task Manager. When it can't (a stack overflow, a hang),
+the next start makes one from Windows' own crash record (Event Viewer → Windows Logs →
+Application, "Application Error" for `seraphim.exe`). The next start shows the warning sign, and
+Settings → Debug's copy includes the report. For function names in the backtrace, put
+`seraphim.pdb` from the build's **symbols-…** download next to `seraphim.exe` before
+reproducing the crash.
+
 **The most useful thing to send back:** Settings (gear) → **Debug** → copy button, pasted
 into the chat, plus anything odd in the log and a screenshot of what looks wrong.
 
 ## 4. Manual checklist
 
 Tick what works; note what doesn't.
+
+### New in this build (test these first)
+The rest of the checklist covers everything; these are the parts changed by pull
+request #3, in rough order of risk.
+- [ ] **Previews** (*Previews*): live and clean while typing, during a video, dragging
+      windows; the cursor leaves no trails; anything odd clears within 2 s. CPU and memory
+      in Task Manager next to an older build if you have one.
+- [ ] **Hot-plug** (*Displays*): unplug and replug a monitor; previews come back (none
+      frozen), blackouts stay on their own monitor, the active profile's layout comes back
+      staged.
+- [ ] **Audio** (*Audio*): changes from the Windows flyout show at once; volume keys with
+      Seraphim in front step 1 % and Windows' flyout doesn't show; with another app in
+      front they work as usual; a Bluetooth headset reconnecting keeps working.
+- [ ] **Profiles** (*Profiles*): the "unsaved changes" warning, the save prompt on quit,
+      two-click Delete, Manage Profiles from the profile button.
+- [ ] **Canvas** (*Canvas*): monitors touch; labels above, below or inside; duplicates.
+- [ ] **Toolbar, inspector, Tabular** (*Window and toolbar*, *Table editing*): crisp icons,
+      nothing overlapping, aligned values and dropdown arrows.
+- [ ] **Scale** (*Editing*): the dropdown in the inspector and Tabular view lists the
+      same steps as Windows Settings → Display → Scale; a profile with another scale
+      shows as unsaved changes. Stage a lower resolution: the list shortens to what
+      Windows offers there (compare after applying), and a bigger staged scale goes back.
+- [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
+      tile; right-click a tile → Bring All Windows Here. Also in the widget.
+- [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the
+      bar moves smoothly, missed frames stay near 0 when nothing else is busy.
+- [ ] **Docks and dongles** (*Displays*): a monitor on a USB dock (DisplayLink), a
+      USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
+      box, and Specs → Connection → Through names the dock or adapter; monitors plugged
+      straight in keep the square box. Note what each of yours shows.
+- [ ] **Mouse between screens** (*Find My Mouse*): with two monitors offset (one lower,
+      or a smaller one beside a bigger one) and Settings → Shortcuts → Mouse Between
+      Screens on Carry across, push the pointer sideways past the end of the shorter
+      edge: it lands on the other monitor's nearest point. With wrap, off the outer edges
+      it comes back on the far side. Off: Windows' usual stop. Dragging a window across
+      works too; games and remote desktop aren't disturbed.
+- [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
 
 ### Window and toolbar
 - [ ] Window opens centred the first time, with rounded corners and no Windows title bar.
@@ -184,7 +253,13 @@ Tick what works; note what doesn't.
 - [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
 - [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
-- [ ] Narrow the window below ~980 px: button labels collapse to icons.
+- [ ] Narrow the window: button labels collapse to icons before anything overlaps (the
+      buttons never run under the inspector toggle or the window buttons); widen it and
+      the labels come back.
+- [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
+- [ ] The version label sits on the SERAPHIM wordmark's baseline.
+- [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
+      opens Settings → Debug.
 - [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another monitor too, and with mixed scaling if you have it).
@@ -208,29 +283,57 @@ Tick what works; note what doesn't.
 - [ ] The launch icon opens a DuckDuckGo search in your browser.
 - [ ] Identify shows a blue number box in the top-left of each screen for 2 s; boxes don't
       steal focus and clicks go through them.
+- [ ] Previews and blackouts after hot-plug: black out a monitor, unplug another one (so
+      Windows renumbers the displays), plug it back: the blackout stays on the same
+      monitor, and every preview is live again (none frozen).
 - [ ] Hot-plug: unplug / plug a monitor, change resolution, scale, orientation or HDR in
       Windows Settings, or switch Win+P modes — Seraphim updates within about a second.
+
+### Canvas
+- [ ] Monitors touch on the canvas exactly as in Windows (no gaps between rows). Each
+      tile's header and spec lines sit above / below it where there's room, else beside
+      it (right, then left), else inside the tile on a dark band. Nothing overlaps.
+- [ ] Numbers are centred in their boxes; the ☐ / ★ is centred on the name.
+- [ ] The subtitle's baseline sits on the number box's bottom edge.
+- [ ] Duplicates: the cable runs behind tiles and number boxes; in Physical units the
+      duplicate's real size shows as a dashed outline over its source.
+- [ ] Interactive on: one line "Drag to move / Click to focus / Double-Click to maximize"
+      top-left, fading out after 5 s; it comes back only when Interactive is switched on
+      again.
+- [ ] "AUDIO" label left of the slider. With the output on a monitor whose EDID says it has
+      no audio, the cable, arrow and mute button turn orange, and the mute tip says why.
 
 ### Previews (M2)
 - [ ] Each tile shows its live screen at the chosen fps; Preview off shows specs inside the boxes.
 - [ ] No yellow capture border (Windows may ask once to allow borderless capture).
 - [ ] Seraphim's own window shows in its monitor's preview as an outline with ꙮ (black or
       white depending on the background), not as itself.
-- [ ] An HDR monitor's preview looks normal (not washed out or blown out).
+- [ ] An HDR monitor's preview is recognisable (colours may look a little flat and
+      highlights may clip: previews are 8-bit on purpose).
+- [ ] Previews follow changes cleanly: type in a window, play a video, drag a window
+      around. No stale patches or trails; anything odd clears within 2 s.
 - [ ] Settings → Preview: background rule (focus another app: previews slow to 1 fps or
       pause), pause when minimized, quality, mouse cursor.
 - [ ] Tabular thumbnails update about once a second.
-- [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers.
+- [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers, and
+      Seraphim's memory (Details tab, "Memory (active private working set)").
+- [ ] On a laptop with two GPUs: Task Manager's "GPU engine" column shows Seraphim on the
+      integrated GPU (GPU 0), and the discrete GPU isn't woken by it.
 
-### Mirroring (read-only)
-- [ ] Win+P → Duplicate (or mirror one monitor in Windows Settings): the mirroring monitor
-      shows as a bordered header above its source with a cable between badges; the source
-      header reads "Name ▪ MIRROR @ N" on the title line; Tabular's Mirror column shows N; Identify shows both numbers
-      side by side.
+### Duplicating (read-only)
+- [ ] Win+P → Duplicate (or duplicate one monitor in Windows Settings): the duplicate
+      shows as a bordered header above its source, with a cable (behind the tiles) between
+      badges; the source header reads "Name · DUPLICATE @ N"; Tabular's Duplicate column
+      shows N; Identify shows both numbers side by side. In Physical units the
+      duplicate's real size is a dashed outline over its source.
 
 ### Audio
 - [ ] Volume slider, the "65 %" menu and arrow keys (Shift for 10 %) change Windows' volume;
-      media keys / the Windows flyout update Seraphim within a moment.
+      the Windows flyout, and the volume keys while another app is in front, update
+      Seraphim at once.
+- [ ] With Seraphim in front, the keyboard's Volume Up / Down move its volume 1 % (Shift:
+      10 %) and unmute, Mute toggles mute, and Windows' volume flyout doesn't show. With
+      another app in front, the keys work as usual.
 - [ ] Mute greys the slider and menu, makes the link dashed.
 - [ ] Output menu lists monitors with speakers under Monitors (with their number) and
       other devices under Other Devices; picking one switches Windows' default output.
@@ -245,13 +348,25 @@ Tick what works; note what doesn't.
 ### Profiles
 - [ ] With no profiles: greyed "Profile" placeholder and Save. Save asks for a name; the
       file appears in `%APPDATA%\Seraphim\profiles\`.
-- [ ] + (Save As) makes a second profile; the profile button gets an arrow and lists both.
-- [ ] Status line: "matches profile" right after saving; "differs from …" after changing
+- [ ] + (Save As) makes a second profile; the profile button's menu lists both.
+- [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
       something in Windows Settings; "N missing" with a monitor unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
       checkboxes, Update from Current, Import / Export (round-trip a bundle).
 - [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
       screen.
+- [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click
+      deletes the profile and its file, waiting turns it back. Duplicate, Import…, Export
+      All… are labelled. The profile button always has its arrow and lists Manage Profiles….
+- [ ] Status: with no profile saved, a yellow warning and "Unsaved setup"; after changing
+      something in Windows Settings, "N unsaved changes". Quitting then (×, tray Exit, or
+      from widget mode) asks to save: Save updates the profile (or asks for a name) and
+      quits, Quit without saving quits, Cancel or Esc stays.
+- [ ] Unplug a monitor that's in the active profile, move things around in Windows, plug it
+      back in: the profile's layout comes back staged (applied at once in an Apply build).
+      With your own staged edits, nothing is touched. Also on another port or cable.
+- [ ] Two identical monitors: each keeps its own nickname and profile position, also after
+      swapping their cables.
 
 ### Nicknames, size, copy
 - [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it
@@ -261,6 +376,10 @@ Tick what works; note what doesn't.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
 ### Test patterns
+- [ ] Motion (in the pattern picker, or ← → on a pattern): one ticker cell lit per frame,
+      a white bar sweeping smoothly left to right, big digits with the monitor's refresh
+      rate (60, 144…) and missed frames (amber when not zero). On a second monitor at a
+      different rate, its own rate shows. A phone photo of the ticker shows one lit cell.
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
@@ -281,9 +400,10 @@ Tick what works; note what doesn't.
       Compare with Windows Settings → Display → Advanced display.
 - [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
       specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
-- [ ] Mirror → another monitor: the tile collapses to a floating header over that one.
+- [ ] Duplicate → another monitor: the tile collapses to a floating header over that one.
       Back to None: it gets its tile again.
-- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale shows but can't be changed.
+- [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale offers the steps Windows allows for that monitor and stages the pick; a custom
+      scale shows without a dropdown.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
 - [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
       reads Confirm while the list is open (still disabled); Esc or a click outside closes.
@@ -296,8 +416,14 @@ Tick what works; note what doesn't.
       and the Staged list opens. Ctrl+Z does the same for the newest.
 
 ### Table editing (staged only)
-- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Mirror cells open menus; picking
+- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
       stages (Staged count, accent text). ☐ in the primary column stages primary.
+- [ ] Tabular layout: compact rows; the blackout eye is the first column; the arrows of a
+      column's dropdowns line up; a native resolution is bold; "—" is always grey; the
+      search icon after the model sits on the text's baseline.
+- [ ] Inspector: Resolution and Native Mode values line up on the left; a native
+      resolution is bold; the Settings tab has Copy (text or Markdown, pastes sensibly,
+      a duplicate names its source).
 - [ ] Inspector and table agree on the staged values.
 
 ### DDC/CI (read-only)
@@ -315,6 +441,9 @@ Tick what works; note what doesn't.
 - [ ] Drag to move, resize from edges; double-click → full window at its old size and place
       (maximized again if it was). Tray left-click also returns.
 - [ ] Global shortcut (Ctrl+Shift+W) toggles; works from the tray too.
+- [ ] Interactive on (the cursor button at the top left on hover): hover a window in a
+      preview to outline it, click to focus, drag to move (onto another tile: sent there),
+      double-click to maximize. Dragging the background still moves the widget.
 - [ ] Quit from widget mode, restart: the full window's size and place are restored.
 
 ### Shortcuts
@@ -360,7 +489,10 @@ Tick what works; note what doesn't.
       version shows the new version with a Download button.
 
 ### Demo mode
-- [ ] Double-click `Seraphim demo.bat` in the unpacked zip (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
+- [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
+      `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
+      "built" and the date, and the build; it has a HOW TO USE section.
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 
@@ -374,7 +506,12 @@ Tick what works; note what doesn't.
       blackout follows.
 
 ### Interactive mode
-- [ ] Interactive on (Graphical, Preview on): hints top-left. Hover a window in a preview:
+- [ ] Drag a window from one preview onto another monitor's tile: it lands where you drop
+      it, scaled to the same share of that screen, fully on it; a maximized window ends
+      up maximized there. Dragging within one preview still just moves it.
+- [ ] Right-click a tile → Bring All Windows Here: windows from the other monitors move
+      there at their relative places (administrator windows stay put).
+- [ ] Interactive on (Graphical, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
 - [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
       release moves it there. A maximized window ends up maximized on the new monitor.
@@ -385,8 +522,9 @@ Tick what works; note what doesn't.
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
 - [ ] Close and reopen (and restart the app): it opens at the last section.
 - [ ] Changes save at once (watch `seraphim.conf`); Reset Defaults restores them.
-- [ ] Start with Windows adds / removes `Seraphim` under
-      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- [ ] Start with Windows adds / removes `Seraphim.lnk` in the Startup folder (Win+R,
+      `shell:startup`) without asking for administrator rights; it's listed in Task
+      Manager → Startup apps, and Seraphim starts after signing out and back in.
 - [ ] Open Folder opens `%APPDATA%\Seraphim`.
 - [ ] Debug shows a full report; the copy button copies it. Check it has no user or
       computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no monitor serial (EDID

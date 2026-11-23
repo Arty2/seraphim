@@ -12,8 +12,8 @@ use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
 use seraphim_core::profiles::{self, Profile, ProfileStore, Stored};
 use seraphim_core::settings::{
-    BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, PreviewQuality, Settings, View,
-    WindowGeometry,
+    BackgroundPreview, CanvasUnits, CloseButton, InspectorTab, MouseEdges, PreviewQuality,
+    Settings, View, WindowGeometry,
 };
 use seraphim_win::Hwnd;
 use seraphim_win::capture::Target;
@@ -24,9 +24,22 @@ use crate::previews::{self, Previews};
 use crate::tray::{Tray, TrayAction};
 use crate::{chrome, dialogs, theme, views};
 
+/// The answers to "Save before quitting?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitChoice {
+    /// Save (the active profile, or a new one), then quit.
+    Save,
+    /// Quit without saving.
+    Discard,
+    /// Stay.
+    Cancel,
+}
+
 /// Everything the UI can ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    /// The answer to "Save before quitting?".
+    Exit(ExitChoice),
     ToggleView,
     TogglePreview,
     ToggleInteractive,
@@ -61,6 +74,15 @@ pub enum Command {
         dx: i32,
         dy: i32,
     },
+    /// Interactive mode: a window dropped on another monitor goes to `rect` there (its
+    /// visible bounds, sized for that monitor).
+    SendWindow {
+        hwnd: isize,
+        rect: IRect,
+    },
+    /// Brings every other monitor's windows to the monitor with this desktop rectangle,
+    /// each at its relative place and share of the screen.
+    BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
@@ -114,6 +136,8 @@ pub enum Command {
     StageMode(MonitorKey, seraphim_core::model::Mode),
     StageRotation(MonitorKey, seraphim_core::model::Rotation),
     StageHdr(MonitorKey, bool),
+    /// Display scale, percent (one of the monitor's `scale_options`).
+    StageScale(MonitorKey, u16),
     /// Mirror onto another monitor, or extend again with `None`.
     StageMirror(MonitorKey, Option<MonitorKey>),
     /// Removes one staged change (× in the Staged list).
@@ -212,6 +236,12 @@ pub struct SeraphimApp {
     pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
     pub save_as_open: bool,
+    /// "Save before quitting?" is showing.
+    pub exit_prompt: bool,
+    /// Quitting was confirmed (or nothing needed saving): the next close goes through.
+    quit_confirmed: bool,
+    /// Quit once the Save As dialog saves (Save in the exit prompt with no profile).
+    quit_after_save: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
     pub staged_open: bool,
@@ -261,9 +291,27 @@ pub struct SeraphimApp {
     usage: Option<seraphim_win::usage::UsageMonitor>,
     /// Set when a second launch asked this one to come forward.
     show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// The last state taken from the audio thread, so optimistic local changes (a slider
-    /// drag) aren't overwritten by the thread's previous report.
-    audio_seen: Option<seraphim_core::audio::AudioState>,
+    /// The audio thread's last report taken into `audio_state`.
+    audio_seen: seraphim_core::published::Revision,
+    /// Volume and mute asked for but not yet reported back; reports that predate them
+    /// don't undo them (a dragged slider, a held volume key).
+    audio_requested: seraphim_core::audio::Requested,
+    /// The DDC/CI thread's last report taken into `ddc_state`.
+    ddc_seen: seraphim_core::published::Revision,
+    /// Whether the audio thread was last told to check for playback.
+    activity_watched: bool,
+    /// The volume-key hook, while the window has focus.
+    volume_keys: Option<seraphim_win::volume_keys::VolumeKeys>,
+    /// The hook couldn't start; not retried this session.
+    volume_keys_failed: bool,
+    /// Reports a frozen window (kept for its lifetime; dropping it stops the pings).
+    _freeze_watch: Option<seraphim_win::freeze::FreezeWatch>,
+    /// Mouse between screens, while the setting is on.
+    mouse_edges: Option<seraphim_win::edges::MouseEdges>,
+    /// What the hook was last given: the setting and the monitors' rectangles.
+    mouse_edges_for: (MouseEdges, Vec<IRect>),
+    /// The hook couldn't start; not retried this session.
+    mouse_edges_failed: bool,
 }
 
 impl SeraphimApp {
@@ -299,6 +347,10 @@ impl SeraphimApp {
             // Seraphim's windows are never in its own previews (PLAN.md §1).
             seraphim_win::shell::exclude_from_capture(hwnd);
         }
+        // Not in demo mode, whose logs are a temporary folder nobody reads.
+        let freeze_watch = hwnd
+            .filter(|_| startup.demo.is_none())
+            .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
 
         let demo = startup.demo.is_some();
         // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs, and there's
@@ -325,7 +377,7 @@ impl SeraphimApp {
             .flatten();
 
         if settings.window.start_with_windows && !demo {
-            // Refresh the Run entry in case the exe moved (PLAN.md §11.3).
+            // Refresh the Startup shortcut in case the exe moved (PLAN.md §11.3).
             seraphim_win::shell::set_autostart(true);
         }
 
@@ -404,7 +456,16 @@ impl SeraphimApp {
                 .inspect_err(|e| tracing::warn!("no usage readout: {e}"))
                 .ok()
             },
-            audio_seen: None,
+            audio_seen: seraphim_core::published::Revision::default(),
+            ddc_seen: seraphim_core::published::Revision::default(),
+            activity_watched: false,
+            audio_requested: seraphim_core::audio::Requested::default(),
+            volume_keys: None,
+            volume_keys_failed: false,
+            _freeze_watch: freeze_watch,
+            mouse_edges: None,
+            mouse_edges_for: (MouseEdges::Off, Vec::new()),
+            mouse_edges_failed: false,
             ddc: (!demo)
                 .then(|| {
                     let repaint = ctx.clone();
@@ -434,6 +495,9 @@ impl SeraphimApp {
             mouse_ring: None,
             profiles_open: false,
             save_as_open: false,
+            exit_prompt: false,
+            quit_confirmed: false,
+            quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             staged_open: false,
             shots: None,
@@ -482,8 +546,7 @@ impl SeraphimApp {
         self.selected = monitors.iter().find(|m| m.primary).map(|m| m.key.clone());
         self.displays = Displays::Ready(monitors);
         self.reapply_prefs();
-        self.audio_state = Some(audio.clone());
-        self.audio_seen = Some(audio);
+        self.audio_state = Some(audio);
         self.ddc_state = ddc;
     }
 
@@ -500,6 +563,7 @@ impl SeraphimApp {
     }
 
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
+        seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {
@@ -510,7 +574,8 @@ impl SeraphimApp {
             }
             Command::TogglePreview => ui.preview = !ui.preview,
             Command::ToggleInteractive => {
-                if ui.preview && ui.view == View::Graphical {
+                // The widget is all previews, whatever the full window's view and Preview.
+                if self.widget.is_some() || (ui.preview && ui.view == View::Graphical) {
                     ui.interactive = !ui.interactive;
                 }
             }
@@ -569,6 +634,17 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
+            Command::SendWindow { hwnd, rect } => {
+                if self.is_demo() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                        w.rect = rect;
+                    }
+                } else {
+                    seraphim_win::winlist::move_all(vec![(hwnd, rect)]);
+                }
+                self.windows_at = None;
+            }
+            Command::BringWindowsHere(to) => self.bring_windows_here(to),
             Command::ToggleMaximize => {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
             }
@@ -590,6 +666,24 @@ impl SeraphimApp {
                 ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
             Command::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Command::Exit(choice) => {
+                self.exit_prompt = false;
+                match choice {
+                    ExitChoice::Save => match self.active_profile().map(|p| p.name.clone()) {
+                        Some(name) => {
+                            if self.save_profile(&name) {
+                                self.quit_now(ctx);
+                            }
+                        }
+                        None => {
+                            self.quit_after_save = true;
+                            self.save_as_open = true;
+                        }
+                    },
+                    ExitChoice::Discard => self.quit_now(ctx),
+                    ExitChoice::Cancel => {}
+                }
+            }
             Command::Select(key) => self.selected = Some(key),
             Command::Identify if self.is_demo() => {
                 tracing::info!("demo: Identify skipped (the monitors are made up)");
@@ -651,7 +745,10 @@ impl SeraphimApp {
                 if let Some(a) = &self.audio {
                     a.set_volume(v);
                 }
-                // Show it at once; the audio thread confirms within 0.2 s.
+                // Show it at once, and keep it over reports that predate it.
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .volume(v, output.as_deref(), std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.volume = v;
                 }
@@ -660,11 +757,16 @@ impl SeraphimApp {
                 if let Some(a) = &self.audio {
                     a.set_mute(m);
                 }
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .muted(m, output.as_deref(), std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.muted = m;
                 }
             }
             Command::SetOutput(id) => {
+                // The new output has its own volume.
+                self.audio_requested.clear();
                 if let Some(a) = &self.audio {
                     a.set_default(&id);
                 }
@@ -674,9 +776,10 @@ impl SeraphimApp {
                 let keep_version = self.settings.last_seen_version.clone();
                 // Nicknames and sizes belong to the monitors, not to the settings.
                 let keep_monitors = self.settings.monitors.clone();
-                if self.settings.window.start_with_windows {
+                if self.settings.window.start_with_windows && !self.is_demo() {
                     seraphim_win::shell::set_autostart(false);
                 }
+                let had_image = !self.settings.test_pattern.image.is_empty();
                 self.settings = Settings {
                     ui: keep_ui,
                     last_seen_version: keep_version,
@@ -685,6 +788,12 @@ impl SeraphimApp {
                 };
                 tracing::info!("settings reset to defaults");
                 self.reapply_prefs();
+                // No picture is chosen any more: open patterns stop showing the old one.
+                if had_image {
+                    self.pattern_image = None;
+                    self.pattern_image_tried = false;
+                    self.reopen_patterns(ctx);
+                }
                 let history_size = self.settings.safety.history_size as usize;
                 let trimmed = history_size < self.history.len();
                 self.history.set_max(history_size);
@@ -693,14 +802,26 @@ impl SeraphimApp {
                 }
             }
             Command::SaveProfile => match self.active_profile().map(|p| p.name.clone()) {
-                Some(name) => self.save_profile(&name),
+                Some(name) => {
+                    self.save_profile(&name);
+                }
                 None => self.save_as_open = true,
             },
-            Command::OpenSaveAs(open) => self.save_as_open = open,
+            Command::OpenSaveAs(open) => {
+                self.save_as_open = open;
+                if !open {
+                    // Save As cancelled: so is quitting after it.
+                    self.quit_after_save = false;
+                }
+            }
             Command::SaveProfileAs(name) => {
                 let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
                 let name = profiles::unique_name(&name, &existing);
-                self.save_profile(&name);
+                // Quitting after it is for this Save As only, saved or not.
+                let then_quit = std::mem::take(&mut self.quit_after_save);
+                if self.save_profile(&name) && then_quit {
+                    self.quit_now(ctx);
+                }
                 self.save_as_open = false;
             }
             Command::SelectProfile(name) => {
@@ -751,7 +872,9 @@ impl SeraphimApp {
                     self.settings.ui.profile.clear();
                 }
             }
-            Command::UpdateProfileFromCurrent(name) => self.save_profile(&name),
+            Command::UpdateProfileFromCurrent(name) => {
+                self.save_profile(&name);
+            }
             Command::SetProfileStored(name, stored) => {
                 if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
                     let mut p = p.clone();
@@ -788,6 +911,7 @@ impl SeraphimApp {
             Command::StagePrimary(key) => self.staging.set_primary(&key),
             Command::StageMode(key, mode) => self.staging.set_mode(&key, mode),
             Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
+            Command::StageScale(key, pct) => self.staging.set_scale(&key, pct),
             Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
             Command::StageMirror(key, of) => {
                 self.staging.stage_mirror(&key, of);
@@ -830,7 +954,7 @@ impl SeraphimApp {
                 }
             }
             #[cfg(feature = "apply")]
-            Command::Apply => self.apply_staged(),
+            Command::Apply => self.apply_staged(true),
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
                 // Without the `apply` feature nothing here changes the displays.
@@ -840,21 +964,7 @@ impl SeraphimApp {
                 );
             }
             #[cfg(feature = "apply")]
-            Command::KeepApplied => {
-                if let Some(p) = self.pending.take() {
-                    self.history
-                        .set_max(self.settings.safety.history_size as usize);
-                    self.history.push(seraphim_core::history::Entry {
-                        when: std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0, |d| d.as_secs()),
-                        description: p.description,
-                        before: p.before,
-                    });
-                    self.save_history();
-                    self.staged_profile = None;
-                }
-            }
+            Command::KeepApplied => self.keep_applied(),
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
             Command::SetImageFit(fit) => {
@@ -862,10 +972,14 @@ impl SeraphimApp {
                 self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
-                let size = size.filter(|(w, h)| {
-                    seraphim_core::settings::SIZE_MM.contains(w)
-                        && seraphim_core::settings::SIZE_MM.contains(h)
-                });
+                // A size out of range is ignored; only `None` goes back to EDID.
+                let in_range = |(w, h): (f64, f64)| {
+                    seraphim_core::settings::SIZE_MM.contains(&w)
+                        && seraphim_core::settings::SIZE_MM.contains(&h)
+                };
+                if size.is_some_and(|s| !in_range(s)) {
+                    return;
+                }
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
@@ -1106,7 +1220,8 @@ impl SeraphimApp {
 
     /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
     /// and makes it the active profile.
-    fn save_profile(&mut self, name: &str) {
+    /// Returns whether it saved.
+    fn save_profile(&mut self, name: &str) -> bool {
         let stored = self.profiles.iter().find(|p| p.name == name).map_or_else(
             || {
                 Stored::new_profile(
@@ -1125,9 +1240,94 @@ impl SeraphimApp {
                 d.input = s.input;
             }
         }
-        if self.store_profile(p) {
+        let saved = self.store_profile(p);
+        if saved {
             self.settings.ui.profile = name.to_owned();
         }
+        saved
+    }
+
+    /// Moves every window on the other monitors to `to`, each at its relative place and
+    /// share of the screen (maximized ones maximized there). Windows that run as
+    /// administrator can't be moved and are left.
+    fn bring_windows_here(&mut self, to: IRect) {
+        let windows = if self.is_demo() {
+            self.windows.clone()
+        } else {
+            seraphim_win::winlist::top_windows()
+        };
+        let screens: Vec<IRect> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.rect)
+            .collect();
+        let mut moves = Vec::new();
+        for w in windows.iter().filter(|w| !w.elevated) {
+            let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
+            let Some(from) = screens
+                .iter()
+                .copied()
+                .find(|r| r.contains(centre.0, centre.1))
+            else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            moves.push((
+                w.hwnd,
+                seraphim_core::layout::bring_window(w.rect, from, to),
+            ));
+        }
+        tracing::info!(moved = moves.len(), "windows brought to one monitor");
+        if self.is_demo() {
+            for (hwnd, rect) in moves {
+                if let Some(d) = self.windows.iter_mut().find(|d| d.hwnd == hwnd) {
+                    d.rect = rect;
+                }
+            }
+        } else {
+            seraphim_win::winlist::move_all(moves);
+        }
+        self.windows_at = None;
+    }
+
+    /// Quits without asking again.
+    fn quit_now(&mut self, ctx: &Context) {
+        self.quit_confirmed = true;
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    /// What isn't saved, for the exit prompt: the active profile's name and how many of
+    /// its settings differ, or `None` when no profile is saved at all. Only asked when
+    /// [`needs_save`](Self::needs_save).
+    pub fn unsaved(&self) -> Option<(String, usize)> {
+        let p = self.active_profile()?;
+        let n = seraphim_core::profiles::differences(
+            p,
+            self.monitors(),
+            self.settings.profiles.match_by,
+        );
+        Some((p.name.clone(), n))
+    }
+
+    /// Whether quitting should ask to save: nothing is saved yet, or the active profile's
+    /// monitors are all here and something differs. Never in demo mode.
+    fn needs_save(&self) -> bool {
+        if self.is_demo() || self.monitors().is_empty() {
+            return false;
+        }
+        if self.profiles.is_empty() {
+            return true;
+        }
+        let by = self.settings.profiles.match_by;
+        self.active_profile().is_some_and(|p| {
+            seraphim_core::profiles::match_monitors(p, self.monitors(), by)
+                .missing
+                .is_empty()
+                && seraphim_core::profiles::differences(p, self.monitors(), by) > 0
+        })
     }
 
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
@@ -1161,7 +1361,10 @@ impl SeraphimApp {
 
     /// Applies the staged setup and starts the keep-or-revert countdown.
     #[cfg(feature = "apply")]
-    fn apply_staged(&mut self) {
+    /// Applies the staged changes. With `countdown`, the keep-or-revert dialog follows;
+    /// without (a profile restored when its monitor connects), the change is kept and
+    /// goes into History at once, so Undo can still take it back.
+    fn apply_staged(&mut self, countdown: bool) {
         if self.is_demo() {
             tracing::info!("demo: Apply skipped (the monitors are made up)");
             return;
@@ -1186,7 +1389,7 @@ impl SeraphimApp {
             .and_then(|snapshot| seraphim_win::apply::apply(&targets).map(|()| snapshot));
         match result {
             Ok(snapshot) => {
-                tracing::info!("applied {} change(s)", changes.len());
+                tracing::info!(changes = changes.len(), countdown, "applied");
                 let secs = u64::from(self.settings.safety.revert_seconds.max(5));
                 self.pending = Some(Pending {
                     snapshot,
@@ -1198,12 +1401,70 @@ impl SeraphimApp {
                 });
                 self.apply_error = None;
                 self.staged_open = false;
+                if !countdown {
+                    self.keep_applied();
+                }
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
                 self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
             }
         }
+    }
+
+    /// Keeps the applied change: it goes into History.
+    #[cfg(feature = "apply")]
+    fn keep_applied(&mut self) {
+        if let Some(p) = self.pending.take() {
+            self.history
+                .set_max(self.settings.safety.history_size as usize);
+            self.history.push(seraphim_core::history::Entry {
+                when: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                description: p.description,
+                before: p.before,
+            });
+            self.save_history();
+            self.staged_profile = None;
+        }
+    }
+
+    /// Puts the active profile back when one of its monitors connects: staged, and in
+    /// builds with Apply applied at once, without the keep-or-revert countdown (Undo in
+    /// History takes it back). Skipped when the user has staged edits of their own, so
+    /// those aren't overwritten, and while a countdown is running.
+    fn restore_active_profile(&mut self, arrived: &[seraphim_core::model::MonitorKey]) {
+        if arrived.is_empty() || self.is_demo() {
+            return;
+        }
+        let Some(p) = self.active_profile() else {
+            return;
+        };
+        let by = self.settings.profiles.match_by;
+        let monitors = self.monitors();
+        let ours = seraphim_core::profiles::match_monitors(p, monitors, by)
+            .pairs
+            .iter()
+            .any(|&(_, mi)| arrived.contains(&monitors[mi].key));
+        if !ours {
+            return;
+        }
+        let name = p.name.clone();
+        if !self.staging.changes(monitors).is_empty() {
+            tracing::info!(
+                "a monitor of the active profile connected; staged edits kept, profile not restored"
+            );
+            return;
+        }
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            return;
+        }
+        tracing::info!("a monitor of the active profile connected: restoring the profile");
+        self.load_profile(&name);
+        #[cfg(feature = "apply")]
+        self.apply_staged(false);
     }
 
     #[cfg(feature = "apply")]
@@ -1327,8 +1588,20 @@ impl SeraphimApp {
     /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
     fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
         use egui::{Key, KeyboardShortcut, Modifiers};
+        // A modal dialog (exit prompt, keep-or-revert countdown) takes the keyboard: the
+        // shortcuts would stage or apply behind it.
+        #[cfg(feature = "apply")]
+        let countdown = self.pending.is_some();
+        #[cfg(not(feature = "apply"))]
+        let countdown = false;
         // In widget mode the full window's shortcuts would act on things out of sight.
-        if self.settings_open || self.profiles_open || self.save_as_open || self.widget.is_some() {
+        if self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || countdown
+            || self.widget.is_some()
+        {
             return;
         }
         let ctrl = Modifiers::COMMAND;
@@ -1501,7 +1774,9 @@ impl SeraphimApp {
     /// Interactive mode is on and has previews to work on (Graphical view, not the widget).
     pub fn interactive_active(&self) -> bool {
         let ui = &self.settings.ui;
-        ui.interactive && ui.preview && ui.view == View::Graphical && self.widget.is_none()
+        // The widget is all previews (they run even with Preview off); otherwise the
+        // Graphical view's previews.
+        ui.interactive && (self.widget.is_some() || (ui.preview && ui.view == View::Graphical))
     }
 
     /// Re-reads other apps' windows every 250 ms while Interactive mode is on.
@@ -1627,11 +1902,16 @@ impl SeraphimApp {
         };
         match report {
             Ok(mut monitors) => {
+                // Monitors that once shared a serial keep their port in the key.
+                let mut shared = self.settings.shared_serials();
+                seraphim_core::model::remember_shared_serials(&mut monitors, &mut shared);
+                self.settings.mark_shared_serials(shared);
                 apply_prefs(&self.settings, &mut monitors);
                 // Settings broadcasts arrive often and usually change nothing.
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
                     return;
                 }
+                self.previews.displays_changed();
                 tracing::info!(
                     "{} display(s): {}",
                     monitors.len(),
@@ -1653,39 +1933,56 @@ impl SeraphimApp {
                         .map(|m| m.key.clone());
                 }
                 // A test pattern covers its monitor's old area: close it when that moved,
-                // changed size or went away.
+                // changed size or went away, or when Windows gave its display name to
+                // another monitor.
                 if let Displays::Ready(prev) = &self.displays {
-                    let rect_of = |list: &[Monitor], g: &str| {
-                        list.iter().find(|m| m.gdi_name == g).map(|m| m.rect)
+                    let at = |list: &[Monitor], g: &str| {
+                        list.iter()
+                            .find(|m| m.gdi_name == g)
+                            .map(|m| (m.key.clone(), m.rect))
                     };
                     self.patterns.retain(|g, _| {
-                        let keep =
-                            rect_of(prev, g).is_some() && rect_of(prev, g) == rect_of(&monitors, g);
+                        let keep = at(prev, g).is_some() && at(prev, g) == at(&monitors, g);
                         if !keep {
                             tracing::info!("test pattern on {g} closed: its display changed");
                         }
                         keep
                     });
                 }
-                // A blackout follows its monitor: reopened at a new place or size, removed
-                // when the monitor goes.
-                let moved: Vec<(String, Option<IRect>)> = self
+                // A blackout follows its monitor, found by key since Windows may renumber
+                // displays when one comes or goes: kept under its new display name,
+                // reopened at a new place or size, removed when the monitor goes.
+                // (old display name, the monitor's new name and area if it's still here,
+                // whether its area stayed the same)
+                let moved = self
                     .blackouts
                     .keys()
                     .filter_map(|g| {
-                        let now = monitors.iter().find(|m| &m.gdi_name == g).map(|m| m.rect);
-                        let before = self
-                            .monitors()
-                            .iter()
-                            .find(|m| &m.gdi_name == g)
-                            .map(|m| m.rect);
-                        (now != before).then(|| (g.clone(), now))
+                        let before = self.monitors().iter().find(|m| &m.gdi_name == g);
+                        let now = before
+                            .and_then(|b| monitors.iter().find(|m| m.key == b.key))
+                            .map(|n| (n.gdi_name.clone(), n.rect));
+                        let same_place = now
+                            .as_ref()
+                            .is_some_and(|n| Some(n.1) == before.map(|b| b.rect));
+                        let renamed = now.as_ref().is_some_and(|n| &n.0 != g);
+                        (!same_place || renamed).then(|| (g.clone(), now, same_place))
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
                 let any_moved = !moved.is_empty();
-                for (g, rect) in moved {
-                    self.blackouts.remove(&g);
-                    if let Some(r) = rect.filter(|_| !self.is_demo()) {
+                // All out first: two monitors can swap display names.
+                let taken: Vec<_> = moved
+                    .into_iter()
+                    .map(|(g, now, same_place)| (self.blackouts.remove(&g), now, same_place))
+                    .collect();
+                for (old, now, same_place) in taken {
+                    let Some((g, r)) = now else {
+                        continue;
+                    };
+                    if let Some(b) = old.filter(|_| same_place || self.is_demo()) {
+                        // Same area (only renumbered), or demo mode's stand-in.
+                        self.blackouts.insert(g, b);
+                    } else if !self.is_demo() {
                         match seraphim_win::overlay::Blackout::open(r) {
                             Ok(b) => {
                                 // Still out of the way while Task Manager is open.
@@ -1702,6 +1999,15 @@ impl SeraphimApp {
                     // A reopened overlay went above Seraphim; or the last one went away.
                     self.keep_above_blackouts(ctx);
                 }
+                // Monitors that just connected (none on the first reading, at startup).
+                let arrived: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| !prev.iter().any(|p| p.key == m.key))
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
@@ -1715,6 +2021,7 @@ impl SeraphimApp {
                 }
                 self.watch_ddc(&monitors);
                 self.displays = Displays::Ready(monitors);
+                self.restore_active_profile(&arrived);
             }
             Err(e) => {
                 tracing::error!("reading displays: {e}");
@@ -1838,9 +2145,6 @@ impl SeraphimApp {
                 Target {
                     gdi_name: m.gdi_name.clone(),
                     rect: m.rect,
-                    hdr: m.color.hdr_enabled,
-                    sdr_white_nits: m.color.sdr_white_nits.unwrap_or(200.0),
-                    peak_nits: m.color.max_nits.unwrap_or(1000.0),
                     width,
                     interval_ms,
                     cursor: s.preview.show_cursor,
@@ -1849,9 +2153,101 @@ impl SeraphimApp {
             .collect()
     }
 
-    /// Whether an animated equalizer is on screen: the canvas badge (output isn't a
-    /// monitor) or the Tabular Sound cell (output is a monitor, not muted).
-    fn equalizer_visible(&self, ctx: &Context) -> bool {
+    /// Mouse between screens: the hook runs while the setting is on (not in demo mode,
+    /// whose monitors aren't the real ones) and follows display changes.
+    fn mouse_edges(&mut self) {
+        use seraphim_win::edges::MouseEdges as Hook;
+        let mode = if self.is_demo() || self.mouse_edges_failed {
+            MouseEdges::Off
+        } else {
+            self.settings.mouse_edges
+        };
+        let (old_mode, old_rects) = &self.mouse_edges_for;
+        let same = *old_mode == mode
+            && old_rects.len() == self.monitors().len()
+            && old_rects
+                .iter()
+                .zip(self.monitors())
+                .all(|(r, m)| *r == m.rect);
+        if same {
+            return;
+        }
+        let rects: Vec<IRect> = self.monitors().iter().map(|m| m.rect).collect();
+        let wrap = mode == MouseEdges::Wrap;
+        match (mode, self.mouse_edges.is_some()) {
+            (MouseEdges::Off, _) => self.mouse_edges = None,
+            (_, true) => Hook::set(rects.clone(), wrap),
+            (_, false) => match Hook::start(rects.clone(), wrap) {
+                Ok(h) => self.mouse_edges = Some(h),
+                Err(e) => {
+                    tracing::warn!(error = %e, "mouse between screens: hook not installed");
+                    self.mouse_edges_failed = true;
+                }
+            },
+        }
+        self.mouse_edges_for = (mode, rects);
+    }
+
+    /// The keyboard's volume keys move Seraphim's volume, in its own steps, while its
+    /// window has focus and there's an output (not in demo mode, which leaves the real
+    /// keyboard alone). Otherwise Windows handles them as usual.
+    fn volume_keys(&mut self, ctx: &Context) {
+        use seraphim_win::volume_keys::VolumeKeys;
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
+        let want = focused
+            && !self.hidden
+            && !self.is_demo()
+            && !self.volume_keys_failed
+            && self
+                .audio_state
+                .as_ref()
+                .is_some_and(|s| s.default_output().is_some());
+        match (want, self.volume_keys.is_some(), self.hwnd) {
+            (true, false, Some(h)) => {
+                let repaint = ctx.clone();
+                match VolumeKeys::start(h, move || repaint.request_repaint()) {
+                    Ok(k) => self.volume_keys = Some(k),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "volume keys: hook not installed");
+                        self.volume_keys_failed = true;
+                    }
+                }
+            }
+            // Kept while a swallowed key is held, so Windows never gets half a press.
+            (false, true, _) if !self.volume_keys.as_ref().is_some_and(VolumeKeys::holding) => {
+                self.volume_keys = None;
+            }
+            _ => {}
+        }
+        // Keys the hook swallowed are taken only with somewhere to apply them.
+        if self.audio_state.is_none() {
+            return;
+        }
+        let keys = self
+            .volume_keys
+            .as_ref()
+            .map(VolumeKeys::take)
+            .unwrap_or_default();
+        for key in keys {
+            let Some(s) = &self.audio_state else {
+                continue;
+            };
+            let (volume, muted) = seraphim_core::audio::press(s.volume, s.muted, key);
+            // SetVolume and SetMute update `audio_state` at once, so a burst of presses
+            // (a held key) steps on from each other.
+            if volume != s.volume {
+                self.dispatch(ctx, Command::SetVolume(volume));
+            }
+            if self.audio_state.as_ref().is_some_and(|s| s.muted != muted) {
+                self.dispatch(ctx, Command::SetMute(muted));
+            }
+        }
+    }
+
+    /// Whether the activity equalizer is on screen, playing or not: the canvas badge
+    /// (output isn't a monitor) or the Tabular Sound cell (output is a monitor, not
+    /// muted). The widget has neither. Only then does the audio thread check for playback.
+    fn equalizer_shown(&self, ctx: &Context) -> bool {
         let Some(s) = &self.audio_state else {
             return false;
         };
@@ -1859,7 +2255,7 @@ impl SeraphimApp {
             return false;
         };
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if !s.playing || self.hidden || minimized {
+        if self.hidden || minimized || self.widget.is_some() {
             return false;
         }
         let on_monitor = seraphim_core::audio::monitor_for(output, self.monitors()).is_some();
@@ -1867,6 +2263,11 @@ impl SeraphimApp {
             View::Graphical => !on_monitor,
             View::Tabular => on_monitor && !s.muted,
         }
+    }
+
+    /// Whether the audio thread is checking for playback (`AudioState::playing` is current).
+    pub fn activity_watched(&self) -> bool {
+        self.activity_watched
     }
 
     pub fn settings_path(&self) -> &std::path::Path {
@@ -1882,6 +2283,21 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // Closing with unsaved changes asks first (from the window, the tray or Windows).
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quit_confirmed
+            && self.needs_save()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.hidden {
+                self.dispatch(ctx, Command::ShowWindow);
+            }
+            // The widget has no room for the prompt: back to the full window.
+            if self.widget.is_some() {
+                self.dispatch(ctx, Command::WidgetMode);
+            }
+            self.exit_prompt = true;
+        }
         if self
             .show_requested
             .swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -1896,10 +2312,12 @@ impl eframe::App for SeraphimApp {
             };
             self.dispatch(ctx, cmd);
         }
+        seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
+        seraphim_win::freeze::doing("listing windows");
         self.refresh_windows();
         #[cfg(feature = "apply")]
         if let Some(p) = &self.pending {
@@ -1913,7 +2331,9 @@ impl eframe::App for SeraphimApp {
         if let Some(u) = &self.usage {
             u.set_notify(self.settings.show_usage);
         }
+        seraphim_win::freeze::doing("mouse hooks");
         self.find_mouse(ctx);
+        self.mouse_edges();
         self.pattern_events();
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);
@@ -1943,17 +2363,32 @@ impl eframe::App for SeraphimApp {
             self.pattern_image_tried = true;
             self.load_pattern_image(ctx);
         }
-        if let Some(d) = &self.ddc {
-            self.ddc_state = d.state();
+        // Copied only when the workers publish something new.
+        if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
+            self.ddc_state = s;
         }
-        if let Some(a) = &self.audio {
-            let s = a.state();
-            if s != self.audio_seen {
-                self.audio_state.clone_from(&s);
-                self.audio_seen = s;
+        if let Some(s) = self
+            .audio
+            .as_ref()
+            .and_then(|a| a.newer(&mut self.audio_seen))
+        {
+            let mut s = s;
+            if let Some(report) = &mut s {
+                self.audio_requested
+                    .reconcile(report, std::time::Instant::now());
             }
+            self.audio_state = s;
         }
-        if self.equalizer_visible(ctx) {
+        seraphim_win::freeze::doing("audio");
+        self.volume_keys(ctx);
+        let equalizer = self.equalizer_shown(ctx);
+        if let Some(a) = &self.audio
+            && equalizer != self.activity_watched
+        {
+            a.watch_activity(equalizer);
+            self.activity_watched = equalizer;
+        }
+        if equalizer && self.audio_state.as_ref().is_some_and(|s| s.playing) {
             // The activity equalizer animates.
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
@@ -1983,6 +2418,7 @@ impl eframe::App for SeraphimApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
@@ -1993,7 +2429,9 @@ impl eframe::App for SeraphimApp {
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
             }
+            seraphim_win::freeze::doing("saving settings");
             self.persist(Some(&ctx));
+            seraphim_win::freeze::doing("drawing or showing a frame");
             return;
         }
         chrome::toolbar(ui, self, &mut cmds);
@@ -2019,6 +2457,9 @@ impl eframe::App for SeraphimApp {
         if self.save_as_open {
             dialogs::profiles::save_as(ui, self, &mut cmds);
         }
+        if self.exit_prompt {
+            dialogs::exit::show(ui, self, &mut cmds);
+        }
         #[cfg(feature = "apply")]
         if self.pending.is_some() {
             dialogs::keep::show(ui, self, &mut cmds);
@@ -2030,7 +2471,10 @@ impl eframe::App for SeraphimApp {
         for cmd in cmds {
             self.dispatch(&ctx, cmd);
         }
+        seraphim_win::freeze::doing("saving settings");
         self.persist(Some(&ctx));
+        // What follows this call: egui lays out the shapes and the frame is presented.
+        seraphim_win::freeze::doing("drawing or showing a frame");
     }
 
     fn on_exit(&mut self) {
@@ -2049,6 +2493,9 @@ impl eframe::App for SeraphimApp {
             self.revert_applied();
         }
         self.persist(None);
+        // A Start with Windows change made just before quitting still lands. Long enough
+        // for a slow roaming-profile Startup folder; short enough not to hang exit.
+        seraphim_win::shell::finish_autostart(std::time::Duration::from_secs(3));
         if self.settings.safety.clear_history_on_exit {
             self.history.clear();
             self.save_history();

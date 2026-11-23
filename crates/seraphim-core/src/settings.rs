@@ -130,6 +130,18 @@ choice!(
     default WhenHidden
 );
 choice!(
+    /// Settings → Shortcuts → Mouse Between Screens.
+    MouseEdges {
+        /// Windows' own behaviour: the pointer stops where monitors' edges don't meet.
+        Off = "off",
+        /// Carried across past the end of an offset or smaller neighbour.
+        Bridge = "bridge",
+        /// That, and off the desktop's outer edges round to the far side.
+        Wrap = "wrap",
+    }
+    default Off
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         Preview = "preview",
@@ -176,6 +188,7 @@ pub struct Settings {
     pub profiles: ProfileSettings,
     pub shortcuts: ShortcutSettings,
     pub find_mouse: FindMouseSettings,
+    pub mouse_edges: MouseEdges,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
     pub show_usage: bool,
     /// Toolbar and layout state, remembered between runs instead of being settings.
@@ -201,12 +214,33 @@ pub struct MonitorPrefs {
     pub nickname: Option<String>,
     /// Width × height in mm, native orientation.
     pub size_mm: Option<(f64, f64)>,
+    /// Identical monitors have shared this (port-less) id's serial: they're told apart
+    /// by port from now on, even alone ([`crate::model::remember_shared_serials`]).
+    pub shared_serial: bool,
 }
 
 impl MonitorPrefs {
     /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
-        self.nickname.is_none() && self.size_mm.is_none()
+        self.nickname.is_none() && self.size_mm.is_none() && !self.shared_serial
+    }
+}
+
+impl Settings {
+    /// The port-less ids seen shared by identical monitors.
+    pub fn shared_serials(&self) -> std::collections::BTreeSet<String> {
+        self.monitors
+            .iter()
+            .filter(|(_, p)| p.shared_serial)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Remembers `ids` as shared by identical monitors.
+    pub fn mark_shared_serials(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            self.monitors.entry(id).or_default().shared_serial = true;
+        }
     }
 }
 
@@ -355,6 +389,7 @@ impl Default for Settings {
             },
             shortcuts: ShortcutSettings::default(),
             find_mouse: FindMouseSettings::default(),
+            mouse_edges: MouseEdges::default(),
             show_usage: false,
             ui: UiState {
                 view: View::default(),
@@ -454,6 +489,8 @@ impl Settings {
             SHAKE_DISTANCES,
         );
         v.choice("find_mouse", "on_screen", &mut f.on_screen);
+
+        v.choice("mouse", "edges", &mut self.mouse_edges);
 
         v.bool("debug", "show_usage", &mut self.show_usage);
 
@@ -664,6 +701,7 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                     p.nickname = Some(n).filter(|n| !n.is_empty());
                 }
                 ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
+                ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
                 _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
             }
         }
@@ -698,6 +736,9 @@ fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
         if let Some((w, h)) = p.size_mm {
             e.insert("width_mm".into(), Value::Float((w * 10.0).round() / 10.0));
             e.insert("height_mm".into(), Value::Float((h * 10.0).round() / 10.0));
+        }
+        if p.shared_serial {
+            e.insert("shared_serial".into(), Value::Boolean(true));
         }
         t.insert(id.clone(), Value::Table(e));
     }
@@ -1152,6 +1193,7 @@ mod tests {
             shake_distance_px: 600,
             on_screen: FindMouseScreen::Never,
         };
+        s.mouse_edges = MouseEdges::Wrap;
         s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {
@@ -1163,6 +1205,7 @@ mod tests {
             MonitorPrefs {
                 nickname: Some("Left Dell".into()),
                 size_mm: Some((597.0, 336.5)),
+                shared_serial: false,
             },
         );
         s.monitors.insert(
@@ -1170,6 +1213,14 @@ mod tests {
             MonitorPrefs {
                 nickname: None,
                 size_mm: Some((600.0, 340.0)),
+                shared_serial: false,
+            },
+        );
+        s.monitors.insert(
+            "DEL-0001-01010101".into(),
+            MonitorPrefs {
+                shared_serial: true,
+                ..MonitorPrefs::default()
             },
         );
 

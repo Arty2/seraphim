@@ -3,8 +3,14 @@
 //! One worker thread (MTA) owns the D3D11 device and the capture sessions. Each monitor
 //! gets a free-threaded frame pool, so frames arrive on the thread pool; each frame is
 //! copied into a mip-mapped texture, downscaled on the GPU with `GenerateMips`, read back
-//! from one small staging texture and converted to RGBA8 (tone-mapped on HDR screens).
-//! The newest frame per monitor waits in a "latest wins" slot for the UI.
+//! through one small staging texture and converted to RGBA8 into the monitor's [`Mirror`],
+//! the latest preview image. Every screen is captured as 8-bit BGRA, HDR ones too:
+//! Windows converts them, and previews don't need accurate colour.
+//!
+//! Only what changed is read back and handed on. Windows reports each frame's changed
+//! rectangles (`DirtyRegionMode`); only those are copied from the GPU, converted, and given
+//! to the UI to upload. Where Windows doesn't report them, after a resize, and every
+//! [`FULL_EVERY`] as a safety net, the whole image is.
 //!
 //! Seraphim's own windows are excluded from capture with `WDA_EXCLUDEFROMCAPTURE`.
 
@@ -15,11 +21,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seraphim_core::model::IRect;
-use seraphim_core::pixels::{self, ToneMap};
+use seraphim_core::pixels::{self, Region};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
     Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
-    GraphicsCaptureItem, GraphicsCaptureSession,
+    GraphicsCaptureDirtyRegionMode, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -34,9 +40,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
     ID3D11Multithread, ID3D11ShaderResourceView, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
-};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::System::WinRT::Direct3D11::{
@@ -53,10 +57,6 @@ pub struct Target {
     pub gdi_name: String,
     /// Desktop rectangle, used to find the monitor and to notice layout changes.
     pub rect: IRect,
-    /// Capture as FP16 scRGB and tone-map.
-    pub hdr: bool,
-    pub sdr_white_nits: f32,
-    pub peak_nits: f32,
     /// Wanted width of the delivered image, px. The GPU picks the nearest mip at or above.
     pub width: u32,
     /// Minimum time between delivered frames.
@@ -64,19 +64,61 @@ pub struct Target {
     pub cursor: bool,
 }
 
-/// A delivered preview frame: tightly packed, opaque RGBA8.
-pub struct Frame {
+/// How often the whole preview is read back even when Windows reports only parts changed:
+/// a safety net in case a change report is ever lost. Rare enough to cost little (one full
+/// read every 60 frames at 30 fps), often enough that a stale patch doesn't linger.
+const FULL_EVERY: Duration = Duration::from_secs(2);
+
+/// How far from its hot spot a cursor image may reach, px. Covers standard cursors up to
+/// three times their normal size; larger accessibility cursors are fixed by the next full
+/// read ([`FULL_EVERY`]).
+const CURSOR_REACH: i32 = 96;
+
+/// What changed in a preview since the UI last took it.
+pub struct Update {
+    /// The preview's width, px.
     pub width: u32,
+    /// The preview's height, px.
     pub height: u32,
+    /// One covering the whole image when all of it is new.
+    pub patches: Vec<Patch>,
+}
+
+/// A changed part of a preview.
+pub struct Patch {
+    /// Where in the preview.
+    pub region: Region,
+    /// Its pixels: tightly packed, opaque RGBA8.
     pub rgba: Vec<u8>,
+}
+
+/// The latest preview image of one monitor, and what changed since the UI last took it.
+#[derive(Default)]
+struct Mirror {
+    width: u32,
+    height: u32,
+    /// Tightly packed, opaque RGBA8.
+    rgba: Vec<u8>,
+    changed: Changed,
+}
+
+#[derive(Default)]
+enum Changed {
+    #[default]
+    Nothing,
+    Parts(Vec<Region>),
+    All,
 }
 
 enum Msg {
     Targets(Vec<Target>),
+    /// Close every session; the next targets start afresh.
+    Restart,
     Stop,
 }
 
-type Slots = Arc<Mutex<HashMap<String, Frame>>>;
+type SharedMirror = Arc<Mutex<Mirror>>;
+type Slots = Arc<Mutex<HashMap<String, SharedMirror>>>;
 type OnFrame = Arc<dyn Fn() + Send + Sync>;
 
 /// Handle to the capture thread. Dropping it stops every session.
@@ -109,9 +151,60 @@ impl Capture {
         let _ = self.tx.send(Msg::Targets(targets));
     }
 
-    /// Takes the newest frame for a monitor, if one arrived since the last call.
-    pub fn take(&self, gdi_name: &str) -> Option<Frame> {
-        lock(&self.slots).remove(gdi_name)
+    /// Closes every session, so the next [`set_targets`](Self::set_targets) starts each
+    /// afresh. Call after the displays changed: a monitor unplugged and plugged back in
+    /// is a new capture source, and the old session would stay silent.
+    pub fn restart(&self) {
+        let _ = self.tx.send(Msg::Restart);
+    }
+
+    /// What changed in a monitor's preview since the last call, if anything.
+    ///
+    /// `have` is the size of the image the caller already holds: if it isn't this
+    /// preview's (or there's none), the whole image comes back whether it changed or not.
+    pub fn take(&self, gdi_name: &str, have: Option<(u32, u32)>) -> Option<Update> {
+        let mirror = lock(&self.slots).get(gdi_name).cloned()?;
+        let mut m = lock(&mirror);
+        if m.width == 0 || m.height == 0 {
+            return None;
+        }
+        let (w, h) = (m.width, m.height);
+        let changed = std::mem::take(&mut m.changed);
+        let regions = match changed {
+            _ if have != Some((w, h)) => vec![Region::full(w, h)],
+            Changed::Nothing => return None,
+            Changed::All => vec![Region::full(w, h)],
+            Changed::Parts(parts) => parts,
+        };
+        let patches = regions
+            .into_iter()
+            .map(|region| Patch {
+                region,
+                rgba: pixels::copy_region(&m.rgba, w, region),
+            })
+            .collect();
+        Some(Update {
+            width: w,
+            height: h,
+            patches,
+        })
+    }
+
+    /// Mean luminance (0–1) of a monitor's latest preview inside a rectangle.
+    ///
+    /// The rectangle is in preview pixels, corners `x0, y0` and `x1, y1`; sampled on a
+    /// coarse grid.
+    pub fn mean_luminance(
+        &self,
+        gdi_name: &str,
+        x0: u32,
+        y0: u32,
+        x1: u32,
+        y1: u32,
+    ) -> Option<f32> {
+        let mirror = lock(&self.slots).get(gdi_name).cloned()?;
+        let m = lock(&mirror);
+        (m.width > 0).then(|| pixels::mean_luminance(&m.rgba, m.width, m.height, x0, y0, x1, y1))
     }
 }
 
@@ -159,12 +252,19 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
     while let Ok(msg) = rx.recv() {
         let targets = match msg {
             Msg::Targets(t) => t,
+            Msg::Restart => {
+                for (name, s) in sessions.drain() {
+                    s.close();
+                    lock(slots).remove(&name);
+                }
+                continue;
+            }
             Msg::Stop => break,
         };
         sessions.retain(|name, s| {
             let keep = targets
                 .iter()
-                .any(|t| &t.gdi_name == name && t.rect == s.target.rect && t.hdr == s.target.hdr);
+                .any(|t| &t.gdi_name == name && t.rect == s.target.rect);
             if !keep {
                 s.close();
                 lock(slots).remove(name);
@@ -176,39 +276,8 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
                 s.update(&t);
                 continue;
             }
-            let started = Session::start(
-                &gpu,
-                &t,
-                borderless,
-                std::sync::Arc::clone(slots),
-                std::sync::Arc::clone(on_frame),
-            )
-            .or_else(|e| {
-                if !t.hdr {
-                    return Err(e);
-                }
-                // FP16 capture refused: fall back to 8-bit, which Windows tone-maps itself.
-                tracing::warn!(
-                    "capture {}: HDR capture failed ({e}); using SDR",
-                    t.gdi_name
-                );
-                let sdr = Target {
-                    hdr: false,
-                    ..t.clone()
-                };
-                Session::start(
-                    &gpu,
-                    &sdr,
-                    borderless,
-                    std::sync::Arc::clone(slots),
-                    std::sync::Arc::clone(on_frame),
-                )
-                .map(|mut s| {
-                    // Remember what was asked for, so the next update doesn't restart it.
-                    s.target = t.clone();
-                    s
-                })
-            });
+            let started =
+                Session::start(&gpu, &t, borderless, slots, std::sync::Arc::clone(on_frame));
             match started {
                 Ok(s) => {
                     sessions.insert(t.gdi_name.clone(), s);
@@ -286,7 +355,7 @@ impl Session {
         gpu: &Arc<Gpu>,
         t: &Target,
         borderless: bool,
-        slots: Slots,
+        slots: &Slots,
         on_frame: OnFrame,
     ) -> windows::core::Result<Self> {
         let center = POINT {
@@ -302,8 +371,7 @@ impl Session {
         // SAFETY: valid monitor handle.
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
         let size = item.Size()?;
-        let format = pixel_format(t.hdr);
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&gpu.winrt, format, 2, size)?;
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&gpu.winrt, FORMAT, 2, size)?;
         let session = pool.CreateCaptureSession(&item)?;
         // The optional settings below don't stop a preview if Windows refuses them.
         if let Err(e) = session.SetIsCursorCaptureEnabled(t.cursor) {
@@ -326,7 +394,30 @@ impl Session {
             }
         };
 
-        let processor = Arc::new(Mutex::new(Processor::new(t, size, native_pacing)));
+        // Windows 11 24H2 reports each frame's changed rectangles; without that, every
+        // frame is read back whole.
+        let dirty_regions =
+            match session.SetDirtyRegionMode(GraphicsCaptureDirtyRegionMode::ReportOnly) {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::debug!(
+                        monitor = %t.gdi_name,
+                        error = %e,
+                        "capture: no changed regions; full frames"
+                    );
+                    false
+                }
+            };
+
+        let mirror = SharedMirror::default();
+        lock(slots).insert(t.gdi_name.clone(), std::sync::Arc::clone(&mirror));
+        let processor = Arc::new(Mutex::new(Processor::new(
+            t,
+            size,
+            native_pacing,
+            dirty_regions,
+            mirror,
+        )));
         let handler_proc = std::sync::Arc::clone(&processor);
         let handler_gpu = std::sync::Arc::clone(gpu);
         let name = t.gdi_name.clone();
@@ -339,11 +430,8 @@ impl Session {
                 let delivered = lock(&handler_proc).on_frame(&handler_gpu, pool, &frame);
                 let _ = frame.Close();
                 match delivered {
-                    Ok(Some(f)) => {
-                        lock(&slots).insert(name.clone(), f);
-                        on_frame();
-                    }
-                    Ok(None) => {}
+                    Ok(true) => on_frame(),
+                    Ok(false) => {}
                     Err(e) => tracing::debug!("capture {name}: frame failed: {e}"),
                 }
                 Ok(())
@@ -351,11 +439,11 @@ impl Session {
         )?;
         session.StartCapture()?;
         tracing::info!(
-            "capture {} started ({}×{}, hdr {})",
-            t.gdi_name,
-            size.Width,
-            size.Height,
-            t.hdr
+            monitor = %t.gdi_name,
+            width = size.Width,
+            height = size.Height,
+            dirty_regions,
+            "capture started"
         );
         Ok(Self {
             target: t.clone(),
@@ -392,13 +480,9 @@ impl Session {
     }
 }
 
-fn pixel_format(hdr: bool) -> DirectXPixelFormat {
-    if hdr {
-        DirectXPixelFormat::R16G16B16A16Float
-    } else {
-        DirectXPixelFormat::B8G8R8A8UIntNormalized
-    }
-}
+/// Every screen is captured as 8-bit BGRA. On HDR screens Windows converts to SDR itself:
+/// highlights may clip, which previews can live with, and it's half the data of FP16.
+const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
 fn interval(ms: u32) -> TimeSpan {
     TimeSpan {
@@ -406,20 +490,35 @@ fn interval(ms: u32) -> TimeSpan {
     }
 }
 
-/// Per-session GPU resources and frame pacing. Lives behind the session's mutex.
+/// Per-session GPU resources, frame pacing and change tracking. Lives behind the
+/// session's mutex.
 struct Processor {
     width: u32,
     interval: Duration,
     /// Windows applies `interval` (`MinUpdateInterval`); otherwise frames are dropped here.
     native_pacing: bool,
-    hdr: bool,
-    tone_map: Option<ToneMap>,
-    /// (white, peak) the tone map was built for.
-    tone_params: (f32, f32),
+    /// Windows reports changed rectangles (`DirtyRegionMode`).
+    dirty_regions: bool,
     size: SizeInt32,
     last: Option<Instant>,
+    /// When the whole image was last read back.
+    last_full: Option<Instant>,
+    /// Changed rectangles, in full-size pixels, not yet read back (frames dropped by
+    /// in-app pacing add theirs here).
+    pending: Vec<Region>,
+    /// Everything is due to be read back.
+    pending_all: bool,
+    /// The cursor is drawn into frames.
+    cursor: bool,
+    /// The monitor's top-left on the desktop, to place the cursor in the frame.
+    origin: (i32, i32),
+    /// Where the cursor was drawn last, in frame pixels.
+    last_cursor: Option<Region>,
+    /// The cursor shape last seen, to notice a new shape in the same place.
+    last_shape: isize,
     mips: Option<MipTexture>,
     staging: Option<(ID3D11Texture2D, (u32, u32), DXGI_FORMAT)>,
+    mirror: SharedMirror,
 }
 
 /// Mip-mapped copy of the frame: texture, its SRV, (width, height, levels) and format.
@@ -435,18 +534,30 @@ type MipTexture = (
 unsafe impl Send for Processor {}
 
 impl Processor {
-    fn new(t: &Target, size: SizeInt32, native_pacing: bool) -> Self {
+    fn new(
+        t: &Target,
+        size: SizeInt32,
+        native_pacing: bool,
+        dirty_regions: bool,
+        mirror: SharedMirror,
+    ) -> Self {
         let mut p = Self {
             width: t.width,
             interval: Duration::from_millis(u64::from(t.interval_ms)),
             native_pacing,
-            hdr: t.hdr,
-            tone_map: None,
-            tone_params: (0.0, 0.0),
+            dirty_regions,
             size,
             last: None,
+            last_full: None,
+            pending: Vec::new(),
+            pending_all: true,
+            cursor: t.cursor,
+            origin: (t.rect.x, t.rect.y),
+            last_cursor: None,
+            last_shape: 0,
             mips: None,
             staging: None,
+            mirror,
         };
         p.retarget(t);
         p
@@ -455,46 +566,124 @@ impl Processor {
     fn retarget(&mut self, t: &Target) {
         self.width = t.width.max(16);
         self.interval = Duration::from_millis(u64::from(t.interval_ms));
-        if t.hdr && self.tone_params != (t.sdr_white_nits, t.peak_nits) {
-            self.tone_map = Some(ToneMap::new(t.sdr_white_nits, t.peak_nits));
-            self.tone_params = (t.sdr_white_nits, t.peak_nits);
+        if t.cursor != self.cursor {
+            // Shown or hidden: redraw it all.
+            self.cursor = t.cursor;
+            self.pending_all = true;
         }
+        self.origin = (t.rect.x, t.rect.y);
     }
 
+    /// Notes the cursor's area as changed when it moved or changed shape, while it's shown.
+    ///
+    /// Windows may not count cursor drawing as a change on screen, so a moved cursor
+    /// would smear and a new cursor shape wouldn't show. After a move the area covers the
+    /// whole way from the last position, since the frame may have drawn the cursor
+    /// anywhere between the two readings.
+    fn track_cursor(&mut self, size: SizeInt32) {
+        use windows::Win32::UI::WindowsAndMessaging::{CURSORINFO, GetCursorInfo};
+        let mut info = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: out-pointer to a CURSORINFO with its size set.
+        if unsafe { GetCursorInfo(&mut info) }.is_err() {
+            return;
+        }
+        let p = info.ptScreenPos;
+        let shape = info.hCursor.0 as isize;
+        let (x, y) = (p.x - self.origin.0, p.y - self.origin.1);
+        let now = Region::clipped(
+            x - CURSOR_REACH,
+            y - CURSOR_REACH,
+            2 * CURSOR_REACH,
+            2 * CURSOR_REACH,
+            size.Width as u32,
+            size.Height as u32,
+        );
+        // Neither moved nor changed shape: nothing to redraw.
+        if now == self.last_cursor && shape == self.last_shape {
+            return;
+        }
+        self.last_shape = shape;
+        let area = match (self.last_cursor, now) {
+            (Some(a), Some(b)) => Some(a.union(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(r) = area {
+            pixels::add_region(&mut self.pending, r);
+        }
+        self.last_cursor = now;
+    }
+
+    /// Takes a frame; returns whether the preview changed.
     fn on_frame(
         &mut self,
         gpu: &Gpu,
         pool: &Direct3D11CaptureFramePool,
         frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
-    ) -> windows::core::Result<Option<Frame>> {
+    ) -> windows::core::Result<bool> {
         let now = Instant::now();
-        if !self.native_pacing && self.last.is_some_and(|l| now - l < self.interval) {
-            return Ok(None);
-        }
         let content = frame.ContentSize()?;
         if content.Width <= 0 || content.Height <= 0 {
-            return Ok(None);
+            return Ok(false);
         }
         if content != self.size {
             // Resolution changed: future frames need buffers of the new size.
             self.size = content;
-            pool.Recreate(&gpu.winrt, pixel_format(self.hdr), 2, content)?;
+            self.pending_all = true;
+            pool.Recreate(&gpu.winrt, FORMAT, 2, content)?;
         }
+        // What changed in this frame. Noted even for a frame dropped below, so the next
+        // one read back includes it.
+        if self.cursor && self.dirty_regions {
+            self.track_cursor(content);
+        }
+        if self.dirty_regions && !self.pending_all {
+            match changed_regions(frame, content) {
+                Some(parts) => {
+                    for r in parts {
+                        pixels::add_region(&mut self.pending, r);
+                    }
+                }
+                None => self.pending_all = true,
+            }
+        } else {
+            self.pending_all = true;
+        }
+        if !self.native_pacing && self.last.is_some_and(|l| now - l < self.interval) {
+            return Ok(false);
+        }
+        let full_due = self.last_full.is_none_or(|t| now - t >= FULL_EVERY);
+        if !self.pending_all && !full_due && self.pending.is_empty() {
+            // Nothing on screen changed (Windows still sends frames now and then). Not a
+            // read-back, so it doesn't start a new pacing interval.
+            return Ok(false);
+        }
+        self.last = Some(now);
         let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
         // SAFETY: the surface is a D3D11 texture on our device.
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
-        let out = self.downscale(gpu, &texture, content.Width as u32, content.Height as u32)?;
-        self.last = Some(now);
-        Ok(Some(out))
+        self.read_back(
+            gpu,
+            &texture,
+            content.Width as u32,
+            content.Height as u32,
+            full_due,
+        )?;
+        Ok(true)
     }
 
-    fn downscale(
+    /// Downscales `src` on the GPU and reads the changed parts (or all of it) back into
+    /// the mirror.
+    fn read_back(
         &mut self,
         gpu: &Gpu,
         src: &ID3D11Texture2D,
         w: u32,
         h: u32,
-    ) -> windows::core::Result<Frame> {
+        full_due: bool,
+    ) -> windows::core::Result<()> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: out-pointer to a desc.
         unsafe { src.GetDesc(&mut desc) };
@@ -503,6 +692,24 @@ impl Processor {
         let (w, h) = (w.min(desc.Width), h.min(desc.Height));
         let level = pixels::mip_level(w, self.width);
         let (mw, mh) = pixels::mip_size(w, h, level);
+        let resized = {
+            let m = lock(&self.mirror);
+            (m.width, m.height) != (mw, mh)
+        };
+        let full = self.pending_all || full_due || resized;
+        let regions: Vec<Region> = if full {
+            vec![Region::full(mw, mh)]
+        } else {
+            let mut at_level = Vec::with_capacity(self.pending.len());
+            for r in self
+                .pending
+                .iter()
+                .filter_map(|r| r.at_level(level, mw, mh))
+            {
+                pixels::add_region(&mut at_level, r);
+            }
+            at_level
+        };
         let src_box = D3D11_BOX {
             left: 0,
             top: 0,
@@ -511,37 +718,75 @@ impl Processor {
             bottom: h,
             back: 1,
         };
+        let to_box = |r: Region| D3D11_BOX {
+            left: r.x,
+            top: r.y,
+            front: 0,
+            right: r.x + r.w,
+            bottom: r.y + r.h,
+            back: 1,
+        };
 
         let staging = self.staging(gpu, mw, mh, format)?;
         let ctx = lock(&gpu.context);
-        // SAFETY: all resources belong to `gpu.device`; the boxes lie inside the textures;
-        // the mapped pointer is read only between Map and Unmap, within RowPitch × rows.
+        // SAFETY: all resources belong to `gpu.device`; the boxes lie inside the textures
+        // (regions are clipped to the mip's size); the mapped pointer is read only between
+        // Map and Unmap, within RowPitch × rows.
         unsafe {
             if level == 0 {
-                ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, src, 0, Some(&src_box));
+                for &r in &regions {
+                    ctx.CopySubresourceRegion(&staging, 0, r.x, r.y, 0, src, 0, Some(&to_box(r)));
+                }
             } else {
                 let (mips, srv) = self.mips(gpu, w, h, level + 1, format)?;
                 ctx.CopySubresourceRegion(&mips, 0, 0, 0, 0, src, 0, Some(&src_box));
                 ctx.GenerateMips(&srv);
-                ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, &mips, level, None);
+                for &r in &regions {
+                    ctx.CopySubresourceRegion(
+                        &staging,
+                        0,
+                        r.x,
+                        r.y,
+                        0,
+                        &mips,
+                        level,
+                        Some(&to_box(r)),
+                    );
+                }
             }
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
             let pitch = mapped.RowPitch as usize;
             let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * mh as usize);
-            let rgba = match (format, &self.tone_map) {
-                (DXGI_FORMAT_R16G16B16A16_FLOAT, Some(tm)) => {
-                    pixels::rgba16f_to_rgba8(data, pitch, mw, mh, tm)
+            let mut m = lock(&self.mirror);
+            if resized {
+                m.width = mw;
+                m.height = mh;
+                m.rgba = vec![0; mw as usize * mh as usize * 4];
+            }
+            for &r in &regions {
+                pixels::bgra8_region_into(data, pitch, r, &mut m.rgba, mw);
+            }
+            m.changed = match std::mem::take(&mut m.changed) {
+                _ if full => Changed::All,
+                Changed::All => Changed::All,
+                Changed::Nothing => Changed::Parts(regions),
+                Changed::Parts(mut parts) => {
+                    for r in regions {
+                        pixels::add_region(&mut parts, r);
+                    }
+                    Changed::Parts(parts)
                 }
-                _ => pixels::bgra8_to_rgba8(data, pitch, mw, mh),
             };
-            ctx.Unmap(&staging, 0);
-            Ok(Frame {
-                width: mw,
-                height: mh,
-                rgba,
-            })
+            drop(m);
+            ctx.Unmap(&staging, 0)
+        };
+        self.pending.clear();
+        self.pending_all = false;
+        if full {
+            self.last_full = Some(Instant::now());
         }
+        Ok(())
     }
 
     fn mips(
@@ -627,13 +872,44 @@ impl Processor {
     }
 }
 
-/// Size only, not the pixels.
-impl std::fmt::Debug for Frame {
+/// The changed parts of a frame, clipped to `size`; `None` if Windows didn't say.
+fn changed_regions(
+    frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
+    size: SizeInt32,
+) -> Option<Vec<Region>> {
+    let list = frame.DirtyRegions().ok()?;
+    let n = list.Size().ok()?;
+    let (w, h) = (size.Width as u32, size.Height as u32);
+    let mut out = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        let r = list.GetAt(i).ok()?;
+        if let Some(r) = Region::clipped(r.X, r.Y, r.Width, r.Height, w, h) {
+            pixels::add_region(&mut out, r);
+        }
+    }
+    Some(out)
+}
+
+/// The region only, not the pixels.
+impl std::fmt::Debug for Patch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Frame")
+        f.debug_struct("Patch")
+            .field("region", &self.region)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Sizes and regions only, not the pixels.
+impl std::fmt::Debug for Update {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Update")
             .field("width", &self.width)
             .field("height", &self.height)
-            .finish_non_exhaustive()
+            .field(
+                "patches",
+                &self.patches.iter().map(|p| p.region).collect::<Vec<_>>(),
+            )
+            .finish()
     }
 }
 
@@ -664,9 +940,6 @@ mod tests {
                 .map(|m| Target {
                     gdi_name: m.gdi_name.clone(),
                     rect: m.rect,
-                    hdr: m.color.hdr_enabled,
-                    sdr_white_nits: m.color.sdr_white_nits.unwrap_or(200.0),
-                    peak_nits: m.color.max_nits.unwrap_or(1000.0),
                     width: 480,
                     interval_ms: 100,
                     cursor: false,
@@ -678,8 +951,10 @@ mod tests {
         while seen.len() < monitors.len() && Instant::now() < deadline {
             let _ = rx.recv_timeout(Duration::from_millis(200));
             for m in &monitors {
-                if let Some(f) = capture.take(&m.gdi_name) {
-                    assert_eq!(f.rgba.len(), (f.width * f.height * 4) as usize);
+                if let Some(f) = capture.take(&m.gdi_name, None) {
+                    // Nothing held yet, so the whole image comes back.
+                    assert_eq!(f.patches.len(), 1);
+                    assert_eq!(f.patches[0].rgba.len(), (f.width * f.height * 4) as usize);
                     assert!(
                         f.width >= 480 && f.width < 960 || f.width == m.rect.w as u32,
                         "{}",

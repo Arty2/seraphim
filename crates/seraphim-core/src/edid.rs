@@ -49,11 +49,16 @@ pub struct Edid {
     pub range: Option<RangeLimits>,
     pub extension_count: u8,
     pub has_cta: bool,
+    /// Whether the display takes audio (CTA-861 "basic audio" or an audio data block):
+    /// `Some(false)` when its CTA extension says neither, `None` without one.
+    pub audio: Option<bool>,
     pub has_displayid: bool,
     pub hdr: Option<HdrMetadata>,
     pub colorimetry: Colorimetry,
     /// Variable refresh range, Hz, from the HDMI Forum VSDB.
     pub vrr_hz: Option<(u16, u16)>,
+    /// The CTA extension has an HDMI vendor block: this EDID is an HDMI input's.
+    pub hdmi: bool,
     pub checksum_ok: bool,
 }
 
@@ -323,6 +328,8 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
     if ext[1] < 3 || !(4..=127).contains(&dtd_start) {
         return;
     }
+    // Byte 3 bit 6: basic audio support.
+    let mut audio = ext[3] & 0x40 != 0;
     let mut i = 4;
     while i < dtd_start {
         let tag = ext[i] >> 5;
@@ -331,6 +338,8 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
             break;
         };
         match tag {
+            // An audio data block: the formats the display takes.
+            1 if len >= 3 => audio = true,
             3 if len >= 3 => vendor_block(payload, e),
             7 if len >= 1 => match payload[0] {
                 0x05 if len >= 2 => {
@@ -345,13 +354,22 @@ fn parse_cta(ext: &[u8], e: &mut Edid) {
         }
         i += 1 + len;
     }
+    e.audio = Some(audio);
 }
+
+/// IEEE OUIs of the HDMI vendor-specific data blocks (HDMI Licensing, HDMI Forum).
+const HDMI_LLC_OUI: u32 = 0x000C03;
+const HDMI_FORUM_OUI: u32 = 0xC45DD8;
 
 fn vendor_block(p: &[u8], e: &mut Edid) {
     let oui = u32::from(p[0]) | u32::from(p[1]) << 8 | u32::from(p[2]) << 16;
+    // HDMI Licensing (H14b VSDB) and HDMI Forum (HF-VSDB) blocks only appear on HDMI inputs.
+    if oui == HDMI_LLC_OUI || oui == HDMI_FORUM_OUI {
+        e.hdmi = true;
+    }
     // HDMI Forum VSDB: block byte 9 holds VRRmin (bits 5–0) and VRRmax bits 9–8 (bits 7–6),
     // byte 10 VRRmax bits 7–0. Counting from the payload (after the header byte): 8 and 9.
-    if oui == 0xC45DD8 && p.len() >= 10 {
+    if oui == HDMI_FORUM_OUI && p.len() >= 10 {
         let min = u16::from(p[8] & 0x3F);
         let max = u16::from(p[8] >> 6) << 8 | u16::from(p[9]);
         if min > 0 && max > min {
@@ -557,6 +575,38 @@ mod tests {
         );
         assert!(e.colorimetry.bt2020_rgb && e.colorimetry.bt2020_ycc && e.colorimetry.dci_p3);
         assert_eq!(e.vrr_hz, Some((48, 144)));
+        assert!(e.hdmi, "an HF-VSDB means an HDMI input");
+        assert_eq!(e.audio, Some(false), "no basic audio, no audio data block");
+    }
+
+    #[test]
+    fn hdmi_vendor_block_marks_an_hdmi_input() {
+        // H14b VSDB: OUI 00-0C-03, physical address 1.0.0.0.
+        let vsdb: &[u8] = &[(3 << 5) | 5, 0x03, 0x0C, 0x00, 0x10, 0x00];
+        assert!(
+            parse(&Builder::dell().with_cta(&[vsdb]).build())
+                .unwrap()
+                .hdmi
+        );
+        let adb: &[u8] = &[(1 << 5) | 3, 0x09, 0x07, 0x07];
+        assert!(
+            !parse(&Builder::dell().with_cta(&[adb]).build())
+                .unwrap()
+                .hdmi
+        );
+    }
+
+    #[test]
+    fn cta_audio() {
+        // An audio data block: LPCM, 2 channels, 32/44.1/48 kHz, 16/20/24 bit.
+        let adb: &[u8] = &[(1 << 5) | 3, 0x09, 0x07, 0x07];
+        let e = parse(&Builder::dell().with_cta(&[adb]).build()).unwrap();
+        assert_eq!(e.audio, Some(true));
+        assert_eq!(
+            parse(&Builder::dell().build()).unwrap().audio,
+            None,
+            "no CTA block"
+        );
     }
 
     #[test]

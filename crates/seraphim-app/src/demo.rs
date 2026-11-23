@@ -91,59 +91,89 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     out
 }
 
-/// A made-up desktop: a gradient wallpaper, a couple of windows and a taskbar.
+/// Colours from the Tango palette (tango.freedesktop.org), which the made-up desktops
+/// are drawn in: flat fills, 1 px dark outlines, no glossy gradients.
+mod tango {
+    pub const SKY_BLUE: [[u8; 3]; 3] = [[0x72, 0x9f, 0xcf], [0x34, 0x65, 0xa4], [0x20, 0x4a, 0x87]];
+    pub const CHAMELEON: [[u8; 3]; 3] =
+        [[0x8a, 0xe2, 0x34], [0x73, 0xd2, 0x16], [0x4e, 0x9a, 0x06]];
+    pub const PLUM: [[u8; 3]; 3] = [[0xad, 0x7f, 0xa8], [0x75, 0x50, 0x7b], [0x5c, 0x35, 0x66]];
+    pub const CHOCOLATE: [[u8; 3]; 3] =
+        [[0xe9, 0xb9, 0x6e], [0xc1, 0x7d, 0x11], [0x8f, 0x59, 0x02]];
+    /// Aluminium, light to dark: eeeeec, d3d7cf, babdb6, 888a85, 555753, 2e3436.
+    pub const ALUMINIUM: [[u8; 3]; 6] = [
+        [0xee, 0xee, 0xec],
+        [0xd3, 0xd7, 0xcf],
+        [0xba, 0xbd, 0xb6],
+        [0x88, 0x8a, 0x85],
+        [0x55, 0x57, 0x53],
+        [0x2e, 0x34, 0x36],
+    ];
+}
+
+/// A made-up desktop in the Tango style: a quiet wallpaper, two windows and a panel.
 fn desktop(m: &Monitor) -> ColorImage {
+    use tango::{ALUMINIUM, CHAMELEON, CHOCOLATE, PLUM, SKY_BLUE};
+    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
     let w = 640usize;
     let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
         .round()
         .max(1.0) as usize;
-    let (a, b): ([u8; 3], [u8; 3]) = match m.number % 4 {
-        1 => ([0x1f, 0x3b, 0x73], [0x6b, 0x3f, 0x8f]),
-        2 => ([0x0f, 0x4c, 0x5c], [0x2a, 0x9d, 0x8f]),
-        3 => ([0x5c, 0x2a, 0x1f], [0xd9, 0x8c, 0x3f]),
-        _ => ([0x20, 0x20, 0x28], [0x4a, 0x55, 0x68]),
+    // Each monitor its own colour: dark at the top to mid at the bottom.
+    let (top, bottom) = match m.number % 4 {
+        1 => (SKY_BLUE[2], SKY_BLUE[1]),
+        2 => (CHAMELEON[2], [0x3e, 0x7a, 0x05]),
+        3 => (CHOCOLATE[2], CHOCOLATE[1]),
+        _ => (PLUM[2], PLUM[1]),
     };
     let mut px = vec![Color32::BLACK; w * h];
     for y in 0..h {
-        for x in 0..w {
-            let t = (x as f32 / w as f32 * 0.6 + y as f32 / h as f32 * 0.4).clamp(0.0, 1.0);
-            let c = |i: usize| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t) as u8;
-            px[y * w + x] = Color32::from_rgb(c(0), c(1), c(2));
-        }
+        let t = y as f32 / h as f32;
+        let c =
+            |i: usize| (f32::from(top[i]) + (f32::from(bottom[i]) - f32::from(top[i])) * t) as u8;
+        let row = Color32::from_rgb(c(0), c(1), c(2));
+        px[y * w..(y + 1) * w].fill(row);
     }
-    let mut rect = |x0: f32, y0: f32, x1: f32, y1: f32, color: Color32| {
-        let (x0, x1) = ((x0 * w as f32) as usize, ((x1 * w as f32) as usize).min(w));
-        let (y0, y1) = ((y0 * h as f32) as usize, ((y1 * h as f32) as usize).min(h));
-        for y in y0..y1 {
-            for x in x0..x1 {
+    let to_px = |x: f32, y: f32| ((x * w as f32) as usize, (y * h as f32) as usize);
+    let mut fill = |x0: usize, y0: usize, x1: usize, y1: usize, color: Color32| {
+        for y in y0..y1.min(h) {
+            for x in x0..x1.min(w) {
                 px[y * w + x] = color;
             }
         }
     };
-    // Windows: body, then a title bar.
+    // Windows, back one first: outline, title bar (blue when in front), page.
     let windows = window_fractions(m.rect.h > m.rect.w);
-    for (i, &(x0, y0, x1, y1)) in windows.iter().enumerate() {
-        let body = if i == 0 {
-            Color32::from_rgb(0xf3, 0xf3, 0xf3)
+    // Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it
+    // at a few hundred pixels: details smaller than this vanish).
+    let title_h = 14;
+    for (i, &(fx0, fy0, fx1, fy1)) in windows.iter().enumerate() {
+        let front = i == 1;
+        let (x0, y0) = to_px(fx0, fy0);
+        let (x1, y1) = to_px(fx1, fy1);
+        let title = if front {
+            SKY_BLUE
         } else {
-            Color32::from_rgb(0x2b, 0x2b, 0x2b)
+            [ALUMINIUM[2], ALUMINIUM[3], ALUMINIUM[4]]
         };
-        rect(x0, y0, x1, y1, body);
-        rect(x0, y0, x1, y0 + 0.05, Color32::from_rgb(0x20, 0x20, 0x20));
-        // A few lines of "text".
-        let line = if i == 0 {
-            Color32::from_rgb(0xc8, 0xc8, 0xc8)
-        } else {
-            Color32::from_rgb(0x55, 0x55, 0x55)
-        };
-        let mut y = y0 + 0.10;
-        while y + 0.02 < y1 - 0.04 {
-            rect(x0 + 0.04, y, x1 - 0.12, y + 0.015, line);
-            y += 0.05;
-        }
+        // Just a frame, a plain title bar and a blank page.
+        fill(x0, y0, x1, y1, rgb(ALUMINIUM[5]));
+        fill(x0 + 1, y0 + 1, x1 - 1, y0 + title_h, rgb(title[1]));
+        fill(x0 + 1, y0 + title_h, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
     }
-    rect(0.0, 0.95, 1.0, 1.0, Color32::from_rgb(0x1c, 0x1c, 0x1c));
-    rect(0.47, 0.96, 0.53, 0.99, Color32::from_rgb(0x45, 0x89, 0xff));
+    // The panel: light, with a highlight on top and the active task in blue.
+    let panel = 20;
+    let py = h.saturating_sub(panel);
+    fill(0, py, w, h, rgb(ALUMINIUM[1]));
+    fill(0, py, w, py + 1, rgb(ALUMINIUM[3]));
+    fill(0, py + 1, w, py + 2, rgb(ALUMINIUM[0]));
+    let (bx0, _) = to_px(0.02, 0.0);
+    let (bx1, _) = to_px(0.18, 0.0);
+    fill(bx0, py + 3, bx1, h.saturating_sub(2), rgb(SKY_BLUE[1]));
+    fill(bx0 + 1, py + 4, bx1 - 1, py + 5, rgb(SKY_BLUE[0]));
+    let (cx0, _) = to_px(0.20, 0.0);
+    let (cx1, _) = to_px(0.36, 0.0);
+    fill(cx0, py + 3, cx1, h.saturating_sub(2), rgb(ALUMINIUM[2]));
     ColorImage::new([w, h], px)
 }
 

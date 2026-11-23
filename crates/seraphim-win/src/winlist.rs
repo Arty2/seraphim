@@ -140,8 +140,20 @@ pub fn focus(hwnd: isize) {
     }
 }
 
-/// Double-click: maximize, or restore if maximized.
+/// Runs `f` on a short-lived thread of its own: changing another app's window waits for
+/// that app, and a hung one mustn't freeze Seraphim.
+fn off_thread(name: &str, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
+        tracing::warn!(error = %e, "couldn't start changing a window");
+    }
+}
+
+/// Double-click: maximize, or restore if maximized. Returns at once (see [`move_all`]).
 pub fn toggle_maximize(hwnd: isize) {
+    off_thread("maximize-window", move || toggle_maximize_now(hwnd));
+}
+
+fn toggle_maximize_now(hwnd: isize) {
     // SAFETY: as in `focus`.
     unsafe {
         let cmd = if IsZoomed(h(hwnd)).as_bool() {
@@ -153,10 +165,15 @@ pub fn toggle_maximize(hwnd: isize) {
     }
 }
 
-/// Drag: moves the window by (dx, dy) desktop pixels. A maximized window is restored,
-/// moved so its restored frame keeps the same offset from the pointer's new monitor, and
-/// maximized again there.
+/// Drag: moves the window by (dx, dy) desktop pixels; returns at once (see [`move_all`]).
+///
+/// A maximized window is restored, moved so its restored frame keeps the same offset from
+/// the pointer's new monitor, and maximized again there.
 pub fn move_by(hwnd: isize, dx: i32, dy: i32) {
+    off_thread("move-window", move || move_by_now(hwnd, dx, dy));
+}
+
+fn move_by_now(hwnd: isize, dx: i32, dy: i32) {
     // SAFETY: as in `focus`.
     unsafe {
         let was_max = IsZoomed(h(hwnd)).as_bool();
@@ -182,5 +199,97 @@ pub fn move_by(hwnd: isize, dx: i32, dy: i32) {
         if was_max {
             let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
         }
+    }
+}
+
+/// Moves windows to their rectangles (see [`move_to`]) on a thread of its own: moving
+/// another app's window waits for that app, and a hung one mustn't freeze Seraphim.
+pub fn move_all(moves: Vec<(isize, IRect)>) {
+    if moves.is_empty() {
+        return;
+    }
+    off_thread("move-windows", move || {
+        for (hwnd, rect) in moves {
+            move_to(hwnd, rect);
+        }
+    });
+}
+
+/// Sends the window to `rect` (its visible bounds, desktop px), sized to fit: restored
+/// first if maximized, and maximized again where it lands.
+///
+/// It's moved first and sized after: arriving on a monitor at another scale, the app
+/// resizes itself for the new DPI, and a size set before that would be scaled twice.
+pub fn move_to(hwnd: isize, rect: IRect) {
+    // SAFETY: as in `focus`; the out-pointers are valid for the calls.
+    unsafe {
+        let was_max = IsZoomed(h(hwnd)).as_bool();
+        if was_max {
+            let _ = ShowWindow(h(hwnd), SW_RESTORE);
+        }
+        let Some(border) = borders(hwnd) else {
+            if was_max {
+                let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+            }
+            return;
+        };
+        let moved = SetWindowPos(
+            h(hwnd),
+            None,
+            rect.x - border.0,
+            rect.y - border.1,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if let Err(e) = moved {
+            tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
+            if was_max {
+                let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+            }
+            return;
+        }
+        // The borders scale with the DPI too: measure them again where it is now.
+        let border = borders(hwnd).unwrap_or(border);
+        let _ = SetWindowPos(
+            h(hwnd),
+            None,
+            rect.x - border.0,
+            rect.y - border.1,
+            rect.w + border.0 + border.2,
+            rect.h + border.1 + border.3,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if was_max {
+            let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
+        }
+    }
+}
+
+/// The invisible resize borders (left, top, right, bottom) around a window's visible
+/// (DWM) bounds: SetWindowPos takes the outer rect, which includes them.
+fn borders(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut outer = RECT::default();
+    let mut visible = RECT::default();
+    // SAFETY: plain queries; the out-pointers are valid for the calls.
+    unsafe {
+        GetWindowRect(h(hwnd), &mut outer).ok()?;
+        Some(
+            DwmGetWindowAttribute(
+                h(hwnd),
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&raw mut visible).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .map(|()| {
+                (
+                    visible.left - outer.left,
+                    visible.top - outer.top,
+                    outer.right - visible.right,
+                    outer.bottom - visible.bottom,
+                )
+            })
+            .unwrap_or((0, 0, 0, 0)),
+        )
     }
 }

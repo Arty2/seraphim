@@ -203,58 +203,120 @@ pub struct Match {
     pub extra: Vec<usize>,
 }
 
-fn same_monitor(a: &MonitorKey, b: &MonitorKey, by: MatchBy) -> bool {
-    match by {
-        MatchBy::ModelAndSerial => a == b,
-        MatchBy::ModelOnly => a.pnp_id == b.pnp_id && a.product == b.product,
-    }
-}
-
-/// Pairs profile displays with connected monitors. With "Model Only", identical models
-/// pair up in display-number order.
+/// Pairs profile displays with connected monitors.
+///
+/// "Model and Serial" goes by the serial first, so a monitor is found whichever port it's
+/// on: the exact key (same serial, and the same port for identical monitors sharing a
+/// serial), then the same make, model and serial on any port. A monitor without a serial
+/// pairs by its port, or else by model when it's the only one of its model left unpaired
+/// on both sides (so it's still found after moving to another port). "Model Only" pairs
+/// identical models in display-number order.
 pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> Match {
     let mut used = vec![false; monitors.len()];
+    let mut paired = vec![false; profile.displays.len()];
     let mut m = Match::default();
-    for (pi, d) in profile.displays.iter().enumerate() {
-        let found = monitors
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !used[*i])
-            .find(|(_, mon)| same_monitor(&d.key, &mon.key, by))
-            .map(|(i, _)| i);
-        match found {
-            Some(i) => {
+    let mut pass = |same: &dyn Fn(&MonitorKey, &MonitorKey) -> bool| {
+        for (pi, d) in profile.displays.iter().enumerate() {
+            if paired[pi] {
+                continue;
+            }
+            let found = (0..monitors.len()).find(|&i| !used[i] && same(&d.key, &monitors[i].key));
+            if let Some(i) = found {
                 used[i] = true;
+                paired[pi] = true;
                 m.pairs.push((pi, i));
             }
-            None => m.missing.push(pi),
+        }
+    };
+    match by {
+        MatchBy::ModelAndSerial => {
+            pass(&|a, b| a == b);
+            pass(&MonitorKey::same_serial);
+        }
+        MatchBy::ModelOnly => pass(&MonitorKey::same_model),
+    }
+    if by == MatchBy::ModelAndSerial {
+        // Serial-less monitors that moved port: only when the pairing is unambiguous.
+        let left: Vec<usize> = (0..profile.displays.len())
+            .filter(|&p| !paired[p])
+            .collect();
+        for pi in left {
+            let d = &profile.displays[pi].key;
+            if d.has_serial() {
+                continue;
+            }
+            let candidates: Vec<usize> = (0..monitors.len())
+                .filter(|&i| {
+                    !used[i] && !monitors[i].key.has_serial() && monitors[i].key.same_model(d)
+                })
+                .collect();
+            let rivals = (0..profile.displays.len())
+                .filter(|&p| {
+                    !paired[p]
+                        && !profile.displays[p].key.has_serial()
+                        && profile.displays[p].key.same_model(d)
+                })
+                .count();
+            if let [i] = candidates[..]
+                && rivals == 1
+            {
+                used[i] = true;
+                paired[pi] = true;
+                m.pairs.push((pi, i));
+            }
         }
     }
-    m.extra = (0..monitors.len()).filter(|i| !used[*i]).collect();
+    m.pairs.sort_unstable();
+    m.missing = (0..profile.displays.len())
+        .filter(|&p| !paired[p])
+        .collect();
+    m.extra = (0..monitors.len()).filter(|&i| !used[i]).collect();
     m
+}
+
+/// How many of the profile's stored settings the connected setup differs in.
+///
+/// Per matched monitor: position, primary, mode, orientation, scale and HDR (each as the
+/// profile stores them), plus one for each connected monitor the profile doesn't have.
+/// Missing monitors aren't counted (they're reported on their own).
+pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
+    let m = match_monitors(profile, monitors, by);
+    let s = profile.stored;
+    let per_monitor: usize = m
+        .pairs
+        .iter()
+        .map(|&(pi, mi)| {
+            let d = &profile.displays[pi];
+            let mon = &monitors[mi];
+            [
+                s.layout && (d.x, d.y) != (mon.rect.x, mon.rect.y),
+                s.layout && d.primary != mon.primary,
+                s.mode
+                    && (d.mode.width != mon.mode.width
+                        || d.mode.height != mon.mode.height
+                        || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)),
+                s.orientation && d.rotation != mon.rotation,
+                // Only a scale Windows offers the display: loading stages no other, so it
+                // would never match after loading.
+                s.scale
+                    && d.scale_pct.is_some_and(|p| {
+                        Some(p) != mon.scale_pct && mon.scale_options.contains(&p)
+                    }),
+                s.hdr && d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
+            ]
+            .into_iter()
+            .filter(|&differs| differs)
+            .count()
+        })
+        .sum();
+    per_monitor + m.extra.len()
 }
 
 /// Whether the connected setup already is this profile (for "Current layout matches
 /// profile"): every monitor matched, and every stored setting equal.
 pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> bool {
-    let m = match_monitors(profile, monitors, by);
-    if !m.missing.is_empty() || !m.extra.is_empty() {
-        return false;
-    }
-    let s = profile.stored;
-    m.pairs.iter().all(|&(pi, mi)| {
-        let d = &profile.displays[pi];
-        let mon = &monitors[mi];
-        (!s.layout || (d.x == mon.rect.x && d.y == mon.rect.y && d.primary == mon.primary))
-            && (!s.mode
-                || (d.mode.width == mon.mode.width
-                    && d.mode.height == mon.mode.height
-                    && crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)))
-            && (!s.orientation || d.rotation == mon.rotation)
-            // Scale isn't compared: loading a profile doesn't stage it yet (M4), so the
-            // match would never show after loading one saved at another scale.
-            && (!s.hdr || d.hdr.is_none() || d.hdr == Some(mon.color.hdr_enabled))
-    })
+    match_monitors(profile, monitors, by).missing.is_empty()
+        && differences(profile, monitors, by) == 0
 }
 
 /// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
@@ -462,6 +524,7 @@ mod tests {
             container_id: None,
             adapter_name: None,
             output: OutputTech::DisplayPort,
+            via_usb: None,
             rect: IRect::new(x, 0, 3840, 2160),
             primary,
             rotation: Rotation::Landscape,
@@ -471,6 +534,7 @@ mod tests {
                 refresh_mhz: 60_000,
             },
             scale_pct: Some(150),
+            scale_options: vec![100, 125, 150, 175],
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -518,6 +582,100 @@ mod tests {
         assert_eq!(loose.pairs, vec![(0, 0)]);
         assert_eq!(loose.missing, vec![1]);
         assert!(loose.extra.is_empty());
+    }
+
+    fn with_key(mut m: Monitor, key: MonitorKey) -> Monitor {
+        m.key = key;
+        m
+    }
+
+    #[test]
+    fn serial_matches_on_any_port() {
+        // Identical monitors sharing a placeholder serial were told apart by port when
+        // the profile was saved; one of them now sits on another port.
+        let saved = vec![
+            with_key(
+                mon(1, 0, 0, true),
+                MonitorKey {
+                    device_path: Some("a#1".into()),
+                    ..mon(1, 7, 0, true).key
+                },
+            ),
+            with_key(
+                mon(2, 0, 3840, false),
+                MonitorKey::new("GSM", 5, None, Some("X9".into()), ""),
+            ),
+        ];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let now = vec![
+            with_key(
+                mon(1, 0, 0, true),
+                MonitorKey::new("GSM", 5, None, Some("X9".into()), ""),
+            ),
+            with_key(
+                mon(2, 0, 3840, false),
+                MonitorKey::new("DEL", 0xA1D2, Some(7), None, ""),
+            ),
+        ];
+        let m = match_monitors(&p, &now, MatchBy::ModelAndSerial);
+        assert_eq!(
+            m.pairs,
+            vec![(0, 1), (1, 0)],
+            "by serial, whatever the port or order"
+        );
+        assert!(m.missing.is_empty() && m.extra.is_empty());
+    }
+
+    #[test]
+    fn exact_port_wins_between_identical_serials() {
+        let key = |path: &str| MonitorKey {
+            device_path: Some(path.into()),
+            ..MonitorKey::new("DEL", 1, Some(0x0101_0101), None, "")
+        };
+        let saved = vec![
+            with_key(mon(1, 0, 0, true), key("a#1")),
+            with_key(mon(2, 0, 3840, false), key("a#2")),
+        ];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let now = vec![
+            with_key(mon(1, 0, 0, true), key("a#2")),
+            with_key(mon(2, 0, 3840, false), key("a#1")),
+        ];
+        let m = match_monitors(&p, &now, MatchBy::ModelAndSerial);
+        assert_eq!(m.pairs, vec![(0, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn serial_less_monitor_found_after_moving_port_only_if_unambiguous() {
+        let k = |path: &str| MonitorKey::new("AUS", 3, None, None, path);
+        let saved = vec![with_key(mon(1, 0, 0, true), k("port#1"))];
+        let p = Profile::from_current("A", &saved, Stored::default());
+        let moved = vec![with_key(mon(1, 0, 0, true), k("port#2"))];
+        assert_eq!(
+            match_monitors(&p, &moved, MatchBy::ModelAndSerial).pairs,
+            vec![(0, 0)]
+        );
+        // Two of that model connected: which one is it? Neither.
+        let two = vec![
+            with_key(mon(1, 0, 0, true), k("port#2")),
+            with_key(mon(2, 0, 3840, false), k("port#3")),
+        ];
+        let m = match_monitors(&p, &two, MatchBy::ModelAndSerial);
+        assert!(m.pairs.is_empty());
+        assert_eq!(m.missing, vec![0]);
+    }
+
+    #[test]
+    fn differences_count_each_changed_setting() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("A", &ms, Stored::default());
+        assert_eq!(differences(&p, &ms, MatchBy::ModelAndSerial), 0);
+        let mut now = ms.clone();
+        now[1].rect.x = 4000; // moved
+        now[1].rotation = Rotation::Portrait; // turned
+        now.push(mon(3, 30, -3840, false)); // a monitor the profile doesn't know
+        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 3);
+        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
     }
 
     #[test]
@@ -635,12 +793,26 @@ mod tests {
     }
 
     #[test]
-    fn scale_doesnt_stop_a_match() {
-        // Loading doesn't stage scale, so it mustn't decide "matches" either.
+    fn scale_counts_only_when_stored() {
         let ms = vec![mon(1, 10, 0, true)];
         let p = Profile::from_current("P", &ms, Stored::default());
         let mut now = ms.clone();
         now[0].scale_pct = Some(125);
-        assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 1);
+        let without = Profile::from_current(
+            "Q",
+            &ms,
+            Stored {
+                scale: false,
+                ..Stored::default()
+            },
+        );
+        assert!(matches_current(&without, &now, MatchBy::ModelAndSerial));
+        // A stored scale the display doesn't offer can't be staged: it doesn't count.
+        let mut saved = ms.clone();
+        saved[0].scale_pct = Some(300);
+        let p = Profile::from_current("R", &saved, Stored::default());
+        assert!(matches_current(&p, &ms, MatchBy::ModelAndSerial));
     }
 }

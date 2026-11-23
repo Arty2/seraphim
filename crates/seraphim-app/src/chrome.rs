@@ -3,7 +3,7 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel, Rect,
+    Align, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel, Rect,
     ResizeDirection, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use seraphim_core::settings::{PREVIEW_FPS, View};
@@ -37,7 +37,6 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     let t = |id: &str| app.i18n.t(id);
     let s = &app.settings.ui;
-    let narrow = rect.width() < theme::NARROW_W;
     let table = s.view == View::Tabular;
 
     // The right group always matches the inspector's width, so its toggle never moves.
@@ -45,7 +44,15 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.right() - right_w, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
 
-    ui.scope_builder(
+    // Labels collapse to icons when the left group wouldn't fit beside the right one (it
+    // would run under the window buttons): the width it took with labels is remembered,
+    // so the labels come back once there's room again.
+    let full_w_id = Id::unique(("toolbar_full_width", table));
+    let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
+    let room = left_rect.width() - 14.0;
+    let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
+
+    let left = ui.scope_builder(
         UiBuilder::new()
             .max_rect(left_rect.with_min_x(left_rect.min.x + 14.0))
             .layout(Layout::left_to_right(Align::Center)),
@@ -82,9 +89,12 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
-            // The gear is the last button of the group, the warning sign just before it.
+            // The gear is the last button of the group; while this session has logged
+            // problems, the warning sign takes its place (one button, not two).
             let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
-                warning_button(ui, app, out);
+                if warning_button(ui, app, out) {
+                    return;
+                }
                 if Btn::icon(Icon::Settings)
                     .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
@@ -98,7 +108,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 // Tabular │ Preview · ⚙: Interactive, frame rate and the inspector toggle
                 // don't apply here, so they're hidden rather than greyed.
                 settings_button(ui, out);
-                return;
+                return ui.min_rect().width();
             }
 
             let interactive = t("interactive");
@@ -126,8 +136,16 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             fps_menu(app, &r, out);
 
             settings_button(ui, out);
+            ui.min_rect().width()
         },
     );
+    // Remember the labelled width; if it ran past its room, the next frame goes compact.
+    if !narrow {
+        ui.ctx().data_mut(|d| d.insert_temp(full_w_id, left.inner));
+        if left.inner > room {
+            ui.ctx().request_repaint();
+        }
+    }
 
     ui.scope_builder(
         UiBuilder::new()
@@ -175,6 +193,7 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
     let galley = ui.painter().layout_job(job);
     let (wr, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
     // "•" after the version when a newer release is out; the changelog says which.
@@ -188,20 +207,27 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .layout_no_wrap(version, theme::mono_small(), theme::TEXT3);
     let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
     let open = app.changelog_open;
+    // On the wordmark's baseline, not centred: the two fonts differ in size.
+    let text = Rect::from_min_size(
+        pos2(
+            vr.center().x - g.size().x / 2.0,
+            wordmark_baseline - crate::widgets::baseline(&g),
+        ),
+        g.size(),
+    );
     if open || resp.hovered() {
-        ui.painter()
-            .rect_filled(vr, CornerRadius::same(5), theme::HOVER);
+        ui.painter().rect_filled(
+            text.expand2(vec2(7.0, 3.0)),
+            CornerRadius::same(5),
+            theme::HOVER,
+        );
     }
     let color = if open || resp.hovered() {
         theme::TEXT
     } else {
         theme::TEXT3
     };
-    ui.painter().galley(
-        Align2::CENTER_CENTER.anchor_size(vr.center(), g.size()).min,
-        g,
-        color,
-    );
+    ui.painter().galley(text.min, g, color);
     let tip = match &app.update {
         Some(u) => app
             .i18n
@@ -484,15 +510,13 @@ fn render_latest_release(ui: &mut Ui) {
     }
 }
 
-/// Amber, like Carbon's warning colour.
-const WARNING: egui::Color32 = egui::Color32::from_rgb(0xf1, 0xc2, 0x1b);
-
-/// A warning sign left of the gear while this session has logged errors or warnings:
-/// a signifier, and a shortcut to Settings → Debug, which lists them.
-fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+/// The warning sign in the gear's place while this session has logged errors or
+/// warnings: a signifier, and a shortcut to Settings → Debug, which lists them (the rest
+/// of Settings is a click away there). Returns whether it showed.
+fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> bool {
     let (errors, warnings) = crate::errors::counts();
     if errors + warnings == 0 {
-        return;
+        return false;
     }
     let size = egui::Vec2::splat(theme::BUTTON_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -501,7 +525,7 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
     }
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    Icon::WarningAlt.paint(ui, icon, WARNING);
+    Icon::WarningAlt.paint(ui, icon, theme::WARNING);
     let tip = app.i18n.t_args(
         "session-problems-tip",
         &[
@@ -514,4 +538,5 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             seraphim_core::settings::SettingsSection::Debug,
         ));
     }
+    true
 }

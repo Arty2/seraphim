@@ -98,8 +98,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 }
 
 /// Profile button (dropdown of profiles + Manage Profiles…), Save, and + (Save As).
-/// With no saved profiles: a greyed "Profile" placeholder and Save, no + and no arrow;
-/// the arrow only appears with more than one profile.
+/// The button always has its arrow and opens the menu, so Manage Profiles… is always one
+/// click away; with no saved profiles it shows a greyed "Profile" placeholder and the menu
+/// says so.
 fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let active = app.active_profile();
@@ -108,12 +109,9 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
     let mut btn = Btn::new(Icon::Template, &label)
         .min_width(if narrow { 170.0 } else { 220.0 })
         .tip(&tip)
-        .enabled(!app.profiles.is_empty());
+        .chevron();
     if active.is_none() {
         btn = btn.muted_label();
-    }
-    if app.profiles.len() > 1 {
-        btn = btn.chevron();
     }
     let resp = btn.show(ui);
     egui::Popup::menu(&resp)
@@ -122,6 +120,13 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
         .gap(4.0)
         .show(|ui| {
             ui.set_min_width(240.0);
+            if app.profiles.is_empty() {
+                ui.label(
+                    egui::RichText::new(t("no-profiles-menu"))
+                        .font(theme::body())
+                        .color(theme::TEXT3),
+                );
+            }
             for p in &app.profiles {
                 let on = active.is_some_and(|a| a.name == p.name);
                 if menu_item(ui, &p.name, on).clicked() {
@@ -162,13 +167,17 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
     }
 }
 
-/// Muted status: how the current setup relates to the active profile.
+/// Muted status: how the current setup relates to the active profile. Unsaved changes
+/// (or nothing saved at all) show as a warning.
 fn status(ui: &mut Ui, app: &SeraphimApp) {
-    use seraphim_core::profiles::{match_monitors, matches_current};
+    use seraphim_core::profiles::{differences, match_monitors};
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
     let (icon, text) = match app.active_profile() {
-        None if app.profiles.is_empty() => (Icon::Checkmark, app.i18n.t("status-no-profiles")),
+        // Nothing to save until there are monitors.
+        None if app.profiles.is_empty() && !monitors.is_empty() => {
+            (Icon::WarningAlt, app.i18n.t("status-unsaved-setup"))
+        }
         None => (
             Icon::Information,
             app.i18n
@@ -176,7 +185,8 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         ),
         Some(p) => {
             let missing = match_monitors(p, monitors, by).missing.len();
-            if matches_current(p, monitors, by) {
+            let changed = differences(p, monitors, by);
+            if missing == 0 && changed == 0 {
                 (Icon::Checkmark, app.i18n.t("status-matches-profile"))
             } else if missing > 0 {
                 (
@@ -188,17 +198,22 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
                 )
             } else {
                 (
-                    Icon::Information,
+                    Icon::WarningAlt,
                     app.i18n.t_args(
-                        "status-differs-from-profile",
-                        &[("name", p.name.clone().into())],
+                        "status-unsaved-changes",
+                        &[("count", changed.into()), ("name", p.name.clone().into())],
                     ),
                 )
             }
         }
     };
     let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), egui::Sense::hover());
-    icon.paint(ui, r, theme::TEXT3);
+    let tint = if icon == Icon::WarningAlt {
+        theme::WARNING
+    } else {
+        theme::TEXT3
+    };
+    icon.paint(ui, r, tint);
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
@@ -227,7 +242,23 @@ fn staged_list(
         .align(egui::RectAlign::TOP_END)
         .gap(6.0)
         .show(|ui| {
-            ui.set_min_width(320.0);
+            // As wide as its longest line needs (text, its padding and the × slot), within
+            // limits, rather than a fixed wide box.
+            let text_w = |text: &str| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), theme::body(), theme::TEXT)
+                    .size()
+                    .x
+            };
+            let widest = changes
+                .iter()
+                .map(|c| text_w(&change_label(app, c)) + 56.0)
+                .chain([
+                    text_w(&app.i18n.t("apply-will-change")) + 16.0,
+                    text_w(&app.i18n.t("staged-empty")) + 16.0,
+                ])
+                .fold(0.0_f32, f32::max);
+            ui.set_width(widest.clamp(STAGED_MIN_W, STAGED_MAX_W));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
@@ -313,6 +344,11 @@ fn staged_list(
         out.push(Command::OpenStaged(false));
     }
 }
+
+/// The Staged list's narrowest and widest: enough for its heading, and no wider than a
+/// long change needs before it's cut with "…".
+const STAGED_MIN_W: f32 = 200.0;
+const STAGED_MAX_W: f32 = 460.0;
 
 /// "Display 2 → Portrait".
 pub fn change_label(app: &SeraphimApp, c: &Change) -> String {

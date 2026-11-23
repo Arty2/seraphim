@@ -3,7 +3,7 @@
 //! `seraphim-win` fills these in from CCD, the registry (EDID) and DXGI; the UI only reads
 //! them. Everything here is plain data plus derived values (titles, sizes, densities).
 
-use crate::edid::Edid;
+use crate::edid::{Edid, Interface};
 use crate::vendors;
 
 /// Stable identity of a physical monitor, from its EDID.
@@ -24,20 +24,63 @@ pub struct MonitorKey {
 }
 
 impl MonitorKey {
-    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`:
-    /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last resort.
+    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`.
+    ///
+    /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last
+    /// resort. Two identical monitors reporting the same serial (see [`disambiguate_keys`])
+    /// add a short hash of their port: `DEL-A1D2-7F2K3J3-1A2B3C4D`.
     pub fn id(&self) -> String {
-        let tail = self
+        let serial = self
             .serial_str
             .clone()
-            .or_else(|| self.serial.map(|s| format!("{s:08X}")))
-            .or_else(|| self.device_path.clone())
-            .unwrap_or_default();
+            .or_else(|| self.serial.map(|s| format!("{s:08X}")));
+        let tail = match (serial, &self.device_path) {
+            (Some(s), Some(path)) => format!("{s}-{:08X}", fnv1a(path)),
+            (Some(s), None) => s,
+            (None, path) => path.clone().unwrap_or_default(),
+        };
         let tail: String = tail
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         format!("{}-{:04X}-{tail}", self.pnp_id, self.product)
+    }
+
+    /// Whether the EDID gave a serial number (numeric or text).
+    pub fn has_serial(&self) -> bool {
+        self.serial.is_some() || self.serial_str.is_some()
+    }
+
+    /// Same make and model.
+    pub fn same_model(&self, o: &Self) -> bool {
+        self.pnp_id == o.pnp_id && self.product == o.product
+    }
+
+    /// The same physical monitor by make, model and serial, whatever port each was seen
+    /// on. Never true for monitors without a serial.
+    pub fn same_serial(&self, o: &Self) -> bool {
+        self.same_model(o)
+            && self.has_serial()
+            && self.serial == o.serial
+            && self.serial_str == o.serial_str
+    }
+
+    /// The id identical monitors sharing this key's serial have without their port, if
+    /// this key was told apart by port ([`disambiguate_keys`]).
+    pub fn shared_id(&self) -> Option<String> {
+        (self.has_serial() && self.device_path.is_some()).then(|| {
+            Self {
+                device_path: None,
+                ..self.clone()
+            }
+            .id()
+        })
     }
 
     /// Builds a key from EDID identity, keeping `device_path` only when there's no serial.
@@ -57,6 +100,136 @@ impl MonitorKey {
             device_path: (!has_serial).then(|| device_path.to_ascii_lowercase()),
         }
     }
+}
+
+/// FNV-1a, 32-bit: a short, stable hash for ids (not for security).
+fn fnv1a(s: &str) -> u32 {
+    s.bytes().fold(0x811C_9DC5, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// Makes keys unique among the connected monitors.
+///
+/// Identical monitors can report the same serial, often a placeholder like `0x01010101`
+/// or `"0"`. Their keys would then be equal, and per-monitor settings, staging and profile
+/// matching would mix them up; each such key gets its port (device path) added, as keys
+/// without any serial have.
+pub fn disambiguate_keys(monitors: &mut [Monitor]) {
+    let clashing: Vec<bool> = monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            m.key.has_serial()
+                && monitors
+                    .iter()
+                    .enumerate()
+                    .any(|(j, o)| i != j && o.key == m.key && o.device_path != m.device_path)
+        })
+        .collect();
+    for (m, clash) in monitors.iter_mut().zip(clashing) {
+        if clash {
+            m.key.device_path = Some(m.device_path.to_ascii_lowercase());
+        }
+    }
+}
+
+/// Keeps monitors that once shared a serial told apart by port, even one alone.
+///
+/// So their keys and ids (and with them nicknames, staging and profiles) don't
+/// change as the other comes and goes.
+///
+/// `shared` holds the port-less ids ([`MonitorKey::shared_id`]) seen shared; ones seen
+/// now are added.
+pub fn remember_shared_serials(
+    monitors: &mut [Monitor],
+    shared: &mut std::collections::BTreeSet<String>,
+) {
+    shared.extend(monitors.iter().filter_map(|m| m.key.shared_id()));
+    for m in monitors.iter_mut() {
+        if m.key.has_serial() && m.key.device_path.is_none() && shared.contains(&m.key.id()) {
+            m.key.device_path = Some(m.device_path.to_ascii_lowercase());
+        }
+    }
+}
+
+/// Windows' display scale steps, percent (Settings → Display → Scale).
+pub const SCALE_STEPS: [u16; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+
+/// A monitor's scale range as Windows reports it: steps relative to its recommended scale
+/// (`DISPLAYCONFIG_SOURCE_DPI_SCALE_GET`: smallest, current, largest).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScaleRange {
+    pub min_rel: i32,
+    pub cur_rel: i32,
+    pub max_rel: i32,
+}
+
+/// Index of the recommended scale in [`SCALE_STEPS`], from the current scale and range.
+fn recommended_step(current: u16, r: ScaleRange) -> Option<i32> {
+    let cur = SCALE_STEPS.iter().position(|&s| s == current)? as i32;
+    Some(cur - r.cur_rel)
+}
+
+/// The scales a monitor offers, from its current scale and range; empty if the current
+/// scale isn't one of Windows' steps.
+pub fn scale_options(current: u16, r: ScaleRange) -> Vec<u16> {
+    let Some(rec) = recommended_step(current, r) else {
+        return Vec::new();
+    };
+    (rec + r.min_rel..=rec + r.max_rel)
+        .filter_map(|i| {
+            usize::try_from(i)
+                .ok()
+                .and_then(|i| SCALE_STEPS.get(i).copied())
+        })
+        .collect()
+}
+
+/// The relative step to ask Windows for to get `target` (`DPI_SCALE_SET`), or `None` when
+/// it's outside the range or not a step.
+pub fn scale_relative(target: u16, current: u16, r: ScaleRange) -> Option<i32> {
+    let rec = recommended_step(current, r)?;
+    let t = SCALE_STEPS.iter().position(|&s| s == target)? as i32;
+    let rel = t - rec;
+    (r.min_rel..=r.max_rel).contains(&rel).then_some(rel)
+}
+
+/// Windows keeps the scaled desktop at least this big (long side, short side): a scale
+/// that would leave less isn't offered. Matches its lists: 1366 × 768 stops at 125 %,
+/// 1920 × 1080 at 175 %, 2560 × 1440 at 225 %, 3840 × 2160 at 350 %.
+const MIN_SCALED: (u32, u32) = (1024, 600);
+
+/// The scales Windows is expected to offer at `mode`.
+///
+/// Given what it offers at `now_mode` (`now_options`): the same list at the same size;
+/// at another size, every step up to the largest that keeps the desktop at least
+/// [`MIN_SCALED`]. Empty when Windows offers no choice now (a custom scale).
+pub fn scale_options_for(mode: Mode, now_mode: Mode, now_options: &[u16]) -> Vec<u16> {
+    let sides = |m: Mode| (m.width.max(m.height), m.width.min(m.height));
+    // Rotating doesn't change the scaled desktop's size: compare the sides, not width / height.
+    if now_options.is_empty() || sides(mode) == sides(now_mode) {
+        return now_options.to_vec();
+    }
+    let (long, short) = sides(mode);
+    SCALE_STEPS
+        .iter()
+        .copied()
+        .filter(|&s| {
+            long * 100 / u32::from(s) >= MIN_SCALED.0 && short * 100 / u32::from(s) >= MIN_SCALED.1
+        })
+        .collect()
+}
+
+/// The current scale from the range alone.
+///
+/// Windows' lowest step is always 100 %, so the current one is `cur_rel - min_rel` steps
+/// above it. Used right after a mode change, when the monitor's DPI may not have caught
+/// up with the new range yet.
+pub fn scale_in_range(r: ScaleRange) -> Option<u16> {
+    usize::try_from(r.cur_rel - r.min_rel)
+        .ok()
+        .and_then(|i| SCALE_STEPS.get(i).copied())
 }
 
 /// A rectangle in desktop pixels. `x`, `y` can be negative (left of / above the primary).
@@ -147,6 +320,73 @@ impl OutputTech {
     pub const fn is_internal(self) -> bool {
         matches!(self, OutputTech::DisplayPortEmbedded | OutputTech::Internal)
     }
+}
+
+/// How a monitor reaches the computer, as far as Windows can tell. A passive cable or
+/// a DisplayPort hub that changes nothing in the signal looks [`Link::Direct`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// Straight from the graphics card, or nothing Windows can see in between.
+    Direct,
+    /// USB graphics (DisplayLink and the like): a dock or a USB display adapter.
+    /// `device` is the name the USB device reports, when Windows has one.
+    UsbGraphics { device: Option<String> },
+    /// DisplayPort carried over USB4 / Thunderbolt: a dock, a hub or a USB-C cable.
+    UsbTunnel,
+    /// The computer sends `from` but the monitor's EDID belongs to a `to` input: an
+    /// adapter or a dock port that converts.
+    Converter { from: OutputTech, to: OutputTech },
+}
+
+impl Link {
+    /// Not [`Link::Direct`]: something sits between the computer and the monitor.
+    pub fn is_indirect(&self) -> bool {
+        *self != Link::Direct
+    }
+}
+
+/// The input a monitor's EDID belongs to: its declared interface (EDID 1.4), else an
+/// HDMI vendor block in an EDID too old to declare one. `None` when it doesn't say.
+pub fn monitor_input(e: &Edid) -> Option<OutputTech> {
+    match e.interface {
+        Some(Interface::HdmiA | Interface::HdmiB) => Some(OutputTech::Hdmi),
+        Some(Interface::DisplayPort) => Some(OutputTech::DisplayPort),
+        Some(Interface::Dvi) => Some(OutputTech::Dvi),
+        // A 1.4 EDID that leaves the interface undefined may be any input's.
+        _ if e.hdmi && e.version < (1, 4) => Some(OutputTech::Hdmi),
+        _ => None,
+    }
+}
+
+/// The signal family of a graphics-card output (USB-C DisplayPort is DisplayPort).
+fn sent_as(o: OutputTech) -> Option<OutputTech> {
+    match o {
+        OutputTech::Hdmi | OutputTech::Dvi | OutputTech::DisplayPort => Some(o),
+        OutputTech::DisplayPortUsb => Some(OutputTech::DisplayPort),
+        _ => None,
+    }
+}
+
+/// How a monitor with output `output`, EDID `edid` and USB ancestor `via_usb` is
+/// connected. A conversion is reported before a USB4 tunnel (a USB-C to HDMI dongle says
+/// more than "USB-C").
+pub fn link(output: OutputTech, edid: Option<&Edid>, via_usb: Option<&str>) -> Link {
+    // Indirect displays without a USB device are virtual ones (streaming, remote).
+    if let Some(d) = via_usb {
+        return Link::UsbGraphics {
+            device: (!d.is_empty()).then(|| d.to_owned()),
+        };
+    }
+    let input = edid.and_then(monitor_input);
+    if let (Some(from), Some(to)) = (sent_as(output), input)
+        && from != to
+    {
+        return Link::Converter { from: output, to };
+    }
+    if output == OutputTech::DisplayPortUsb {
+        return Link::UsbTunnel;
+    }
+    Link::Direct
 }
 
 /// A display mode as Windows reports it.
@@ -276,6 +516,9 @@ pub struct Monitor {
     /// "NVIDIA GeForce RTX 4070".
     pub adapter_name: Option<String>,
     pub output: OutputTech,
+    /// The USB device (dock or display adapter) the monitor hangs off, by the name it
+    /// reports (empty when it has none); `None` when it isn't on USB.
+    pub via_usb: Option<String>,
     /// Desktop rectangle in physical pixels.
     pub rect: IRect,
     pub primary: bool,
@@ -284,6 +527,9 @@ pub struct Monitor {
     pub mode: Mode,
     /// Effective scale in percent (100, 125, 150 …).
     pub scale_pct: Option<u16>,
+    /// The scales Windows offers for this monitor, smallest first; empty when it didn't
+    /// say ([`scale_options`]).
+    pub scale_options: Vec<u16>,
     /// Display number of the monitor this one mirrors (clone paths sharing a source).
     pub mirror_of: Option<u32>,
     /// The user's name for it ("Left Dell"), from `seraphim.conf`; shown instead of the model.
@@ -301,6 +547,11 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    /// How the monitor is connected (see [`link`]).
+    pub fn link(&self) -> Link {
+        link(self.output, self.edid.as_ref(), self.via_usb.as_deref())
+    }
+
     /// Short brand name: "Dell".
     pub fn brand(&self) -> String {
         vendors::short_name(&self.key.pnp_id).map_or_else(|| self.key.pnp_id.clone(), str::to_owned)
@@ -613,6 +864,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn link_tells_docks_and_adapters() {
+        use crate::edid::Interface;
+        let hdmi_input = Edid {
+            interface: Some(Interface::HdmiA),
+            ..Edid::default()
+        };
+        let dp_input = Edid {
+            interface: Some(Interface::DisplayPort),
+            ..Edid::default()
+        };
+        let hdmi_13 = Edid {
+            hdmi: true,
+            ..Edid::default()
+        };
+        let dp = OutputTech::DisplayPort;
+        assert_eq!(link(dp, Some(&dp_input), None), Link::Direct);
+        assert_eq!(link(OutputTech::Hdmi, Some(&hdmi_13), None), Link::Direct);
+        // No EDID, or one that doesn't say: nothing to compare.
+        assert_eq!(link(dp, None, None), Link::Direct);
+        assert_eq!(link(dp, Some(&Edid::default()), None), Link::Direct);
+        let dongle = Link::Converter {
+            from: dp,
+            to: OutputTech::Hdmi,
+        };
+        assert_eq!(link(dp, Some(&hdmi_input), None), dongle);
+        assert_eq!(link(dp, Some(&hdmi_13), None), dongle);
+        // USB-C to HDMI says more than "USB-C".
+        assert_eq!(
+            link(OutputTech::DisplayPortUsb, Some(&hdmi_input), None),
+            Link::Converter {
+                from: OutputTech::DisplayPortUsb,
+                to: OutputTech::Hdmi
+            }
+        );
+        assert_eq!(
+            link(OutputTech::DisplayPortUsb, Some(&dp_input), None),
+            Link::UsbTunnel
+        );
+        assert_eq!(
+            link(OutputTech::Indirect, Some(&hdmi_input), Some("Dock")),
+            Link::UsbGraphics {
+                device: Some("Dock".into())
+            }
+        );
+        assert_eq!(
+            link(OutputTech::Indirect, None, Some("")),
+            Link::UsbGraphics { device: None }
+        );
+        // A virtual display: indirect, but not on USB.
+        assert_eq!(link(OutputTech::Indirect, None, None), Link::Direct);
+        // Built-in panels and wireless displays aren't compared.
+        assert_eq!(
+            link(OutputTech::DisplayPortEmbedded, Some(&hdmi_input), None),
+            Link::Direct
+        );
+        let vague_14 = Edid {
+            version: (1, 4),
+            hdmi: true,
+            ..Edid::default()
+        };
+        assert_eq!(link(dp, Some(&vague_14), None), Link::Direct);
+        assert!(!Link::Direct.is_indirect() && Link::UsbTunnel.is_indirect());
+    }
+
+    #[test]
     fn hz_formatting() {
         assert_eq!(format_hz(60_000), "60 Hz");
         assert_eq!(format_hz(59_996), "60 Hz");
@@ -647,11 +963,13 @@ mod tests {
             container_id: None,
             adapter_name: None,
             output: OutputTech::Hdmi,
+            via_usb: None,
             rect: IRect::default(),
             primary: false,
             rotation: Rotation::Landscape,
             mode: Mode::default(),
             scale_pct: None,
+            scale_options: Vec::new(),
             mirror_of: None,
             nickname: None,
             size_override_mm: None,
@@ -743,6 +1061,138 @@ mod tests {
             MonitorKey::new("AUS", 2, None, None, r"\\?\DISPLAY#X").id(),
             "AUS-0002-____display_x"
         );
+    }
+
+    #[test]
+    fn identical_serials_are_told_apart_by_port() {
+        let mut ms = vec![bare(1, 0, 10), bare(2, 1, 11), bare(3, 2, 12)];
+        for (m, path) in ms.iter_mut().zip([r"\\?\A#1", r"\\?\A#2", r"\\?\B#1"]) {
+            m.key = MonitorKey::new("DEL", 1, Some(0x0101_0101), None, path);
+            m.device_path = path.to_owned();
+        }
+        ms[2].key.product = 2;
+        disambiguate_keys(&mut ms);
+        assert_ne!(ms[0].key, ms[1].key);
+        assert_ne!(ms[0].key.id(), ms[1].key.id());
+        assert!(ms[0].key.same_serial(&ms[1].key), "still the same serial");
+        assert_eq!(
+            ms[2].key.device_path, None,
+            "a different model isn't touched"
+        );
+        assert_eq!(ms[2].key.id(), "DEL-0002-01010101");
+    }
+
+    #[test]
+    fn a_shared_serial_stays_told_apart_when_alone() {
+        let mut both = vec![bare(1, 0, 10), bare(2, 1, 11)];
+        for (m, path) in both.iter_mut().zip(["a#1", "a#2"]) {
+            m.key = MonitorKey::new("DEL", 1, Some(7), None, path);
+            m.device_path = path.to_owned();
+        }
+        disambiguate_keys(&mut both);
+        let mut shared = std::collections::BTreeSet::new();
+        remember_shared_serials(&mut both, &mut shared);
+        assert_eq!(shared.len(), 1);
+        // Later only the first is connected: same key and id as with its twin.
+        let mut alone = vec![bare(1, 0, 10)];
+        alone[0].key = MonitorKey::new("DEL", 1, Some(7), None, "a#1");
+        alone[0].device_path = "a#1".into();
+        disambiguate_keys(&mut alone);
+        remember_shared_serials(&mut alone, &mut shared);
+        assert_eq!(alone[0].key, both[0].key);
+        assert_eq!(alone[0].key.id(), both[0].key.id());
+        // A monitor that never shared its serial is left alone.
+        let mut other = vec![bare(3, 2, 12)];
+        remember_shared_serials(&mut other, &mut shared);
+        assert_eq!(other[0].key.device_path, None);
+    }
+
+    #[test]
+    fn scales_offered_at_another_resolution() {
+        let mode = |w, h| Mode {
+            width: w,
+            height: h,
+            refresh_mhz: 60_000,
+        };
+        let now = [100, 125, 150, 175, 200, 225, 250, 300, 350];
+        let uhd = mode(3840, 2160);
+        // Same size: what Windows says now.
+        assert_eq!(scale_options_for(uhd, uhd, &now), now.to_vec());
+        assert_eq!(
+            scale_options_for(mode(1920, 1080), uhd, &now),
+            vec![100, 125, 150, 175]
+        );
+        assert_eq!(
+            scale_options_for(mode(1366, 768), uhd, &now),
+            vec![100, 125]
+        );
+        assert_eq!(
+            *scale_options_for(mode(2560, 1440), uhd, &now)
+                .last()
+                .unwrap(),
+            225
+        );
+        // Portrait counts the same.
+        assert_eq!(
+            scale_options_for(mode(1080, 1920), uhd, &now),
+            vec![100, 125, 150, 175]
+        );
+        // A custom scale: no choice at any size.
+        assert!(scale_options_for(mode(1920, 1080), uhd, &[]).is_empty());
+    }
+
+    #[test]
+    fn scale_from_the_range_alone() {
+        // 4K at 27": recommended 150 % (two steps up from 100 %), now at 125 %.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: -1,
+            max_rel: 4,
+        };
+        assert_eq!(scale_in_range(r), Some(125));
+        assert_eq!(scale_relative(175, scale_in_range(r).unwrap(), r), Some(1));
+        let odd = ScaleRange {
+            min_rel: 2,
+            cur_rel: 0,
+            max_rel: 3,
+        };
+        assert_eq!(scale_in_range(odd), None);
+    }
+
+    #[test]
+    fn scale_steps_relative_to_the_recommended_one() {
+        // At 150 %, which is the recommended one; Windows allows 100 % to 175 %.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: 0,
+            max_rel: 1,
+        };
+        assert_eq!(scale_options(150, r), vec![100, 125, 150, 175]);
+        assert_eq!(scale_relative(100, 150, r), Some(-2));
+        assert_eq!(scale_relative(175, 150, r), Some(1));
+        assert_eq!(scale_relative(200, 150, r), None, "beyond the range");
+        assert_eq!(scale_relative(130, 150, r), None, "not a step");
+        // At 125 % with 150 % recommended.
+        let r = ScaleRange {
+            min_rel: -2,
+            cur_rel: -1,
+            max_rel: 2,
+        };
+        assert_eq!(scale_options(125, r), vec![100, 125, 150, 175, 200]);
+        assert_eq!(scale_relative(150, 125, r), Some(0));
+        // A custom scale: no options.
+        assert!(scale_options(110, r).is_empty());
+    }
+
+    #[test]
+    fn same_serial_needs_a_serial() {
+        let a = MonitorKey::new("DEL", 1, None, None, "p1");
+        let b = MonitorKey::new("DEL", 1, None, None, "p1");
+        assert!(!a.same_serial(&b));
+        let c = MonitorKey::new("DEL", 1, None, Some("X".into()), "");
+        let d = MonitorKey::new("DEL", 2, None, Some("X".into()), "");
+        assert!(c.same_serial(&c.clone()));
+        assert!(!c.same_serial(&d), "another model");
     }
 
     #[test]

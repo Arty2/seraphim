@@ -21,9 +21,6 @@ blackout-on-tip = Black out this monitor (clicks pass through)
 blackout-off-tip = Show this monitor
 blackout-paused-tip = Blackouts are hidden while Task Manager is open
 minimize-blocked-tip = Can't minimize onto a blacked-out screen
-hint-drag = Drag to move
-hint-click = Click to focus
-hint-double-click = Double-click to maximize
 window-admin-tip = { $title } (runs as administrator: Seraphim can't move or focus it)
 update-available = { $tag } is available
 update-available-tip = { $tag } is available: click for what's new
@@ -62,6 +59,13 @@ apply = Apply
 confirm = Confirm
 apply-tip = Apply the staged changes; you'll have a few seconds to keep or revert them
 keep-title = Keep these display settings?
+exit-title = Save before quitting?
+exit-body-changes = { $count ->
+    [one] 1 change to “{ $name }” isn't saved.
+   *[other] { $count } changes to “{ $name }” aren't saved.
+}
+exit-body-setup = This setup isn't saved in a profile yet.
+exit-discard = Quit without saving
 keep-body = Reverting to the previous settings in { $seconds } s.
 keep = Keep Changes
 revert = Revert
@@ -78,12 +82,12 @@ staged-orientation = Display { $n } → { $orientation }
 staged-scale = Display { $n } → { $scale } %
 staged-hdr-on = Display { $n } → HDR on
 staged-hdr-off = Display { $n } → HDR off
-staged-mirror = Display { $n } → mirror of { $of }
+staged-mirror = Display { $n } → duplicate of { $of }
 staged-extend = Display { $n } → extend
 before = PREVIOUS
     POSITION
 native = native
-scale-later-tip = Changing scale comes later; use Windows Settings for now.
+scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
 
 ## Canvas, table and inspector
 
@@ -97,18 +101,19 @@ tab-settings = Settings
 tab-specs = Specs
 inspector-empty = Select a monitor to see its settings.
 copy = Copy
+copy-settings-tip = Copy this monitor's settings
 copy-specs-tip = Copy all specs as text
 spec-search-tip = Search specifications on DuckDuckGo
 primary-tip = Primary display
 make-primary-tip = Not the primary display
-status-no-profiles = No saved profiles yet
+status-unsaved-setup = Unsaved setup
 status-displays = { $count ->
     [one] 1 display
    *[other] { $count } displays
 }
 
 col-name = Name
-col-mirror = Mirror
+col-mirror = Duplicate
 col-model = Model
 col-sound = Sound
 copy-all-tip = Copy all monitors' specs
@@ -185,6 +190,13 @@ k-luminance = Luminance
 k-gamut = Gamut
 k-hdr-formats = HDR Formats
 k-adapter = Adapter
+k-monitor-input = Monitor Input
+k-through = Through
+link-direct = Straight to the graphics card (as far as Windows can tell)
+link-usb-graphics = A dock or USB display adapter (USB graphics)
+link-usb-graphics-named = { $device } (USB graphics)
+link-usb-tunnel = USB4 or Thunderbolt: a dock, hub or USB-C cable
+link-converter = A { $from } to { $to } adapter, or a dock port that converts
 k-device = Device
 k-color-format = Color Format
 k-bits-per-channel = Bits per Channel
@@ -296,6 +308,11 @@ find-mouse-screen = On the Screen
 find-mouse-screen-sub = A ring around the real pointer too, when the previews can't be seen.
 find-mouse-when-hidden = When Seraphim is hidden
 find-mouse-never = Never (previews only)
+mouse-edges = Mouse Between Screens
+mouse-edges-sub = Where monitors' edges don't line up, the pointer stops. Carry it across to the nearest point of the monitor beside instead.
+mouse-edges-off = Off (stop at the edge)
+mouse-edges-bridge = Carry across
+mouse-edges-wrap = Carry across and wrap around
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
@@ -325,9 +342,13 @@ usage-mb = { $mb } MB in use
 ## Profiles
 
 save-as-tip = Save as a new profile
+no-profiles-menu = No saved profiles yet
 manage-profiles = Manage Profiles…
 status-matches-profile = Current layout matches profile
-status-differs-from-profile = Changed since “{ $name }” was saved
+status-unsaved-changes = { $count ->
+    [one] 1 unsaved change
+   *[other] { $count } unsaved changes
+}
 status-profile-missing = { $count ->
     [one] 1 monitor of “{ $name }” isn't connected
    *[other] { $count } monitors of “{ $name }” aren't connected
@@ -340,6 +361,7 @@ cancel = Cancel
 manage-profiles-title = Manage Profiles
 duplicate = Duplicate
 delete = Delete
+delete-again = Click again to delete
 update-from-current = Update from Current
 load-profile = Load Profile
 load-profile-later = Loading a profile arrives with editing
@@ -390,6 +412,7 @@ pattern-grey = Grey 50%
 pattern-gradient = Gradient
 pattern-grid = Grid
 pattern-outline = Outline
+pattern-motion = Motion
 pattern-image = Image
 pattern-no-image = No picture chosen
 pattern-choose = Choose…
@@ -400,7 +423,10 @@ fit-cover = Cover
 
 ## Audio
 
+speakerless-tip = This monitor says it has no speakers: the sound may go nowhere.
 audio = Audio
+bring-windows-here = Bring All Windows Here
+hint-interactive = Drag to move / Click to focus / Double-Click to maximize
 volume-tip = Volume (← → to adjust, Shift for 10 %)
 volume-value = { $pct } %
 output-tip = Sound output
@@ -414,11 +440,11 @@ external-output-tip = Sound plays on { $name }
 monitor-output-tip = Sound plays on this monitor
 monitor-has-speakers-tip = Has speakers (not the current output)
 
-## Mirroring
+## Duplicating
 
-mirrored-on = Mirrored on { $n }
-mirror-at = MIRROR @ { $n }
-k-mirror = Mirror
+mirrored-on = Duplicated on { $n }
+mirror-at = DUPLICATE @ { $n }
+k-mirror = Duplicate
 mirror-none = None
 
 ## Changelog
@@ -448,6 +474,6 @@ err-apply-query = Couldn't read the display setup ({ $detail }).
 err-apply-invalid = Windows can't use this setup (error { $code }).
 err-apply-failed = Windows couldn't apply the setup (error { $code }).
 err-apply-missing = A display is no longer connected.
-err-apply-topology = This mirroring setup isn't possible (a mirror of a mirror, or no free source).
-err-apply-cross-adapter = Windows can't mirror across two graphics cards.
+err-apply-topology = This duplicate setup isn't possible (a duplicate of a duplicate, or no free source).
+err-apply-cross-adapter = Windows can't duplicate across two graphics cards.
 bits-value = { $n }-bit
