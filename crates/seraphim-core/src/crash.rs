@@ -153,6 +153,11 @@ pub fn running_since(text: &str) -> Option<u64> {
     text.split_whitespace().next()?.parse().ok()
 }
 
+/// The process id of the run that left the marker.
+pub fn running_pid(text: &str) -> Option<u32> {
+    text.split_whitespace().nth(1)?.parse().ok()
+}
+
 /// `unix_secs` as an XML / event-log time: `2026-11-23T17:45:09.000Z`.
 pub fn iso_utc(unix_secs: u64) -> String {
     let (y, m, d) = civil_from_days((unix_secs / 86_400) as i64);
@@ -176,6 +181,8 @@ pub struct WindowsRecord {
     pub module: Option<String>,
     pub code: Option<u32>,
     pub offset: Option<u64>,
+    /// The process that crashed, to tell this run from another copy (the demo).
+    pub pid: Option<u32>,
 }
 
 /// Reads an event rendered as XML. Recent Windows names its fields
@@ -191,8 +198,9 @@ pub fn parse_event(xml: &str) -> Option<WindowsRecord> {
     };
     let mut named: Vec<(Option<String>, String)> = Vec::new();
     let mut rest = xml;
-    while let Some(start) = rest.find("<Data") {
-        rest = &rest[start + 5..];
+    const DATA: &str = "<Data";
+    while let Some(start) = rest.find(DATA) {
+        rest = &rest[start + DATA.len()..];
         let Some(close) = rest.find('>') else { break };
         let attrs = &rest[..close];
         let self_closed = attrs.ends_with('/');
@@ -212,7 +220,7 @@ pub fn parse_event(xml: &str) -> Option<WindowsRecord> {
         named.push((name, value));
     }
     // The old fixed order of event 1000's fields.
-    const ORDER: [&str; 8] = [
+    const ORDER: [&str; 9] = [
         "AppName",
         "AppVersion",
         "AppTimeStamp",
@@ -221,6 +229,7 @@ pub fn parse_event(xml: &str) -> Option<WindowsRecord> {
         "ModuleTimeStamp",
         "ExceptionCode",
         "FaultingOffset",
+        "ProcessId",
     ];
     let field = |key: &str| -> Option<String> {
         named
@@ -254,6 +263,11 @@ pub fn parse_event(xml: &str) -> Option<WindowsRecord> {
         } else {
             field("FaultingOffset").and_then(hex)
         },
+        // "ProcessId" in 1000, "ProcessID" in 1002; hexadecimal either way.
+        pid: field("ProcessId")
+            .or_else(|| field("ProcessID"))
+            .and_then(hex)
+            .and_then(|p| u32::try_from(p).ok()),
     })
 }
 
@@ -346,7 +360,7 @@ mod tests {
             <Data Name='ModuleName'>nvwgf2umx.dll</Data>\
             <Data Name='ExceptionCode'>c00000fd</Data>\
             <Data Name='FaultingOffset'>00000000001a2b3c</Data><Data Name='Empty'/>\
-            </EventData></Event>";
+            <Data Name='ProcessId'>0x2a3c</Data></EventData></Event>";
         let r = parse_event(named).unwrap();
         assert_eq!(r.app, "seraphim.exe");
         assert_eq!(r.module.as_deref(), Some("nvwgf2umx.dll"));
@@ -354,6 +368,7 @@ mod tests {
             (r.code, r.offset, r.hang),
             (Some(0xC000_00FD), Some(0x1a_2b3c), false)
         );
+        assert_eq!(r.pid, Some(0x2a3c));
         let rep = from_windows(&r, "0.1.0", Some(26100));
         assert_eq!(rep.what, "stack overflow (0xc00000fd)");
         assert_eq!(rep.at, "nvwgf2umx.dll+0x1a2b3c");
@@ -361,14 +376,20 @@ mod tests {
         let old = "<Event><System><EventID>1000</EventID></System><EventData>\
             <Data>seraphim.exe</Data><Data>0.1.0.0</Data><Data>65a0</Data>\
             <Data>seraphim.exe</Data><Data>0.1.0.0</Data><Data>65a0</Data>\
-            <Data>c0000409</Data><Data>0000000000012345</Data></EventData></Event>";
+            <Data>c0000409</Data><Data>0000000000012345</Data><Data>1f4</Data>\
+            </EventData></Event>";
         let r = parse_event(old).unwrap();
-        assert_eq!((r.code, r.offset), (Some(0xC000_0409), Some(0x12345)));
+        assert_eq!(
+            (r.code, r.offset, r.pid),
+            (Some(0xC000_0409), Some(0x12345), Some(500))
+        );
         // A hang.
         let hang = "<Event><System><EventID>1002</EventID></System><EventData>\
-            <Data Name='AppName'>seraphim.exe</Data></EventData></Event>";
+            <Data Name='AppName'>seraphim.exe</Data><Data Name='ProcessID'>a0</Data>\
+            </EventData></Event>";
         let r = parse_event(hang).unwrap();
         assert!(r.hang);
+        assert_eq!(r.pid, Some(160));
         assert_eq!(from_windows(&r, "0.1.0", None).kind, "hang");
         // Other events aren't crashes.
         assert_eq!(
@@ -383,6 +404,7 @@ mod tests {
             running_since(&running_text(1_795_455_909, 42)),
             Some(1_795_455_909)
         );
+        assert_eq!(running_pid(&running_text(1_795_455_909, 42)), Some(42));
         assert_eq!(running_since("junk"), None);
         assert_eq!(iso_utc(1_795_455_909), "2026-11-23T17:45:09.000Z");
     }

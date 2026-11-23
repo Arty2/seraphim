@@ -130,16 +130,21 @@ impl Staging {
                 .iter()
                 .map(|m| MonitorSetup::from_monitor(m, current))
                 .collect(),
-            now: current
-                .iter()
-                .map(|m| NowScale {
-                    key: m.key.clone(),
-                    mode: m.mode,
-                    scale: m.scale_pct,
-                    options: m.scale_options.clone(),
-                })
-                .collect(),
+            now: Self::now_scales(current),
         }
+    }
+
+    /// Each connected monitor's mode and scales as Windows reports them now.
+    fn now_scales(current: &[Monitor]) -> Vec<NowScale> {
+        current
+            .iter()
+            .map(|m| NowScale {
+                key: m.key.clone(),
+                mode: m.mode,
+                scale: m.scale_pct,
+                options: m.scale_options.clone(),
+            })
+            .collect()
     }
 
     /// After a display change: monitors that went away lose their staged edits (their
@@ -211,6 +216,7 @@ impl Staging {
             }
         }
         self.flatten_mirrors();
+        self.now = Self::now_scales(current);
         dropped
     }
 
@@ -403,10 +409,11 @@ impl Staging {
         let choices = self.scale_choices(key);
         let now = self.now.iter().find(|n| &n.key == key).map(|n| n.scale);
         if let (Some(t), Some(now)) = (self.target_mut(key), now)
-            && !choices.is_empty()
+            && let Some(&largest) = choices.last()
             && t.scale_pct.is_some_and(|s| !choices.contains(&s))
         {
-            t.scale_pct = now;
+            // The scale now when the new resolution offers it, else its largest step.
+            t.scale_pct = now.filter(|s| choices.contains(s)).or(Some(largest));
         }
         self.resolve(key);
     }
@@ -822,6 +829,38 @@ mod tests {
         // A scale it does offer stays through a mode change.
         s.set_mode(&k, cur[0].mode);
         assert_eq!(s.target(&k).unwrap().scale_pct, Some(175));
+    }
+
+    #[test]
+    fn a_new_resolution_clamps_a_current_scale_it_doesnt_offer() {
+        let mut uhd = mon(1, 0, 3840, 2160);
+        uhd.scale_pct = Some(250);
+        uhd.scale_options = vec![100, 125, 150, 175, 200, 225, 250, 300, 350];
+        let cur = vec![uhd];
+        let k = cur[0].key.clone();
+        let mut s = Staging::new(&cur);
+        s.set_mode(
+            &k,
+            Mode {
+                width: 1920,
+                height: 1080,
+                refresh_mhz: 60_000,
+            },
+        );
+        // 250 % is the scale now, but 1080p stops at 175 %.
+        assert_eq!(s.target(&k).unwrap().scale_pct, Some(175));
+    }
+
+    #[test]
+    fn a_monitor_that_connects_later_offers_its_scales() {
+        let first = vec![mon(1, 0, 1920, 1080)];
+        let mut s = Staging::new(&first);
+        let mut second = mon(2, 1920, 1920, 1080);
+        second.scale_pct = Some(100);
+        second.scale_options = vec![100, 125, 150, 175];
+        let both = vec![first[0].clone(), second];
+        s.reconcile(&first, &both);
+        assert_eq!(s.scale_choices(&both[1].key), vec![100, 125, 150, 175]);
     }
 
     #[test]

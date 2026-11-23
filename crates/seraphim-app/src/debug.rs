@@ -275,7 +275,8 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     }
     if let Some(crash) = crate::errors::last_crash() {
         writeln!(s, "\n[Crash before this start]")?;
-        write!(s, "{crash}")?;
+        // The exception filter and Windows' record don't pass through `redact`.
+        write!(s, "{}", crate::redact::text(&crash))?;
     }
     Ok(())
 }

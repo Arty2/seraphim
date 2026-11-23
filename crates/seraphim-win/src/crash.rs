@@ -16,16 +16,34 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW,
 };
+use windows::Win32::System::Threading::{
+    CreateThread, GetCurrentProcess, Sleep, THREAD_CREATION_FLAGS, TerminateProcess,
+};
 use windows::core::PCWSTR;
 
 /// `EXCEPTION_CONTINUE_SEARCH`: let Windows go on (it ends the process).
 const CONTINUE_SEARCH: i32 = 0;
 /// `EXCEPTION_ACCESS_VIOLATION`, whose details say read / write / execute and where.
 const ACCESS_VIOLATION: u32 = 0xC000_0005;
+/// An access violation's first detail: what the faulting instruction was doing.
+const AV_READ: usize = 0;
+const AV_WRITE: usize = 1;
+/// Data execution prevention: running code from memory that isn't code.
+const AV_EXECUTE: usize = 8;
+/// `MAX_PATH`: long enough for a module's path.
+const MODULE_PATH_LEN: usize = 260;
+/// The filter writes its report within this long, or the watchdog ends the process: a
+/// fault inside the heap or loader lock would otherwise hang it on screen forever.
+const FILTER_TIMEOUT_MS: u32 = 5000;
 
 static SETUP: OnceLock<(PathBuf, String)> = OnceLock::new();
-/// Set by the first report: a crash while reporting a crash isn't reported again.
+/// Set by the first exception: a fault while reporting one isn't reported again.
 static REPORTING: AtomicBool = AtomicBool::new(false);
+/// The filter finished: the watchdog leaves Windows' own crash handling alone (it writes
+/// the event-log record the next start may read).
+static FILTER_DONE: AtomicBool = AtomicBool::new(false);
+/// The exception code the watchdog ends the process with.
+static FAULT_CODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Starts reporting unhandled exceptions to `dir` (the logs folder).
 pub fn install(dir: PathBuf, version: &str) {
@@ -40,34 +58,48 @@ pub fn exe_base() -> usize {
     unsafe { GetModuleHandleW(None) }.map_or(0, |h| h.0 as usize)
 }
 
-/// Writes a report to `dir`, named for the time; returns its path. Only the first report
-/// of a run is written (one crash often brings others down with it).
+/// Writes a report to `dir`, named for the time now; returns its path.
 ///
 /// # Errors
-/// When the file can't be written, or a report was already written this run.
+/// When the file can't be written.
 pub fn write(dir: &Path, report: &Report) -> std::io::Result<PathBuf> {
-    if REPORTING.swap(true, Ordering::SeqCst) {
-        return Err(std::io::Error::other("already reported"));
-    }
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let path = dir.join(file_name(secs));
-    std::fs::create_dir_all(dir)?;
-    std::fs::write(&path, render(report))?;
-    Ok(path)
+    save(dir, secs, &render(report))
 }
 
-/// Writes `text` as a report named for `unix_secs`, without the once-a-run limit of
-/// [`write`] (for a report made from Windows' record of the last run).
+/// Writes `text` as a report named for `unix_secs` (`-2`, `-3`… after the time when
+/// reports share a second); returns its path.
 ///
 /// # Errors
 /// When the file can't be written.
 pub fn save(dir: &Path, unix_secs: u64, text: &str) -> std::io::Result<PathBuf> {
-    let path = dir.join(file_name(unix_secs));
+    use std::io::Write as _;
     std::fs::create_dir_all(dir)?;
-    std::fs::write(&path, text)?;
-    Ok(path)
+    let base = file_name(unix_secs);
+    let stem = base.trim_end_matches(".txt");
+    for n in 1..100 {
+        let name = if n == 1 {
+            base.clone()
+        } else {
+            format!("{stem}-{n}.txt")
+        };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                f.write_all(text.as_bytes())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("too many reports this second"))
 }
 
 /// Most events read back from the log at once.
@@ -156,7 +188,7 @@ fn module_offset(addr: usize) -> String {
     if found.is_err() {
         return format!("{addr:#x} (no module)");
     }
-    let mut buf = [0u16; 260];
+    let mut buf = [0u16; MODULE_PATH_LEN];
     // SAFETY: `buf` is a writable buffer; the handle came from the call above.
     let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
     let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
@@ -175,12 +207,27 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         return CONTINUE_SEARCH;
     };
     let code = record.ExceptionCode.0 as u32;
+    if REPORTING.swap(true, Ordering::SeqCst) {
+        return CONTINUE_SEARCH;
+    }
+    FAULT_CODE.store(code, Ordering::SeqCst);
+    // SAFETY: a plain thread that only sleeps and ends the process; no allocation.
+    let _ = unsafe {
+        CreateThread(
+            None,
+            0,
+            Some(watchdog),
+            None,
+            THREAD_CREATION_FLAGS(0),
+            None,
+        )
+    };
     let mut what = format!("{} ({code:#010x})", exception_name(code));
     if code == ACCESS_VIOLATION && record.NumberParameters >= 2 {
         let op = match record.ExceptionInformation[0] {
-            0 => "reading",
-            1 => "writing",
-            8 => "executing",
+            AV_READ => "reading",
+            AV_WRITE => "writing",
+            AV_EXECUTE => "executing",
             _ => "at",
         };
         what.push_str(&format!(" {op} {:#x}", record.ExceptionInformation[1]));
@@ -199,5 +246,20 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         backtrace: std::backtrace::Backtrace::force_capture().to_string(),
     };
     let _ = write(dir, &report);
+    FILTER_DONE.store(true, Ordering::SeqCst);
     CONTINUE_SEARCH
+}
+
+/// Ends the process if the filter hasn't finished in [`FILTER_TIMEOUT_MS`] (stuck on a
+/// lock the faulting thread held).
+unsafe extern "system" fn watchdog(_: *mut std::ffi::c_void) -> u32 {
+    // SAFETY: plain calls; ending our own process is what would happen next anyway.
+    unsafe {
+        Sleep(FILTER_TIMEOUT_MS);
+        if FILTER_DONE.load(Ordering::SeqCst) {
+            return 0;
+        }
+        let _ = TerminateProcess(GetCurrentProcess(), FAULT_CODE.load(Ordering::SeqCst));
+    }
+    0
 }

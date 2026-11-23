@@ -206,10 +206,12 @@ const MIN_SCALED: (u32, u32) = (1024, 600);
 /// at another size, every step up to the largest that keeps the desktop at least
 /// [`MIN_SCALED`]. Empty when Windows offers no choice now (a custom scale).
 pub fn scale_options_for(mode: Mode, now_mode: Mode, now_options: &[u16]) -> Vec<u16> {
-    if now_options.is_empty() || (mode.width, mode.height) == (now_mode.width, now_mode.height) {
+    let sides = |m: Mode| (m.width.max(m.height), m.width.min(m.height));
+    // Rotating doesn't change the scaled desktop's size: compare the sides, not width / height.
+    if now_options.is_empty() || sides(mode) == sides(now_mode) {
         return now_options.to_vec();
     }
-    let (long, short) = (mode.width.max(mode.height), mode.width.min(mode.height));
+    let (long, short) = sides(mode);
     SCALE_STEPS
         .iter()
         .copied()

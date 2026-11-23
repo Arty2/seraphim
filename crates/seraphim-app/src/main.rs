@@ -99,8 +99,8 @@ fn main() {
         .filter(|_| demo.is_none())
         .map(|d| d.logs.clone());
     if let Some(logs) = &logs {
-        check_last_run(logs);
-        announce_crashes(logs);
+        let unclean = check_last_run(logs);
+        announce_crashes(logs, unclean);
     }
     let result = run(dirs, i18n, demo, instance);
     // A clean exit, however it went: the next start doesn't look for a crash.
@@ -114,18 +114,21 @@ fn main() {
     }
 }
 
-/// Whether the last run ended cleanly, and if not, why: a run that crashed in a way it
-/// couldn't report itself (stack overflow, fail-fast, a hang Windows ended) gets a report
-/// from Windows' own record. Then marks this run as running.
-fn check_last_run(logs: &std::path::Path) {
+/// Whether the last run ended some other way than a clean exit (returned), and if so,
+/// why: a run that crashed in a way it couldn't report itself (stack overflow, fail-fast,
+/// a hang Windows ended) gets a report from Windows' own record. Then marks this run as
+/// running.
+fn check_last_run(logs: &std::path::Path) -> bool {
     use seraphim_core::crash;
     let marker = logs.join(crash::RUNNING);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    if let Some(since) = std::fs::read_to_string(&marker)
-        .ok()
-        .and_then(|t| crash::running_since(&t))
+    let last = std::fs::read_to_string(&marker).ok();
+    let unclean = last.is_some();
+    if let Some((since, pid)) = last
+        .as_deref()
+        .and_then(|t| Some((crash::running_since(t)?, crash::running_pid(t))))
     {
         let names: Vec<String> = std::fs::read_dir(logs)
             .map(|es| {
@@ -133,9 +136,14 @@ fn check_last_run(logs: &std::path::Path) {
                     .collect()
             })
             .unwrap_or_default();
-        // Seraphim's own report, written during that run.
+        // Seraphim's own exception report, written during that run (a panic report
+        // can be from a background thread the run survived, so it doesn't count).
         let first = crash::file_name(since);
-        let reported = crash::unseen(&names).iter().any(|n| *n >= first);
+        let reported = crash::unseen(&names).iter().any(|n| {
+            *n >= first
+                && std::fs::read_to_string(logs.join(n))
+                    .is_ok_and(|t| crash::summary(&t).starts_with("exception"))
+        });
         if !reported {
             let exe = std::env::current_exe()
                 .ok()
@@ -144,7 +152,11 @@ fn check_last_run(logs: &std::path::Path) {
             let record = seraphim_win::crash::windows_records_since(since)
                 .iter()
                 .filter_map(|x| crash::parse_event(x))
-                .find(|r| r.app.eq_ignore_ascii_case(&exe));
+                // That run's process: not another copy (the demo) that crashed meanwhile.
+                .find(|r| {
+                    r.app.eq_ignore_ascii_case(&exe)
+                        && (r.pid.is_none() || pid.is_none() || r.pid == pid)
+                });
             match record {
                 Some(r) => {
                     let report = crash::from_windows(
@@ -166,6 +178,7 @@ fn check_last_run(logs: &std::path::Path) {
     if let Err(e) = std::fs::create_dir_all(logs).and_then(|()| std::fs::write(&marker, text)) {
         tracing::warn!(error = %e, "couldn't write the running marker");
     }
+    unclean
 }
 
 fn run(
@@ -373,7 +386,7 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
     let default_hook = std::panic::take_hook();
     let logs = dir.clone();
     std::panic::set_hook(Box::new(move |info| {
-        tracing::error!("panic: {info}");
+        tracing::error!(panic = %redact::text(&info.to_string()), "panic");
         // Written straight to its own file: the log's writer may not get to flush.
         let what = info
             .payload()
@@ -404,10 +417,11 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
     guard
 }
 
-/// Reports from crashes since the last start: each is logged once as an error (so the
-/// toolbar's warning sign shows and Settings → Debug lists it), the newest is kept for the
-/// Debug report, and old ones are deleted.
-fn announce_crashes(logs: &std::path::Path) {
+/// Reports from crashes since the last start: each is logged once, as an error when the
+/// last run didn't close normally (`unclean`) and as a warning when it survived (both
+/// show under the toolbar's warning sign), the newest is kept for the Debug report, and
+/// old ones are deleted.
+fn announce_crashes(logs: &std::path::Path, unclean: bool) {
     use seraphim_core::crash;
     let Ok(entries) = std::fs::read_dir(logs) else {
         return;
@@ -423,11 +437,17 @@ fn announce_crashes(logs: &std::path::Path) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        tracing::error!(
-            report = %name,
-            "Seraphim crashed last time: {}",
-            crash::summary(&text)
-        );
+        // A run that still closed normally survived it (a background thread's panic).
+        let summary = redact::text(crash::summary(&text));
+        if unclean {
+            tracing::error!(report = %name, summary = %summary, "Seraphim crashed last time");
+        } else {
+            tracing::warn!(
+                report = %name,
+                summary = %summary,
+                "part of Seraphim failed last time; it kept running"
+            );
+        }
         errors::set_last_crash(text);
         let _ = std::fs::rename(&path, logs.join(crash::seen_name(&name)));
     }

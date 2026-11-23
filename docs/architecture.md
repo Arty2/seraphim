@@ -119,6 +119,25 @@ aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …)
 loading name monitors with `settings::redacted_id`, since they appear in Settings → Debug. There is no
 backwards compatibility for older formats before v0.1.0 ships.
 
+### Crash reports
+
+`logs\crash-<UTC date>-<time>.txt`, one per crash, formatted by `core/crash.rs`:
+
+- **Panics:** the app's panic hook (`main.rs`) writes one straight to its file, with
+  paths redacted.
+- **Unhandled Windows exceptions:** `win/crash.rs`'s filter writes one. A watchdog thread
+  ends the process if the filter gets stuck on a lock the faulting thread held.
+- **Crashes neither can see** (stack overflow, fail-fast, a hang): `logs\running.txt` is
+  written at start and removed when `main` returns. If it's still there at the next
+  start, that run's Windows record ("Application Error" 1000 / "Application Hang" 1002
+  in the Application log, matched by process id) becomes a report. With no record, a
+  warning says the run ended without one.
+
+New reports are logged once at start (an error after an unclean exit, else a warning:
+a background panic the run survived), renamed `.seen.txt`, and the newest goes into
+Settings → Debug's copy. The newest 10 are kept. Release builds keep line tables in
+`seraphim.pdb`, uploaded by CI as a separate symbols artifact.
+
 ## Implementation notes
 
 - **Previews:** `seraphim-win/capture.rs` runs one MTA thread with one D3D11 device; each
