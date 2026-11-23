@@ -1,0 +1,197 @@
+//! The CLI's JSON contract, with the demo monitors and a temporary data folder.
+
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+
+use seraphim_cli::{Args, CliError, Command, Demo, Source, run};
+use seraphim_core::model::{Monitor, Rotation, TargetRef};
+use seraphim_core::profiles::{Profile, Stored};
+use seraphim_core::staging::MonitorSetup;
+use serde_json::Value;
+
+/// A data folder with two profiles: "Desk" (the demo setup with display 1 turned to
+/// portrait) and "Elsewhere" (monitors that aren't connected), plus a broken file.
+fn data_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("seraphim-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let profiles = dir.join("profiles");
+    std::fs::create_dir_all(&profiles).unwrap();
+    let mut ms = seraphim_core::demo::monitors();
+    let one = ms.iter_mut().find(|m| m.number == 1).unwrap();
+    one.rotation = Rotation::Portrait;
+    (one.mode.width, one.mode.height) = (one.mode.height, one.mode.width);
+    (one.rect.w, one.rect.h) = (one.rect.h, one.rect.w);
+    let desk = Profile::from_current("Desk", &ms, Stored::default());
+    std::fs::write(profiles.join("desk.json"), desk.to_json()).unwrap();
+    let mut away = ms.clone();
+    for m in &mut away {
+        m.key = seraphim_core::model::MonitorKey::new("XYZ", 1, Some(m.number + 900), None, "");
+    }
+    let away = Profile::from_current("Elsewhere", &away[..2], Stored::default());
+    std::fs::write(profiles.join("away.json"), away.to_json()).unwrap();
+    std::fs::write(profiles.join("broken.json"), "{").unwrap();
+    dir
+}
+
+fn args(words: &[&str]) -> Result<Args, CliError> {
+    Args::parse(words.iter().map(|s| (*s).to_owned()))
+}
+
+#[test]
+fn monitors_lists_the_demo_setup() {
+    let v = run(&Command::Monitors, &Demo, None).unwrap();
+    assert_eq!(v["version"], 1);
+    let list = v["monitors"].as_array().unwrap();
+    assert_eq!(list.len(), seraphim_core::demo::monitors().len());
+    let primary: Vec<&Value> = list.iter().filter(|m| m["primary"] == true).collect();
+    assert_eq!(primary.len(), 1, "exactly one primary");
+    // Every monitor has a stable id and a positive mode.
+    for m in list {
+        assert!(m["id"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(m["mode"]["width"].as_u64().unwrap() > 0);
+        assert!(m["mode"]["refresh_hz"].as_f64().unwrap() > 0.0);
+    }
+    // The demo's projector mirrors display 1.
+    assert!(list.iter().any(|m| m["mirror_of"] == 1));
+}
+
+#[test]
+fn profiles_count_connected_and_missing() {
+    let dir = data_dir("profiles");
+    let v = run(&Command::Profiles, &Demo, Some(&dir)).unwrap();
+    let list = v["profiles"].as_array().unwrap();
+    let names: Vec<&str> = list.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Desk", "Elsewhere"], "sorted by name");
+    assert_eq!(list[0]["missing"], 0);
+    assert_eq!(list[1]["connected"], 0);
+    assert_eq!(list[1]["missing"], 2);
+    assert_eq!(v["unreadable"].as_array().unwrap().len(), 1);
+    // Read only: nothing renamed or written.
+    let files = std::fs::read_dir(dir.join("profiles")).unwrap().count();
+    assert_eq!(files, 3);
+}
+
+#[test]
+fn stage_shows_what_loading_would_change() {
+    let dir = data_dir("stage");
+    let v = run(&Command::Stage("desk".into()), &Demo, Some(&dir)).unwrap();
+    assert_eq!(v["missing"], 0);
+    let changes = v["changes"].as_array().unwrap();
+    let turn = changes
+        .iter()
+        .find(|c| c["kind"] == "orientation")
+        .expect("the portrait turn is staged");
+    assert_eq!(
+        (turn["number"].clone(), turn["to"].clone()),
+        (1.into(), 90.into())
+    );
+    // Nothing for a profile that matches what's connected.
+    let none = run(&Command::Stage("Elsewhere".into()), &Demo, Some(&dir)).unwrap();
+    assert_eq!(none["missing"], 2);
+    assert_eq!(none["changes"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        run(&Command::Stage("Nope".into()), &Demo, Some(&dir)),
+        Err(CliError::NotFound("no profile named \"Nope\"".into()))
+    );
+}
+
+/// A system that refuses every setup.
+struct Refusing;
+
+impl Source for Refusing {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Demo.monitors()
+    }
+
+    fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), String> {
+        assert!(!targets.is_empty());
+        assert!(
+            targets
+                .iter()
+                .any(|(_, t)| t.primary && (t.rect.x, t.rect.y) == (0, 0)),
+            "normalised: the primary at 0, 0"
+        );
+        Err("no".into())
+    }
+}
+
+#[test]
+fn validate_reports_a_refusal_with_its_own_exit_code() {
+    let dir = data_dir("validate");
+    let ok = run(&Command::Validate("Desk".into()), &Demo, Some(&dir)).unwrap();
+    assert_eq!(ok["valid"], true);
+    let err = run(&Command::Validate("Desk".into()), &Refusing, Some(&dir)).unwrap_err();
+    assert_eq!(err, CliError::Invalid("no".into()));
+    assert_eq!(err.exit_code(), 5);
+    assert_eq!(err.to_json()["error"]["code"], "invalid");
+}
+
+#[test]
+fn edid_by_number_or_id() {
+    let by_number = run(&Command::Edid("1".into()), &Demo, None).unwrap();
+    let id = by_number["id"].as_str().unwrap().to_owned();
+    let by_id = run(&Command::Edid(id), &Demo, None).unwrap();
+    assert_eq!(by_number, by_id);
+    assert!(
+        by_number["hex"]
+            .as_str()
+            .is_some_and(|h| h.starts_with("00ffffffffffff00"))
+    );
+    assert_eq!(by_number["decoded"]["checksum_ok"], true);
+    let missing = run(&Command::Edid("99".into()), &Demo, None).unwrap_err();
+    assert_eq!(missing.exit_code(), 3);
+}
+
+#[test]
+fn arguments() {
+    let a = args(&["--demo", "--pretty", "stage", "Desk"]).unwrap();
+    assert!(a.demo && a.pretty);
+    assert_eq!(a.command, Command::Stage("Desk".into()));
+    assert_eq!(
+        args(&["--data", "x", "profiles"]).unwrap().data,
+        Some(PathBuf::from("x"))
+    );
+    assert_eq!(args(&[]).unwrap().command, Command::Help);
+    for bad in [
+        &["stage"][..],
+        &["monitors", "x"],
+        &["--data"],
+        &["--nope"],
+        &["fly"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert_eq!(e.exit_code(), 2, "{bad:?}");
+    }
+}
+
+fn exe() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_seraphim-cli"))
+}
+
+#[test]
+fn the_binary_prints_json_and_exits_with_the_codes() {
+    let out = Process::new(exe())
+        .args(["--demo", "monitors"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["version"], 1);
+    assert!(out.stderr.is_empty());
+
+    let dir = data_dir("binary");
+    let out = Process::new(exe())
+        .args(["--demo", "--data"])
+        .arg(&dir)
+        .args(["stage", "Nope"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    let e: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(e["error"]["code"], "not_found");
+
+    let help = Process::new(exe()).arg("help").output().unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Exit codes"));
+}

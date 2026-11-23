@@ -45,7 +45,7 @@ Development sessions usually run on Linux, where only the core builds and tests 
 
 ```
 cargo fmt --all --check
-cargo test -p seraphim-core --locked
+cargo test -p seraphim-core -p seraphim-cli --locked
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --all-features -- -D warnings
 ```

@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/seraphim-core", "crates/seraphim-win", "crates/seraphim-app"]
+members = [
+    "crates/seraphim-core",
+    "crates/seraphim-win",
+    "crates/seraphim-app",
+    "crates/seraphim-cli",
+]
 
 [workspace.package]
 version = "0.1.0"

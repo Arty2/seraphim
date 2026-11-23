@@ -41,7 +41,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 - Then switch Apply on (`apply` feature) and test it with care; then scale and DDC/CI writes.
 - Move windows on apply; interactive mode in the widget; code signing. More EDIDs in the
   corpus as monitors turn up (TVs with HDMI 2.1 VRR, DisplayID-only).
-- Later: automation and MCP (PLAN.md §8, M9).
+- M9 automation: `seraphim-cli` (monitors, profiles, stage, validate, edid; JSON, exit codes;
+  `--demo` tested on Linux) is in. Next: the shared operation enum, then the MCP server.
 
 ## Next action
 

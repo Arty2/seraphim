@@ -79,7 +79,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p seraphim-app --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }}
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
       # through its main views and saves a PNG of each. Never fails the build: a runner
@@ -114,6 +114,7 @@ jobs:
           $dir = "stage/$name"
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/seraphim.exe" $dir
+          Copy-Item "target/${{ matrix.target }}/release/seraphim-cli.exe" $dir
           Copy-Item LICENSE "$dir/LICENSE.txt"
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item TESTING.md $dir

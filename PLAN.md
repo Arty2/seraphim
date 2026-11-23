@@ -297,7 +297,7 @@ can be tested on its own.
 Goal: let scripts and AI agents inspect and drive Seraphim through the same validated
 operations the UI uses, and let development sessions test the app without clicking.
 
-1. **Headless first.** A small `seraphim-cli` binary (or `seraphim.exe --cli …`):
+1. **Headless first (started).** A small `seraphim-cli` binary (or `seraphim.exe --cli …`):
    `monitors` (JSON: stable keys, modes, rects, colour, DDC), `profiles`, `stage <profile>`
    → the diff as JSON, `validate` (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON
    output are the contract. No new behaviour: it calls `seraphim-core` and `seraphim-win`.

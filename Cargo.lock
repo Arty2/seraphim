@@ -3382,6 +3382,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "seraphim-cli"
+version = "0.1.0"
+dependencies = [
+ "seraphim-core",
+ "seraphim-win",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "seraphim-core"
 version = "0.1.0"
 dependencies = [
