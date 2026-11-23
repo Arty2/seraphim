@@ -3,7 +3,9 @@
 
 use seraphim_core::edid::Edid;
 use seraphim_core::gamut;
-use seraphim_core::model::{ColorSpace, Monitor, OutputTech, Rotation, aspect_label, format_hz};
+use seraphim_core::model::{
+    ColorSpace, Link, Monitor, OutputTech, Rotation, aspect_label, format_hz,
+};
 
 use crate::i18n::I18n;
 
@@ -139,6 +141,25 @@ pub fn output_label(i18n: &I18n, o: OutputTech) -> String {
         OutputTech::Indirect => "output-indirect",
         OutputTech::Virtual => "output-virtual",
         OutputTech::Other => "output-other",
+    })
+}
+
+/// What sits between the computer and the monitor, in words; `None` when nothing does.
+pub fn link_label(i18n: &I18n, link: &Link) -> Option<String> {
+    Some(match link {
+        Link::Direct => return None,
+        Link::UsbGraphics { device: Some(d) } => {
+            i18n.t_args("link-usb-graphics-named", &[("device", d.as_str().into())])
+        }
+        Link::UsbGraphics { device: None } => i18n.t("link-usb-graphics"),
+        Link::UsbTunnel => i18n.t("link-usb-tunnel"),
+        Link::Converter { from, to } => i18n.t_args(
+            "link-converter",
+            &[
+                ("from", output_label(i18n, *from).into()),
+                ("to", output_label(i18n, *to).into()),
+            ],
+        ),
     })
 }
 
@@ -397,6 +418,18 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
 
     let mut conn = Section::new(i18n, "sec-connection");
     conn.row(i18n, "k-output", output_label(i18n, m.output));
+    if let Some(input) = m
+        .edid
+        .as_ref()
+        .and_then(seraphim_core::model::monitor_input)
+    {
+        conn.row(i18n, "k-monitor-input", output_label(i18n, input));
+    }
+    conn.row(
+        i18n,
+        "k-through",
+        link_label(i18n, &m.link()).unwrap_or_else(|| i18n.t("link-direct")),
+    );
     conn.row(i18n, "k-adapter", m.adapter_name.clone().unwrap_or_else(nr));
     conn.row(i18n, "k-device", m.gdi_name.clone());
 

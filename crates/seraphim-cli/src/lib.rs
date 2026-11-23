@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use seraphim_core::ddc::DdcState;
 use seraphim_core::edid::Edid;
-use seraphim_core::model::{Monitor, MonitorKey, OutputTech, TargetRef};
+use seraphim_core::model::{Link, Monitor, MonitorKey, OutputTech, TargetRef};
 use seraphim_core::profiles::Profile;
 use seraphim_core::settings::{MatchBy, Settings};
 use seraphim_core::staging::{Change, MonitorSetup, Staging};
@@ -506,12 +506,43 @@ struct MonitorOut {
     mirror_of: Option<u32>,
     output: &'static str,
     adapter: Option<String>,
+    /// What sits between the computer and the monitor; null when nothing Windows can see.
+    through: Option<ThroughOut>,
     size_mm: Option<(f64, f64)>,
     diagonal_in: Option<f64>,
     ppi: Option<f64>,
     /// With `--ddc`: the values, or null when the monitor didn't answer. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     ddc: Option<Option<DdcOut>>,
+}
+
+/// A dock or adapter between the computer and a monitor (`Monitor::link`).
+#[derive(Serialize)]
+struct ThroughOut {
+    /// usb-graphics, usb-tunnel or converter
+    kind: &'static str,
+    /// USB graphics: the dock's or adapter's own name, when it reports one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<String>,
+    /// Converter: the monitor input its EDID belongs to (the computer sends `output`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    monitor_input: Option<&'static str>,
+}
+
+impl ThroughOut {
+    fn new(link: &Link) -> Option<Self> {
+        let (kind, device, monitor_input) = match link {
+            Link::Direct => return None,
+            Link::UsbGraphics { device } => ("usb-graphics", device.clone(), None),
+            Link::UsbTunnel => ("usb-tunnel", None, None),
+            Link::Converter { to, .. } => ("converter", None, Some(output_name(*to))),
+        };
+        Some(Self {
+            kind,
+            device,
+            monitor_input,
+        })
+    }
 }
 
 /// DDC/CI values as read (percentages of the monitor's own range).
@@ -561,6 +592,7 @@ impl MonitorOut {
             mirror_of: m.mirror_of,
             output: output_name(m.output),
             adapter: m.adapter_name.clone(),
+            through: ThroughOut::new(&m.link()),
             size_mm: m.size_mm().map(|(w, h)| (round1(w), round1(h))),
             diagonal_in: m.diagonal_in().map(round1),
             ppi: m.ppi().map(round1),

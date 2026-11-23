@@ -51,8 +51,18 @@ fn monitors_lists_the_demo_setup() {
         assert!(m["mode"]["width"].as_u64().unwrap() > 0);
         assert!(m["mode"]["refresh_hz"].as_f64().unwrap() > 0.0);
     }
-    // The demo's projector mirrors display 1.
-    assert!(list.iter().any(|m| m["mirror_of"] == 1));
+    // The demo's projector mirrors display 1, through a USB-C to HDMI dongle.
+    let projector = list.iter().find(|m| m["mirror_of"] == 1).unwrap();
+    assert_eq!(projector["through"]["kind"], "converter");
+    assert_eq!(projector["through"]["monitor_input"], "hdmi");
+    // One monitor hangs off a USB dock, by name; the primary is direct.
+    assert!(list.iter().any(|m| {
+        m["through"]["kind"] == "usb-graphics"
+            && m["through"]["device"]
+                .as_str()
+                .is_some_and(|d| !d.is_empty())
+    }));
+    assert!(primary[0]["through"].is_null());
 }
 
 #[test]

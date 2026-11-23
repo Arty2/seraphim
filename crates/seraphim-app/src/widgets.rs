@@ -703,3 +703,48 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
     let y = cap_centred_top(&g, size, rect.center().y);
     ui.painter().galley(pos2(x, y), g, color);
 }
+
+/// The corner cut off a monitor-number badge for a monitor behind a dock or adapter, as
+/// a share of the badge's width.
+const BADGE_NOTCH: f32 = 0.3;
+
+/// A monitor's number in a square box (`.num`). `through` (a dock or adapter in between,
+/// see `Monitor::link`) cuts the box's bottom-right corner, like a plug.
+pub fn number_badge(
+    ui: &Ui,
+    rect: Rect,
+    number: u32,
+    font: FontId,
+    fill: Color32,
+    stroke: Color32,
+    through: bool,
+) {
+    let p = ui.painter();
+    if through {
+        let cut = (rect.width() * BADGE_NOTCH).round();
+        // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
+        let r = rect.shrink(0.5);
+        let points = vec![
+            r.left_top(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
+            r.left_bottom(),
+        ];
+        p.add(egui::Shape::convex_polygon(
+            points.clone(),
+            fill,
+            Stroke::NONE,
+        ));
+        p.add(egui::Shape::closed_line(points, Stroke::new(1.0, stroke)));
+    } else {
+        p.rect_filled(rect, CornerRadius::ZERO, fill);
+        p.rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, stroke),
+            StrokeKind::Inside,
+        );
+    }
+    centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+}

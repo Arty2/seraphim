@@ -11,7 +11,7 @@ lives in Git and `CHANGELOG.md`.
 | Milestone | State |
 | --- | --- |
 | M0 Scaffold | Done |
-| M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug) |
+| M1 Read-only inspector | Done (CCD + EDID + DXGI, canvas, table, specs, Identify, hot-plug); docks and adapters told from the connector, the EDID and the device tree — untested on Windows |
 | M2 Live previews | Done (WGC, rate/size control; 8-bit for every screen, only changed regions read back and uploaded — untested on Windows) |
 | M3 Editing | Staging, drag/snap/guides/nudge, inspector and table edits, history list and Undo (stages the earlier setup). **Apply and keep-or-revert are built but behind the app's `apply` feature, off by default**, untested on hardware. |
 | M4 Hardware | DDC/CI read-only, no DDC writes. Scale: staged from the inspector, table and profiles, applied (Apply builds) through Windows' own DPI-scale request with keep-or-revert — untested on Windows. SDR white level read-only. |

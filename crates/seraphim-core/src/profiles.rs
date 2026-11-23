@@ -519,6 +519,7 @@ mod tests {
             container_id: None,
             adapter_name: None,
             output: OutputTech::DisplayPort,
+            via_usb: None,
             rect: IRect::new(x, 0, 3840, 2160),
             primary,
             rotation: Rotation::Landscape,

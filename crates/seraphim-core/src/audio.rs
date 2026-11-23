@@ -222,6 +222,7 @@ mod tests {
             container_id: container,
             adapter_name: None,
             output: OutputTech::DisplayPort,
+            via_usb: None,
             rect: IRect::new(0, 0, 3840, 2160),
             primary: true,
             rotation: Rotation::Landscape,

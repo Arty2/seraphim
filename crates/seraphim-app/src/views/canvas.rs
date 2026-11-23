@@ -739,7 +739,6 @@ fn header(
     selected: bool,
     out: &mut Vec<Command>,
 ) {
-    let p = ui.painter();
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     let (fill, stroke) = if selected {
         (theme::ACCENT, theme::ACCENT)
@@ -749,19 +748,15 @@ fn header(
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
         )
     };
-    p.rect_filled(badge, CornerRadius::ZERO, fill);
-    p.rect_stroke(
-        badge,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
-    );
-    crate::widgets::centred_text(
+    let link = m.link();
+    crate::widgets::number_badge(
         ui,
         badge,
-        &m.number.to_string(),
+        m.number,
         egui::FontId::new(16.0, theme::semibold()),
-        Color32::WHITE,
+        fill,
+        stroke,
+        link.is_indirect(),
     );
 
     // Blackout eye at the right, centred on the badge (kept in the compact header too).
@@ -774,9 +769,17 @@ fn header(
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::hover());
+    let through = specs::link_label(&app.i18n, &link);
     if rect.width() < COMPACT_W {
-        badge_resp.on_hover_text(format!("{title} · {subtitle}"));
+        let tip = match &through {
+            Some(t) => format!("{title} · {subtitle}\n{t}"),
+            None => format!("{title} · {subtitle}"),
+        };
+        badge_resp.on_hover_text(tip);
         return;
+    }
+    if let Some(t) = through {
+        badge_resp.on_hover_text(t);
     }
 
     let text_left = badge.right() + 9.0;

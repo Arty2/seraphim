@@ -223,6 +223,10 @@ request #3, in rough order of risk.
       tile; right-click a tile → Bring All Windows Here. Also in the widget.
 - [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the
       bar moves smoothly, missed frames stay near 0 when nothing else is busy.
+- [ ] **Docks and dongles** (*Displays*): a monitor on a USB dock (DisplayLink), a
+      USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
+      box, and Specs → Connection → Through names the dock or adapter; monitors plugged
+      straight in keep the square box. Note what each of yours shows.
 - [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
 
 ### Window and toolbar

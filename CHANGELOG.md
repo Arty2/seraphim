@@ -3,6 +3,7 @@
 ## v0.1.0 · unreleased
 
 ### Added
+- Docks and dongles: a monitor behind one has its number box's corner cut off, and Specs → Connection says what's in between: a USB graphics dock or adapter (by its own name when it reports one), USB4 / Thunderbolt, or an adapter that converts (the computer sends DisplayPort but the monitor's EDID is an HDMI input's, for example). Hover the number for the same. `seraphim-cli monitors` reports it as `through`. Passive cables and DisplayPort hubs that don't change the signal can't be seen
 - Scale: pick any scale Windows offers for a monitor from the inspector, the Tabular view or a profile (staged; applied by builds with Apply, and undone by Revert). A monitor with a custom scale shows it without a choice
 - Motion test pattern: a frame ticker, a bar sweeping at constant speed, and the refresh rate the monitor actually delivers with the frames missed so far, timed to that monitor's own refresh
 - Interactive mode in the widget: hover, click to focus, drag (onto another tile to send it there) and double-click to maximize windows from the widget's previews

@@ -25,6 +25,10 @@ struct Spec {
     size_mm: (u32, u32),
     bpc: u8,
     output: OutputTech,
+    /// The input the monitor's EDID belongs to (differs from `output` through an adapter).
+    input: OutputTech,
+    /// The USB dock it hangs off.
+    via: Option<&'static str>,
 }
 
 /// A minimal EDID 1.4: identity, size, one detailed timing, name and range descriptors.
@@ -49,7 +53,7 @@ fn edid_for(s: &Spec) -> Vec<u8> {
         12 => 4,
         _ => 0,
     };
-    let iface = match s.output {
+    let iface = match s.input {
         OutputTech::Hdmi => 2,
         OutputTech::DisplayPort | OutputTech::DisplayPortEmbedded => 5,
         _ => 0,
@@ -144,12 +148,16 @@ fn monitor(
         friendly_name: s.name.to_owned(),
         device_path: String::new(),
         container_id: Some(0x5EA0_0000_0000_0000_0000_0000_0000_0000 + u128::from(number)),
-        adapter_name: Some(if s.output == OutputTech::Internal {
-            "Integrated Graphics (demo)".to_owned()
-        } else {
-            "Graphics Card (demo)".to_owned()
-        }),
+        adapter_name: Some(
+            match s.output {
+                OutputTech::Internal => "Integrated Graphics (demo)",
+                OutputTech::Indirect => "USB Display Adapter (demo)",
+                _ => "Graphics Card (demo)",
+            }
+            .to_owned(),
+        ),
         output: s.output,
+        via_usb: s.via.map(str::to_owned),
         rect,
         primary: rect.x == 0 && rect.y == 0,
         rotation,
@@ -193,6 +201,8 @@ pub fn monitors() -> Vec<Monitor> {
         size_mm: (597, 336),
         bpc: 10,
         output: OutputTech::DisplayPort,
+        input: OutputTech::DisplayPort,
+        via: None,
     };
     let wide = Spec {
         pnp: "GSM",
@@ -204,6 +214,8 @@ pub fn monitors() -> Vec<Monitor> {
         size_mm: (800, 335),
         bpc: 8,
         output: OutputTech::Hdmi,
+        input: OutputTech::Hdmi,
+        via: None,
     };
     let portrait = Spec {
         pnp: "BNQ",
@@ -214,7 +226,9 @@ pub fn monitors() -> Vec<Monitor> {
         native: (2560, 1440, 75),
         size_mm: (597, 336),
         bpc: 8,
-        output: OutputTech::DisplayPort,
+        output: OutputTech::Indirect,
+        input: OutputTech::DisplayPort,
+        via: Some("USB-C Dock (demo)"),
     };
     let laptop = Spec {
         pnp: "SHP",
@@ -226,6 +240,8 @@ pub fn monitors() -> Vec<Monitor> {
         size_mm: (285, 190),
         bpc: 8,
         output: OutputTech::Internal,
+        input: OutputTech::Internal,
+        via: None,
     };
     let projector = Spec {
         pnp: "EPS",
@@ -236,7 +252,9 @@ pub fn monitors() -> Vec<Monitor> {
         native: (1920, 1080, 60),
         size_mm: (0, 0),
         bpc: 8,
-        output: OutputTech::Hdmi,
+        output: OutputTech::DisplayPortUsb,
+        input: OutputTech::Hdmi,
+        via: None,
     };
     let mut list = vec![
         monitor(

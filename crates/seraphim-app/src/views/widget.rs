@@ -123,26 +123,22 @@ fn tiles(
         );
         // Number badge above the tile's left edge.
         let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
-        p.rect_filled(
-            badge,
-            CornerRadius::ZERO,
-            Color32::from_rgb(0x33, 0x33, 0x33),
-        );
-        p.rect_stroke(
-            badge,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a)),
-            StrokeKind::Inside,
-        );
-        crate::widgets::centred_text(
+        let link = m.link();
+        crate::widgets::number_badge(
             ui,
             badge,
-            &m.number.to_string(),
+            m.number,
             egui::FontId::new(11.0, theme::semibold()),
-            Color32::WHITE,
+            Color32::from_rgb(0x33, 0x33, 0x33),
+            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            link.is_indirect(),
         );
+        let tip = match crate::specs::link_label(&app.i18n, &link) {
+            Some(t) => format!("{}\n{t}", crate::specs::title(m)),
+            None => crate::specs::title(m),
+        };
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
-            .on_hover_text(crate::specs::title(m));
+            .on_hover_text(tip);
         let blacked = app.is_blacked_out(&m.gdi_name);
         if blacked {
             ui.painter()

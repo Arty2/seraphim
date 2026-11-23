@@ -198,6 +198,7 @@ fn read_path(
         },
         friendly_name,
         container_id: container_id(&device_path),
+        via_usb: usb_ancestor(&device_path),
         device_path,
         adapter_name: dxgi.adapter_name(tgt.adapterId),
         output: output_tech(tgt.outputTechnology),
@@ -554,6 +555,92 @@ pub(crate) fn container_id(device_path: &str) -> Option<u128> {
         )
     };
     (r == CR_SUCCESS && size == 16).then(|| guid_bytes_to_u128(&buf))
+}
+
+/// How far up the device tree to look for a USB device: monitor → display adapter →
+/// USB function → USB device is three steps; docks add a hub or two.
+const USB_SEARCH_DEPTH: usize = 8;
+
+/// The name of the USB device a monitor hangs off (a DisplayLink dock or USB display
+/// adapter), as the device itself reports it. `None` for monitors on a graphics card,
+/// which have no USB ancestor (USB4 / Thunderbolt monitors hang off the graphics card).
+fn usb_ancestor(device_path: &str) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_Device_IDW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+    };
+    let id = HSTRING::from(instance_id(device_path)?);
+    let mut node = 0u32;
+    // SAFETY: out-pointer to a u32 and a valid NUL-terminated id.
+    if unsafe { CM_Locate_DevNodeW(&mut node, &id, CM_LOCATE_DEVNODE_NORMAL) } != CR_SUCCESS {
+        return None;
+    }
+    for _ in 0..USB_SEARCH_DEPTH {
+        let mut parent = 0u32;
+        // SAFETY: out-pointer to a u32; `node` came from the configuration manager.
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS {
+            return None;
+        }
+        node = parent;
+        let mut buf = [0u16; 256];
+        // SAFETY: `buf` is a writable buffer; the id is NUL-terminated within it.
+        if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } != CR_SUCCESS {
+            return None;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let id = String::from_utf16_lossy(&buf[..n]).to_ascii_uppercase();
+        // A whole USB device, not one of its interfaces (`&MI_nn`), which only names the
+        // function ("USB Display Device").
+        if id.starts_with(r"USB\VID_") && !id.contains("&MI_") {
+            return usb_name(node);
+        }
+        // A graphics card, or the top of the tree: not on USB.
+        if ["PCI\\", "ACPI\\", "HTREE\\"]
+            .iter()
+            .any(|p| id.starts_with(p))
+        {
+            return None;
+        }
+    }
+    None
+}
+
+/// The product name a USB device reports (its bus-reported description), else its
+/// description in Device Manager.
+fn usb_name(node: u32) -> Option<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_DevNode_PropertyW, CR_SUCCESS,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_DeviceDesc, DEVPROPTYPE,
+    };
+    for key in [
+        &DEVPKEY_Device_BusReportedDeviceDesc,
+        &DEVPKEY_Device_DeviceDesc,
+    ] {
+        let mut kind = DEVPROPTYPE::default();
+        let mut buf = [0u16; 256];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` holds `size` bytes; string properties are UTF-16 with a NUL.
+        let r = unsafe {
+            CM_Get_DevNode_PropertyW(
+                node,
+                key,
+                &mut kind,
+                Some(buf.as_mut_ptr().cast()),
+                &mut size,
+                0,
+            )
+        };
+        if r != CR_SUCCESS {
+            continue;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let name = String::from_utf16_lossy(&buf[..n]).trim().to_owned();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    None
 }
 
 /// GUID in memory layout (little-endian first three fields) → its u128 value.

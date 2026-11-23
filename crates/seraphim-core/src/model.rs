@@ -3,7 +3,7 @@
 //! `seraphim-win` fills these in from CCD, the registry (EDID) and DXGI; the UI only reads
 //! them. Everything here is plain data plus derived values (titles, sizes, densities).
 
-use crate::edid::Edid;
+use crate::edid::{Edid, Interface};
 use crate::vendors;
 
 /// Stable identity of a physical monitor, from its EDID.
@@ -285,6 +285,71 @@ impl OutputTech {
     }
 }
 
+/// How a monitor reaches the computer, as far as Windows can tell. A passive cable or
+/// a DisplayPort hub that changes nothing in the signal looks [`Link::Direct`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// Straight from the graphics card, or nothing Windows can see in between.
+    Direct,
+    /// USB graphics (DisplayLink and the like): a dock or a USB display adapter.
+    /// `device` is the name the USB device reports, when Windows has one.
+    UsbGraphics { device: Option<String> },
+    /// DisplayPort carried over USB4 / Thunderbolt: a dock, a hub or a USB-C cable.
+    UsbTunnel,
+    /// The computer sends `from` but the monitor's EDID belongs to a `to` input: an
+    /// adapter or a dock port that converts.
+    Converter { from: OutputTech, to: OutputTech },
+}
+
+impl Link {
+    /// Not [`Link::Direct`]: something sits between the computer and the monitor.
+    pub fn is_indirect(&self) -> bool {
+        *self != Link::Direct
+    }
+}
+
+/// The input a monitor's EDID belongs to: its declared interface, else an HDMI vendor
+/// block. `None` when the EDID doesn't say (EDID 1.3, or an analog one).
+pub fn monitor_input(e: &Edid) -> Option<OutputTech> {
+    match e.interface {
+        Some(Interface::HdmiA | Interface::HdmiB) => Some(OutputTech::Hdmi),
+        Some(Interface::DisplayPort) => Some(OutputTech::DisplayPort),
+        Some(Interface::Dvi) => Some(OutputTech::Dvi),
+        _ if e.hdmi => Some(OutputTech::Hdmi),
+        _ => None,
+    }
+}
+
+/// The signal family of a graphics-card output (USB-C DisplayPort is DisplayPort).
+fn sent_as(o: OutputTech) -> Option<OutputTech> {
+    match o {
+        OutputTech::Hdmi | OutputTech::Dvi | OutputTech::DisplayPort => Some(o),
+        OutputTech::DisplayPortUsb => Some(OutputTech::DisplayPort),
+        _ => None,
+    }
+}
+
+/// How a monitor with output `output`, EDID `edid` and USB ancestor `via_usb` is
+/// connected. A conversion is reported before a USB4 tunnel (a USB-C to HDMI dongle says
+/// more than "USB-C").
+pub fn link(output: OutputTech, edid: Option<&Edid>, via_usb: Option<&str>) -> Link {
+    if output == OutputTech::Indirect || via_usb.is_some() {
+        return Link::UsbGraphics {
+            device: via_usb.map(str::to_owned),
+        };
+    }
+    let input = edid.and_then(monitor_input);
+    if let (Some(from), Some(to)) = (sent_as(output), input)
+        && from != to
+    {
+        return Link::Converter { from: output, to };
+    }
+    if output == OutputTech::DisplayPortUsb {
+        return Link::UsbTunnel;
+    }
+    Link::Direct
+}
+
 /// A display mode as Windows reports it.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
@@ -412,6 +477,9 @@ pub struct Monitor {
     /// "NVIDIA GeForce RTX 4070".
     pub adapter_name: Option<String>,
     pub output: OutputTech,
+    /// The USB device (dock or display adapter) the monitor hangs off, by the name it
+    /// reports; `None` when it isn't on USB or has no name.
+    pub via_usb: Option<String>,
     /// Desktop rectangle in physical pixels.
     pub rect: IRect,
     pub primary: bool,
@@ -441,6 +509,11 @@ pub struct Monitor {
 
 impl Monitor {
     /// Short brand name: "Dell".
+    /// How the monitor is connected (see [`link`]).
+    pub fn link(&self) -> Link {
+        link(self.output, self.edid.as_ref(), self.via_usb.as_deref())
+    }
+
     pub fn brand(&self) -> String {
         vendors::short_name(&self.key.pnp_id).map_or_else(|| self.key.pnp_id.clone(), str::to_owned)
     }
@@ -752,6 +825,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn link_tells_docks_and_adapters() {
+        use crate::edid::Interface;
+        let hdmi_input = Edid {
+            interface: Some(Interface::HdmiA),
+            ..Edid::default()
+        };
+        let dp_input = Edid {
+            interface: Some(Interface::DisplayPort),
+            ..Edid::default()
+        };
+        let hdmi_13 = Edid {
+            hdmi: true,
+            ..Edid::default()
+        };
+        let dp = OutputTech::DisplayPort;
+        assert_eq!(link(dp, Some(&dp_input), None), Link::Direct);
+        assert_eq!(link(OutputTech::Hdmi, Some(&hdmi_13), None), Link::Direct);
+        // No EDID, or one that doesn't say: nothing to compare.
+        assert_eq!(link(dp, None, None), Link::Direct);
+        assert_eq!(link(dp, Some(&Edid::default()), None), Link::Direct);
+        let dongle = Link::Converter {
+            from: dp,
+            to: OutputTech::Hdmi,
+        };
+        assert_eq!(link(dp, Some(&hdmi_input), None), dongle);
+        assert_eq!(link(dp, Some(&hdmi_13), None), dongle);
+        // USB-C to HDMI says more than "USB-C".
+        assert_eq!(
+            link(OutputTech::DisplayPortUsb, Some(&hdmi_input), None),
+            Link::Converter {
+                from: OutputTech::DisplayPortUsb,
+                to: OutputTech::Hdmi
+            }
+        );
+        assert_eq!(
+            link(OutputTech::DisplayPortUsb, Some(&dp_input), None),
+            Link::UsbTunnel
+        );
+        assert_eq!(
+            link(OutputTech::Indirect, Some(&hdmi_input), Some("Dock")),
+            Link::UsbGraphics {
+                device: Some("Dock".into())
+            }
+        );
+        assert_eq!(
+            link(OutputTech::Indirect, None, None),
+            Link::UsbGraphics { device: None }
+        );
+        // Built-in panels and wireless displays aren't compared.
+        assert_eq!(
+            link(OutputTech::DisplayPortEmbedded, Some(&hdmi_input), None),
+            Link::Direct
+        );
+        assert!(!Link::Direct.is_indirect() && Link::UsbTunnel.is_indirect());
+    }
+
+    #[test]
     fn hz_formatting() {
         assert_eq!(format_hz(60_000), "60 Hz");
         assert_eq!(format_hz(59_996), "60 Hz");
@@ -786,6 +916,7 @@ mod tests {
             container_id: None,
             adapter_name: None,
             output: OutputTech::Hdmi,
+            via_usb: None,
             rect: IRect::default(),
             primary: false,
             rotation: Rotation::Landscape,

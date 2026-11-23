@@ -86,15 +86,24 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
     let rect = rect.shrink2(vec2(14.0, 0.0));
     let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
-    let p = ui.painter();
-    p.rect_filled(badge, CornerRadius::ZERO, theme::ACCENT);
-    p.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        m.number.to_string(),
+    let link = m.link();
+    crate::widgets::number_badge(
+        ui,
+        badge,
+        m.number,
         egui::FontId::new(16.0, theme::semibold()),
-        egui::Color32::WHITE,
+        theme::ACCENT,
+        theme::ACCENT,
+        link.is_indirect(),
     );
+    if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
+        ui.interact(
+            badge,
+            egui::Id::unique(("inspector_badge", &m.key)),
+            Sense::hover(),
+        )
+        .on_hover_text(t);
+    }
 
     // Test-pattern swatch at the right (mockups 06i, 06j).
     let swatch = Rect::from_min_size(
