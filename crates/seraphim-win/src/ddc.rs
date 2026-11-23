@@ -8,11 +8,12 @@
 //! Read-only: nothing here calls `SetVCPFeature`. Writing comes with M4.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use seraphim_core::ddc::{DdcState, Vcp, parse_capabilities};
+use seraphim_core::published::{Published, Revision};
 use windows::Win32::Devices::Display::{
     CapabilitiesRequestAndCapabilitiesReply, DestroyPhysicalMonitors, GetCapabilitiesStringLength,
     GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
@@ -38,14 +39,14 @@ pub struct DdcTarget {
 
 pub struct Ddc {
     targets: Sender<Vec<DdcTarget>>,
-    state: Arc<Mutex<HashMap<String, DdcState>>>,
+    state: Arc<Published<HashMap<String, DdcState>>>,
 }
 
 impl Ddc {
     /// Starts the worker; `wake` runs when new values arrive.
     pub fn start(wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
-        let state: Arc<Mutex<HashMap<String, DdcState>>> = Arc::default();
+        let state: Arc<Published<HashMap<String, DdcState>>> = Arc::default();
         let shared = std::sync::Arc::clone(&state);
         std::thread::Builder::new()
             .name("ddc".into())
@@ -58,9 +59,9 @@ impl Ddc {
         let _ = self.targets.send(targets);
     }
 
-    /// The latest values, by monitor id.
-    pub fn state(&self) -> HashMap<String, DdcState> {
-        self.state.lock().map(|s| s.clone()).unwrap_or_default()
+    /// The latest values, by monitor id, if they changed since `seen` (which it updates).
+    pub fn newer(&self, seen: &mut Revision) -> Option<HashMap<String, DdcState>> {
+        self.state.newer(seen)
     }
 }
 
@@ -94,7 +95,11 @@ pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
         .collect()
 }
 
-fn run(rx: &Receiver<Vec<DdcTarget>>, state: &Mutex<HashMap<String, DdcState>>, wake: &dyn Fn()) {
+fn run(
+    rx: &Receiver<Vec<DdcTarget>>,
+    state: &Published<HashMap<String, DdcState>>,
+    wake: &dyn Fn(),
+) {
     let mut targets: Vec<DdcTarget> = Vec::new();
     // Capabilities don't change while connected; read them once per monitor.
     let mut caps: HashMap<String, seraphim_core::ddc::Capabilities> = HashMap::new();
@@ -117,12 +122,7 @@ fn run(rx: &Receiver<Vec<DdcTarget>>, state: &Mutex<HashMap<String, DdcState>>, 
                 fresh.insert(t.id.clone(), s);
             }
         }
-        let changed = state.lock().is_ok_and(|mut s| {
-            let changed = *s != fresh;
-            *s = fresh;
-            changed
-        });
-        if changed {
+        if state.publish_if_changed(fresh) {
             wake();
         }
     }

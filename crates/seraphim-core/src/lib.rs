@@ -16,6 +16,7 @@ pub mod paths;
 pub mod patterns;
 pub mod pixels;
 pub mod profiles;
+pub mod published;
 pub mod settings;
 pub mod shortcut;
 pub mod staging;

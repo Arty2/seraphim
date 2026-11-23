@@ -11,12 +11,13 @@
 //! Windows' own sound settings use. It is declared here and only used for that one call.
 
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seraphim_core::audio::{AudioOutput, AudioState, OutputKind};
+use seraphim_core::published::{Published, Revision};
 use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_Device_ContainerId, PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName,
     PKEY_DeviceInterface_FriendlyName,
@@ -49,7 +50,7 @@ enum Cmd {
 /// Handle to the audio thread. Dropping it stops the thread.
 pub struct Audio {
     tx: Option<Sender<Cmd>>,
-    state: Arc<Mutex<Option<AudioState>>>,
+    state: Arc<Published<Option<AudioState>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -58,7 +59,7 @@ impl Audio {
     /// state changes; use it to wake the UI.
     pub fn start(on_change: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
-        let state: Arc<Mutex<Option<AudioState>>> = Arc::default();
+        let state: Arc<Published<Option<AudioState>>> = Arc::default();
         let shared = std::sync::Arc::clone(&state);
         let thread = std::thread::Builder::new()
             .name("audio".into())
@@ -70,9 +71,10 @@ impl Audio {
         })
     }
 
-    /// The latest state; `None` until the first read, or if audio isn't available.
-    pub fn state(&self) -> Option<AudioState> {
-        self.state.lock().ok()?.clone()
+    /// The latest state if it changed since `seen` (which it updates). The inner `None`
+    /// means audio isn't available.
+    pub fn newer(&self, seen: &mut Revision) -> Option<Option<AudioState>> {
+        self.state.newer(seen)
     }
 
     /// Sets the master volume (0.0–1.0) of the default output.
@@ -113,7 +115,7 @@ struct Bound {
     sessions: Option<IAudioSessionManager2>,
 }
 
-fn worker(rx: &Receiver<Cmd>, shared: &Mutex<Option<AudioState>>, on_change: &dyn Fn()) {
+fn worker(rx: &Receiver<Cmd>, shared: &Published<Option<AudioState>>, on_change: &dyn Fn()) {
     // SAFETY: initialises COM for this thread only.
     if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
         tracing::error!("audio: CoInitializeEx failed: {e}");
@@ -170,9 +172,7 @@ fn worker(rx: &Receiver<Cmd>, shared: &Mutex<Option<AudioState>>, on_change: &dy
             state.playing = b.sessions.as_ref().is_some_and(any_session_active);
         }
         if published.as_ref() != Some(&state) {
-            if let Ok(mut s) = shared.lock() {
-                *s = Some(state.clone());
-            }
+            shared.publish(Some(state.clone()));
             published = Some(state);
             on_change();
         }
@@ -444,7 +444,10 @@ mod tests {
         })
         .unwrap();
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        let s = audio.state().unwrap();
+        let s = audio
+            .newer(&mut Revision::default())
+            .expect("a change was signalled, so a report is published")
+            .expect("audio is available");
         println!("{s:#?}");
         assert!(s.default_output().is_some());
         assert!((0.0..=1.0).contains(&s.volume));

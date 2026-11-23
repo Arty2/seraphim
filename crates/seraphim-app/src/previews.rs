@@ -98,9 +98,9 @@ impl Previews {
                 );
                 self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
             }
-            let image = ColorImage::from_rgba_unmultiplied(
+            let image = ColorImage::new(
                 [frame.width as usize, frame.height as usize],
-                &frame.rgba,
+                opaque_pixels(frame.rgba),
             );
             match self.textures.get_mut(&m.gdi_name) {
                 Some(t) => t.set(image, TextureOptions::LINEAR),
@@ -151,6 +151,19 @@ impl Previews {
         }
         s
     }
+}
+
+/// Opaque RGBA8 bytes as egui pixels, reusing the buffer when it can.
+///
+/// The capture thread makes every pixel opaque, so its bytes are already egui's
+/// premultiplied `Color32`s. Only an unexpected buffer (not a whole number of pixels) is
+/// copied.
+fn opaque_pixels(rgba: Vec<u8>) -> Vec<egui::Color32> {
+    bytemuck::allocation::try_cast_vec(rgba).unwrap_or_else(|(_, rgba)| {
+        rgba.chunks_exact(4)
+            .map(|p| egui::Color32::from_rgb(p[0], p[1], p[2]))
+            .collect()
+    })
 }
 
 /// Overlap of two rectangles, if any.

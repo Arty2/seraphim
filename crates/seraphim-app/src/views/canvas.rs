@@ -552,7 +552,7 @@ fn header(
         Align2::CENTER_CENTER,
         m.number.to_string(),
         egui::FontId::new(16.0, theme::semibold()),
-        egui::Color32::WHITE,
+        Color32::WHITE,
     );
 
     // Blackout eye at the right, centred on the badge (kept in the compact header too).
@@ -957,22 +957,52 @@ fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize)
     p.add(egui::Shape::mesh(mesh));
 }
 
+/// Side of a canvas grid dot, in points.
+const DOT: f32 = 1.5;
+
 /// 1 px dots every 16 px (`radial-gradient(circle, #2c2c2c 1px, transparent 1px) 0 0/16px 16px`).
+///
+/// One quad with a repeating tile, so the grid costs the same at any window size; the tile
+/// is made once per pixel density and kept in egui's memory.
 fn dot_grid(ui: &Ui, rect: Rect) {
-    let p = ui.painter_at(rect);
-    let mut y = rect.top() + GRID / 2.0;
-    while y < rect.bottom() {
-        let mut x = rect.left() + GRID / 2.0;
-        while x < rect.right() {
-            p.rect_filled(
-                Rect::from_center_size(pos2(x, y), vec2(1.5, 1.5)),
-                0.0,
-                theme::CANVAS_DOT,
+    let ctx = ui.ctx();
+    let ppp = ctx.pixels_per_point();
+    let id = Id::unique("canvas dot tile");
+    let cached = ctx.data(|d| d.get_temp::<(f32, egui::TextureHandle)>(id));
+    let texture = match cached {
+        Some((at, t)) if at == ppp => t,
+        _ => {
+            let t = ctx.load_texture(
+                "canvas dot tile",
+                dot_tile(ppp),
+                egui::TextureOptions::NEAREST_REPEAT,
             );
-            x += GRID;
+            ctx.data_mut(|d| d.insert_temp(id, (ppp, t.clone())));
+            t
         }
-        y += GRID;
-    }
+    };
+    let uv = Rect::from_min_size(egui::Pos2::ZERO, rect.size() / GRID);
+    ui.painter_at(rect)
+        .image(texture.id(), rect, uv, Color32::WHITE);
+}
+
+/// One grid cell at `ppp` physical pixels per point: a `DOT`-point square in the middle,
+/// edges antialiased by how much of each pixel it covers, on transparent.
+fn dot_tile(ppp: f32) -> egui::ColorImage {
+    let n = (GRID * ppp).round().max(1.0) as usize;
+    let (lo, hi) = (
+        n as f32 / 2.0 - DOT * ppp / 2.0,
+        n as f32 / 2.0 + DOT * ppp / 2.0,
+    );
+    // How much of pixel `i` (covering i..i+1) lies inside lo..hi.
+    let cover = |i: usize| (hi.min(i as f32 + 1.0) - lo.max(i as f32)).clamp(0.0, 1.0);
+    let pixels = (0..n * n)
+        .map(|k| {
+            let a = cover(k % n) * cover(k / n);
+            theme::CANVAS_DOT.gamma_multiply(a)
+        })
+        .collect();
+    egui::ColorImage::new([n, n], pixels)
 }
 
 /// Seraphim's own window, which capture leaves out, drawn as an outline with ꙮ in its
@@ -1018,4 +1048,36 @@ fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
     Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
     Icon::Seraphim.paint(ui, glyph, fg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tile holds one dot of `DOT` points, centred, at any pixel density.
+    #[test]
+    fn dot_tile_is_one_centred_dot() {
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+            let tile = dot_tile(ppp);
+            let n = tile.size[0];
+            assert_eq!(tile.size, [n, n], "square tile at {ppp}");
+            assert_eq!(n as f32, (GRID * ppp).round(), "one grid cell at {ppp}");
+            let alpha = |x: usize, y: usize| f32::from(tile.pixels[y * n + x].a()) / 255.0;
+            let area: f32 = (0..n * n).map(|k| alpha(k % n, k / n)).sum();
+            let want = (DOT * ppp).powi(2);
+            assert!(
+                (area - want).abs() < 0.1 * want,
+                "dot area at {ppp}: {area} px², want {want}"
+            );
+            for y in 0..n {
+                for x in 0..n {
+                    let mirrored = alpha(n - 1 - x, n - 1 - y);
+                    assert!(
+                        (alpha(x, y) - mirrored).abs() < 0.01,
+                        "dot off centre at {ppp} ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
 }

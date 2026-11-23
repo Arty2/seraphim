@@ -261,9 +261,11 @@ pub struct SeraphimApp {
     usage: Option<seraphim_win::usage::UsageMonitor>,
     /// Set when a second launch asked this one to come forward.
     show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// The last state taken from the audio thread, so optimistic local changes (a slider
-    /// drag) aren't overwritten by the thread's previous report.
-    audio_seen: Option<seraphim_core::audio::AudioState>,
+    /// The audio thread's last report taken: only a newer one replaces `audio_state`, so
+    /// optimistic local changes (a slider drag) aren't overwritten by an older report.
+    audio_seen: seraphim_core::published::Revision,
+    /// The DDC/CI thread's last report taken into `ddc_state`.
+    ddc_seen: seraphim_core::published::Revision,
 }
 
 impl SeraphimApp {
@@ -404,7 +406,8 @@ impl SeraphimApp {
                 .inspect_err(|e| tracing::warn!("no usage readout: {e}"))
                 .ok()
             },
-            audio_seen: None,
+            audio_seen: seraphim_core::published::Revision::default(),
+            ddc_seen: seraphim_core::published::Revision::default(),
             ddc: (!demo)
                 .then(|| {
                     let repaint = ctx.clone();
@@ -482,8 +485,7 @@ impl SeraphimApp {
         self.selected = monitors.iter().find(|m| m.primary).map(|m| m.key.clone());
         self.displays = Displays::Ready(monitors);
         self.reapply_prefs();
-        self.audio_state = Some(audio.clone());
-        self.audio_seen = Some(audio);
+        self.audio_state = Some(audio);
         self.ddc_state = ddc;
     }
 
@@ -1943,15 +1945,16 @@ impl eframe::App for SeraphimApp {
             self.pattern_image_tried = true;
             self.load_pattern_image(ctx);
         }
-        if let Some(d) = &self.ddc {
-            self.ddc_state = d.state();
+        // Copied only when the workers publish something new.
+        if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
+            self.ddc_state = s;
         }
-        if let Some(a) = &self.audio {
-            let s = a.state();
-            if s != self.audio_seen {
-                self.audio_state.clone_from(&s);
-                self.audio_seen = s;
-            }
+        if let Some(s) = self
+            .audio
+            .as_ref()
+            .and_then(|a| a.newer(&mut self.audio_seen))
+        {
+            self.audio_state = s;
         }
         if self.equalizer_visible(ctx) {
             // The activity equalizer animates.

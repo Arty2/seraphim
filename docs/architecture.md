@@ -45,6 +45,7 @@ crates/
 │  ├─ update.rs     release JSON parsing, version comparison
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
 │  ├─ usage.rs      own CPU % / RAM % from process samples
+│  ├─ published.rs  worker → UI state, copied only when its revision moved
 │  └─ demo.rs       made-up monitors for --demo
 ├─ seraphim-win/src/
 │  ├─ display.rs    CCD enumerate, names, EDID from registry, DXGI colour, DPI

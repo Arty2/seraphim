@@ -51,6 +51,7 @@
 - App window with custom title bar, toolbar and bottom bar; tray icon; logs in %LOCALAPPDATA%\Seraphim\logs
 
 ### Changed
+- Less work per frame: the canvas dot grid is one repeating picture, preview frames reach the screen without an extra copy, and DDC/CI and audio values are copied only when they change
 - Licence: GNU GPL v3 (was MIT)
 
 ### Fixed
