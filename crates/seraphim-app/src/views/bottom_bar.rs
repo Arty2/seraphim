@@ -118,8 +118,9 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
         .frame(popup_frame())
         .align(egui::RectAlign::TOP_START)
         .gap(4.0)
+        .width(resp.rect.width())
         .show(|ui| {
-            ui.set_min_width(240.0);
+            ui.set_width(resp.rect.width());
             if app.profiles.is_empty() {
                 ui.label(
                     egui::RichText::new(t("no-profiles-menu"))

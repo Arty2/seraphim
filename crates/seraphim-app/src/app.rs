@@ -93,6 +93,8 @@ pub enum Command {
     ResetSettings,
     /// Master volume of the default output, 0.0–1.0 (live).
     SetVolume(f32),
+    /// Fades the volume to a level (the volume menu), over Settings' fade time.
+    RampVolume(f32),
     SetMute(bool),
     /// Makes this audio endpoint the default output.
     SetOutput(String),
@@ -761,6 +763,18 @@ impl SeraphimApp {
                     .volume(v, output.as_deref(), std::time::Instant::now());
                 if let Some(s) = &mut self.audio_state {
                     s.volume = v;
+                }
+            }
+            Command::RampVolume(v) => {
+                // Reports during the fade are the fade itself: let them through.
+                self.audio_requested.clear();
+                match &self.audio {
+                    Some(a) => a.ramp_volume(v, self.settings.test_pattern.fade_ms),
+                    None => {
+                        if let Some(s) = &mut self.audio_state {
+                            s.volume = v;
+                        }
+                    }
                 }
             }
             Command::SetMute(m) => {
@@ -2281,25 +2295,18 @@ impl SeraphimApp {
         }
     }
 
-    /// Whether the activity equalizer is on screen, playing or not: the canvas badge
-    /// (output isn't a monitor) or the Tabular Sound cell (output is a monitor, not
-    /// muted). The widget has neither. Only then does the audio thread check for playback.
+    /// Whether the activity equalizer could be on screen: the mute button shows it while
+    /// sound plays and it isn't muted (and the Tabular Sound cell too). The widget has
+    /// neither. Only then does the audio thread check for playback.
     fn equalizer_shown(&self, ctx: &Context) -> bool {
         let Some(s) = &self.audio_state else {
             return false;
         };
-        let Some(output) = s.default_output() else {
+        if s.default_output().is_none() || s.is_silenced() {
             return false;
-        };
+        }
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if self.hidden || minimized || self.widget.is_some() {
-            return false;
-        }
-        let on_monitor = seraphim_core::audio::monitor_for(output, self.monitors()).is_some();
-        match self.settings.ui.view {
-            View::Graphical => !on_monitor,
-            View::Tabular => on_monitor && !s.muted,
-        }
+        !(self.hidden || minimized || self.widget.is_some())
     }
 
     /// Whether the audio thread is checking for playback (`AudioState::playing` is current).

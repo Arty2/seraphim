@@ -37,8 +37,6 @@ pub struct Btn<'a> {
     tip: Option<&'a str>,
     min_width: f32,
     muted_label: bool,
-    /// Outline and icon in this colour instead (a warning).
-    tint: Option<Color32>,
 }
 
 impl<'a> Btn<'a> {
@@ -67,14 +65,7 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             muted_label: false,
-            tint: None,
         }
-    }
-
-    /// Draws the outline and icon in `color` (a warning on the button).
-    pub fn tint(mut self, color: Color32) -> Self {
-        self.tint = Some(color);
-        self
     }
 
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -217,9 +208,6 @@ impl<'a> Btn<'a> {
                 }
             }
         };
-        if let Some(c) = self.tint {
-            (stroke, fg) = (c, c);
-        }
         if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
@@ -245,7 +233,9 @@ impl<'a> Btn<'a> {
         if stroke != Color32::TRANSPARENT {
             p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
         }
-        if response.has_focus() {
+        // No focus ring on dropdowns: they keep focus after their menu closes, and the
+        // ring reads as a stray outline.
+        if response.has_focus() && !self.chevron {
             p.rect_stroke(
                 rect.expand(2.0),
                 radius,

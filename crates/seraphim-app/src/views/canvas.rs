@@ -262,32 +262,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     });
     let highlight =
         output_tile.is_some_and(|(i, _)| app.selected.as_ref() == Some(&monitors[i].key));
-    let time = ui.input(|i| i.time);
     let warn = audio.is_some_and(|s| views::audio::to_speakerless(app, s));
-    if let Some(s) = audio {
-        views::audio::link(
-            ui,
-            s,
-            output_tile.map(|(_, r)| r),
-            mute,
-            highlight,
-            warn,
-            time,
-        );
-        if output_tile.is_none() {
-            let name = s
-                .default_output()
-                .map_or(String::new(), |o| o.friendly.clone());
-            ui.interact(
-                views::audio::badge_rect(mute),
-                Id::unique("audio_badge"),
-                Sense::hover(),
-            )
-            .on_hover_text(
-                app.i18n
-                    .t_args("external-output-tip", &[("name", name.into())]),
-            );
-        }
+    if let (Some(s), Some((_, r))) = (audio, output_tile) {
+        views::audio::link(ui, s, r, mute, highlight, warn);
     }
 
     // Where each tile's labels go: tiles touch, so above / below / inside by what's free.
@@ -429,7 +406,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         // Everything right of the Pixels / Physical button (about 120 px) is available,
         // less room for the AUDIO label.
         let row = Rect::from_min_max(pos2(rect.left() + AUDIO_ROW_LEFT, mute.top()), mute.max);
-        let at = views::audio::controls(ui, app, s, row, highlight, out);
+        let at = views::audio::controls(ui, app, s, row, out);
         views::audio::label(ui, app, at.left, row.center().y);
     }
 }

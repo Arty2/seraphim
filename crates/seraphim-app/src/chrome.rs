@@ -249,8 +249,9 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
         .frame(popup_frame())
         .align(egui::RectAlign::BOTTOM_START)
         .gap(4.0)
+        .width(button.rect.width())
         .show(|ui| {
-            ui.set_min_width(120.0);
+            ui.set_width(button.rect.width());
             for &fps in PREVIEW_FPS {
                 let label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
                 let selected = fps == app.settings.ui.fps;

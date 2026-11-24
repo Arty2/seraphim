@@ -164,6 +164,8 @@ choice!(
 pub const PREVIEW_FPS: &[u32] = &[1, 5, 10, 15, 30, 60];
 /// Frame rates offered for widget mode.
 pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
+/// Fade times offered (ms): 1 s by default, matching the long press that starts one.
+pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
@@ -200,12 +202,25 @@ pub struct Settings {
     pub monitors: BTreeMap<String, MonitorPrefs>,
 }
 
-/// Test patterns' Image choice (app-wide, not in profiles).
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Test patterns' Image choice and fades (app-wide, not in profiles).
+#[derive(Debug, Clone, PartialEq)]
 pub struct TestPatternSettings {
     /// File name of the chosen image inside the `images\` folder; empty when none.
     pub image: String,
     pub fit: ImageFit,
+    /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
+    /// long press, and the volume menu's steps. One of [`FADE_MS`].
+    pub fade_ms: u32,
+}
+
+impl Default for TestPatternSettings {
+    fn default() -> Self {
+        Self {
+            image: String::new(),
+            fit: ImageFit::default(),
+            fade_ms: 1000,
+        }
+    }
 }
 
 /// Nickname and physical size override for one monitor.
@@ -516,6 +531,12 @@ impl Settings {
 
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
+        v.one_of(
+            "test_pattern",
+            "fade_ms",
+            &mut self.test_pattern.fade_ms,
+            FADE_MS,
+        );
     }
 
     /// Checks rules that span several values. Called after reading.
@@ -1206,6 +1227,7 @@ mod tests {
         s.test_pattern = TestPatternSettings {
             image: "sunset.png".into(),
             fit: ImageFit::Cover,
+            fade_ms: 2000,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

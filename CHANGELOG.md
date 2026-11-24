@@ -3,10 +3,23 @@
 ## v0.2.0 · unreleased
 
 ### Added
+- Settings → Window & Tray → Hide from Screen Captures (off by default): screenshots, Snipping Tool and screen recorders now see Seraphim; switch it on to leave Seraphim out of them as before. Seraphim's own previews cover its place either way
+- Choosing a level from the volume menu fades to it instead of jumping
 
 ### Changed
+- Pin is for the widget only: the full window is never on top of other apps. Blackouts and test patterns no longer stay above everything: they sit just below Seraphim (which comes back above them whenever it's brought forward), so Seraphim is always reachable and other apps can be brought above them
+- The mute button shows the sound: an equalizer while something plays, the speaker when quiet, and solid red with the muted speaker when muted. 0 % counts as muted; unmuting from 0 % (button or the keyboard's Mute key) turns it up to 10 %
+- Dragging the volume slider while muted unmutes, as Windows' own slider does
+- The equalizer stops as soon as the sound does (it follows the output's level, not whether an app holds the audio open)
+- Sound going to another device (headphones, speakers) has no badge or cable on the canvas any more; the cable from a monitor that plays the sound has no glow
+- The volume and output buttons keep one width, and their menus, the profile menu and the frame-rate menu are as wide as their button; dropdowns no longer keep a focus outline
+- In demo mode, the made-up desktops show their windows where they've been moved, and the sound output can be switched
+- A changed resolution or orientation moves the monitors beside and below it along, so they keep touching, the way Windows Settings does
 
 ### Fixed
+- Rotating a monitor and rotating it back (without applying) put it somewhere else instead of where it was
+- A duplicate monitor's box on the canvas could be wider than the tile it duplicates
+- Lines could flicker between the canvas's grid dots as the window moved
 
 ## v0.1.0
 
