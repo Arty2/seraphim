@@ -115,7 +115,22 @@ pub struct Staging {
     /// neighbour), as opposed to where overlap pushed it: a resize that frees that spot
     /// again puts it back.
     placed: Vec<(MonitorKey, (i32, i32))>,
+    /// Earlier states, newest last, for Undo (only edits made through [`Staging::edit`]).
+    undo: Vec<Snapshot>,
+    /// States Undo went back from, newest last, for Redo; a new edit clears them.
+    redo: Vec<Snapshot>,
 }
+
+/// One state of the staged setup, for Undo and Redo.
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    target: Vec<MonitorSetup>,
+    placed: Vec<(MonitorKey, (i32, i32))>,
+}
+
+/// How many steps Undo keeps: far more than anyone clicks back through, and a few
+/// hundred kilobytes at most.
+const UNDO_STEPS: usize = 200;
 
 /// A connected monitor's mode and scales, as Windows reports them now.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,7 +154,85 @@ impl Staging {
                 .iter()
                 .map(|m| (m.key.clone(), (m.rect.x, m.rect.y)))
                 .collect(),
+            undo: Vec::new(),
+            redo: Vec::new(),
         }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            target: self.target.clone(),
+            placed: self.placed.clone(),
+        }
+    }
+
+    fn restore(&mut self, s: Snapshot) {
+        self.target = s.target;
+        self.placed = s.placed;
+    }
+
+    /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
+    /// changes the staged setup, the setup from before goes on the Undo list and Redo is
+    /// cleared.
+    pub fn edit<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.snapshot();
+        let r = f(self);
+        if self.target != before.target {
+            self.undo.push(before);
+            if self.undo.len() > UNDO_STEPS {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+        r
+    }
+
+    /// Undoes the last edit. Returns false when there's none.
+    pub fn undo(&mut self) -> bool {
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.redo.push(now);
+        self.restore(prev);
+        true
+    }
+
+    /// Does again what Undo undid. Returns false when there's nothing to redo.
+    pub fn redo(&mut self) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.undo.push(now);
+        self.restore(next);
+        true
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Drops every Undo and Redo step: after an Apply, the steps were applied, and the
+    /// History list takes over.
+    pub fn forget_steps(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+
+    /// Drops every staged edit, back to what's connected (Discard). As an edit, it can be
+    /// undone.
+    pub fn discard(&mut self, current: &[Monitor]) {
+        self.edit(|s| {
+            let fresh = Staging::new(current);
+            s.target = fresh.target;
+            s.now = fresh.now;
+            s.placed = fresh.placed;
+        });
     }
 
     /// Takes every target's position as placed on purpose, after targets were replaced
@@ -243,6 +336,9 @@ impl Staging {
         self.flatten_mirrors();
         self.now = Self::now_scales(current);
         self.sync_placed();
+        // Earlier states may name monitors that left or sit where Windows no longer has
+        // them: start the steps over.
+        self.forget_steps();
         dropped
     }
 
@@ -974,6 +1070,58 @@ mod tests {
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert!(changes[0].reshapes());
         assert!(crate::layout::touches(&cur[0].rect, &t.rect));
+    }
+
+    #[test]
+    fn undo_redo_step_through_edits() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let start = s.targets().to_vec();
+        s.edit(|s| s.set_rotation(&cur[1].key, Rotation::Portrait));
+        let rotated = s.targets().to_vec();
+        s.edit(|s| s.set_primary(&cur[1].key));
+        // An edit that changes nothing is no step.
+        s.edit(|s| s.set_primary(&cur[1].key));
+        assert!(s.undo());
+        assert_eq!(s.targets(), &*rotated);
+        assert!(s.undo());
+        assert_eq!(s.targets(), &*start);
+        assert!(!s.undo(), "nothing more to undo");
+        assert!(s.redo());
+        assert_eq!(s.targets(), &*rotated);
+        // A new edit drops what's left to redo.
+        s.edit(|s| s.set_hdr(&cur[0].key, true));
+        assert!(!s.can_redo());
+        // Discard is a step too.
+        s.discard(&cur);
+        assert!(s.is_empty(&cur));
+        assert!(s.undo());
+        assert!(!s.is_empty(&cur));
+    }
+
+    proptest::proptest! {
+        /// Any run of edits, undone all the way, gives back the start; redone all the
+        /// way, gives back the end.
+        #[test]
+        fn undo_all_then_redo_all(ops in proptest::collection::vec((0..2usize, 0..4u8, -500..500i32), 1..12)) {
+            let cur = setup();
+            let mut s = Staging::new(&cur);
+            let start = s.targets().to_vec();
+            for (i, op, v) in ops {
+                let key = cur[i].key.clone();
+                s.edit(|s| match op {
+                    0 => s.set_rotation(&key, if v > 0 { Rotation::Portrait } else { Rotation::Landscape }),
+                    1 => s.set_primary(&key),
+                    2 => s.set_position(&key, v * 4, v),
+                    _ => s.nudge(&key, v.signum(), 0),
+                });
+            }
+            let end = s.targets().to_vec();
+            while s.undo() {}
+            proptest::prop_assert_eq!(s.targets(), &*start);
+            while s.redo() {}
+            proptest::prop_assert_eq!(s.targets(), &*end);
+        }
     }
 
     #[test]

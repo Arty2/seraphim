@@ -84,6 +84,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::DiscardStaged);
                     }
+                    // Undo / Redo: staged edits first, then applied changes (History).
+                    let can_undo = app.staging.can_undo() || !app.history.is_empty();
+                    if Btn::icon(Icon::Undo)
+                        .tip(&t("undo-step-tip"))
+                        .enabled(can_undo)
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::Undo);
+                    }
+                    if Btn::icon(Icon::Redo)
+                        .tip(&t("redo-step-tip"))
+                        .enabled(app.staging.can_redo())
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::Redo);
+                    }
                     let history = Btn::icon(Icon::RecentlyViewed)
                         .tip(&t("history"))
                         .on(app.history_open)
@@ -401,6 +419,26 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     }
 }
 
+/// A line across the History list with a small caps label: where staged changes start,
+/// and where each applied group of changes starts, with its time.
+fn history_divider(ui: &mut Ui, label: &str) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::hover());
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_uppercase(), theme::label_caps(), theme::TEXT3);
+    let text_x = rect.left() + 8.0;
+    let y = rect.center().y;
+    let after = text_x + g.size().x + 8.0;
+    ui.painter()
+        .galley(egui::pos2(text_x, y - g.size().y / 2.0), g, theme::TEXT3);
+    ui.painter().hline(
+        after..=rect.right() - 4.0,
+        y,
+        egui::Stroke::new(1.0, theme::LINE),
+    );
+}
+
 /// The History popover: applied changes, newest first, each with Undo (which stages the
 /// setup from before it).
 fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
@@ -431,7 +469,30 @@ fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &m
                 );
             });
             ui.add_space(4.0);
-            if app.history.is_empty() {
+            // Not applied yet: what's staged now, above the applied changes.
+            let staged = app.staging.changes(app.monitors());
+            if !staged.is_empty() {
+                history_divider(ui, &t("history-not-applied"));
+                for c in &staged {
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 26.0),
+                        egui::Sense::hover(),
+                    );
+                    let g = crate::widgets::truncated(
+                        ui,
+                        &change_label(app, c),
+                        theme::body(),
+                        theme::TEXT2,
+                        rect.width() - 16.0,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
+                        g,
+                        theme::TEXT2,
+                    );
+                }
+            }
+            if app.history.is_empty() && staged.is_empty() {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     ui.add(
@@ -445,10 +506,6 @@ fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &m
                 });
             }
             for (i, e) in app.history.iter().enumerate() {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 32.0),
-                    egui::Sense::hover(),
-                );
                 let when = seraphim_win::os::local_time(e.when).map_or_else(String::new, |lt| {
                     let same_day = today
                         .is_some_and(|d| (d.year, d.month, d.day) == (lt.year, lt.month, lt.day));
@@ -458,13 +515,15 @@ fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &m
                         format!("{}-{:02}-{:02}", lt.year, lt.month, lt.day)
                     }
                 });
-                let p = ui.painter();
-                p.text(
-                    egui::pos2(rect.left() + 8.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    &when,
-                    egui::FontId::monospace(11.5),
-                    theme::TEXT3,
+                // Each apply starts with a divider saying when it happened.
+                history_divider(
+                    ui,
+                    &app.i18n
+                        .t_args("history-applied-at", &[("when", when.into())]),
+                );
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 32.0),
+                    egui::Sense::hover(),
                 );
                 let undo_w = 74.0;
                 let g = crate::widgets::truncated(
@@ -472,10 +531,10 @@ fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &m
                     &e.description,
                     theme::body(),
                     theme::TEXT,
-                    rect.width() - 96.0 - undo_w,
+                    rect.width() - 24.0 - undo_w,
                 );
                 ui.painter().galley(
-                    egui::pos2(rect.left() + 88.0, rect.center().y - g.size().y / 2.0),
+                    egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
                     g,
                     theme::TEXT,
                 );

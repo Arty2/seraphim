@@ -162,6 +162,10 @@ pub enum Command {
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
     OpenHistory(bool),
+    /// Undo the last staged edit, or past them the newest applied change (Ctrl+Z).
+    Undo,
+    /// Redo what Undo undid (Ctrl+Y).
+    Redo,
     /// History → Undo: stages the setup from before entry `n` (0 = newest).
     UndoHistory(usize),
     /// Keep the applied setup (countdown dialog).
@@ -986,31 +990,45 @@ impl SeraphimApp {
                 let _ = std::fs::create_dir_all(&dir);
                 seraphim_win::shell::open(&dir.display().to_string());
             }
-            Command::StageMove(key, x, y) => self.staging.set_position(&key, x, y),
+            // Each staged edit is one step for Undo.
+            Command::StageMove(key, x, y) => self.staging.edit(|s| s.set_position(&key, x, y)),
             Command::Nudge(dx, dy) => {
                 if let Some(key) = self.selected.clone() {
-                    self.staging.nudge(&key, dx, dy);
+                    self.staging.edit(|s| s.nudge(&key, dx, dy));
                 }
             }
-            Command::StagePrimary(key) => self.staging.set_primary(&key),
-            Command::StageMode(key, mode) => self.staging.set_mode(&key, mode),
-            Command::StageRotation(key, r) => self.staging.set_rotation(&key, r),
-            Command::StageScale(key, pct) => self.staging.set_scale(&key, pct),
-            Command::StageHdr(key, on) => self.staging.set_hdr(&key, on),
+            Command::StagePrimary(key) => self.staging.edit(|s| s.set_primary(&key)),
+            Command::StageMode(key, mode) => self.staging.edit(|s| s.set_mode(&key, mode)),
+            Command::StageRotation(key, r) => self.staging.edit(|s| s.set_rotation(&key, r)),
+            Command::StageScale(key, pct) => self.staging.edit(|s| s.set_scale(&key, pct)),
+            Command::StageHdr(key, on) => self.staging.edit(|s| s.set_hdr(&key, on)),
             Command::StageMirror(key, of) => {
-                self.staging.stage_mirror(&key, of);
+                self.staging.edit(|s| s.stage_mirror(&key, of));
             }
             Command::Unstage(change) => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),
                     _ => &[],
                 };
-                self.staging.revert(&change, monitors);
+                self.staging.edit(|s| s.revert(&change, monitors));
             }
             Command::DiscardStaged => {
-                self.staging = seraphim_core::staging::Staging::new(self.monitors());
+                let monitors = match &self.displays {
+                    Displays::Ready(m) => m.as_slice(),
+                    _ => &[],
+                };
+                self.staging.discard(monitors);
                 self.staged_open = false;
                 self.staged_profile = None;
+            }
+            Command::Undo => {
+                // Staged steps first; past them, the newest applied change (staged back).
+                if !self.staging.undo() && !self.history.is_empty() {
+                    self.dispatch(ctx, Command::UndoHistory(0));
+                }
+            }
+            Command::Redo => {
+                self.staging.redo();
             }
             Command::OpenStaged(open) => {
                 self.staged_open = open;
@@ -1027,7 +1045,7 @@ impl SeraphimApp {
             Command::UndoHistory(n) => {
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
-                    let missing = self.staging.stage_setup(&before);
+                    let missing = self.staging.edit(|s| s.stage_setup(&before));
                     tracing::info!(
                         "undo staged: {} ({missing} display(s) missing)",
                         e.description
@@ -1664,9 +1682,8 @@ impl SeraphimApp {
             Displays::Ready(m) => m.as_slice(),
             _ => &[],
         };
-        let missing = self
-            .staging
-            .stage_profile(p, monitors, self.settings.profiles.match_by);
+        let by = self.settings.profiles.match_by;
+        let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
         self.staged_profile = Some(name.to_owned());
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
@@ -1797,8 +1814,15 @@ impl SeraphimApp {
                 if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
                     out.push(Command::Apply);
                 }
+                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+                // Ctrl+Shift+Z before Ctrl+Z, which would take it otherwise.
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::Z))
+                    || i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Y))
+                {
+                    out.push(Command::Redo);
+                }
                 if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Z)) {
-                    out.push(Command::UndoHistory(0));
+                    out.push(Command::Undo);
                 }
             });
         }

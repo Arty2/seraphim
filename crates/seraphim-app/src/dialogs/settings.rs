@@ -705,6 +705,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-widget-esc", "Esc Esc"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
+    ("sc-redo", "Ctrl+Y"),
 ];
 
 /// A global shortcut: click the key cap, then press the new keys (Esc cancels). Needs
