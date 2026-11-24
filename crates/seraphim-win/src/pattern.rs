@@ -75,6 +75,9 @@ const WM_REFRESH: u32 = WM_APP + 4;
 pub struct PatternWindow {
     hwnd: isize,
     thread: Option<JoinHandle<()>>,
+    /// Set when Seraphim itself closes it (dropping the handle), so no
+    /// [`PatternEvent::Closed`] says the user did.
+    quiet: Arc<AtomicBool>,
 }
 
 struct State {
@@ -90,6 +93,7 @@ struct State {
     render: Render,
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    quiet: Arc<AtomicBool>,
 }
 
 thread_local! {
@@ -109,6 +113,8 @@ impl PatternWindow {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
+        let quiet = Arc::new(AtomicBool::new(false));
+        let quiet_here = Arc::clone(&quiet);
         let thread = std::thread::Builder::new()
             .name("test-pattern".into())
             .spawn(move || {
@@ -127,6 +133,7 @@ impl PatternWindow {
                         render,
                         events,
                         wake,
+                        quiet: quiet_here,
                     });
                 });
                 let hwnd = create_pattern_window(rect);
@@ -144,6 +151,7 @@ impl PatternWindow {
         Ok(Self {
             hwnd,
             thread: Some(thread),
+            quiet,
         })
     }
 
@@ -194,6 +202,8 @@ impl PatternWindow {
 
 impl Drop for PatternWindow {
     fn drop(&mut self) {
+        // Seraphim's own doing (a display change, the layers cleared): not the user's.
+        self.quiet.store(true, Ordering::SeqCst);
         self.close();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -509,7 +519,9 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_DESTROY => {
             STATE.with(|s| {
-                if let Some(st) = s.borrow().as_ref() {
+                if let Some(st) = s.borrow().as_ref()
+                    && !st.quiet.load(Ordering::SeqCst)
+                {
                     let _ = st.events.send(PatternEvent::Closed(st.gdi_name.clone()));
                     (st.wake)();
                 }

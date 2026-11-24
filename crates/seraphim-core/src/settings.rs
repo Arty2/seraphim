@@ -528,8 +528,22 @@ impl Default for ShortcutSettings {
             toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
             find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
-            panic: Shortcut::ctrl_shift(Key::Letter('B')),
-            blackout_here: Shortcut::ctrl_shift(Key::Letter('K')),
+            // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
+            // bar, Ctrl+Shift+K a browser console), so pressing them on stage is no risk.
+            panic: Shortcut {
+                ctrl: true,
+                shift: true,
+                alt: true,
+                win: false,
+                key: Key::Letter('B'),
+            },
+            blackout_here: Shortcut {
+                ctrl: true,
+                shift: true,
+                alt: true,
+                win: false,
+                key: Key::Letter('K'),
+            },
             clock_start: String::new(),
             clock_reset: String::new(),
         }
@@ -700,6 +714,7 @@ impl Settings {
 
         let mut settings = Settings::default();
         settings.visit(&mut reader);
+        read_old_find_mouse(&table, &mut settings, &mut reader.seen);
         let mut fixes = reader.fixes;
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
@@ -826,6 +841,31 @@ pub fn redacted_id(id: &str) -> String {
         }
         _ => "<id>".to_owned(),
     }
+}
+
+/// v0.1.0's `find_mouse.trigger` (one of Left Ctrl twice, Right Ctrl twice, Shake),
+/// as v0.2.0's separate Double-Tap Ctrl and Shake, when the file has no newer keys.
+fn read_old_find_mouse(
+    table: &Table,
+    settings: &mut Settings,
+    seen: &mut BTreeSet<(&'static str, &'static str)>,
+) {
+    let Some(section) = table.get("find_mouse").and_then(Value::as_table) else {
+        return;
+    };
+    let Some(old) = section.get("trigger").and_then(Value::as_str) else {
+        return;
+    };
+    seen.insert(("find_mouse", "trigger"));
+    if section.contains_key("double_ctrl") || section.contains_key("shake") {
+        return;
+    }
+    let f = &mut settings.find_mouse;
+    (f.double_ctrl, f.shake) = match old {
+        "double_right_ctrl" => (FindMouseCtrl::Right, false),
+        "shake" => (FindMouseCtrl::Off, true),
+        _ => (FindMouseCtrl::Left, false),
+    };
 }
 
 /// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
@@ -1351,6 +1391,23 @@ mod tests {
 
     fn read(text: &str) -> (Settings, Vec<Fix>) {
         Settings::from_toml(text).expect("valid TOML")
+    }
+
+    #[test]
+    fn find_mouse_trigger_from_v0_1_0_is_kept() {
+        for (old, ctrl, shake) in [
+            ("double_left_ctrl", FindMouseCtrl::Left, false),
+            ("double_right_ctrl", FindMouseCtrl::Right, false),
+            ("shake", FindMouseCtrl::Off, true),
+        ] {
+            let text = format!("schema_version = 1\n[find_mouse]\ntrigger = \"{old}\"\n");
+            let (s, fixes) = Settings::from_toml(&text).unwrap();
+            assert_eq!(
+                (s.find_mouse.double_ctrl, s.find_mouse.shake),
+                (ctrl, shake)
+            );
+            assert!(fixes.is_empty(), "{fixes:?}");
+        }
     }
 
     #[test]

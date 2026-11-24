@@ -340,8 +340,10 @@ fn worker(
     let mut listed: Option<Instant> = None;
     // When sound was last heard, for the equalizer's short hold.
     let mut last_sound: Option<Instant> = None;
-    // A fade under way: the levels still to set, in order.
+    // A fade under way: the levels still to set, in order, and when the next one is due
+    // (paced by the clock: each step's own volume notification wakes the loop early).
     let mut fading: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
+    let mut next_step = Instant::now();
 
     loop {
         // Polled only when there's something Windows won't report. Windows reports every
@@ -356,7 +358,7 @@ fn worker(
             // Due a re-read (always on the first pass): don't wait.
             rx.try_recv().ok()
         } else if !fading.is_empty() {
-            match rx.recv_timeout(RAMP_STEP) {
+            match rx.recv_timeout(next_step.saturating_duration_since(Instant::now())) {
                 Ok(cmd) => Some(cmd),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -393,6 +395,7 @@ fn worker(
                         .unwrap_or(to);
                     let steps = (RAMP_STEP.as_millis() as u32).max(1);
                     fading = seraphim_core::audio::ramp(from, to, over_ms, steps).into();
+                    next_step = Instant::now();
                 }
                 Cmd::Set(action) => {
                     // Setting the volume directly stops a fade.
@@ -403,8 +406,11 @@ fn worker(
                 }
             }
         }
-        if let Some(v) = fading.pop_front() {
-            apply(Action::Volume(v), bound.as_ref());
+        if !fading.is_empty() && Instant::now() >= next_step {
+            if let Some(v) = fading.pop_front() {
+                apply(Action::Volume(v), bound.as_ref());
+            }
+            next_step += RAMP_STEP;
         }
         if stop {
             break;

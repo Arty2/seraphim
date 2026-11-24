@@ -121,17 +121,26 @@ pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
 }
 
 fn run(rx: &Receiver<Msg>, state: &Published<HashMap<String, DdcState>>, wake: &dyn Fn()) {
+    use std::time::Instant;
     let mut targets: Vec<DdcTarget> = Vec::new();
     // Capabilities don't change while connected; read them once per monitor.
     let mut caps: HashMap<String, seraphim_core::ddc::Capabilities> = HashMap::new();
     // Writes waiting to go out: the newest value per monitor and code.
     let mut pending: HashMap<(String, u8), u32> = HashMap::new();
+    let mut last_write: Option<Instant> = None;
+    // When values were last read; the first pass reads at once.
+    let mut last_read: Option<Instant> = None;
+    // Read again once writes settle, so the shown values follow the monitor.
+    let mut read_after_writes = false;
     loop {
-        let wait = if pending.is_empty() {
-            POLL
-        } else {
-            WRITE_EVERY
-        };
+        let now = Instant::now();
+        let next_write = (!pending.is_empty()).then(|| last_write.map_or(now, |t| t + WRITE_EVERY));
+        let mut next_read = last_read.map_or(now, |t| t + POLL);
+        if read_after_writes && let Some(t) = last_write {
+            next_read = next_read.min(t + 5 * WRITE_EVERY);
+        }
+        let next = next_write.map_or(next_read, |w| w.min(next_read));
+        let wait = next.saturating_duration_since(now);
         let first = match rx.recv_timeout(wait) {
             Ok(m) => Some(m),
             Err(RecvTimeoutError::Timeout) => None,
@@ -150,17 +159,34 @@ fn run(rx: &Receiver<Msg>, state: &Published<HashMap<String, DdcState>>, wake: &
             }
         }
         if let Some(t) = new_targets {
-            // Only the newest list matters.
+            // Only the newest list matters; read it at once.
             caps.retain(|id, _| t.iter().any(|x| &x.id == id));
             targets = t;
+            last_read = None;
         }
-        if !pending.is_empty() {
+        // Writes go out at most every WRITE_EVERY, the newest value of each.
+        let now = Instant::now();
+        if !pending.is_empty() && last_write.is_none_or(|t| now >= t + WRITE_EVERY) {
             for ((id, code), value) in pending.drain() {
                 if let Some(t) = targets.iter().find(|t| t.id == id) {
                     write(t, code, value);
                 }
             }
+            last_write = Some(now);
+            read_after_writes = true;
+            continue;
         }
+        // Reads: on schedule, or once a burst of writes is over (not between writes:
+        // reading every monitor is slow, and a value read mid-drag would jump back).
+        let settled = read_after_writes
+            && pending.is_empty()
+            && last_write.is_some_and(|t| now >= t + 5 * WRITE_EVERY);
+        let due = last_read.is_none_or(|t| now >= t + POLL) || settled;
+        if !due || !pending.is_empty() {
+            continue;
+        }
+        read_after_writes = false;
+        last_read = Some(now);
         let mut fresh = HashMap::new();
         for t in &targets {
             if let Some(s) = read(t, &mut caps) {

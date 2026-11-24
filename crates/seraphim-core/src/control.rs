@@ -103,6 +103,7 @@ pub struct Reply {
 pub const VERSION: u32 = 1;
 
 impl Reply {
+    /// Done.
     pub fn ok() -> Self {
         Self {
             version: VERSION,
@@ -111,6 +112,7 @@ impl Reply {
         }
     }
 
+    /// No such screen, pattern or profile; `why` says which.
     pub fn not_found(why: impl Into<String>) -> Self {
         Self {
             version: VERSION,
@@ -119,6 +121,7 @@ impl Reply {
         }
     }
 
+    /// It couldn't be done; `why` says why.
     pub fn failed(why: impl Into<String>) -> Self {
         Self {
             version: VERSION,

@@ -247,7 +247,7 @@ where in the rest of the checklist its details are.
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Tabular
       column agrees. The panic eye (top left of the canvas) blacks out only the audience
-      screens; Ctrl+Shift+B does the same from another app. Ctrl+Shift+K blacks out the
+      screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → Safety → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.
 - [ ] **Fades**: hold an eye for a second (the ring fills): the screen fades to black over

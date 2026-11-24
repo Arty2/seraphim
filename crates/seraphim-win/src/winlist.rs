@@ -479,9 +479,13 @@ fn run_now(hwnd: isize, cmd: WindowCommand) {
     }
 }
 
-/// Where a borderless window keeps its old style, on the window itself, so it can be put
-/// back (also by a later Seraphim, while the window lives).
+/// Where a borderless window keeps its old style and extended style, on the window
+/// itself, so they can be put back (also by a later Seraphim, while the window lives).
 const BORDERLESS_PROP: windows::core::PCWSTR = windows::core::w!("Seraphim.Borderless");
+const BORDERLESS_EX_PROP: windows::core::PCWSTR = windows::core::w!("Seraphim.BorderlessEx");
+/// Set on a stored style, so a style of 0 still reads back as stored (a window property
+/// of 0 means "none").
+const STORED: isize = 1 << 40;
 
 /// Hides the title bar and frame (its content fills the same place), or restores them.
 /// Windows that draw their own title bar (browsers, Store apps) may not change.
@@ -491,20 +495,18 @@ fn toggle_borderless(w: HWND) {
         WS_CAPTION, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
         WS_THICKFRAME,
     };
-    // SAFETY: plain calls on another app's window; the property holds plain numbers.
+    let as_handle = |v: isize| HANDLE((v | STORED) as *mut std::ffi::c_void);
+    let from_handle = |h: HANDLE| h.0 as isize & !STORED;
+    // SAFETY: plain calls on another app's window; the properties hold plain numbers.
     unsafe {
         let saved = GetPropW(w, BORDERLESS_PROP);
         let (style, ex) = if saved.is_invalid() {
             let style = GetWindowLongPtrW(w, GWL_STYLE);
             let ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
-            // Style in the property's value; the window keeps its extended style's bits.
-            if SetPropW(
-                w,
-                BORDERLESS_PROP,
-                Some(HANDLE(style as *mut std::ffi::c_void)),
-            )
-            .is_err()
+            if SetPropW(w, BORDERLESS_PROP, Some(as_handle(style))).is_err()
+                || SetPropW(w, BORDERLESS_EX_PROP, Some(as_handle(ex))).is_err()
             {
+                let _ = RemovePropW(w, BORDERLESS_PROP);
                 tracing::warn!("borderless: can't remember the window's frame");
                 return;
             }
@@ -513,15 +515,19 @@ fn toggle_borderless(w: HWND) {
                 | WS_EX_CLIENTEDGE.0
                 | WS_EX_STATICEDGE.0
                 | WS_EX_WINDOWEDGE.0) as isize;
-            (style & !frame, Some(ex & !edges))
+            (style & !frame, ex & !edges)
         } else {
+            let ex_saved = RemovePropW(w, BORDERLESS_EX_PROP).unwrap_or_default();
             let _ = RemovePropW(w, BORDERLESS_PROP);
-            (saved.0 as isize, None)
+            let ex = if ex_saved.is_invalid() {
+                GetWindowLongPtrW(w, GWL_EXSTYLE)
+            } else {
+                from_handle(ex_saved)
+            };
+            (from_handle(saved), ex)
         };
         SetWindowLongPtrW(w, GWL_STYLE, style);
-        if let Some(ex) = ex {
-            SetWindowLongPtrW(w, GWL_EXSTYLE, ex);
-        }
+        SetWindowLongPtrW(w, GWL_EXSTYLE, ex);
         // The frame is redrawn (or dropped) in place.
         let _ = SetWindowPos(
             w,

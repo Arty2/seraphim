@@ -141,8 +141,14 @@ impl Clock {
             (ClockMode::Clock, _) => {}
             (ClockMode::Minutes { secs: len }, None) => *len = (*len + secs).max(60),
             (ClockMode::Until { minute_of_day }, None) => {
+                // Round the clock: past midnight comes 00:10, not 00:09. 24:00 stays itself
+                // (it's midnight at the end of today, which is what was asked).
                 let m = i64::from(*minute_of_day) + secs / 60;
-                *minute_of_day = m.rem_euclid(24 * 60 + 1) as u32;
+                *minute_of_day = if m == 24 * 60 {
+                    24 * 60
+                } else {
+                    m.rem_euclid(24 * 60) as u32
+                };
             }
             (_, Some(end)) => {
                 let at = self.paused_at.unwrap_or(now.unix);
@@ -399,6 +405,7 @@ impl Show {
         }
     }
 
+    /// Whether the audience sees screen `id`.
     pub fn is_audience(&self, id: &str) -> bool {
         self.audience.iter().any(|a| a == id)
     }
@@ -411,23 +418,28 @@ impl Show {
         }
     }
 
-    /// Reads `show.json`. A missing file is an empty show; one that can't be read is
-    /// renamed `.bad` (as `history.json` is) and gives an empty show.
-    pub fn load(path: &Path) -> Show {
+    /// Reads `show.json`. A missing file is an empty show. One that isn't a show (or is
+    /// from a newer Seraphim) is renamed `.bad` (as `history.json` is) and gives an empty
+    /// show. When it can't be read at all (locked by another program), or the rename
+    /// fails, the show is empty and [`Loaded::writable`] is false: it mustn't be saved
+    /// over.
+    pub fn load(path: &Path) -> Loaded {
+        let empty = |writable| Loaded {
+            show: Show::default(),
+            writable,
+        };
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Show::default(),
-            Err(_) => {
-                set_aside(path);
-                return Show::default();
-            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return empty(true),
+            // Perhaps only for now (a sharing violation): leave it be, and don't save.
+            Err(_) => return empty(false),
         };
         match serde_json::from_str::<File>(&text) {
-            Ok(f) if f.schema_version <= SCHEMA_VERSION => f.show,
-            _ => {
-                set_aside(path);
-                Show::default()
-            }
+            Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
+                show: f.show,
+                writable: true,
+            },
+            _ => empty(std::fs::rename(path, crate::settings::aside_path(path, "bad")).is_ok()),
         }
     }
 
@@ -446,12 +458,13 @@ impl Show {
     }
 }
 
-fn set_aside(path: &Path) {
-    let to = crate::settings::aside_path(path, "bad");
-    if let Err(e) = std::fs::rename(path, &to) {
-        // No path in the message: it's under the user's folder.
-        let _ = e;
-    }
+/// `show.json` as read, and whether it may be saved over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    pub show: Show,
+    /// False when a file is there that couldn't be read or moved aside: saving would
+    /// lose it.
+    pub writable: bool,
 }
 
 /// A file name shortened to `max` characters in the middle, keeping its start and its end
@@ -484,6 +497,7 @@ const ORANGE: [u8; 3] = [255, 131, 43];
 const RED: [u8; 3] = [218, 30, 40];
 
 impl Band {
+    /// The digits' colour: white, orange or red.
     pub fn rgb(self) -> [u8; 3] {
         match self {
             Band::Normal => WHITE,
@@ -735,6 +749,18 @@ mod tests {
         assert_eq!(c.face(at(30, 0)).digits, "01:30", "running: what's left");
         c.adjust(-600, at(30, 0));
         assert_eq!(c.face(at(30, 0)).digits, "00:00", "stops at zero");
+        let mut until = Clock::new(ClockMode::Until {
+            minute_of_day: 23 * 60 + 55,
+        });
+        until.adjust(600, at(0, 0));
+        assert_eq!(until.mode, ClockMode::Until { minute_of_day: 5 });
+        until.adjust(-600, at(0, 0));
+        assert_eq!(
+            until.mode,
+            ClockMode::Until {
+                minute_of_day: 23 * 60 + 55
+            }
+        );
         let mut clock = Clock::new(ClockMode::Clock);
         clock.adjust(600, at(0, 0));
         assert_eq!(clock.mode, ClockMode::Clock);
@@ -873,13 +899,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("show.json");
         show.save(&path).unwrap();
-        assert_eq!(Show::load(&path), show);
+        assert_eq!(Show::load(&path).show, show);
         // A countdown carries on across a restart: it counts from when it started.
-        let back = Show::load(&path);
+        let back = Show::load(&path).show;
         let c = back.screen("A").clock.unwrap();
         assert_eq!(c.face(at(100 + 600, 0)).digits, "05:00");
         std::fs::write(&path, "not json").unwrap();
-        assert_eq!(Show::load(&path), Show::default());
+        let bad = Show::load(&path);
+        assert_eq!(bad.show, Show::default());
+        assert!(bad.writable, "moved aside, so a new one may be written");
         assert!(
             crate::settings::aside_path(&path, "bad").exists()
                 || dir.join("show.json.bad").exists()

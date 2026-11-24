@@ -320,6 +320,14 @@ pub struct SeraphimApp {
     show_saved: seraphim_core::show::Show,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
+    /// `show.json` may be written (false when one is there that couldn't be read).
+    show_writable: bool,
+    /// Displays changed: each screen's output window and mask bars are put back over
+    /// its new area.
+    relayer: bool,
+    /// How many applied changes Ctrl+Z has stepped back through past the staged edits
+    /// (each further Undo goes one older); any other edit starts over.
+    undo_into_history: usize,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
@@ -491,7 +499,12 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
-        let show = seraphim_core::show::Show::load(&startup.dirs.show_file());
+        let show_loaded = seraphim_core::show::Show::load(&startup.dirs.show_file());
+        if !show_loaded.writable {
+            tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
+        }
+        let show_writable = show_loaded.writable;
+        let show = show_loaded.show;
         let history = {
             let path = startup.dirs.history_file();
             let loaded =
@@ -619,6 +632,9 @@ impl SeraphimApp {
             show_saved: show.clone(),
             show,
             show_restored: false,
+            show_writable,
+            relayer: false,
+            undo_into_history: 0,
             pattern_window: None,
             recent_thumbs: std::collections::HashMap::new(),
             sounds: (!demo)
@@ -1167,7 +1183,21 @@ impl SeraphimApp {
                 let _ = std::fs::create_dir_all(&dir);
                 seraphim_win::shell::open(&dir.display().to_string());
             }
-            // Each staged edit is one step for Undo.
+            // Each staged edit is one step for Undo (and Ctrl+Z starts over from it).
+            Command::StageMove(..)
+            | Command::Nudge(..)
+            | Command::StagePrimary(..)
+            | Command::StageMode(..)
+            | Command::StageRotation(..)
+            | Command::StageScale(..)
+            | Command::StageHdr(..)
+            | Command::StageMirror(..)
+            | Command::Unstage(..)
+            | Command::DiscardStaged
+                if std::mem::take(&mut self.undo_into_history) > 0 =>
+            {
+                self.dispatch(ctx, cmd);
+            }
             Command::StageMove(key, x, y) => self.staging.edit(|s| s.set_position(&key, x, y)),
             Command::Nudge(dx, dy) => {
                 if let Some(key) = self.selected.clone() {
@@ -1199,12 +1229,18 @@ impl SeraphimApp {
                 self.staged_profile = None;
             }
             Command::Undo => {
-                // Staged steps first; past them, the newest applied change (staged back).
-                if !self.staging.undo() && !self.history.is_empty() {
-                    self.dispatch(ctx, Command::UndoHistory(0));
+                // Staged steps first; past them, the applied changes, one older each time.
+                let into_history = self.undo_into_history > 0 || !self.staging.can_undo();
+                if !into_history {
+                    self.staging.undo();
+                } else if self.undo_into_history < self.history.len() {
+                    let n = self.undo_into_history;
+                    self.dispatch(ctx, Command::UndoHistory(n));
+                    self.undo_into_history = n + 1;
                 }
             }
             Command::Redo => {
+                self.undo_into_history = 0;
                 self.staging.redo();
             }
             Command::OpenStaged(open) => {
@@ -2631,7 +2667,7 @@ impl SeraphimApp {
 
     /// Saves `show.json` when the show changed.
     fn save_show(&mut self) {
-        if self.show == self.show_saved || self.is_demo() {
+        if self.show == self.show_saved || self.is_demo() || !self.show_writable {
             return;
         }
         match self.show.save(&self.startup.dirs.show_file()) {
@@ -2670,6 +2706,26 @@ impl SeraphimApp {
             }
         }
         tracing::info!("show restored");
+    }
+
+    /// After a display change: each screen's output window and mask bars again, over its
+    /// area now; those of screens that left go.
+    fn relayer_screens(&mut self, ctx: &Context) {
+        let here: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        self.masks.retain(|g, _| here.contains(g));
+        self.outputs.retain(|g, _| here.contains(g));
+        for g in here {
+            // A window over the old area is closed (quietly) and opened again.
+            self.outputs.remove(&g);
+            self.refresh_output(ctx, &g);
+            self.refresh_masks(&g);
+        }
+        self.restack(ctx);
     }
 
     /// Blacks out the audience screens, or every screen when none is marked; all back if
@@ -2916,6 +2972,9 @@ impl SeraphimApp {
                     // A reopened overlay went above Seraphim; or the last one went away.
                     self.restack(ctx);
                 }
+                // Output windows and mask bars follow their screens (after the new list
+                // is in place).
+                self.relayer = true;
                 // Monitors that just connected (none on the first reading, at startup).
                 let arrived: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
                     Displays::Ready(prev) => monitors
@@ -3263,6 +3322,9 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.restore_show(ctx);
+        if std::mem::take(&mut self.relayer) && self.show_restored {
+            self.relayer_screens(ctx);
+        }
         self.load_recent_thumbs(ctx);
         self.dropped_files(ctx);
         self.control_requests(ctx);

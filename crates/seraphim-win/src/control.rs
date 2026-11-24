@@ -5,7 +5,8 @@
 //! default security lets only this user (and administrators) write to it. No network.
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+    CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError,
+    HANDLE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, FlushFileBuffers, OPEN_EXISTING,
@@ -43,33 +44,32 @@ pub fn serve(handle: impl Fn(&str) -> String + Send + 'static) -> std::io::Resul
         .name("control-pipe".into())
         .spawn(move || {
             let name = pipe_name();
+            // One instance for the app's life: disconnected after each request and
+            // listened on again, so the pipe never goes away between two requests.
+            // SAFETY: plain call; the handle lives until the process ends.
+            let pipe = unsafe {
+                CreateNamedPipeW(
+                    &name,
+                    PIPE_ACCESS_DUPLEX,
+                    PIPE_TYPE_MESSAGE
+                        | PIPE_READMODE_MESSAGE
+                        | PIPE_WAIT
+                        | PIPE_REJECT_REMOTE_CLIENTS,
+                    1,
+                    MAX_MESSAGE,
+                    MAX_MESSAGE,
+                    0,
+                    None,
+                )
+            };
+            if pipe.is_invalid() {
+                tracing::warn!("control pipe: not created; seraphim-cli can't reach the app");
+                return;
+            }
             loop {
-                // SAFETY: plain call; the handle is closed below.
-                let pipe = unsafe {
-                    CreateNamedPipeW(
-                        &name,
-                        PIPE_ACCESS_DUPLEX,
-                        PIPE_TYPE_MESSAGE
-                            | PIPE_READMODE_MESSAGE
-                            | PIPE_WAIT
-                            | PIPE_REJECT_REMOTE_CLIENTS,
-                        1,
-                        MAX_MESSAGE,
-                        MAX_MESSAGE,
-                        0,
-                        None,
-                    )
-                };
-                if pipe.is_invalid() {
-                    tracing::warn!("control pipe: not created; seraphim-cli can't reach the app");
-                    return;
-                }
                 answer(pipe, &handle);
-                // SAFETY: our pipe; closed once per loop.
-                unsafe {
-                    let _ = DisconnectNamedPipe(pipe);
-                    let _ = CloseHandle(pipe);
-                }
+                // SAFETY: our pipe; ready for the next client.
+                let _ = unsafe { DisconnectNamedPipe(pipe) };
             }
         })?;
     Ok(())
@@ -101,21 +101,33 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
 /// Seraphim isn't running (or doesn't answer).
 pub fn send(line: &str) -> Option<String> {
     let name = pipe_name();
+    let until =
+        std::time::Instant::now() + std::time::Duration::from_millis(u64::from(CONNECT_WAIT_MS));
     // SAFETY: plain calls; the handle is closed before returning; buffers outlive calls.
     unsafe {
-        if !WaitNamedPipeW(&name, CONNECT_WAIT_MS).as_bool() {
-            return None;
-        }
-        let pipe = CreateFileW(
-            &name,
-            (GENERIC_READ | GENERIC_WRITE).0,
-            FILE_SHARE_NONE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            None,
-        )
-        .ok()?;
+        // The pipe may be between two requests (busy): wait for it, a few times.
+        let pipe = loop {
+            let opened = CreateFileW(
+                &name,
+                (GENERIC_READ | GENERIC_WRITE).0,
+                FILE_SHARE_NONE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                None,
+            );
+            match opened {
+                Ok(h) => break h,
+                Err(e) if e.code() == ERROR_PIPE_BUSY.to_hresult() => {
+                    if std::time::Instant::now() >= until {
+                        return None;
+                    }
+                    let _ = WaitNamedPipeW(&name, 200);
+                }
+                // No pipe: Seraphim isn't running.
+                Err(_) => return None,
+            }
+        };
         let ok = WriteFile(pipe, Some(line.as_bytes()), None, None).is_ok();
         let mut buf = vec![0u8; MAX_MESSAGE as usize];
         let mut read = 0u32;
