@@ -20,7 +20,7 @@ use seraphim_core::model::IRect;
 use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
 use seraphim_core::show::Fill;
 
-use crate::video::{Tick, Video, VideoSpec};
+use crate::video::{Tick, Video, VideoError, VideoSpec};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -75,8 +75,11 @@ pub enum PatternEvent {
     Closed(String),
     /// Space paused (`true`) or played the video on monitor `gdi_name`.
     VideoPaused(String, bool),
-    /// Neither player could play the video on monitor `gdi_name`; why.
-    VideoFailed(String, String),
+    /// The video on monitor `gdi_name` ended without looping (it now counts as paused
+    /// there; Play starts it over).
+    VideoEnded(String),
+    /// Neither player could play the video on monitor `gdi_name`.
+    VideoFailed(String, crate::video::VideoError),
 }
 
 /// What the app tells a window about its video.
@@ -694,13 +697,13 @@ fn sync_video(hwnd: HWND) {
 }
 
 /// Puts the video back in the state; a failure is remembered and told to the app.
-fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, String)>) {
+fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, VideoError)>) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let Some(st) = s.as_mut() else { return };
         st.video = video;
         if let Some((path, why)) = failed {
-            tracing::warn!(why, "video can't play");
+            tracing::warn!(error = %why, "video can't play");
             st.video_failed = Some(path);
             let _ = st
                 .events
@@ -890,7 +893,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                             st.video_paused = true;
                             let _ = st
                                 .events
-                                .send(PatternEvent::VideoPaused(st.gdi_name.clone(), true));
+                                .send(PatternEvent::VideoEnded(st.gdi_name.clone()));
                             (st.wake)();
                         }
                     });

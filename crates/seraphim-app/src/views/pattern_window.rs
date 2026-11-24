@@ -19,6 +19,13 @@ use crate::widgets::{Btn, Kind, caps_heading};
 const WIDTH: f32 = 4.0 * 76.0;
 /// Padding around it.
 const PAD: f32 = 14.0;
+/// A video's icon on its media tile, which has no preview: big enough to read as the
+/// tile's picture, with a plate of [`VIDEO_PLATE`] around it so it stands off the tile.
+const VIDEO_ICON: f32 = 28.0;
+const VIDEO_PLATE: f32 = 6.0;
+/// A video's name under the Media heading, in characters before it's shortened (the
+/// section's width in small type).
+const VIDEO_NAME_CHARS: usize = 32;
 
 /// The monitor it works on, and its title ("Patterns · 2 · Left Dell").
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
@@ -292,8 +299,12 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         if video.is_some() {
             // A video has no preview here: its icon, with Play / Pause over it.
             let r = resp.rect;
-            let icon = Rect::from_center_size(r.center(), vec2(28.0, 28.0));
-            ui.painter().rect_filled(icon.expand(6.0), 4.0, theme::BG);
+            let icon = Rect::from_center_size(r.center(), vec2(VIDEO_ICON, VIDEO_ICON));
+            ui.painter().rect_filled(
+                icon.expand(VIDEO_PLATE),
+                f32::from(theme::BUTTON_RADIUS),
+                theme::BG,
+            );
             let glyph = if app.video_paused {
                 Icon::Play
             } else {
@@ -307,7 +318,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         ui.vertical(|ui| {
             if let Some(name) = video {
                 ui.label(
-                    RichText::new(seraphim_core::show::short_name(name, 32))
+                    RichText::new(seraphim_core::show::short_name(name, VIDEO_NAME_CHARS))
                         .font(theme::small())
                         .color(theme::TEXT2),
                 );
@@ -430,7 +441,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                         if seraphim_core::video::is_video(&name) {
                             Icon::Video.paint(
                                 ui,
-                                Rect::from_center_size(r.center(), vec2(20.0, 20.0)),
+                                Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON)),
                                 theme::TEXT3,
                             );
                         }

@@ -234,7 +234,7 @@ pub fn compose_image_scaled(
     fit: ImageFit,
     scale: f64,
 ) -> Vec<u8> {
-    let scale = scale.clamp(0.01, 100.0);
+    let scale = crate::video::clamp_scale(scale);
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
     let mut out = vec![0u8; w * h * 4];

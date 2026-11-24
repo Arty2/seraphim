@@ -1044,6 +1044,9 @@ impl SeraphimApp {
                 if had_image {
                     self.pattern_image = None;
                     self.pattern_image_tried = false;
+                    self.pattern_video = None;
+                    self.video_paused = false;
+                    self.video_fail_told = false;
                     self.reopen_patterns(ctx);
                 }
                 let history_size = self.settings.safety.history_size as usize;
@@ -1564,8 +1567,13 @@ impl SeraphimApp {
                         o.win.set_video_paused(paused);
                     }
                 }
+                seraphim_win::pattern::PatternEvent::VideoEnded(_) => {
+                    // Shown as paused, so Play starts it over; screens still playing it
+                    // carry on (Play leaves them playing).
+                    self.video_paused = true;
+                }
                 seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
-                    tracing::warn!(screen = g, why, "video not played");
+                    tracing::warn!(screen = g, error = %why, "video not played");
                     video_failed = true;
                 }
                 seraphim_win::pattern::PatternEvent::Closed(g) => {
@@ -1679,10 +1687,21 @@ impl SeraphimApp {
                 if src.parent() == Some(dir.as_path()) {
                     return Ok(());
                 }
-                // Under another name until it's whole, so nothing half-copied is shown.
-                let part = dir.join(format!(".{name}.part"));
-                let done = std::fs::copy(&src, &part)
-                    .and_then(|_| std::fs::rename(&part, dir.join(&name)));
+                let dest = dir.join(&name);
+                // Already there, the same size: the same file (and maybe playing, so it
+                // couldn't be replaced anyway).
+                let same = |a: &std::path::Path, b: &std::path::Path| {
+                    matches!((std::fs::metadata(a), std::fs::metadata(b)),
+                        (Ok(x), Ok(y)) if x.len() == y.len())
+                };
+                if same(&src, &dest) {
+                    return Ok(());
+                }
+                // Under its own temporary name until it's whole, so nothing half-copied
+                // is shown and two copies of one name never share it.
+                let n = IMPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let part = dir.join(format!(".{name}.{n}.part"));
+                let done = std::fs::copy(&src, &part).and_then(|_| std::fs::rename(&part, &dest));
                 if done.is_err() {
                     let _ = std::fs::remove_file(&part);
                 }
@@ -4157,6 +4176,9 @@ fn decode_picture(path: &std::path::Path) -> Result<image::RgbaImage, String> {
         .collect();
     image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| "SVG size".to_owned())
 }
+
+/// Each media copy's temporary name has its own number.
+static IMPORTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// A picture or video copied into `images\` (or not), with what to do next.
 struct Imported {

@@ -106,6 +106,23 @@ pub fn find_mpv() -> Option<PathBuf> {
     beside.into_iter().chain(on_path).find(|p| p.is_file())
 }
 
+/// Why a video didn't play.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum VideoError {
+    /// The child window for the video couldn't be made.
+    #[error("no window for the video")]
+    NoWindow,
+    /// mpv couldn't be started (the system's message).
+    #[error("mpv didn't start: {0}")]
+    MpvStart(String),
+    /// Windows' player refused the file (its message).
+    #[error("Windows can't open it: {0}")]
+    Windows(String),
+    /// Windows' player never started it: usually a codec extension is missing.
+    #[error("Windows can't play it (a codec extension may be missing; mpv plays it)")]
+    Unsupported,
+}
+
 /// What [`Video::tick`] noticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tick {
@@ -113,8 +130,8 @@ pub enum Tick {
     Fine,
     /// It reached its end without looping, and now counts as paused (Play starts it over).
     Ended,
-    /// Neither player could play it; why, for the log and a message.
-    Failed(String),
+    /// Neither player could play it.
+    Failed(VideoError),
 }
 
 /// A video playing in an output window. Lives on that window's thread; dropping it stops
@@ -155,9 +172,9 @@ impl Video {
         h: u32,
         spec: VideoSpec,
         paused: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, VideoError> {
         let parent = HWND(parent as *mut std::ffi::c_void);
-        let host = create_host(parent, w, h).ok_or("no window for the video")?;
+        let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
         let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused)) {
             Some(Ok(m)) => Player::Mpv(m),
             other => {
@@ -382,7 +399,7 @@ impl Mpv {
         }
     }
 
-    fn start(exe: &Path, host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, String> {
+    fn start(exe: &Path, host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, VideoError> {
         use std::os::windows::process::CommandExt;
         let pipe = format!(
             r"\\.\pipe\seraphim-mpv-{}-{}",
@@ -407,7 +424,7 @@ impl Mpv {
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| VideoError::MpvStart(e.to_string()))?;
         let (tx, rx) = channel::<String>();
         let at_end = Arc::new(AtomicBool::new(false));
         let end_flag = Arc::clone(&at_end);
@@ -418,7 +435,7 @@ impl Mpv {
             // Not left playing into the window the Windows player is about to use.
             let _ = process.kill();
             let _ = process.wait();
-            return Err(e.to_string());
+            return Err(VideoError::MpvStart(e.to_string()));
         }
         tracing::info!("video: playing with mpv");
         Ok(Self {
@@ -450,15 +467,25 @@ impl Drop for Mpv {
         let Some(mut p) = self.process.take() else {
             return;
         };
-        let until = Instant::now() + QUIT_WAIT;
-        while Instant::now() < until {
-            if p.try_wait().ok().flatten().is_some() {
-                return;
+        // Waited for elsewhere: the output window's thread is joined by the UI thread,
+        // which never waits on mpv.
+        let reap = move || {
+            let until = Instant::now() + QUIT_WAIT;
+            while Instant::now() < until {
+                if p.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(PIPE_RETRY);
             }
-            std::thread::sleep(PIPE_RETRY);
+            let _ = p.kill();
+            let _ = p.wait();
+        };
+        if let Err(e) = std::thread::Builder::new()
+            .name("mpv-quit".into())
+            .spawn(reap)
+        {
+            tracing::warn!(error = %e, "video: mpv left to quit by itself");
         }
-        let _ = p.kill();
-        let _ = p.wait();
     }
 }
 
@@ -561,7 +588,7 @@ struct Mf {
 
 impl Mf {
     /// Opens `spec` into `host`, playing at once unless `paused`.
-    fn start(host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, String> {
+    fn start(host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, VideoError> {
         // SAFETY: COM and Media Foundation for this thread, matched in Drop; both count.
         let com_started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         // SAFETY: as above.
@@ -584,11 +611,11 @@ impl Mf {
                 (Ok(()), Some(p)) => std::mem::ManuallyDrop::new(p),
                 (Err(e), _) => {
                     Self::release(com_started, mf_started);
-                    return Err(format!("Windows can't play it: {e}"));
+                    return Err(VideoError::Windows(e.to_string()));
                 }
                 (Ok(()), None) => {
                     Self::release(com_started, mf_started);
-                    return Err("Windows can't play it".into());
+                    return Err(VideoError::Windows("no player".into()));
                 }
             },
             started: Instant::now(),
@@ -671,6 +698,9 @@ impl Mf {
                     self.set_position(0.0);
                 }
                 self.running = false;
+                if !self.began {
+                    self.started = Instant::now();
+                }
                 let _ = self.player.Play();
             }
         }
@@ -723,11 +753,10 @@ impl Mf {
             playing || state == Some(MFP_MEDIAPLAYER_STATE_PAUSED) || self.size().is_some();
         self.running |= playing;
         if !self.began {
-            return if self.started.elapsed() > START_LIMIT {
-                Tick::Failed(
-                    "Windows can't play it (its codec extension may be missing; mpv plays it)"
-                        .into(),
-                )
+            // Opened paused, it may not say it has opened until it's played: the limit
+            // counts from Play.
+            return if !paused && self.started.elapsed() > START_LIMIT {
+                Tick::Failed(VideoError::Unsupported)
             } else {
                 Tick::Fine
             };

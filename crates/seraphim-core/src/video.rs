@@ -19,6 +19,16 @@ pub const SEEK_STEP: f64 = 5.0;
 /// With Shift held, seconds.
 pub const SEEK_STEP_BIG: f64 = 30.0;
 
+/// The scale factors a video takes: what the % field allows
+/// ([`crate::settings::IMAGE_SCALE`]), as factors; anything outside is brought inside.
+pub fn clamp_scale(scale: f64) -> f64 {
+    let pct = crate::settings::IMAGE_SCALE;
+    scale.clamp(
+        f64::from(*pct.start()) / 100.0,
+        f64::from(*pct.end()) / 100.0,
+    )
+}
+
 /// Whether `name` (a file name or path) is a video, by its extension.
 pub fn is_video(name: &str) -> bool {
     name.rsplit_once('.')
@@ -31,7 +41,7 @@ pub fn is_video(name: &str) -> bool {
 /// the screen (Cover, or scaled up); the window crops it. Tile has no meaning for a
 /// video and fits.
 pub fn video_rect(vw: u32, vh: u32, w: u32, h: u32, fit: ImageFit, scale: f64) -> IRect {
-    let scale = scale.clamp(0.01, 100.0);
+    let scale = clamp_scale(scale);
     let (vw, vh) = (f64::from(vw.max(1)), f64::from(vh.max(1)));
     let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
     let (dw, dh) = match fit {
@@ -73,7 +83,7 @@ pub fn mpv_fit(fit: ImageFit, scale: f64) -> [(&'static str, serde_json::Value);
         ImageFit::Fit | ImageFit::Tile => (true, 0.0),
     };
     // mpv's zoom is a power of two.
-    let zoom = scale.clamp(0.01, 100.0).log2();
+    let zoom = clamp_scale(scale).log2();
     [
         ("keepaspect", keep.into()),
         ("panscan", panscan.into()),
