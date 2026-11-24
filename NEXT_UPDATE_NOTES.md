@@ -123,6 +123,13 @@ Other menu items:
 
 ---
 
+## Identify
+
+- [ ] At the bottom left of each monitor, next to the monitor number, also show the monitor's nickname and model.
+- [ ] Draw crop marks at the four corners so the monitor's edges are visible while identifying.
+
+---
+
 ## Canvas text readability
 
 - [ ] Add a smart halo (text stroke) in the canvas background colour behind:
