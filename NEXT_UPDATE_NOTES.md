@@ -1,10 +1,11 @@
-# Notes for v0.1.1
+# Notes for v0.2.0
 
 Feedback collected 2026-11-24, then checked against the code and settled with the user.
 Not implemented yet. Each item gives the decision and, where useful, where the code starts.
 
-- **Version:** v0.1.0 is out; this is v0.1.1. Close the `v0.1.0 · unreleased` section in
-  `CHANGELOG.md` (date it, tag it) and open `v0.1.1`.
+- **Version:** everything here ships together as **v0.2.0**: bugs, polish and the new
+  features. Close the `v0.1.0 · unreleased` section in `CHANGELOG.md` (date and tag it,
+  so it records what's out today as 0.1.x) and open `v0.2.0`.
 - **Words:** "Inspector" = the right side panel (Settings / Specs tabs, nickname, Copy).
   "Tray" = the Windows notification-area icon only.
 - Items still marked **[?]** need the user to confirm.
@@ -178,6 +179,9 @@ From top to bottom:
 
 - [ ] **Decision: one undo stack.**
   - Every staged edit is a step.
+  - **Display edits only.** Show actions (blackout, patterns, media, clock, masks,
+    audience marks) are live and toggled directly. Undoing one by accident during a show
+    could do harm.
   - Undo and Redo buttons sit left of History (Ctrl+Z / Ctrl+Y).
   - Undoing past an apply stages the setup from before, as History's Undo does today.
 - [ ] History shows a divider with the time at each apply.
@@ -363,6 +367,11 @@ feature here is one button or one menu item.
   - **Clock:** the time now, 24-hour.
   - **Countdown from minutes:** e.g. 15:00 counting down.
   - **Countdown to a time:** to a clock time, 24-hour (e.g. 18:30; 24:00 = midnight).
+- [ ] **Digit format:**
+  - Clock: `HH:MM`, with the colon **blinking** once a second to show seconds passing.
+  - Countdown: `MM:SS` under an hour, `H:MM:SS` from an hour up. Within one countdown
+    the digits never change size (pick the format at Start).
+  - Overtime: `+MM:SS`.
 - [ ] **Overtime:** at zero it shows a **+** and keeps counting up (+00:42), in **red**.
 - [ ] **Warning in orange**, depending on the countdown's total length:
   - 10 minutes or less: orange from the **2-minute** mark;
@@ -375,6 +384,11 @@ feature here is one button or one menu item.
   - The **+** doesn't move the digits off centre: it hangs to their left.
 - [ ] **Message:** a line of text typed in the popup, shown below the numbers. The numbers
   stay in exactly the same place with or without a message.
+- [ ] **Control:**
+  - **Global shortcuts** (Settings → Shortcuts): start/pause and reset the countdown on the
+    pattern window's target monitor. Unset by default.
+  - **CLI:** `seraphim-cli timer <monitor> start 15m | to 18:30 | clock | pause | reset |
+    message "…" | off` (see "Control from outside").
 - [ ] Drawn by the pattern window: a core function renders it, with tests for the
   thresholds and overtime. It's excluded from capture like other patterns. It repaints
   once a second, not every frame.
@@ -399,6 +413,8 @@ feature here is one button or one menu item.
 - [ ] **Title:** "Patterns · 2 · Nickname" (the target monitor's number and name).
 - [ ] **Follows the selection:** selecting another monitor on the canvas retargets the
   window, and the title updates.
+- [ ] **Pin** (an icon-only button in the title) holds the current target, so you can work
+  on another monitor while a countdown runs. Unpin to follow the selection again.
 - [ ] **Closes only with × or Esc.** It stays open while you switch monitors or work
   elsewhere. This replaces the earlier "close when the mouse leaves" rule for the pattern
   popup. Fit-mode choices just stay in the window.
@@ -417,10 +433,40 @@ feature here is one button or one menu item.
 
 ### Crossfade media
 
-- [ ] Switching the pattern, image or video on a screen crossfades over a short time (e.g.
-  0.5 s, with a setting) instead of cutting.
+- [ ] Switching the pattern, image or video on a screen crossfades instead of cutting.
+- [ ] **One fade time for every fade**, in Settings, default **1 s**. It covers the eye's
+  long press, a pattern's long press, the panic button, crossfades, and patterns coming
+  and going. A click is instant; a long press fades.
 - [ ] The same fade is used to bring patterns in and out, and for fade-to-black, so all
   transitions look alike.
+
+### What the operator sees on the tiles
+
+- [ ] Overlays are excluded from capture, so the previews can't see them. **Decision:
+  Seraphim draws the same layers onto each tile itself:**
+  - blackout;
+  - mask bars;
+  - the clock, with live digits and colour;
+  - the active pattern;
+  - the media's thumbnail, or the video's current frame.
+- [ ] The canvas, the widget and Tabular thumbnails then match the real screens. Reuse
+  the core render functions at tile size.
+
+### Restore after restart or crash
+
+- [ ] **Decision: everything comes back.** On each screen:
+  - audience marks;
+  - masks;
+  - blackouts;
+  - pattern;
+  - media, with its position, loop and mute;
+  - clock or countdown: timers carry on as if the app never stopped, so a countdown
+    started 10 minutes ago shows 10 minutes less.
+- [ ] Save that state to a new file, `show.json` (with `schema_version`, written with
+  `write_atomic`). Save it on change, not per frame.
+- [ ] Read it back at start, after monitors are enumerated. A monitor that's missing has
+  its layers kept for when it returns.
+- [ ] Crash reports and Debug leave out file paths and messages.
 
 ### Control from outside (no network)
 
@@ -430,7 +476,8 @@ feature here is one button or one menu item.
   - `blackout <monitor|all|audience> [on|off|toggle]`;
   - `pattern <monitor> <name|file> [--fit …]` and `pattern <monitor> off`;
   - `profile load <name>`;
-  - `audience <monitor> [on|off]`.
+  - `audience <monitor> [on|off]`;
+  - `timer <monitor> start 15m | to 18:30 | clock | pause | reset | message "…" | off`.
 - [ ] Exit codes as today. If Seraphim isn't running: exit 3, "not found".
 - [ ] This lets a Stream Deck, AutoHotkey or any launcher drive it.
 - [ ] Today the CLI never changes anything (architecture.md). Update that contract:
@@ -454,7 +501,7 @@ feature here is one button or one menu item.
 
 ## Testing
 
-- [ ] Add a v0.1.1 section to `TESTING.md`, to run on Windows. It covers:
+- [ ] Add a v0.2.0 section to `TESTING.md`, to run on Windows. It covers:
   - z-order with blackouts, patterns and Pin (widget only);
   - moving windows across monitors with different DPI (size kept);
   - staging rotation and resolution there and back (position kept, neighbours follow);
