@@ -54,6 +54,16 @@ Order from top to bottom:
 5. **Window actions, with icons:** Restore, Maximize, Minimize, Close (Alt+F4)
    - Grey out Maximize or Restore when it can't apply.
 
+### Preferred action (double-click)
+
+- [ ] A checkmark in the menu marks the **preferred action**. The candidates are Maximize/Restore and the fullscreen shortcuts (F11, Shift+F5, Ctrl+L, plus custom ones).
+- [ ] Default: Maximize/Restore.
+- [ ] Double-clicking a window in the tile preview runs the preferred action.
+- [ ] **Per application:** remember the preferred action per app, e.g. keyed by process/executable name.
+  - Example: PowerPoint → Shift+F5.
+  - Ship no built-in per-app defaults. Every app starts with Maximize/Restore, and the user's choice is remembered for that app.
+- [ ] **Settings section for custom shortcuts:** let the user add more shortcuts to send. These appear in the menu and can be the preferred action.
+
 Other menu items:
 
 - [ ] Constrain the width of all right-click menus.
@@ -128,8 +138,8 @@ Other menu items:
 
 ## Identify
 
-- [ ] At the bottom left of each monitor, next to the monitor number, also show the monitor's nickname and model.
-- [ ] Draw crop marks at the four corners so the monitor's edges are visible while identifying.
+- [ ] Keep the Identify graphics at the **top left**. Next to the monitor number, also show the monitor's nickname and model.
+- [ ] Draw a border around the monitor's edge, in the same colour as the Identify graphics, so the edges are visible while identifying. This replaces the corner crop marks idea.
 
 ---
 
