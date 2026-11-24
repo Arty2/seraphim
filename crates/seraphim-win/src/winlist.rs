@@ -22,7 +22,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetPropW, GetWindowLongW,
     GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_BOTTOM,
     HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SC_CLOSE, SW_MAXIMIZE,
     SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
@@ -44,6 +44,8 @@ pub struct TopWindow {
     /// Its program's file name, in lower case (`powerpnt.exe`); empty when Windows won't
     /// say. Personal enough to keep out of logs and Debug.
     pub exe: String,
+    /// Made borderless by Seraphim (title bar and frame hidden; see [`WindowCommand::Borderless`]).
+    pub borderless: bool,
 }
 
 /// Visible top-level windows, topmost first.
@@ -116,6 +118,7 @@ fn describe(hwnd: HWND) -> Option<TopWindow> {
             maximized: IsZoomed(hwnd).as_bool(),
             elevated: elevated(pid),
             exe: exe_name(pid).unwrap_or_default(),
+            borderless: !GetPropW(hwnd, BORDERLESS_PROP).is_invalid(),
         })
     }
 }
@@ -146,6 +149,7 @@ pub fn minimized_windows() -> Vec<TopWindow> {
                 maximized: false,
                 elevated: elevated(pid),
                 exe: String::new(),
+                borderless: false,
             })
         })
         .collect()
@@ -400,6 +404,8 @@ pub enum WindowCommand {
     Restore,
     /// Closes it as Alt+F4 does (the app may ask to save first).
     Close,
+    /// Hides its title bar and frame (just its content shows), or puts them back.
+    Borderless,
     /// Focuses it and sends the keystroke.
     Keys(Shortcut),
 }
@@ -468,7 +474,64 @@ fn run_now(hwnd: isize, cmd: WindowCommand) {
                 );
             }
             WindowCommand::Keys(k) => send_keys(hwnd, k),
+            WindowCommand::Borderless => toggle_borderless(w),
         }
+    }
+}
+
+/// Where a borderless window keeps its old style, on the window itself, so it can be put
+/// back (also by a later Seraphim, while the window lives).
+const BORDERLESS_PROP: windows::core::PCWSTR = windows::core::w!("Seraphim.Borderless");
+
+/// Hides the title bar and frame (its content fills the same place), or restores them.
+/// Windows that draw their own title bar (browsers, Store apps) may not change.
+fn toggle_borderless(w: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, GetWindowLongPtrW, RemovePropW, SWP_FRAMECHANGED, SetPropW, SetWindowLongPtrW,
+        WS_CAPTION, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
+        WS_THICKFRAME,
+    };
+    // SAFETY: plain calls on another app's window; the property holds plain numbers.
+    unsafe {
+        let saved = GetPropW(w, BORDERLESS_PROP);
+        let (style, ex) = if saved.is_invalid() {
+            let style = GetWindowLongPtrW(w, GWL_STYLE);
+            let ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
+            // Style in the property's value; the window keeps its extended style's bits.
+            if SetPropW(
+                w,
+                BORDERLESS_PROP,
+                Some(HANDLE(style as *mut std::ffi::c_void)),
+            )
+            .is_err()
+            {
+                tracing::warn!("borderless: can't remember the window's frame");
+                return;
+            }
+            let frame = (WS_CAPTION.0 | WS_THICKFRAME.0) as isize;
+            let edges = (WS_EX_DLGMODALFRAME.0
+                | WS_EX_CLIENTEDGE.0
+                | WS_EX_STATICEDGE.0
+                | WS_EX_WINDOWEDGE.0) as isize;
+            (style & !frame, Some(ex & !edges))
+        } else {
+            let _ = RemovePropW(w, BORDERLESS_PROP);
+            (saved.0 as isize, None)
+        };
+        SetWindowLongPtrW(w, GWL_STYLE, style);
+        if let Some(ex) = ex {
+            SetWindowLongPtrW(w, GWL_EXSTYLE, ex);
+        }
+        // The frame is redrawn (or dropped) in place.
+        let _ = SetWindowPos(
+            w,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 

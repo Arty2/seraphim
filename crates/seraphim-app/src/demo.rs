@@ -81,6 +81,7 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
                     "{}.exe",
                     TITLES[(m.number as usize - 1) % 4][i].to_lowercase()
                 ),
+                borderless: false,
             });
         }
     }

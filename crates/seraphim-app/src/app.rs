@@ -1780,6 +1780,9 @@ impl SeraphimApp {
             WindowCommand::Minimize | WindowCommand::Close => {
                 self.windows.remove(i);
             }
+            WindowCommand::Borderless => {
+                self.windows[i].borderless = !self.windows[i].borderless;
+            }
             WindowCommand::Maximize => self.windows[i].maximized = true,
             WindowCommand::Restore => self.windows[i].maximized = false,
         }

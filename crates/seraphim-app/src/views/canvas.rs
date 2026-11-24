@@ -1266,6 +1266,24 @@ fn window_menu(
         }
     }
     menu_separator(ui);
+    // Borderless: just the content, no title bar or frame (a picture in a viewer, say).
+    let border_label = if w.borderless {
+        t("win-bordered")
+    } else {
+        t("win-borderless")
+    };
+    if menu_row(
+        ui,
+        Some(Icon::FitToScreen),
+        &border_label,
+        None,
+        !w.elevated,
+    )
+    .clicked()
+    {
+        act(ui, out, WindowCommand::Borderless);
+    }
+    menu_separator(ui);
     if menu_row(
         ui,
         Some(Icon::ShrinkScreen),
