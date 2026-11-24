@@ -427,6 +427,8 @@ pub struct UiState {
     /// "Adaptive": previews of screens where nothing changes drop towards 4 fps, and
     /// come back to `fps` at the first change.
     pub fps_adaptive: bool,
+    /// The pattern window docked beside the Inspector (otherwise floating, the default).
+    pub patterns_docked: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -482,6 +484,7 @@ impl Default for Settings {
                 profile: String::new(),
                 pinned: false,
                 fps_adaptive: true,
+                patterns_docked: false,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -593,6 +596,7 @@ impl Settings {
         v.bool("ui", "interactive", &mut u.interactive);
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
+        v.bool("ui", "patterns_docked", &mut u.patterns_docked);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);

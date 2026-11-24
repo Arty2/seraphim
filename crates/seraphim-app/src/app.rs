@@ -157,6 +157,8 @@ pub enum Command {
     OpenPatternWindow(Option<MonitorKey>),
     /// The pattern window's pin: keep its monitor, or follow the selection.
     PinPatternWindow(bool),
+    /// The pattern window docked beside the Inspector, or floating in its own window.
+    DockPatternWindow(bool),
     /// Picks a picture for the Image pattern and copies it into `images\`.
     ChoosePatternImage,
     /// Uses a picture from the recent list.
@@ -1124,6 +1126,7 @@ impl SeraphimApp {
                     last: Some(k),
                 });
             }
+            Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
             Command::PinPatternWindow(pin) => {
                 let selected = self.selected.clone();
                 if let Some(w) = &mut self.pattern_window {
@@ -3269,16 +3272,18 @@ impl eframe::App for SeraphimApp {
                 if self.settings.ui.inspector {
                     views::inspector::show(ui, self, &mut cmds);
                 }
+                views::pattern_window::docked(ui, self, &mut cmds);
                 views::canvas::show(ui, self, &mut cmds);
             }
-            View::Tabular => views::table::show(ui, self, &mut cmds),
+            View::Tabular => {
+                views::pattern_window::docked(ui, self, &mut cmds);
+                views::table::show(ui, self, &mut cmds);
+            }
         }
         if self.confirm.is_some() {
             dialogs::confirm::show(ui, self, &mut cmds);
         }
-        if self.pattern_window.is_some() && self.widget.is_none() {
-            views::pattern_window::show(ui, self, &mut cmds);
-        }
+        views::pattern_window::floating(ui, self, &mut cmds);
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
         }

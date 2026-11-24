@@ -1,9 +1,10 @@
 //! The pattern window: what a screen shows, in four sections (Clock / Timer, Media,
-//! Masks, Patterns). A window inside Seraphim's that can be moved around; its title names
-//! the monitor it works on, which follows the selected monitor unless pinned. It closes
-//! with × or Esc, and stays open while you work elsewhere.
+//! Masks, Patterns). Floating, it's a window of its own beside Seraphim's (default);
+//! docked, a pane right of the canvas, beside the Inspector. Its title names the monitor
+//! it works on, which follows the selected monitor unless pinned. It closes with × or
+//! Esc, and stays open while you work elsewhere.
 
-use egui::{Align, Id, Layout, RichText, Ui, vec2};
+use egui::{Align, Layout, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::settings::ImageFit;
@@ -12,21 +13,16 @@ use seraphim_core::show::{ClockMode, MASK_PRESETS, Mask, Screen};
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, caps_heading};
+use crate::widgets::{Btn, Kind, caps_heading};
 
-/// The window's width: four pattern tiles across.
+/// The content's width: four pattern tiles across.
 const WIDTH: f32 = 4.0 * 76.0;
+/// Padding around it.
+const PAD: f32 = 14.0;
 
-pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let Some(m) = app.pattern_target().cloned() else {
-        // Its monitor went away.
-        out.push(Command::OpenPatternWindow(None));
-        return;
-    };
-    let pinned = app
-        .pattern_window
-        .as_ref()
-        .is_some_and(|w| w.pinned_to.is_some());
+/// The monitor it works on, and its title ("Patterns · 2 · Left Dell").
+fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
+    let m = app.pattern_target().cloned()?;
     let title = app.i18n.t_args(
         "pattern-window-title",
         &[
@@ -34,40 +30,138 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ("name", crate::specs::title(&m).into()),
         ],
     );
-    let mut open = true;
-    egui::Window::new(title)
-        .id(Id::unique("pattern_window"))
-        .open(&mut open)
-        .collapsible(false)
+    Some((m, title))
+}
+
+/// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
+pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    if app.pattern_window.is_none() || !app.settings.ui.patterns_docked {
+        return;
+    }
+    let Some((m, title)) = target(app) else {
+        out.push(Command::OpenPatternWindow(None));
+        return;
+    };
+    egui::Panel::right("patterns_dock")
+        .exact_size(WIDTH + 2.0 * PAD)
         .resizable(false)
-        .default_pos(ui.ctx().content_rect().right_top() + vec2(-WIDTH - 360.0, 70.0))
-        .frame(crate::widgets::popup_frame())
-        .show(ui.ctx(), |ui| {
-            ui.set_width(WIDTH);
-            // The pin keeps this monitor while another is selected.
-            ui.horizontal(|ui| {
-                let tip = if pinned {
-                    app.i18n.t("pattern-unpin-tip")
-                } else {
-                    app.i18n.t("pattern-pin-tip")
-                };
-                let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
-                if Btn::icon(icon).on(pinned).tip(&tip).show(ui).clicked() {
-                    out.push(Command::PinPatternWindow(!pinned));
-                }
-            });
-            let id = m.key.id();
-            let screen = app.show.screen(&id);
-            clock_section(ui, app, &m, &screen, out);
-            media_section(ui, app, &m, &screen, out);
-            mask_section(ui, app, &m, &screen, out);
-            pattern_section(ui, app, &m, &screen, out);
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG2)
+                .inner_margin(egui::Margin::same(PAD as i8)),
+        )
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("patterns_dock_scroll")
+                .auto_shrink(false)
+                .show(ui, |ui| body(ui, app, &m, Some(&title), out));
         });
+    escape_closes(ui, out);
+}
+
+/// Floating: a window of its own (where the system allows; otherwise egui draws it in
+/// Seraphim's window, where it can't be dragged about).
+pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+        return;
+    }
+    let Some((m, title)) = target(app) else {
+        out.push(Command::OpenPatternWindow(None));
+        return;
+    };
+    let builder = egui::ViewportBuilder::default()
+        .with_title(&title)
+        .with_inner_size([WIDTH + 2.0 * PAD, 640.0])
+        .with_min_inner_size([WIDTH + 2.0 * PAD, 240.0])
+        .with_resizable(true);
+    ui.ctx().show_viewport_immediate(
+        egui::ViewportId::from_hash_of("patterns"),
+        builder,
+        |ui, class| {
+            let embedded = class == egui::ViewportClass::EmbeddedWindow;
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::BG2)
+                        .inner_margin(egui::Margin::same(PAD as i8)),
+                )
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("patterns_float_scroll")
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            body(ui, app, &m, embedded.then_some(title.as_str()), out)
+                        });
+                });
+            if ui.input(|i| i.viewport().close_requested()) {
+                out.push(Command::OpenPatternWindow(None));
+            }
+            escape_closes(ui, out);
+        },
+    );
+}
+
+fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
         ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input();
-    if !open || esc {
+    if esc {
         out.push(Command::OpenPatternWindow(None));
     }
+}
+
+/// The header (title when Seraphim draws it, pin, dock, close) and the four sections.
+fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &mut Vec<Command>) {
+    ui.set_width(WIDTH);
+    let pinned = app
+        .pattern_window
+        .as_ref()
+        .is_some_and(|w| w.pinned_to.is_some());
+    let docked = app.settings.ui.patterns_docked;
+    ui.horizontal(|ui| {
+        if let Some(t) = title {
+            ui.label(
+                RichText::new(t)
+                    .font(egui::FontId::new(13.5, theme::semibold()))
+                    .color(theme::TEXT),
+            );
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if title.is_some()
+                && Btn::icon(Icon::Close)
+                    .kind(Kind::Quiet)
+                    .tip(&app.i18n.t("close"))
+                    .show(ui)
+                    .clicked()
+            {
+                out.push(Command::OpenPatternWindow(None));
+            }
+            // Dock beside the Inspector, or float in a window of its own.
+            let (icon, tip) = if docked {
+                (Icon::Popup, app.i18n.t("pattern-float-tip"))
+            } else {
+                (Icon::RightPanelOpen, app.i18n.t("pattern-dock-tip"))
+            };
+            if Btn::icon(icon).on(docked).tip(&tip).show(ui).clicked() {
+                out.push(Command::DockPatternWindow(!docked));
+            }
+            // The pin keeps this monitor while another is selected.
+            let tip = if pinned {
+                app.i18n.t("pattern-unpin-tip")
+            } else {
+                app.i18n.t("pattern-pin-tip")
+            };
+            let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
+            if Btn::icon(icon).on(pinned).tip(&tip).show(ui).clicked() {
+                out.push(Command::PinPatternWindow(!pinned));
+            }
+        });
+    });
+    ui.add_space(4.0);
+    let screen = app.show.screen(&m.key.id());
+    clock_section(ui, app, m, &screen, out);
+    media_section(ui, app, m, &screen, out);
+    mask_section(ui, app, m, &screen, out);
+    pattern_section(ui, app, m, &screen, out);
 }
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
