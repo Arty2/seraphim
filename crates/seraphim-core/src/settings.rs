@@ -108,16 +108,17 @@ choice!(
     default Fit
 );
 choice!(
-    /// Settings → Shortcuts → Find My Mouse: what shows the ring.
-    FindMouseTrigger {
+    /// Settings → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
+    /// ring.
+    FindMouseCtrl {
+        /// Not by Ctrl.
+        Off = "off",
         /// Left Ctrl pressed twice: fast, and unlikely by accident.
-        LeftCtrl = "double_left_ctrl",
+        Left = "left",
         /// Right Ctrl pressed twice: for heavy Left Ctrl shortcut users.
-        RightCtrl = "double_right_ctrl",
-        /// Shaking the mouse, past `shake_distance_px` of back-and-forth.
-        Shake = "shake",
+        Right = "right",
     }
-    default LeftCtrl
+    default Left
 );
 choice!(
     /// Settings → Shortcuts → Find My Mouse → On the Screen.
@@ -144,13 +145,14 @@ choice!(
 choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
+        About = "about",
         Preview = "preview",
         Canvas = "canvas",
         Safety = "safety",
         Window = "window",
         Profiles = "profiles",
         Shortcuts = "shortcuts",
-        About = "about",
+        FindMouse = "find_mouse",
         Debug = "debug",
     }
     default Preview
@@ -338,7 +340,10 @@ pub struct ShortcutSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindMouseSettings {
     pub enabled: bool,
-    pub trigger: FindMouseTrigger,
+    /// Tapping this Ctrl twice shows the ring (or not at all).
+    pub double_ctrl: FindMouseCtrl,
+    /// Shaking the mouse, past `shake_distance_px` of back-and-forth, shows the ring.
+    pub shake: bool,
     pub shake_distance_px: u32,
     pub on_screen: FindMouseScreen,
 }
@@ -347,7 +352,8 @@ impl Default for FindMouseSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger: FindMouseTrigger::default(),
+            double_ctrl: FindMouseCtrl::default(),
+            shake: true,
             shake_distance_px: 1200,
             on_screen: FindMouseScreen::default(),
         }
@@ -368,6 +374,9 @@ pub struct UiState {
     pub profile: String,
     /// Pin, in widget mode: the widget stays on top. The full window never does.
     pub pinned: bool,
+    /// "Adaptive": previews of screens where nothing changes drop towards 4 fps, and
+    /// come back to `fps` at the first change.
+    pub fps_adaptive: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -421,6 +430,7 @@ impl Default for Settings {
                 settings_section: SettingsSection::default(),
                 profile: String::new(),
                 pinned: false,
+                fps_adaptive: true,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -502,7 +512,8 @@ impl Settings {
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
-        v.choice("find_mouse", "trigger", &mut f.trigger);
+        v.choice("find_mouse", "double_ctrl", &mut f.double_ctrl);
+        v.bool("find_mouse", "shake", &mut f.shake);
         v.one_of(
             "find_mouse",
             "shake_distance_px",
@@ -520,6 +531,7 @@ impl Settings {
         v.bool("ui", "preview", &mut u.preview);
         v.bool("ui", "interactive", &mut u.interactive);
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
+        v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -1204,6 +1216,7 @@ mod tests {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
+        s.ui.fps_adaptive = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.hide_from_capture = true;
@@ -1217,7 +1230,8 @@ mod tests {
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
         s.find_mouse = FindMouseSettings {
             enabled: false,
-            trigger: FindMouseTrigger::Shake,
+            double_ctrl: FindMouseCtrl::Right,
+            shake: false,
             shake_distance_px: 600,
             on_screen: FindMouseScreen::Never,
         };

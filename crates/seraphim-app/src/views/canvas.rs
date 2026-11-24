@@ -1294,7 +1294,7 @@ fn dot_tile(ppp: f32) -> egui::ColorImage {
 /// Hidden from capture (Settings → Window & Tray), the preview shows what's behind it, so
 /// the marker is black or white to stand out from that. Otherwise the preview holds
 /// Seraphim itself, which would repeat inside itself without end: the marker covers it.
-fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
+pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
         return;
     };

@@ -222,28 +222,34 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     out
 }
 
-/// Find My Mouse's on-screen ring in a `size`×`size` square: a steady accent circle with
-/// a dark halo so it shows on any background. Premultiplied BGRA.
+/// Find My Mouse's on-screen ring in a `size`×`size` square: an accent circle with a
+/// crosshair in its middle, on clear. Premultiplied BGRA.
 pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     let n = size.max(1) as usize;
     let mut out = vec![0u8; n * n * 4];
     let c = (n as f32 - 1.0) / 2.0;
     let thickness = (n as f32 * 0.04).max(2.5);
-    let radius = c - thickness * 1.5;
-    let halo = thickness * 2.2;
+    let radius = c - thickness;
+    // The crosshair: thinner lines through the middle, 45 % of the radius each way.
+    let arm = radius * 0.45;
+    let line = (thickness * 0.6).max(1.5);
     for y in 0..n {
         for x in 0..n {
-            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            let band = |w: f32| (w / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
-            let ring = band(thickness);
-            let dark = band(halo) * 0.55;
-            // Accent over the dark halo, premultiplied.
-            let a = ring + dark * (1.0 - ring);
+            let (dx, dy) = (x as f32 - c, y as f32 - c);
+            let d = (dx * dx + dy * dy).sqrt();
+            let ring = (thickness / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
+            let bar = |along: f32, across: f32| {
+                let inside = (arm + 0.5 - along.abs()).clamp(0.0, 1.0);
+                inside * (line / 2.0 + 0.5 - across.abs()).clamp(0.0, 1.0)
+            };
+            let cross = bar(dx, dy).max(bar(dy, dx));
+            let a = ring.max(cross);
             if a <= 0.0 {
                 continue;
             }
             let i = (y * n + x) * 4;
-            let pm = |v: u8| (f32::from(v) * ring).round() as u8;
+            // Premultiplied.
+            let pm = |v: u8| (f32::from(v) * a).round() as u8;
             out[i..i + 4].copy_from_slice(&[
                 pm(rgb[2]),
                 pm(rgb[1]),
@@ -558,7 +564,8 @@ mod tests {
             let i = ((y * size + x) * 4) as usize;
             [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
         };
-        assert_eq!(at(60, 60)[3], 0, "the middle is clear");
+        assert!(at(60, 60)[3] > 200, "the crosshair marks the middle");
+        assert_eq!(at(85, 85)[3], 0, "between crosshair and circle is clear");
         assert_eq!(at(0, 0)[3], 0, "the corner is clear");
         // Every pixel's colour is at most its alpha (premultiplied).
         assert!(

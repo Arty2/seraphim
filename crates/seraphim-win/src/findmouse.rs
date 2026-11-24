@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use seraphim_core::findmouse::{Ctrl, Detector, Input, Output};
-use seraphim_core::settings::FindMouseTrigger;
+use seraphim_core::settings::FindMouseCtrl;
 
 use crate::pattern::ScreenRing;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
@@ -72,7 +72,8 @@ impl FindMouse {
     /// `on_screen`: also ring the real pointer while [`set_app_hidden`](Self::set_app_hidden)
     /// is on.
     pub fn start(
-        trigger: FindMouseTrigger,
+        ctrl: FindMouseCtrl,
+        shake: bool,
         shake_distance_px: u32,
         on_screen: bool,
         wake: impl Fn() + Send + Sync + 'static,
@@ -87,7 +88,16 @@ impl FindMouse {
         let worker_shared = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("find-mouse".into())
-            .spawn(move || run(trigger, shake_distance_px, on_screen, worker_shared, &tx))?;
+            .spawn(move || {
+                run(
+                    ctrl,
+                    shake,
+                    shake_distance_px,
+                    on_screen,
+                    worker_shared,
+                    &tx,
+                )
+            })?;
         match rx.recv() {
             Ok(Ok(thread_id)) => Ok(Self {
                 thread_id,
@@ -153,7 +163,8 @@ impl Drop for FindMouse {
 }
 
 fn run(
-    trigger: FindMouseTrigger,
+    ctrl: FindMouseCtrl,
+    shake: bool,
     shake_distance_px: u32,
     on_screen: bool,
     shared: Arc<Shared>,
@@ -185,7 +196,7 @@ fn run(
                 return;
             }
         };
-        let detector = Detector::new(trigger, shake_distance_px);
+        let detector = Detector::new(ctrl, shake, shake_distance_px);
         STATE.with(|s| {
             *s.borrow_mut() = Some(HookState {
                 detector,

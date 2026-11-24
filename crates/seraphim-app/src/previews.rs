@@ -23,6 +23,11 @@ pub struct Previews {
     /// Where Seraphim's window was when `light_under_self` was last sampled.
     sampled_at: Option<IRect>,
     sent: Option<Vec<Target>>,
+    /// When each preview last changed, for the adaptive frame rate.
+    changed_at: HashMap<String, std::time::Instant>,
+    /// When frames arrived over the last second, all previews together, for the FPS
+    /// readout.
+    frames: std::collections::VecDeque<std::time::Instant>,
 }
 
 impl Previews {
@@ -37,6 +42,8 @@ impl Previews {
             light_under_self: HashMap::new(),
             sampled_at: None,
             sent: None,
+            changed_at: HashMap::new(),
+            frames: std::collections::VecDeque::new(),
         }
     }
 
@@ -48,7 +55,23 @@ impl Previews {
             light_under_self: HashMap::new(),
             sampled_at: None,
             sent: None,
+            changed_at: HashMap::new(),
+            frames: std::collections::VecDeque::new(),
         }
+    }
+
+    /// How long since `gdi_name`'s preview last changed (zero before its first frame).
+    pub fn still_for(&self, gdi_name: &str) -> std::time::Duration {
+        self.changed_at
+            .get(gdi_name)
+            .map_or(std::time::Duration::ZERO, std::time::Instant::elapsed)
+    }
+
+    /// Preview frames received over the last second, all monitors together: what the
+    /// FPS readout shows.
+    pub fn fps(&self) -> usize {
+        let second = std::time::Duration::from_secs(1);
+        self.frames.iter().filter(|t| t.elapsed() <= second).count()
     }
 
     pub fn set_still(&mut self, gdi_name: &str, texture: TextureHandle) {
@@ -118,6 +141,16 @@ impl Previews {
             let Some(update) = update else {
                 continue;
             };
+            let now = std::time::Instant::now();
+            self.changed_at.insert(m.gdi_name.clone(), now);
+            self.frames.push_back(now);
+            while self
+                .frames
+                .front()
+                .is_some_and(|t| now.duration_since(*t) > std::time::Duration::from_secs(1))
+            {
+                self.frames.pop_front();
+            }
             let whole = Region::full(update.width, update.height);
             for patch in update.patches {
                 let r = patch.region;

@@ -5,8 +5,15 @@
 ### Added
 - Settings → Window & Tray → Hide from Screen Captures (off by default): screenshots, Snipping Tool and screen recorders now see Seraphim; switch it on to leave Seraphim out of them as before. Seraphim's own previews cover its place either way
 - Choosing a level from the volume menu fades to it instead of jumping
+- Find My Mouse has its own Settings section, and its triggers combine: Shake to Locate (on by default, with its distance) and Double-Tap Ctrl (Left, Right or Off), as well as the shortcut
+- Frame rate "30 fps adaptive", the new default: a screen where nothing changes drops towards 4 fps, and comes back to 30 at the first change. The fixed rates are still there
+- Settings → Debug's readout has a third line, the previews' frames per second (in the widget too, left of Pin)
+- Widget: its own frame-rate menu, a resize grip in the bottom-right corner, its outline on its own previews, and Esc twice (with nothing else open) switches between the widget and the full window
 
 ### Changed
+- Find My Mouse's ring is just the circle with a crosshair in the middle (no dark halo or fill)
+- The widget's previews sit below its buttons, never under them; the widget's smallest size keeps room for both. Pin is an outline
+- Settings opens with About first
 - Pin is for the widget only: the full window is never on top of other apps. Blackouts and test patterns no longer stay above everything: they sit just below Seraphim (which comes back above them whenever it's brought forward), so Seraphim is always reachable and other apps can be brought above them
 - The mute button shows the sound: an equalizer while something plays, the speaker when quiet, and solid red with the muted speaker when muted. 0 % counts as muted; unmuting from 0 % (button or the keyboard's Mute key) turns it up to 10 %
 - Dragging the volume slider while muted unmutes, as Windows' own slider does

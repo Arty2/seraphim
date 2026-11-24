@@ -1,4 +1,5 @@
-//! The small readout of Seraphim's own use, two lines ("CPU 03%" over "RAM 12%"): top
+//! The small readout of Seraphim's own use, three lines ("CPU 03%", "RAM 12%" and the
+//! previews' frames per second, "FPS 30"): top
 //! right of the canvas, or at the left of the Tabular view's audio bar (off by default;
 //! Settings → Debug).
 
@@ -22,7 +23,12 @@ pub fn readout(ui: &Ui, app: &SeraphimApp, at: Pos2, anchor: Align2) -> Option<R
             theme::TEXT3,
         )
     };
-    let lines = [line("usage-cpu", cpu), line("usage-ram", ram)];
+    let fps = format!("{:02}", app.previews.fps().min(99));
+    let lines = [
+        line("usage-cpu", cpu),
+        line("usage-ram", ram),
+        line("usage-fps", fps),
+    ];
     let width = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
     let height: f32 = lines.iter().map(|g| g.size().y).sum();
     let rect = anchor.anchor_size(at, vec2(width, height));

@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::settings::FindMouseTrigger;
+use crate::settings::FindMouseCtrl;
 
 /// A Ctrl key, told apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,10 @@ const SHAKE_MAX_POINTS: usize = 256;
 /// Decides from input events when the ring shows or goes.
 #[derive(Debug, Clone)]
 pub struct Detector {
-    trigger: FindMouseTrigger,
+    /// The Ctrl whose double tap shows the ring, if any.
+    ctrl: Option<Ctrl>,
+    /// Whether shaking the mouse shows it.
+    shake: bool,
     shake_distance: u32,
     /// When the chosen Ctrl went down, if nothing else has been pressed since.
     ctrl_down: Option<u32>,
@@ -73,10 +76,16 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// A detector for `trigger`; `shake_distance_px` sets shake sensitivity.
-    pub fn new(trigger: FindMouseTrigger, shake_distance_px: u32) -> Self {
+    /// A detector for a double tap of `ctrl` and, if `shake`, a shake of the mouse; any
+    /// of them shows the ring. `shake_distance_px` sets shake sensitivity.
+    pub fn new(ctrl: FindMouseCtrl, shake: bool, shake_distance_px: u32) -> Self {
         Self {
-            trigger,
+            ctrl: match ctrl {
+                FindMouseCtrl::Off => None,
+                FindMouseCtrl::Left => Some(Ctrl::Left),
+                FindMouseCtrl::Right => Some(Ctrl::Right),
+            },
+            shake,
             shake_distance: shake_distance_px,
             ctrl_down: None,
             held: false,
@@ -89,7 +98,7 @@ impl Detector {
     /// Whether mouse movement is needed for the trigger (shake), so the mouse hook can
     /// stay off otherwise.
     pub fn needs_moves(&self) -> bool {
-        self.trigger == FindMouseTrigger::Shake
+        self.shake
     }
 
     /// Whether a Ctrl tap is under way at `now` (held, or a first tap waiting for its
@@ -130,11 +139,7 @@ impl Detector {
     }
 
     fn key(&mut self, ctrl: Option<Ctrl>, down: bool, at: u32, showing: bool) -> Option<Output> {
-        let wanted = match self.trigger {
-            FindMouseTrigger::LeftCtrl => Some(Ctrl::Left),
-            FindMouseTrigger::RightCtrl => Some(Ctrl::Right),
-            FindMouseTrigger::Shake => None,
-        };
+        let wanted = self.ctrl;
         let chosen = wanted.is_some() && ctrl == wanted;
         if chosen {
             if down {
@@ -354,8 +359,44 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_and_shake_work_together() {
+        let mut d = Detector::new(FindMouseCtrl::Left, true, 1200);
+        assert!(d.needs_moves());
+        // Double tap.
+        let key = |ctrl, down, at| Input::Key { ctrl, down, at };
+        assert_eq!(d.feed(key(Some(Ctrl::Left), true, 0), false), None);
+        assert_eq!(d.feed(key(Some(Ctrl::Left), false, 50), false), None);
+        assert_eq!(d.feed(key(Some(Ctrl::Left), true, 150), false), None);
+        assert_eq!(
+            d.feed(key(Some(Ctrl::Left), false, 200), false),
+            Some(Output::Show)
+        );
+        // And a shake, from the same detector.
+        let mut shown = false;
+        for i in 0..40u32 {
+            let x = if i % 2 == 0 { 0 } else { 300 };
+            shown |= d.feed(
+                Input::Move {
+                    x,
+                    y: 0,
+                    at: 1000 + i * 15,
+                },
+                false,
+            ) == Some(Output::Show);
+        }
+        assert!(shown, "shaking shows the ring with a Ctrl trigger on too");
+        // Ctrl off, shake off: nothing shows it.
+        let mut none = Detector::new(FindMouseCtrl::Off, false, 1200);
+        assert!(!none.needs_moves());
+        assert_eq!(none.feed(key(Some(Ctrl::Left), true, 0), false), None);
+        assert_eq!(none.feed(key(Some(Ctrl::Left), false, 50), false), None);
+        assert_eq!(none.feed(key(Some(Ctrl::Left), true, 150), false), None);
+        assert_eq!(none.feed(key(Some(Ctrl::Left), false, 200), false), None);
+    }
+
+    #[test]
     fn left_ctrl_twice_shows() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let [a, b] = tap(Ctrl::Left, 1000);
         let [c, e] = tap(Ctrl::Left, 1250);
         assert_eq!(run(&mut d, &[a, b, c, e], false), vec![Output::Show]);
@@ -363,16 +404,16 @@ mod tests {
 
     #[test]
     fn right_ctrl_only_when_chosen() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let taps: Vec<Input> = [tap(Ctrl::Right, 0), tap(Ctrl::Right, 200)].concat();
         assert!(run(&mut d, &taps, false).is_empty());
-        let mut d = Detector::new(FindMouseTrigger::RightCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Right, false, 1200);
         assert_eq!(run(&mut d, &taps, false), vec![Output::Show]);
     }
 
     #[test]
     fn slow_taps_held_ctrl_and_shortcuts_dont_show() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         // Too far apart.
         let slow: Vec<Input> = [tap(Ctrl::Left, 0), tap(Ctrl::Left, 900)].concat();
         assert!(run(&mut d, &slow, false).is_empty());
@@ -390,7 +431,7 @@ mod tests {
             "a long press isn't a tap"
         );
         // Ctrl+C then Ctrl+V.
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let copy_paste = [
             key(Some(Ctrl::Left), true, 0),
             key(None, true, 30),
@@ -403,7 +444,7 @@ mod tests {
         ];
         assert!(run(&mut d, &copy_paste, false).is_empty());
         // A tap, a click, a tap.
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let mut clicked = tap(Ctrl::Left, 0).to_vec();
         clicked.push(Input::Button { at: 120 });
         clicked.extend(tap(Ctrl::Left, 200));
@@ -412,7 +453,7 @@ mod tests {
 
     #[test]
     fn three_taps_show_once() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let taps: Vec<Input> = [
             tap(Ctrl::Left, 0),
             tap(Ctrl::Left, 200),
@@ -424,7 +465,7 @@ mod tests {
 
     #[test]
     fn tick_count_wrapping() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let start = u32::MAX - 100;
         let taps = [
             key(Some(Ctrl::Left), true, start),
@@ -437,7 +478,7 @@ mod tests {
 
     #[test]
     fn any_key_or_click_dismisses() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         assert_eq!(d.feed(key(None, true, 0), true), Some(Output::Dismiss));
         assert_eq!(d.feed(key(None, false, 10), true), None);
         assert_eq!(
@@ -468,28 +509,28 @@ mod tests {
 
     #[test]
     fn a_shake_shows() {
-        let mut d = Detector::new(FindMouseTrigger::Shake, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 1200);
         // 5 strokes of 300 px = 1500 px with 4 turns, in 0.75 s.
         assert_eq!(run(&mut d, &shake(5, 300, 0), false), vec![Output::Show]);
     }
 
     #[test]
     fn a_short_shake_or_a_fast_straight_move_doesnt() {
-        let mut d = Detector::new(FindMouseTrigger::Shake, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 1200);
         // 3 strokes of 150 px: below the distance.
         assert!(run(&mut d, &shake(3, 150, 0), false).is_empty());
         // 2000 px in one direction: no turns.
-        let mut d = Detector::new(FindMouseTrigger::Shake, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 1200);
         assert!(run(&mut d, &shake(1, 2000, 5000), false).is_empty());
         // The distance setting is the sensitivity: the same shake passes a lower one.
-        let mut d = Detector::new(FindMouseTrigger::Shake, 600);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 600);
         assert_eq!(run(&mut d, &shake(4, 200, 9000), false), vec![Output::Show]);
     }
 
     #[test]
     fn a_slow_shake_doesnt() {
         // The same strokes, one point every 100 ms: spread over 7.5 s.
-        let mut d = Detector::new(FindMouseTrigger::Shake, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 1200);
         let slow: Vec<Input> = shake(5, 300, 0)
             .into_iter()
             .map(|i| match i {
@@ -502,11 +543,11 @@ mod tests {
 
     #[test]
     fn ctrl_taps_dont_count_when_shake_is_chosen() {
-        let mut d = Detector::new(FindMouseTrigger::Shake, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Off, true, 1200);
         let taps: Vec<Input> = [tap(Ctrl::Left, 0), tap(Ctrl::Left, 200)].concat();
         assert!(run(&mut d, &taps, false).is_empty());
         assert!(d.needs_moves());
-        assert!(!Detector::new(FindMouseTrigger::LeftCtrl, 1200).needs_moves());
+        assert!(!Detector::new(FindMouseCtrl::Left, false, 1200).needs_moves());
     }
 
     #[test]
@@ -540,7 +581,7 @@ mod tests {
 
     #[test]
     fn a_tap_is_pending_while_held_and_until_the_gap_ends() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         assert!(!d.tap_pending(0));
         d.feed(key(Some(Ctrl::Left), true, 100), false);
         assert!(d.tap_pending(150), "held");
@@ -548,7 +589,7 @@ mod tests {
         assert!(d.tap_pending(400), "waiting for the second tap");
         assert!(!d.tap_pending(700), "gap over");
         // Ctrl+click (the click seen because a tap was pending) is not a tap.
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let ctrl_click = [
             key(Some(Ctrl::Left), true, 0),
             Input::Button { at: 50 },
@@ -562,7 +603,7 @@ mod tests {
 
     #[test]
     fn ctrl_twice_while_showing_shows_a_fresh_ring() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         // The hooks flip `showing` on each decision; mirror that here.
         let mut showing = true;
         let mut out = Vec::new();
@@ -577,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_long_held_ctrl_stops_being_a_pending_tap() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         d.feed(key(Some(Ctrl::Left), true, 0), false);
         assert!(d.tap_pending(100));
         assert!(!d.tap_pending(2000), "key-up never came");
@@ -585,7 +626,7 @@ mod tests {
 
     #[test]
     fn a_lost_key_up_doesnt_eat_the_next_double_tap() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         // Pressed, then the release went to the secure desktop.
         d.feed(key(Some(Ctrl::Left), true, 0), false);
         let later: Vec<Input> = [tap(Ctrl::Left, 30_000), tap(Ctrl::Left, 30_200)].concat();
@@ -594,7 +635,7 @@ mod tests {
 
     #[test]
     fn holding_ctrl_to_dismiss_then_one_tap_doesnt_show() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let mut showing = true;
         let mut out = Vec::new();
         let inputs = [
@@ -616,7 +657,7 @@ mod tests {
 
     #[test]
     fn a_held_ctrl_click_then_one_tap_doesnt_show() {
-        let mut d = Detector::new(FindMouseTrigger::LeftCtrl, 1200);
+        let mut d = Detector::new(FindMouseCtrl::Left, false, 1200);
         let inputs = [
             key(Some(Ctrl::Left), true, 0),
             Input::Button { at: 100 },

@@ -11,7 +11,7 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseScreen, FindMouseTrigger, MatchBy, MouseEdges,
+    BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
     NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
@@ -32,14 +32,15 @@ const CONTROL_W: f32 = 168.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
-const SECTIONS: [(Section, Icon, &str); 8] = [
+const SECTIONS: [(Section, Icon, &str); 9] = [
+    (Section::About, Icon::Information, "nav-about"),
     (Section::Preview, Icon::Image, "nav-preview"),
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Window, Icon::Application, "nav-window"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
-    (Section::About, Icon::Information, "nav-about"),
+    (Section::FindMouse, Icon::Cursor1, "nav-find-mouse"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -261,6 +262,9 @@ fn page(
                     ui.add_space(2.0);
                 };
                 let t = |id: &str| app.i18n.t(id);
+
+                heading(ui, Section::About, "nav-about");
+                about(ui, app, out);
 
                 heading(ui, Section::Preview, "nav-preview");
                 row(
@@ -503,7 +507,23 @@ fn page(
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }
-                caps_heading(ui, &t("find-mouse"));
+                caps_heading(ui, &t("mouse-edges"));
+                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
+                    let opts = [
+                        (MouseEdges::Off, t("mouse-edges-off")),
+                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
+                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
+                        s.mouse_edges = v;
+                    }
+                });
+                caps_heading(ui, &t("shortcuts-app"));
+                for (id, keys) in APP_SHORTCUTS {
+                    key_row(ui, &t(id), keys);
+                }
+
+                heading(ui, Section::FindMouse, "nav-find-mouse");
                 toggle_row(
                     ui,
                     &t("find-mouse"),
@@ -511,32 +531,13 @@ fn page(
                     &mut s.find_mouse.enabled,
                 );
                 if s.find_mouse.enabled {
-                    row(ui, &t("find-mouse-trigger"), None, |ui| {
-                        let opts = [
-                            (FindMouseTrigger::LeftCtrl, t("find-mouse-left-ctrl")),
-                            (FindMouseTrigger::RightCtrl, t("find-mouse-right-ctrl")),
-                            (FindMouseTrigger::Shake, t("find-mouse-shake")),
-                        ];
-                        if let Some(v) = dropdown(ui, s.find_mouse.trigger, &opts, CONTROL_W) {
-                            s.find_mouse.trigger = v;
-                        }
-                    });
-                    row(
+                    toggle_row(
                         ui,
-                        &t("find-mouse-screen"),
-                        Some(&t("find-mouse-screen-sub")),
-                        |ui| {
-                            let opts = [
-                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
-                                (FindMouseScreen::Never, t("find-mouse-never")),
-                            ];
-                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
-                            {
-                                s.find_mouse.on_screen = v;
-                            }
-                        },
+                        &t("find-mouse-shake"),
+                        Some(&t("find-mouse-shake-sub")),
+                        &mut s.find_mouse.shake,
                     );
-                    if s.find_mouse.trigger == FindMouseTrigger::Shake {
+                    if s.find_mouse.shake {
                         row(
                             ui,
                             &t("find-mouse-distance"),
@@ -556,25 +557,32 @@ fn page(
                             },
                         );
                     }
+                    row(ui, &t("find-mouse-ctrl"), None, |ui| {
+                        let opts = [
+                            (FindMouseCtrl::Off, t("find-mouse-ctrl-off")),
+                            (FindMouseCtrl::Left, t("find-mouse-left-ctrl")),
+                            (FindMouseCtrl::Right, t("find-mouse-right-ctrl")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.find_mouse.double_ctrl, &opts, CONTROL_W) {
+                            s.find_mouse.double_ctrl = v;
+                        }
+                    });
+                    row(
+                        ui,
+                        &t("find-mouse-screen"),
+                        Some(&t("find-mouse-screen-sub")),
+                        |ui| {
+                            let opts = [
+                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
+                                (FindMouseScreen::Never, t("find-mouse-never")),
+                            ];
+                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
+                            {
+                                s.find_mouse.on_screen = v;
+                            }
+                        },
+                    );
                 }
-                caps_heading(ui, &t("mouse-edges"));
-                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
-                    let opts = [
-                        (MouseEdges::Off, t("mouse-edges-off")),
-                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
-                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
-                        s.mouse_edges = v;
-                    }
-                });
-                caps_heading(ui, &t("shortcuts-app"));
-                for (id, keys) in APP_SHORTCUTS {
-                    key_row(ui, &t(id), keys);
-                }
-
-                heading(ui, Section::About, "nav-about");
-                about(ui, app, out);
 
                 heading(ui, Section::Debug, "nav-debug");
                 toggle_row(
@@ -673,7 +681,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-preview", "Ctrl+P"),
     ("sc-interactive", "Ctrl+I"),
     ("sc-inspector", "Ctrl+B"),
-    ("sc-pin", "Ctrl+Shift+P"),
+    ("sc-widget-esc", "Esc Esc"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
 ];

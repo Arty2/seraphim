@@ -43,7 +43,10 @@ pub enum Command {
     ToggleView,
     TogglePreview,
     ToggleInteractive,
-    SetFps(u32),
+    /// The widget's frame rate.
+    SetWidgetFps(u32),
+    /// The toolbar's frame rate, and whether it adapts (still screens slow down).
+    SetFps(u32, bool),
     ToggleInspector,
     SetInspectorTab(InspectorTab),
     ToggleUnits,
@@ -283,6 +286,8 @@ pub struct SeraphimApp {
     hwnd: Option<Hwnd>,
     /// Whether the window had focus last frame, to restack the overlays when it gains it.
     was_focused: bool,
+    /// When Esc was last pressed, for Esc twice (widget ⇄ full window).
+    last_escape: Option<std::time::Instant>,
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
@@ -441,6 +446,7 @@ impl SeraphimApp {
             reports,
             hwnd,
             was_focused: false,
+            last_escape: None,
             capture_excluded: None,
             self_rect: None,
             previews: if demo {
@@ -590,7 +596,11 @@ impl SeraphimApp {
                     ui.interactive = !ui.interactive;
                 }
             }
-            Command::SetFps(fps) => ui.fps = fps,
+            Command::SetWidgetFps(fps) => self.settings.preview.widget_fps = fps,
+            Command::SetFps(fps, adaptive) => {
+                ui.fps = fps;
+                ui.fps_adaptive = adaptive;
+            }
             Command::ToggleInspector => {
                 if ui.view == View::Graphical {
                     ui.inspector = !ui.inspector;
@@ -1196,7 +1206,8 @@ impl SeraphimApp {
             if let Some(cfg) = &want {
                 let repaint = ctx.clone();
                 match seraphim_win::findmouse::FindMouse::start(
-                    cfg.trigger,
+                    cfg.double_ctrl,
+                    cfg.shake,
                     cfg.shake_distance_px,
                     cfg.on_screen == seraphim_core::settings::FindMouseScreen::WhenHidden,
                     move || repaint.request_repaint(),
@@ -1613,6 +1624,36 @@ impl SeraphimApp {
     fn reapply_prefs(&mut self) {
         if let Displays::Ready(monitors) = &mut self.displays {
             apply_prefs(&self.settings, monitors);
+        }
+    }
+
+    /// Esc pressed twice in quick succession, with nothing else to close: between the
+    /// widget and the full window.
+    fn escape_twice(&mut self, ctx: &Context, out: &mut Vec<Command>) {
+        /// As quick as a double-click.
+        const WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
+        if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        // The first Esc closes whatever is open; only Esc with nothing open counts.
+        let busy = self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || self.staged_open
+            || self.history_open
+            || self.changelog_open
+            || ctx.egui_wants_keyboard_input();
+        if busy {
+            self.last_escape = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self.last_escape.is_some_and(|t| now - t <= WITHIN) {
+            self.last_escape = None;
+            out.push(Command::WidgetMode);
+        } else {
+            self.last_escape = Some(now);
         }
     }
 
@@ -2193,6 +2234,17 @@ impl SeraphimApp {
                         ((px / 64.0).ceil() as u32).max(1) * 64
                     }
                 };
+                // Adaptive: a still screen slows down (the Tabular view is 1 fps anyway).
+                let adapts =
+                    s.ui.fps_adaptive && (self.widget.is_some() || s.ui.view == View::Graphical);
+                let interval_ms = if adapts {
+                    seraphim_core::rate::adaptive_interval(
+                        interval_ms,
+                        self.previews.still_for(&m.gdi_name),
+                    )
+                } else {
+                    interval_ms
+                };
                 Target {
                     gdi_name: m.gdi_name.clone(),
                     rect: m.rect,
@@ -2463,6 +2515,15 @@ impl eframe::App for SeraphimApp {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
         let targets = self.preview_targets(ctx);
+        // Adaptive: a still screen's rate steps down once a second, which only happens on
+        // a frame, so wake up for the next step while any is above the slowest.
+        if targets
+            .iter()
+            .any(|t| t.interval_ms < seraphim_core::rate::STILL_INTERVAL_MS)
+            && self.settings.ui.fps_adaptive
+        {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         self.previews.sync(targets);
         // Field borrows (not `self.monitors()`), so `previews` can be borrowed mutably.
         let monitors = match &self.displays {
@@ -2477,6 +2538,7 @@ impl eframe::App for SeraphimApp {
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
+        self.escape_twice(&ctx, &mut cmds);
 
         if self.widget.is_some() {
             views::widget::show(ui, self, &mut cmds);
@@ -2573,8 +2635,9 @@ pub struct WidgetRestore {
     maximized: bool,
 }
 
-/// The smallest widget, in points.
-const WIDGET_MIN: egui::Vec2 = egui::vec2(220.0, 120.0);
+/// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
+/// exit) fit in one row, with room for previews under them.
+const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
 
 /// The decoded picture for the Image pattern.
 pub struct PatternImage {

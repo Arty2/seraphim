@@ -122,7 +122,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::ToggleInteractive);
             }
 
-            let fps_label = app.i18n.t_args("fps-value", &[("fps", s.fps.into())]);
+            let fps_label = fps_label(app, s.fps, s.fps_adaptive);
             let fps_tip = t("fps-tip");
             let mut fps_btn = Btn::new(Icon::Video, &fps_label)
                 .enabled(s.preview)
@@ -244,24 +244,40 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
+fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
+    let id = if adaptive {
+        "fps-adaptive-value"
+    } else {
+        "fps-value"
+    };
+    app.i18n.t_args(id, &[("fps", fps.into())])
+}
+
+/// The frame rates: 30 adaptive (the default) first, then each fixed rate.
 fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
+    let ui_state = &app.settings.ui;
     egui::Popup::menu(button)
         .frame(popup_frame())
         .align(egui::RectAlign::BOTTOM_START)
         .gap(4.0)
-        .width(button.rect.width())
+        .width(button.rect.width().max(150.0))
         .show(|ui| {
-            ui.set_width(button.rect.width());
-            for &fps in PREVIEW_FPS {
-                let label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
-                let selected = fps == app.settings.ui.fps;
-                if menu_item(ui, &label, selected).clicked() {
-                    out.push(Command::SetFps(fps));
+            ui.set_width(button.rect.width().max(150.0));
+            let choices = std::iter::once((ADAPTIVE_FPS, true))
+                .chain(PREVIEW_FPS.iter().map(|&f| (f, false)));
+            for (fps, adaptive) in choices {
+                let selected = fps == ui_state.fps && adaptive == ui_state.fps_adaptive;
+                if menu_item(ui, &fps_label(app, fps, adaptive), selected).clicked() {
+                    out.push(Command::SetFps(fps, adaptive));
                     ui.close();
                 }
             }
         });
 }
+
+/// The adaptive choice's full rate: smooth when something moves; still screens slow
+/// down on their own.
+const ADAPTIVE_FPS: u32 = 30;
 
 /// Minimize · maximize/restore · close slot. The close slot is the widget button unless
 /// Close Button = Quit, in which case it's a real × and the widget button sits left of a
