@@ -25,6 +25,22 @@ Not implemented yet. Each item gives the decision and, where useful, where the c
     whenever Seraphim activates, so Seraphim is always above its own overlays but never
     above other apps.
   - Check that the "always a way out" rules (`minimize_blocked`) still hold.
+- [ ] **Screenshots leave Seraphim out.** Win+Shift+S, Snipping Tool, Print Screen and
+  screen recorders can't see Seraphim. The cause: every Seraphim window is marked
+  `WDA_EXCLUDEFROMCAPTURE` (`shell::exclude_from_capture`, PLAN.md §1), so its own previews
+  don't show it inside itself.
+  - **Decision:** capture is allowed by default. Add a setting, **Settings → Window & Tray
+    → Hide from screen captures**, off by default. It applies live with
+    `SetWindowDisplayAffinity(WDA_NONE / WDA_EXCLUDEFROMCAPTURE)`, on the main window
+    and widget.
+  - With capture allowed, Seraphim's previews would show Seraphim inside itself (an
+    endless mirror). Keep today's look by painting the self marker (the outline and ꙮ)
+    **opaquely** over its own rect in each preview. The rect is already known
+    (`self_rect`), so mask it rather than outline it.
+  - Overlays (blackout, patterns, the Find My Mouse ring) stay excluded: they must never
+    appear in previews. **[?]** Should screenshots include them? With exclusion they
+    can't.
+  - Update the PLAN.md §1 decision.
 - [ ] **Rotation loses position.** Landscape → portrait → landscape without applying leaves
   the monitor elsewhere.
   - Cause: `Staging::set_rotation` → `resolve` moves an overlapping tile with `snap_drop`,
@@ -333,7 +349,8 @@ Notes:
     demo audio;
   - video on each engine: MP4 through Media Foundation, one format only mpv plays, loop,
     mute, seek, long pause and resume position, and CPU/GPU use while paused;
-  - Find My Mouse with every trigger combination.
+  - Find My Mouse with every trigger combination;
+  - Win+Shift+S and Print Screen capture Seraphim by default, the setting hides it, and previews show no endless mirror.
 
 ---
 
