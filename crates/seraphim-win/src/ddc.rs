@@ -5,7 +5,9 @@
 //! capabilities), so nothing here runs on the UI thread. Values are re-read every few
 //! seconds, since they can change from the monitor's own buttons.
 //!
-//! Read-only: nothing here calls `SetVCPFeature`. Writing comes with M4.
+//! Brightness and contrast can also be set ([`Ddc::set`]): writes are collected and sent
+//! at most ten times a second per value, so dragging a slider doesn't flood the monitor.
+//! The app only sets them in builds with its `apply` feature.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,13 +19,26 @@ use seraphim_core::published::{Published, Revision};
 use windows::Win32::Devices::Display::{
     CapabilitiesRequestAndCapabilitiesReply, DestroyPhysicalMonitors, GetCapabilitiesStringLength,
     GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
-    GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR,
+    GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR, SetVCPFeature,
 };
 use windows::Win32::Foundation::{HANDLE, POINT};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 
 /// How often values are re-read.
 const POLL: Duration = Duration::from_secs(8);
+/// Writes go out at most this often: about ten a second, what monitors keep up with.
+const WRITE_EVERY: Duration = Duration::from_millis(100);
+
+/// The worker's messages.
+enum Msg {
+    Targets(Vec<DdcTarget>),
+    /// Set VCP `code` of monitor `id` to `value` (raw, 0–its maximum).
+    Set {
+        id: String,
+        code: u8,
+        value: u32,
+    },
+}
 
 /// One monitor to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +53,7 @@ pub struct DdcTarget {
 }
 
 pub struct Ddc {
-    targets: Sender<Vec<DdcTarget>>,
+    targets: Sender<Msg>,
     state: Arc<Published<HashMap<String, DdcState>>>,
 }
 
@@ -56,7 +71,17 @@ impl Ddc {
 
     /// The monitors to read (after each display change). Reads them at once.
     pub fn watch(&self, targets: Vec<DdcTarget>) {
-        let _ = self.targets.send(targets);
+        let _ = self.targets.send(Msg::Targets(targets));
+    }
+
+    /// Sets VCP `code` (0x10 brightness, 0x12 contrast) of monitor `id` to `value`, raw
+    /// (0 to the maximum the monitor reported). Sent soon, at most ten times a second.
+    pub fn set(&self, id: &str, code: u8, value: u32) {
+        let _ = self.targets.send(Msg::Set {
+            id: id.to_owned(),
+            code,
+            value,
+        });
     }
 
     /// The latest values, by monitor id, if they changed since `seen` (which it updates).
@@ -95,26 +120,46 @@ pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
         .collect()
 }
 
-fn run(
-    rx: &Receiver<Vec<DdcTarget>>,
-    state: &Published<HashMap<String, DdcState>>,
-    wake: &dyn Fn(),
-) {
+fn run(rx: &Receiver<Msg>, state: &Published<HashMap<String, DdcState>>, wake: &dyn Fn()) {
     let mut targets: Vec<DdcTarget> = Vec::new();
     // Capabilities don't change while connected; read them once per monitor.
     let mut caps: HashMap<String, seraphim_core::ddc::Capabilities> = HashMap::new();
+    // Writes waiting to go out: the newest value per monitor and code.
+    let mut pending: HashMap<(String, u8), u32> = HashMap::new();
     loop {
-        match rx.recv_timeout(POLL) {
-            Ok(mut t) => {
-                // Only the newest list matters.
-                while let Ok(newer) = rx.try_recv() {
-                    t = newer;
-                }
-                caps.retain(|id, _| t.iter().any(|x| &x.id == id));
-                targets = t;
-            }
-            Err(RecvTimeoutError::Timeout) => {}
+        let wait = if pending.is_empty() {
+            POLL
+        } else {
+            WRITE_EVERY
+        };
+        let first = match rx.recv_timeout(wait) {
+            Ok(m) => Some(m),
+            Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let mut new_targets = None;
+        for m in first
+            .into_iter()
+            .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+        {
+            match m {
+                Msg::Targets(t) => new_targets = Some(t),
+                Msg::Set { id, code, value } => {
+                    pending.insert((id, code), value);
+                }
+            }
+        }
+        if let Some(t) = new_targets {
+            // Only the newest list matters.
+            caps.retain(|id, _| t.iter().any(|x| &x.id == id));
+            targets = t;
+        }
+        if !pending.is_empty() {
+            for ((id, code), value) in pending.drain() {
+                if let Some(t) = targets.iter().find(|t| t.id == id) {
+                    write(t, code, value);
+                }
+            }
         }
         let mut fresh = HashMap::new();
         for t in &targets {
@@ -179,6 +224,40 @@ fn read(
     // SAFETY: the handles came from GetPhysicalMonitorsFromHMONITOR.
     let _ = unsafe { DestroyPhysicalMonitors(&list) };
     Some(s)
+}
+
+/// Sets one VCP value on a monitor.
+fn write(t: &DdcTarget, code: u8, value: u32) {
+    let hmon = {
+        let p = POINT {
+            x: t.point.0,
+            y: t.point.1,
+        };
+        // SAFETY: plain Win32 call.
+        unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }
+    };
+    if hmon.is_invalid() {
+        return;
+    }
+    let mut n = 0u32;
+    // SAFETY: out-pointer to a u32.
+    if unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut n) }.is_err()
+        || t.index >= n as usize
+    {
+        return;
+    }
+    let mut list = vec![PHYSICAL_MONITOR::default(); n as usize];
+    // SAFETY: the slice holds `n` entries, as reported.
+    if unsafe { GetPhysicalMonitorsFromHMONITOR(hmon, &mut list) }.is_err() {
+        return;
+    }
+    // SAFETY: a live physical monitor handle; destroyed right after.
+    unsafe {
+        if SetVCPFeature(list[t.index].hPhysicalMonitor, code, value) == 0 {
+            tracing::warn!(code, "DDC/CI: the monitor didn't take a new value");
+        }
+        let _ = DestroyPhysicalMonitors(&list);
+    }
 }
 
 fn vcp(handle: HANDLE, code: u8) -> Option<Vcp> {

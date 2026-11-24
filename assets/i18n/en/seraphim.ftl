@@ -154,6 +154,7 @@ k-input = Input
 ddc-none = Not available
 ddc-none-tip = This monitor doesn't answer DDC/CI (usual for laptop screens and some TVs, docks and DisplayLink adapters, or when DDC/CI is off in the monitor's menu).
 ddc-readonly-tip = Read from the monitor over DDC/CI. Changing it from Seraphim comes later.
+ddc-write-tip = Drag to change it on the monitor (DDC/CI)
 inputs-tip = Inputs: { $list }
 input-vga = VGA
 input-dvi = DVI

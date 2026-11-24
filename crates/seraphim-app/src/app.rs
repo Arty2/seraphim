@@ -146,6 +146,9 @@ pub enum Command {
     Screen(String, ScreenEdit),
     /// Marks a monitor as one the audience sees, or not.
     ToggleAudience(MonitorKey),
+    /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), percent, over DDC/CI.
+    #[cfg(feature = "apply")]
+    SetDdc(MonitorKey, u8, u8),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic eye: black out the audience screens (or all), or bring them back.
@@ -1093,6 +1096,23 @@ impl SeraphimApp {
                 self.show.set_audience(&id, on);
             }
             Command::Panic => self.panic(ctx),
+            #[cfg(feature = "apply")]
+            Command::SetDdc(key, code, pct) => {
+                let id = key.id();
+                if let Some(state) = self.ddc_state.get_mut(&id) {
+                    let vcp = match code {
+                        0x10 => state.brightness.as_mut(),
+                        _ => state.contrast.as_mut(),
+                    };
+                    if let Some(v) = vcp {
+                        // Shown at once; the next reading confirms it.
+                        v.current = u32::from(pct) * v.max / 100;
+                        if let Some(d) = &self.ddc {
+                            d.set(&id, code, v.current);
+                        }
+                    }
+                }
+            }
             Command::OpenPatternWindow(target) => {
                 self.pattern_window = target.map(|k| PatternWindowState {
                     pinned_to: None,

@@ -71,7 +71,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                             ui.add_space(8.0);
                         }
                         if app.settings.ui.inspector_tab == InspectorTab::Settings {
-                            monitor_hardware(ui, app, m);
+                            monitor_hardware(ui, app, m, out);
                         }
                         if app.settings.ui.inspector_tab == InspectorTab::Specs {
                             raw_edid(ui, app, m, out);
@@ -614,8 +614,9 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
     });
 }
 
-/// Monitor section: brightness, contrast and input read over DDC/CI (read-only until M4).
-fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
+/// Monitor section: brightness, contrast and input over DDC/CI. Brightness and contrast
+/// can be dragged in builds with Apply; elsewhere they're read-only.
+fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     caps_heading(ui, &i18n.t("sec-monitor-hw"));
     let Some(d) = app.ddc_of(m) else {
@@ -623,11 +624,26 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         ui.add_space(8.0);
         return;
     };
-    let tip = i18n.t("ddc-readonly-tip");
-    for (key, v) in [("k-brightness", d.brightness), ("k-contrast", d.contrast)] {
+    let writable = cfg!(feature = "apply");
+    let tip = if writable {
+        i18n.t("ddc-write-tip")
+    } else {
+        i18n.t("ddc-readonly-tip")
+    };
+    for (key, code, v) in [
+        ("k-brightness", 0x10u8, d.brightness),
+        ("k-contrast", 0x12u8, d.contrast),
+    ] {
         let label = i18n.t(key);
         match v {
-            Some(v) => meter_row(ui, &label, v.percent(), &tip),
+            Some(v) => {
+                if let Some(pct) = meter_row(ui, &label, v.percent(), &tip, writable) {
+                    #[cfg(feature = "apply")]
+                    out.push(Command::SetDdc(m.key.clone(), code, pct));
+                    #[cfg(not(feature = "apply"))]
+                    let _ = (code, pct, &out);
+                }
+            }
             None => {
                 kv_row(ui, &label, "—");
             }
@@ -652,9 +668,15 @@ pub fn input_label(i18n: &crate::i18n::I18n, v: u16) -> String {
     }
 }
 
-/// A read-only level: label, a thin bar and the percentage.
-fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+/// A level: label, a thin bar and the percentage. `writable`: dragging or clicking the
+/// bar sets it, returning the new percentage.
+fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Option<u8> {
+    let sense = if writable {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), sense);
     let p = ui.painter();
     p.text(
         pos2(rect.left(), rect.center().y),
@@ -680,7 +702,21 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str) {
             bar.min,
             vec2(bar.width() * f32::from(pct) / 100.0, bar.height()),
         );
-        p.rect_filled(fill, CornerRadius::same(2), theme::TEXT3);
+        let color = if writable {
+            theme::ACCENT
+        } else {
+            theme::TEXT3
+        };
+        p.rect_filled(fill, CornerRadius::same(2), color);
     }
-    resp.on_hover_text(tip);
+    let resp = resp.on_hover_text(tip);
+    if !writable || bar.width() <= 10.0 {
+        return None;
+    }
+    let pos = resp
+        .interact_pointer_pos()
+        .filter(|_| resp.dragged() || resp.clicked())?;
+    let v = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
+    let new = (v * 100.0).round() as u8;
+    (new != pct).then_some(new)
 }
