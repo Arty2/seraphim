@@ -94,9 +94,12 @@ pub enum Engine {
 /// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
 /// Seraphim, in an `mpv…` folder there or one level up (root or `bin`), then on PATH.
 pub fn find_mpv() -> Option<PathBuf> {
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
     let siblings: Vec<String> = exe_dir
-        .parent()
+        .as_deref()
+        .and_then(Path::parent)
         .and_then(|p| std::fs::read_dir(p).ok())
         .map(|entries| {
             entries
@@ -109,7 +112,7 @@ pub fn find_mpv() -> Option<PathBuf> {
     let path: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    core_video::mpv_candidates(&exe_dir, &siblings, &path)
+    core_video::mpv_candidates(exe_dir.as_deref(), &siblings, &path)
         .into_iter()
         .find(|p| p.is_file())
 }

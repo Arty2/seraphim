@@ -51,7 +51,19 @@ pub const TYPED_DIGITS: usize = 4;
 /// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to (`1830` → until 18:30; `2400` is midnight). `18:30`
 /// works too. `None` for anything else, or nothing to count.
 pub fn parse_typed(s: &str) -> Option<ClockMode> {
-    let digits: String = s.trim().chars().filter(|c| *c != ':').collect();
+    let s = s.trim();
+    // With a colon it's always a time: `9:30`, `18:30`.
+    if let Some((h, m)) = s.split_once(':') {
+        let all_digits = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit());
+        if !all_digits(h) || m.len() != 2 || !all_digits(m) || h.len() > 2 {
+            return None;
+        }
+        let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+        return (h <= 24 && m < 60 && h * 60 + m <= 24 * 60).then_some(ClockMode::Until {
+            minute_of_day: h * 60 + m,
+        });
+    }
+    let digits = s;
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
@@ -732,7 +744,13 @@ mod tests {
                 minute_of_day: 1440
             })
         );
-        for bad in ["", "0", "000", "2460", "2401", "12345", "1a", "-5"] {
+        assert_eq!(
+            parse_typed("9:30"),
+            Some(ClockMode::Until { minute_of_day: 570 })
+        );
+        for bad in [
+            "", "0", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
+        ] {
             assert_eq!(parse_typed(bad), None, "{bad:?}");
         }
     }

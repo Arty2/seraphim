@@ -1426,9 +1426,12 @@ impl SeraphimApp {
             // A new pattern or picture crossfades; the clock and masks just change.
             let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
+                // A new picture only fades where it shows.
+                let shows_picture = state.screen.media.is_some()
+                    || state.screen.pattern == Some(seraphim_core::patterns::Pattern::Image);
                 fade = s.screen.pattern != state.screen.pattern
                     || s.screen.media.is_some() != state.screen.media.is_some()
-                    || !same_picture(&s, &state);
+                    || (shows_picture && !same_picture(&s, &state));
                 *s = state;
             }
             o.win
@@ -2620,6 +2623,9 @@ impl SeraphimApp {
                     }
                 });
             }
+        } else if self.typed.is_some() {
+            // Off the tiles, digits typed there are dropped (no surprise countdown later).
+            out.push(Command::Typed(None));
         }
         let table = [
             (ctrl, Key::T, Command::ToggleView),

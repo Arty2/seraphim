@@ -725,7 +725,8 @@ struct Still {
     bgra: Vec<u8>,
 }
 
-/// A still decoded on a worker: which file, where, and the frame (or why not).
+/// A still decoded on a worker: which file, where Play goes on from, and the frame (or
+/// why not).
 type StillDone = (
     std::path::PathBuf,
     f64,
@@ -740,25 +741,24 @@ fn release_video(hwnd: HWND) {
         let st = s.as_mut()?;
         st.release_tried = true;
         let v = st.video.as_ref()?;
-        // Stopped at its end, Play starts it over: so does the reopened one.
-        let at = if v.at_end() {
-            0.0
-        } else {
-            v.position().unwrap_or(0.0)
-        };
+        let shown = v.position().unwrap_or(0.0);
+        // Stopped at its end, Play starts it over: so does the reopened one. The still is
+        // the frame on screen either way.
+        let resume = if v.at_end() { 0.0 } else { shown };
         Some((
             v.path().to_path_buf(),
-            at,
+            (shown, resume),
             st.width.max(st.height),
             st.still_tx.clone(),
         ))
     }) else {
         return;
     };
+    let (shown, resume) = at;
     let target = hwnd.0 as isize;
     let job = move || {
-        let frame = crate::media::video_frame(&path, Some(at), side);
-        if tx.send((path, at, frame)).is_ok() {
+        let frame = crate::media::video_frame(&path, Some(shown), side);
+        if tx.send((path, resume, frame)).is_ok() {
             // SAFETY: posting to our window; harmless if it has closed.
             let _ = unsafe {
                 PostMessageW(
@@ -856,6 +856,12 @@ fn sync_video(hwnd: HWND) {
         let still_path = st.still.as_ref().map(|k| k.path.clone());
         let keep_still = st.video_paused && wants.as_ref().map(|v| &v.path) == still_path.as_ref();
         if keep_still {
+            // Placed again for the fit and size asked for now.
+            if let (Some(k), Some(spec)) = (st.still.as_mut(), wants.as_ref()) {
+                k.rect = seraphim_core::video::video_rect(
+                    k.width, k.height, st.width, st.height, spec.fit, spec.scale,
+                );
+            }
             return Some((None, None, true, st.width, st.height, None));
         }
         let start = st
@@ -876,6 +882,8 @@ fn sync_video(hwnd: HWND) {
     };
     // Keeping a still: nothing else changes.
     let Some(start) = start else {
+        // SAFETY: our own window (the still may have moved).
+        let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
         return;
     };
     // SAFETY: our own window (the still may have gone).

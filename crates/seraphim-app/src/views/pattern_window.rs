@@ -26,6 +26,8 @@ const VIDEO_PLATE: f32 = 6.0;
 /// A video's name under the Media heading, in characters before it's shortened (the
 /// section's width in small type).
 const VIDEO_NAME_CHARS: usize = 32;
+/// The typed countdown's longest entry: four digits and a colon (`18:30`).
+const TYPED_CHARS: usize = seraphim_core::show::TYPED_DIGITS + 1;
 
 /// The monitor it works on, and its title ("Patterns · 2 · Left Dell").
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
@@ -210,7 +212,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     let resp = ui.add(
         egui::TextEdit::singleline(&mut typed)
             .hint_text(t("pw-typed-hint"))
-            .char_limit(5)
+            .char_limit(TYPED_CHARS)
             .desired_width(WIDTH),
     );
     if resp.lost_focus()

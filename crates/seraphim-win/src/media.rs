@@ -40,6 +40,9 @@ const TICKS_PER_SEC: f64 = 10_000_000.0;
 /// Frames read past a seek, at most, to reach the asked-for time (seeks land on the
 /// key frame before it): about 10 s at 30 fps.
 const MAX_FRAMES_PAST_SEEK: u32 = 300;
+/// How far into a video its preview frame is taken: past titles and fades from black,
+/// which the first frames often are.
+const THUMB_AT: f64 = 0.1;
 /// A GIF's delays are in hundredths of a second.
 const GIF_DELAY_UNIT_MS: u32 = 10;
 /// GIF89a's Graphic Control Extension disposal methods (section 23): 2 restores the
@@ -333,7 +336,7 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
             .map_err(|_no_video_stream| MediaError::NoVideo)?;
         let secs = match at {
             Some(s) => s.max(0.0),
-            None => duration(&reader).map_or(0.0, |d| d / 10.0),
+            None => duration(&reader).map_or(0.0, |d| d * THUMB_AT),
         };
         let target = (secs * TICKS_PER_SEC) as i64;
         if target > 0 {
@@ -343,15 +346,6 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
             inner.Anonymous.hVal = target;
             let _ = reader.SetCurrentPosition(&GUID::zeroed(), &pos);
         }
-        let ty = reader.GetCurrentMediaType(stream)?;
-        let size = ty.GetUINT64(&MF_MT_FRAME_SIZE)?;
-        let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
-        if w == 0 || h == 0 {
-            return Err(MediaError::NoVideo);
-        }
-        let stride = ty
-            .GetUINT32(&MF_MT_DEFAULT_STRIDE)
-            .map_or((w * 4) as i32, |s| s as i32);
         let mut last = None;
         for _ in 0..MAX_FRAMES_PAST_SEEK {
             let (mut flags, mut ts) = (0u32, 0i64);
@@ -376,6 +370,17 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
             }
         }
         let sample = last.ok_or(MediaError::NoVideo)?;
+        // The format as it is now: a decoder may change size or stride after it starts
+        // (1080 becoming 1088, say).
+        let ty = reader.GetCurrentMediaType(stream)?;
+        let size = ty.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
+        if w == 0 || h == 0 {
+            return Err(MediaError::NoVideo);
+        }
+        let stride = ty
+            .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+            .map_or((w * 4) as i32, |s| s as i32);
         let buffer = sample.ConvertToContiguousBuffer()?;
         let mut data = std::ptr::null_mut();
         let mut len = 0u32;

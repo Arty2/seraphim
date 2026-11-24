@@ -253,7 +253,8 @@ where in the rest of the checklist its details are.
       don't fade. Switching quickly mid-fade carries on from what shows. Motion cuts.
 - [ ] **Typed countdowns**: pointer over a tile, type 15 (a hint follows the pointer),
       Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
-      refused; Backspace and Esc work. Same in the Clock section's field.
+      refused; Backspace and Esc work; moving off the tiles drops what was typed. Same
+      in the Clock section's field, which also takes 9:30.
 - [ ] **mpv found**: mpv.exe in a folder `mpv-x86_64-…` next to Seraphim's folder, then in
       `…\bin`: the log says "playing with mpv" each time.
 - [ ] **Long pause**: pause a video 30 s: the frame stays, memory drops (Task Manager:

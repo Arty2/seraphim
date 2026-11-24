@@ -34,7 +34,7 @@ pub enum Done {
     /// The chosen picture, by file name in `images\`.
     Picture {
         name: String,
-        decoded: Result<Decoded, String>,
+        decoded: anyhow::Result<Decoded>,
     },
     /// A preview of a recent file (`None`: unreadable), by file name.
     Thumb {
@@ -77,7 +77,7 @@ impl Workers {
             .name("media-decode".into())
             .spawn(move || {
                 let decoded = std::panic::catch_unwind(|| decode(&path, false))
-                    .unwrap_or_else(|_panic| Err("the decoder failed".into()));
+                    .unwrap_or_else(|_panic| Err(anyhow::anyhow!("the decoder failed")));
                 let _ = tx.send(Done::Picture { name, decoded });
                 wake.request_repaint();
             });
@@ -129,7 +129,7 @@ impl Workers {
 /// # Errors
 ///
 /// When nothing can read it; the message is for the log.
-pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, String> {
+pub fn decode(path: &Path, first_only: bool) -> anyhow::Result<Decoded> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -151,7 +151,7 @@ pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, String> {
     match seraphim_win::media::decode(path, first_only) {
         Ok(seraphim_win::media::Decoded::Still(p)) => {
             let still = image::RgbaImage::from_raw(p.width, p.height, flatten(p.rgba))
-                .ok_or("picture size")?;
+                .ok_or_else(|| anyhow::anyhow!("picture size"))?;
             Ok(Decoded {
                 still,
                 animation: None,
@@ -170,24 +170,28 @@ pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, String> {
         }
         Err(windows) => {
             // What Windows can't read, the `image` crate may.
-            image::open(path)
-                .map(|i| Decoded {
-                    still: image::RgbaImage::from_raw(
-                        i.width(),
-                        i.height(),
-                        flatten(i.to_rgba8().into_raw()),
-                    )
-                    .unwrap_or_default(),
-                    animation: None,
-                })
-                .map_err(|e| format!("{windows}; {e}"))
+            let i = image::open(path).map_err(|e| anyhow::Error::new(windows).context(e))?;
+            Ok(Decoded {
+                still: image::RgbaImage::from_raw(
+                    i.width(),
+                    i.height(),
+                    flatten(i.to_rgba8().into_raw()),
+                )
+                .unwrap_or_default(),
+                animation: None,
+            })
         }
     }
 }
 
-fn from_animation(a: Animation) -> Result<Decoded, String> {
-    let first = a.frames.first().cloned().ok_or("no frames")?;
-    let still = image::RgbaImage::from_raw(a.width, a.height, first).ok_or("frame size")?;
+fn from_animation(a: Animation) -> anyhow::Result<Decoded> {
+    let first = a
+        .frames
+        .first()
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("no frames (or too big)"))?;
+    let still = image::RgbaImage::from_raw(a.width, a.height, first)
+        .ok_or_else(|| anyhow::anyhow!("frame size"))?;
     Ok(Decoded {
         still,
         animation: (a.frames.len() > 1).then(|| Arc::new(a)),
@@ -249,8 +253,8 @@ fn animated(path: &Path) -> Option<Decoded> {
 }
 
 /// An SVG drawn at up to [`SVG_SIDE`].
-fn svg(path: &Path) -> Result<image::RgbaImage, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+fn svg(path: &Path) -> anyhow::Result<image::RgbaImage> {
+    let bytes = std::fs::read(path)?;
     let drawn = egui_extras::image::load_svg_bytes_with_size(
         &bytes,
         egui::SizeHint::Size {
@@ -259,18 +263,21 @@ fn svg(path: &Path) -> Result<image::RgbaImage, String> {
             maintain_aspect_ratio: true,
         },
         &resvg::usvg::Options::default(),
-    )?;
+    )
+    .map_err(anyhow::Error::msg)?;
     let [w, h] = drawn.size;
     let rgba: Vec<u8> = drawn
         .pixels
         .iter()
         .flat_map(|c| c.to_srgba_unmultiplied())
         .collect();
-    image::RgbaImage::from_raw(w as u32, h as u32, flatten(rgba)).ok_or_else(|| "SVG size".into())
+    image::RgbaImage::from_raw(w as u32, h as u32, flatten(rgba))
+        .ok_or_else(|| anyhow::anyhow!("SVG size"))
 }
 
-/// See-through parts shown over black (the screen behind media is black): colours
-/// darkened by their transparency, so what a file hides in clear pixels never shows.
+/// See-through parts put over black (the screen behind media is black), leaving an
+/// opaque picture: colours darkened by their transparency, so what a file hides in clear
+/// pixels never shows, and previews look as the screen does.
 fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
     for px in rgba.chunks_exact_mut(4) {
         let a = u16::from(px[3]);
@@ -278,6 +285,7 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
             for c in &mut px[..3] {
                 *c = (u16::from(*c) * a / 255) as u8;
             }
+            px[3] = 255;
         }
     }
     rgba

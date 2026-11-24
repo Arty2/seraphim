@@ -24,14 +24,17 @@ pub const VIDEO_TYPES: &[&str] = &[
 /// `exe_dir` is Seraphim's folder, `siblings` the folder names next to it (in its parent),
 /// `path` the PATH entries.
 pub fn mpv_candidates(
-    exe_dir: &std::path::Path,
+    exe_dir: Option<&std::path::Path>,
     siblings: &[String],
     path: &[std::path::PathBuf],
 ) -> Vec<std::path::PathBuf> {
     let at = |dir: std::path::PathBuf| [dir.join("mpv.exe"), dir.join("bin").join("mpv.exe")];
-    let mut out = vec![exe_dir.join("mpv.exe")];
-    out.extend(at(exe_dir.join("mpv")));
-    if let Some(parent) = exe_dir.parent() {
+    let mut out = Vec::new();
+    if let Some(exe_dir) = exe_dir {
+        out.push(exe_dir.join("mpv.exe"));
+        out.extend(at(exe_dir.join("mpv")));
+    }
+    if let Some(parent) = exe_dir.and_then(std::path::Path::parent) {
         let mut named: Vec<&String> = siblings
             .iter()
             .filter(|n| n.to_ascii_lowercase().starts_with("mpv"))
@@ -222,8 +225,13 @@ mod tests {
     fn mpv_is_looked_for_beside_and_one_up() {
         use std::path::PathBuf;
         let exe = PathBuf::from("/apps/seraphim");
+        assert_eq!(
+            mpv_candidates(None, &[], &[PathBuf::from("/bin")]),
+            [PathBuf::from("/bin/mpv.exe")],
+            "PATH even without Seraphim's own folder"
+        );
         let c = mpv_candidates(
-            &exe,
+            Some(&exe),
             &[
                 "seraphim".into(),
                 "mpv-x86_64-20250101-git".into(),
