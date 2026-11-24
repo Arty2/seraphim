@@ -45,7 +45,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
   JSON or `--format table`, exit codes
   2 usage / 3 not found / 4 failed / 5 refused; `--demo` tested on Linux, 10 tests) is in and
   ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against
-  SetDisplayConfig. Next: the shared operation enum, then the MCP server.
+  SetDisplayConfig. Next: one shared operation enum, then CLI parity with the app (the
+  MCP server is set aside; NEXT_UPDATE_NOTES.md, "CLI first").
 
 ## v0.2.0 progress
 
@@ -64,7 +65,7 @@ Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and
 | 6 Undo / Redo | Done (staging stack, History dividers); `history.json` unchanged |
 | 7 Show state | Done with a change of approach: the output window is the existing GDI pattern window, now drawing every layer (core `show::compose`), and masks are click-through blackout strips; **DirectComposition was not used** (couldn't be tried here), so pattern fades and media crossfades aren't built; blackout fades are (layered alpha). Audience marks, panic eye, tiles, `show.json` restore: done |
 | 8 Pattern window, clock, masks | Done. The pattern window floats as its own OS window (docked beside the Inspector on request); keys over a tile (Ctrl+B, timer start/pause/reset/±minutes) |
-| 9 Media | Recent media (newest plus four), dropping on a tile (copied off the UI thread), SVG, % size: done. **Video:** done, played by mpv when installed, else by Windows (MFPlay) into a child of the output window; loop, mute, play/pause, seek, fits; a clock or message shown over it in a colour-keyed window; Play at the end starts over. **Not built:** releasing the decoder after a long pause, video thumbnails, WIC images, animated GIF/WebP, crossfades |
+| 9 Media | Done: recent media with previews (video frames too), dropping on a tile, SVG, % size; pictures through WIC (HEIC, AVIF, JPEG XL, TIFF, RAW with their codecs), animated GIF/WebP/APNG; crossfades between patterns and pictures (CPU blend in the output window); video by mpv (found beside Seraphim, one folder up, or PATH) or Windows, with loop, mute, play/pause, seek, fits, the clock over it, and its player let go after 30 s paused. **Not built:** crossfades into or out of video, fade-in over the desktop |
 | Extra: soundboard | Done: bell, chime, 7 slots, Ctrl+1…9, crossfade, volume (MFPlay) |
 | 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz) — untested on hardware |
 | 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
@@ -73,8 +74,8 @@ Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
 `seraphim.exe --demo`, and record results here. New and never run: video (with and
-without mpv on PATH), the clock over a video, the soundboard, Borderless, and the
-floating pattern window. For PR #3 in particular: Start with
+without mpv), WIC pictures and animations, crossfades, typed countdowns, the clock over a
+video, the long-pause still, the soundboard, Borderless, and the floating pattern window. For PR #3 in particular: Start with
 Windows (no admin prompt, `shell:startup`), the Audio section (volume keys with Seraphim
 in front and behind, changes from the Windows flyout showing at once, a headset plugged
 in), the canvas dot grid at 100 %, 125 % and 150 % scaling, and that the DirectX 12, power-saving

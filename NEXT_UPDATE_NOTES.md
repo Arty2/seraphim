@@ -296,7 +296,7 @@ Notes:
 
 - [x] Loops by default.
 - [x] Muted by default.
-- [ ] **Long pause:** after 30 s paused, release the decoder and its GPU memory, but keep
+- [x] **Long pause:** after 30 s paused, release the decoder and its GPU memory, but keep
   the last frame on screen and remember the position. Play reopens the file and seeks
   back to that position.
 - [x] Fit modes: Fit, Cover, Stretch (Tile fits), and the % size.
@@ -320,16 +320,17 @@ Notes:
 
 - [ ] The most recent file shows on top, full width. The 4 before it sit below, in one row,
   as thumbnails.
-- [ ] A video's thumbnail is a frame from it.
+- [x] A video's thumbnail is a frame from it.
 - [ ] New saved list: update its writer, reader and round-trip test together. Store paths
   only; they're personal, so keep them out of Debug.
 
 ### Related
 
-- [ ] **Images through Windows (WIC)** instead of the `image` crate. Windows then decodes
+- [x] **Images through Windows (WIC)**, with the `image` crate kept for what WIC can't
+  (animated WebP/PNG, and as a fallback). Was: instead of the `image` crate. Windows then decodes
   HEIC, AVIF, JPEG XL, TIFF, GIF and camera RAW when their codecs are installed, and the
   app drops a dependency. Same "use the system" idea as video.
-- [ ] **Animated GIF / WebP** play like short looping videos, with the same controls.
+- [x] **Animated GIF / WebP / APNG** loop on the screens (no controls yet).
 - [ ] **Drop a file on a tile:** drag an image or video from Explorer onto a tile preview
   to show it on that monitor.
 
@@ -440,7 +441,8 @@ feature here is one button or one menu item.
 
 ### Crossfade media
 
-- [ ] Switching the pattern, image or video on a screen crossfades instead of cutting.
+- [x] Switching the pattern or image on a screen crossfades instead of cutting (video:
+  not yet, see Media below).
 - [ ] **One fade time for every fade**, in Settings, default **1 s**. It covers the eye's
   long press, a pattern's long press, the panic button, crossfades, and patterns coming
   and going. A click is instant; a long press fades.
@@ -670,6 +672,78 @@ Seraphim could:
 Recommendation: build 2, 3 and 4 (a week or so, all in Seraphim's existing pieces: output
 windows, overlays, the canvas), and mention 1 in the help.
 
+## Automated testing on Windows (question, with an answer)
+
+**Wanted:** instead of going through TESTING.md by hand, a Windows script that drives
+Seraphim through `seraphim-cli` and takes screenshots of what needs a look.
+
+**Yes, most of it.** A PowerShell script (`scripts\smoke.ps1`) can:
+- start `seraphim.exe --demo` (made-up monitors, nothing changes on the real ones), and
+  later the real thing;
+- drive it with `seraphim-cli`: blackout, patterns, audience marks, timers, profiles, and
+  (once the CLI catches up, below) media, masks, the soundboard, windows;
+- check the answers: exit codes and the JSON replies, plus a new `seraphim-cli state`
+  that prints what every screen shows (layers, clock, media, paused video), so most
+  checks are plain comparisons with no picture involved;
+- save screenshots for what only eyes can judge: `seraphim-cli screenshot <monitor>
+  <file.png>` asks the app for that screen as it's composed, and the app's existing
+  `--screenshots <dir>` saves its own window in each view.
+- write a report: a folder of PNGs and a `results.md` (passed / failed / look at this).
+
+Two things to know:
+- The output windows are hidden from screen capture on purpose (the audience's screen
+  never shows in a screenshot or a call). For tests, `--capturable` (test builds and
+  `--demo` only) turns that off, so Windows' own screenshot shows them too.
+- Some checks stay by hand: how a fade looks, sound out of the speakers, a projector,
+  DPI on real monitors, UAC. The script lists them at the end as "check by eye", with
+  the screenshot next to each where one helps.
+- It can run on GitHub's Windows runners (one virtual display) for the demo-mode part,
+  on every push; the real-monitor part runs on a test machine.
+
+## CLI first, MCP later (decision)
+
+The MCP server is set aside. The CLI comes first, with **parity with the app**: anything a
+button does on a screen, the CLI can ask for. Missing today: media (choose, show, fit,
+scale, play/pause/seek, loop, mute), masks, the clock's message and typed countdowns,
+the soundboard (play, volume, load a slot), window commands (move, maximize, borderless,
+front/back), Find My Mouse, Identify, the panic keys, `state` and `screenshot` (above).
+One `Operation` enum in core, used by the UI, the pipe and the CLI, keeps them from
+drifting apart; an MCP server can sit on top of it later with little work.
+
+## Virtual camera (question, with an answer)
+
+**Wanted:** a screen that isn't a monitor but a camera: Seraphim draws on it (patterns,
+pictures, video, clocks, or a copy of a real monitor) and other apps (Teams, Zoom, OBS,
+the browser) pick it as their camera. Admin rights where needed, with the button shown
+accordingly.
+
+**Possible on Windows 11, medium-hard (one to two weeks).**
+- Windows 11 has a virtual camera API (`MFCreateVirtualCamera`, build 22000 and later).
+  The camera is backed by a *media source*: a COM DLL that Windows' Frame Server loads in
+  its own service and asks for frames. Seraphim's DLL would read them from shared memory
+  that Seraphim writes (the same composed picture an output window shows).
+- **Admin, once:** registering that DLL (its COM class, machine-wide, because the Frame
+  Server service loads it) needs admin. After that, turning the camera on and off is a
+  per-user, per-session call that needs no admin.
+- **A "monitor" in the sense of Windows' display list** (a virtual display windows can be
+  moved to) is something else: an Indirect Display driver, signed, installed with admin.
+  Much more work. The camera screen would instead be a **virtual screen inside
+  Seraphim**: a tile on the canvas, with its own layers, which no window can be dragged
+  onto, unless it mirrors a real monitor (then it shows that monitor's capture).
+- **The button and admin rights:** Windows can tell whether Seraphim runs elevated and
+  whether the user could elevate. Recommended:
+  - Seraphim itself never runs as admin (an elevated app can't take files dropped from
+    Explorer, and every window it moves would be at a different trust level).
+  - The button always shows. Until the camera is installed it carries Windows' shield
+    and says "Install virtual camera"; pressing it runs a small helper
+    (`seraphim.exe --install-camera`) through UAC, which registers the DLL and exits.
+    Seraphim stays as it was: no restart, nothing to restore.
+  - For a user who isn't an administrator, UAC asks for an admin's password; if the
+    organisation blocks that, the button says the camera needs an administrator once.
+  - Uninstall the same way, from Settings.
+- **Alternatives:** OBS's virtual camera already exists; Seraphim could feed OBS (a window
+  or a shared-memory source) instead. Less to build, but it needs OBS.
+
 ## Soundboard (built in v0.2.0; more later)
 
 - The bell and the three-tone announcement chime are made by Seraphim as WAVs. More
@@ -680,7 +754,15 @@ windows, overlays, the canvas), and mention 1 in the help.
 
 ## Media
 
-- Video playback (Media Foundation first, mpv as a fallback): see the plan's phase 9.
-- Images through WIC, and animated GIF / WebP.
-- Crossfades between pictures, and fades for patterns. These need the composited output
-  window (DirectComposition) from the plan.
+Built: video (mpv first, then Windows), pictures through WIC, animated GIF / WebP / APNG,
+crossfades between patterns and pictures (blended on the CPU in the output window, over
+the Fade Time), video thumbnails, and a long-paused video letting its player go.
+Still to do:
+- Crossfades into and out of a **video**: the video is drawn by its player in a window
+  of its own, so it can't be blended. That needs video drawn into our own picture
+  (`IMFMediaEngine` into a texture, or mpv's render API through libmpv) and a GPU-drawn
+  output window (DirectComposition). The step after that is fades for the Motion pattern.
+- A **fade-in** when an output window first appears over the desktop (it would need the
+  window to fade its own transparency, as blackouts do).
+- Animated pictures are put together in memory up to 256 MB; a longer one plays its first
+  part. Streaming frames would lift that.

@@ -244,6 +244,20 @@ where in the rest of the checklist its details are.
       Clicking the video never takes the keys away. A countdown with a message on the
       same screen shows over the video, ticks each second, and isn't in screenshots. Drop a video on a tile: it plays
       there, covering. Closing Seraphim leaves no mpv.exe running.
+- [ ] **Pictures and animation**: choose a HEIC or AVIF (with the HEIF/AV1 extension
+      installed), a TIFF and a big camera RAW: each shows, the window never stalls while
+      it loads. An animated GIF, WebP and APNG loop at their own speed on two screens,
+      in step. A PNG with see-through parts shows black there.
+- [ ] **Crossfades**: switch pattern to pattern and picture to picture on a screen: each
+      crossfades over the Fade Time (Settings); the clock ticking and a mask changing
+      don't fade. Switching quickly mid-fade carries on from what shows. Motion cuts.
+- [ ] **Typed countdowns**: pointer over a tile, type 15 (a hint follows the pointer),
+      Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
+      refused; Backspace and Esc work. Same in the Clock section's field.
+- [ ] **mpv found**: mpv.exe in a folder `mpv-x86_64-…` next to Seraphim's folder, then in
+      `…\bin`: the log says "playing with mpv" each time.
+- [ ] **Long pause**: pause a video 30 s: the frame stays, memory drops (Task Manager:
+      mpv.exe gone). Play (button or Space) carries on from the same spot.
 - [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a
       second of silence), speaker when quiet, solid red when muted or at 0 %; unmuting at
       0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
