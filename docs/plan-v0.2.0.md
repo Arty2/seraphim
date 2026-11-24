@@ -273,8 +273,7 @@ Visual changes are checked in `--demo` and the CI screenshots.
   - top border on the left pane;
   - About first, with Check for updates and the changelog in a scroll area;
   - the version number opens About;
-  - bullets with a hanging indent;
-  - the Preview sample's mirroring **[?]**.
+  - bullets with a hanging indent.
 - **Tray menu:** Minimize, Toggle widget, Settings….
 - **Identify:** nickname and model beside the number, top left, and a border around the
   screen edge.
@@ -456,7 +455,7 @@ big one: build it behind the demo first, then on hardware, before 8–10 depend 
 
 ---
 
-## 8. Open
+## 8. Parked
 
-- What did "There should be another rule" (audio / dropdowns) mean?
-- Settings → Preview's tile sample looks mirrored: confirm on Windows what's wrong.
+Two unclear notes are parked in `NEXT_UPDATE_NOTES.md` until their meaning is known. They
+aren't part of this plan.

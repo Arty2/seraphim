@@ -552,8 +552,6 @@ feature here is one button or one menu item.
 
 - [ ] Much larger section headers with a border, so sections stand apart.
 - [ ] Left pane: a top border matching its bottom one.
-- [ ] Settings → Preview's tile sample looks mirrored left to right. Check how it maps to
-  the window. **[?]**
 - [ ] **About** is the first pane. It gets:
   - a Check for updates button (`win/update.rs`);
   - the changelog in a scrollable area.
@@ -599,6 +597,8 @@ feature here is one button or one menu item.
 - MIDI controller mapping.
 - Show lock (only show controls usable).
 
-## Open
+## Parked (revisit once the meaning is clear)
 
-- "There should be another rule" (audio / dropdowns): what did it mean? **[?]**
+- "There should be another rule" (from the audio slider / dropdown notes).
+- "In settings, the times seem to be inverted, like left to right" (possibly Settings →
+  Preview's tile sample).
