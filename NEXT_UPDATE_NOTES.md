@@ -37,9 +37,9 @@ Not implemented yet. Each item gives the decision and, where useful, where the c
     endless mirror). Keep today's look by painting the self marker (the outline and ꙮ)
     **opaquely** over its own rect in each preview. The rect is already known
     (`self_rect`), so mask it rather than outline it.
-  - Overlays (blackout, patterns, the Find My Mouse ring) stay excluded: they must never
-    appear in previews. **[?]** Should screenshots include them? With exclusion they
-    can't.
+  - **Decision:** overlays (blackout, patterns, the Find My Mouse ring) stay excluded
+    from capture, so they appear in neither previews nor screenshots. That's accepted:
+    hiding them from previews any other way isn't worth the cost.
   - Update the PLAN.md §1 decision.
 - [ ] **Rotation loses position.** Landscape → portrait → landscape without applying leaves
   the monitor elsewhere.
