@@ -65,6 +65,11 @@ impl DataDirs {
     pub fn history_file(&self) -> PathBuf {
         self.root.join("history.json")
     }
+
+    /// What each screen shows (clock, mask, pattern, blackout) and the audience marks.
+    pub fn show_file(&self) -> PathBuf {
+        self.root.join("show.json")
+    }
 }
 
 #[cfg(test)]

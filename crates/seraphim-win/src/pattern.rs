@@ -39,8 +39,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-/// Renders a pattern at a size as top-down BGRA.
-pub type Render = Arc<dyn Fn(Pattern, u32, u32) -> Vec<u8> + Send + Sync>;
+/// Renders the screen at a size: the pattern if one is showing, else the other layers.
+pub type Render = Arc<dyn Fn(Option<Pattern>, u32, u32) -> Frame + Send + Sync>;
+
+/// One picture for the window: top-down BGRA, and a line of text to draw over it (the
+/// clock's message).
+#[derive(Debug)]
+pub struct Frame {
+    pub pixels: Vec<u8>,
+    pub text: Option<Text>,
+}
+
+/// A line of text centred in a rectangle (screen pixels, from the window's corner).
+#[derive(Debug)]
+pub struct Text {
+    pub text: String,
+    pub rect: IRect,
+    pub rgb: [u8; 3],
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatternEvent {
@@ -50,8 +66,10 @@ pub enum PatternEvent {
     Closed(String),
 }
 
-/// Posted with the new pattern's index in `wparam`.
+/// Posted with the new pattern's index in `wparam` (past the end: no pattern).
 const WM_SET_PATTERN: u32 = WM_APP + 2;
+/// Posted to draw the layers again (the clock's next second, a new mask).
+const WM_REFRESH: u32 = WM_APP + 4;
 
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
@@ -61,11 +79,12 @@ pub struct PatternWindow {
 
 struct State {
     gdi_name: String,
-    pattern: Pattern,
+    pattern: Option<Pattern>,
     has_image: bool,
     width: u32,
     height: u32,
     pixels: Vec<u8>,
+    text: Option<Text>,
     /// Set by each paint: the Motion pattern then redraws in full.
     repainted: bool,
     render: Render,
@@ -83,7 +102,7 @@ impl PatternWindow {
     pub fn open(
         gdi_name: String,
         rect: IRect,
-        pattern: Pattern,
+        pattern: Option<Pattern>,
         has_image: bool,
         render: Render,
         events: Sender<PatternEvent>,
@@ -94,7 +113,7 @@ impl PatternWindow {
             .name("test-pattern".into())
             .spawn(move || {
                 let (w, h) = (rect.w.max(1) as u32, rect.h.max(1) as u32);
-                let pixels = render(pattern, w, h);
+                let frame = render(pattern, w, h);
                 STATE.with(|s| {
                     *s.borrow_mut() = Some(State {
                         gdi_name,
@@ -102,7 +121,8 @@ impl PatternWindow {
                         has_image,
                         width: w,
                         height: h,
-                        pixels,
+                        pixels: frame.pixels,
+                        text: frame.text,
                         repainted: false,
                         render,
                         events,
@@ -132,14 +152,28 @@ impl PatternWindow {
         crate::Hwnd(self.hwnd)
     }
 
-    /// Shows another pattern.
-    pub fn set(&self, p: Pattern) {
+    /// Shows another pattern, or none (the other layers).
+    pub fn set(&self, p: Option<Pattern>) {
+        let index = p.map_or(Pattern::ALL.len(), Pattern::index);
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
             PostMessageW(
                 Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_SET_PATTERN,
-                WPARAM(p.index()),
+                WPARAM(index),
+                LPARAM(0),
+            )
+        };
+    }
+
+    /// Draws the layers again (the clock's next second, a changed mask or message).
+    pub fn refresh(&self) {
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_REFRESH,
+                WPARAM(0),
                 LPARAM(0),
             )
         };
@@ -233,7 +267,7 @@ fn pump(hwnd: HWND) {
             })
         });
         match shown {
-            Some((Pattern::Motion, w, h, gdi, repainted)) => {
+            Some((Some(Pattern::Motion), w, h, gdi, repainted)) => {
                 let m = motion.get_or_insert_with(|| MotionLoop::new(&gdi));
                 if repainted {
                     // The paint put the still picture back: draw everything again.
@@ -385,17 +419,21 @@ fn dxgi_output(gdi_name: &str) -> Option<windows::Win32::Graphics::Dxgi::IDXGIOu
     }
 }
 
-/// Re-renders with `p` and repaints.
-fn show_pattern(hwnd: HWND, p: Pattern) {
+/// Re-renders with `p` and repaints; `announce`: tell the app (← →).
+fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let Some(st) = s.as_mut() else { return };
         st.pattern = p;
-        st.pixels = (st.render)(p, st.width, st.height);
-        let _ = st
-            .events
-            .send(PatternEvent::Changed(st.gdi_name.clone(), p));
-        (st.wake)();
+        let frame = (st.render)(p, st.width, st.height);
+        st.pixels = frame.pixels;
+        st.text = frame.text;
+        if announce && let Some(p) = p {
+            let _ = st
+                .events
+                .send(PatternEvent::Changed(st.gdi_name.clone(), p));
+            (st.wake)();
+        }
     });
     // SAFETY: our own window.
     let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
@@ -426,6 +464,9 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                             &info,
                             DIB_RGB_COLORS,
                         );
+                        if let Some(t) = &st.text {
+                            draw_text(hdc, t);
+                        }
                     }
                 });
                 let _ = EndPaint(hwnd, &ps);
@@ -445,21 +486,25 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
+                // ← → cycle the patterns while one shows.
                 let next = STATE.with(|s| {
                     s.borrow()
                         .as_ref()
-                        .map(|st| st.pattern.step(key == VK_RIGHT.0, st.has_image))
+                        .and_then(|st| st.pattern.map(|p| p.step(key == VK_RIGHT.0, st.has_image)))
                 });
                 if let Some(p) = next {
-                    show_pattern(hwnd, p);
+                    show_pattern(hwnd, Some(p), true);
                 }
             }
             LRESULT(0)
         }
         WM_SET_PATTERN => {
-            if let Some(&p) = Pattern::ALL.get(wparam.0) {
-                show_pattern(hwnd, p);
-            }
+            show_pattern(hwnd, Pattern::ALL.get(wparam.0).copied(), false);
+            LRESULT(0)
+        }
+        WM_REFRESH => {
+            let p = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.pattern));
+            show_pattern(hwnd, p, false);
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -475,6 +520,59 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         // SAFETY: default handling (WM_CLOSE → DestroyWindow, Alt+F4 included).
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Draws a line of text centred in its rectangle, in Segoe UI at the rectangle's height.
+fn draw_text(hdc: windows::Win32::Graphics::Gdi::HDC, t: &Text) {
+    use windows::Win32::Graphics::Gdi::{
+        CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, DT_CENTER,
+        DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, FF_DONTCARE, FW_NORMAL,
+        OUT_DEFAULT_PRECIS, SetBkMode, SetTextColor, TRANSPARENT,
+    };
+    if t.text.is_empty() {
+        return;
+    }
+    // SAFETY: plain GDI calls on a DC we're painting; the font is deselected and deleted.
+    unsafe {
+        let font = CreateFontW(
+            -(t.rect.h * 8 / 10).max(8),
+            0,
+            0,
+            0,
+            FW_NORMAL.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            DEFAULT_QUALITY,
+            FF_DONTCARE.0 as u32,
+            w!("Segoe UI Variable Display"),
+        );
+        let old = SelectObject(hdc, font.into());
+        SetBkMode(hdc, TRANSPARENT);
+        let [r, g, b] = t.rgb;
+        SetTextColor(
+            hdc,
+            COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16),
+        );
+        let mut rc = RECT {
+            left: t.rect.x,
+            top: t.rect.y,
+            right: t.rect.right(),
+            bottom: t.rect.bottom(),
+        };
+        let mut text: Vec<u16> = t.text.encode_utf16().collect();
+        DrawTextW(
+            hdc,
+            &mut text,
+            &mut rc,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        SelectObject(hdc, old);
+        let _ = DeleteObject(font.into());
     }
 }
 

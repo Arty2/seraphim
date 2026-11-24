@@ -14,7 +14,10 @@ pub enum Pattern {
     Green,
     Blue,
     Grey50,
+    /// Black to white, left to right.
     Gradient,
+    /// Black to white, top to bottom.
+    GradientV,
     Grid,
     /// White border and diagonals on black, for geometry and overscan.
     Outline,
@@ -27,7 +30,7 @@ pub enum Pattern {
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 11] = [
+    pub const ALL: [Pattern; 12] = [
         Pattern::ColourBars,
         Pattern::White,
         Pattern::Red,
@@ -35,6 +38,7 @@ impl Pattern {
         Pattern::Blue,
         Pattern::Grey50,
         Pattern::Gradient,
+        Pattern::GradientV,
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
@@ -51,11 +55,35 @@ impl Pattern {
             Pattern::Blue => "pattern-blue",
             Pattern::Grey50 => "pattern-grey",
             Pattern::Gradient => "pattern-gradient",
+            Pattern::GradientV => "pattern-gradient-v",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
             Pattern::Image => "pattern-image",
         }
+    }
+
+    /// Its stable name, for files (`show.json`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Pattern::ColourBars => "colour_bars",
+            Pattern::White => "white",
+            Pattern::Red => "red",
+            Pattern::Green => "green",
+            Pattern::Blue => "blue",
+            Pattern::Grey50 => "grey",
+            Pattern::Gradient => "gradient",
+            Pattern::GradientV => "gradient_vertical",
+            Pattern::Grid => "grid",
+            Pattern::Outline => "outline",
+            Pattern::Motion => "motion",
+            Pattern::Image => "image",
+        }
+    }
+
+    /// The pattern with this [`Pattern::name`].
+    pub fn from_name(name: &str) -> Option<Pattern> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// Position in [`Pattern::ALL`].
@@ -114,6 +142,10 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             let v = (x * 255 / (w - 1).max(1)) as u8;
             [v, v, v]
         }),
+        Pattern::GradientV => Box::new(move |_, y| {
+            let v = (y * 255 / (h - 1).max(1)) as u8;
+            [v, v, v]
+        }),
         Pattern::Grid => {
             // Lines every 1/16 of the width (square cells), plus the edges.
             let step = (w / 16).max(8);
@@ -125,6 +157,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
+        // A shape check: the border and diagonals for overscan, and a circle that's round
+        // and squares that are square only when the mode's pixels are (no stretching).
         Pattern::Outline => Box::new(move |x, y| {
             let edge = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
             // Diagonals: distance from each line, in pixels, under 1.5.
@@ -132,7 +166,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             let len = (fw * fw + fh * fh).sqrt().max(1.0);
             let d1 = (fy * fw - fx * fh).abs() / len;
             let d2 = ((fh - fy) * fw - fx * fh).abs() / len;
-            if edge || d1 < 1.5 || d2 < 1.5 {
+            // The circle touches the shorter sides, less a margin.
+            let (cx, cy) = (fw / 2.0, fh / 2.0);
+            let r = fw.min(fh) / 2.0 - 8.0;
+            let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
+            let ring = (d - r).abs() < 1.5;
+            // Squares in the corners, a tenth of the shorter side.
+            let side = (fw.min(fh) / 10.0).round().max(4.0);
+            let square = |ox: f64, oy: f64| {
+                let (dx, dy) = (fx - ox, fy - oy);
+                (0.0..=side).contains(&dx)
+                    && (0.0..=side).contains(&dy)
+                    && (dx < 2.0 || dy < 2.0 || dx > side - 2.0 || dy > side - 2.0)
+            };
+            let m = 16.0;
+            let squares = square(m, m)
+                || square(fw - m - side, m)
+                || square(m, fh - m - side)
+                || square(fw - m - side, fh - m - side);
+            if edge || d1 < 1.5 || d2 < 1.5 || ring || squares {
                 [255, 255, 255]
             } else {
                 [0, 0, 0]
@@ -164,8 +216,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
 
 /// Places an RGBA picture (`sw`×`sh`) on a black BGRA canvas of `w`×`h`:
 ///
-/// Tile repeats it at 1:1 from the top-left, Fit shows all of it (letterboxed), Cover fills
-/// the screen (cropped). Nearest-neighbour sampling: patterns are for checking pixels.
+/// Tile repeats it at 1:1 from the middle outwards, Fit shows all of it (letterboxed),
+/// Cover fills the screen (cropped), Stretch fills it ignoring the picture's shape. Nearest-neighbour sampling: patterns are for checking pixels.
 pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit) -> Vec<u8> {
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
@@ -183,9 +235,28 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     };
     match fit {
         ImageFit::Tile => {
+            // From the middle outwards: one copy centred, the rest around it.
+            let start =
+                |len: usize, s: usize| (len as isize / 2 - s as isize / 2).rem_euclid(s as isize);
+            let (ox, oy) = (start(w, sw), start(h, sh));
+            for y in 0..h {
+                let sy = (y as isize - oy).rem_euclid(sh as isize) as usize;
+                for x in 0..w {
+                    let sx = (x as isize - ox).rem_euclid(sw as isize) as usize;
+                    copy(&mut out, x, y, sx, sy);
+                }
+            }
+        }
+        ImageFit::Stretch => {
             for y in 0..h {
                 for x in 0..w {
-                    copy(&mut out, x, y, x % sw, y % sh);
+                    copy(
+                        &mut out,
+                        x,
+                        y,
+                        (x * sw / w).min(sw - 1),
+                        (y * sh / h).min(sh - 1),
+                    );
                 }
             }
         }
@@ -627,10 +698,16 @@ mod tests {
         let c = compose_image(&src, 2, 1, 4, 4, ImageFit::Cover);
         assert_eq!(px(&c, 4, 1, 0), [0, 0, 255, 255]);
         assert_eq!(px(&c, 4, 2, 3), [255, 0, 0, 255]);
-        // Tile: repeats at 1:1.
+        // Tile: repeats at 1:1, one copy centred (red at x 1, blue at x 2), the others
+        // around it.
         let t = compose_image(&src, 2, 1, 4, 2, ImageFit::Tile);
-        assert_eq!(px(&t, 4, 2, 1), [0, 0, 255, 255]);
-        assert_eq!(px(&t, 4, 3, 1), [255, 0, 0, 255]);
+        assert_eq!(px(&t, 4, 1, 1), [0, 0, 255, 255]);
+        assert_eq!(px(&t, 4, 2, 1), [255, 0, 0, 255]);
+        assert_eq!(px(&t, 4, 0, 0), [255, 0, 0, 255]);
+        // Stretch: fills the screen either way.
+        let st = compose_image(&src, 2, 1, 4, 4, ImageFit::Stretch);
+        assert_eq!(px(&st, 4, 0, 3), [0, 0, 255, 255]);
+        assert_eq!(px(&st, 4, 3, 0), [255, 0, 0, 255]);
         // Short source: black, no panic.
         assert_eq!(
             px(&compose_image(&[1, 2], 2, 2, 2, 2, ImageFit::Fit), 2, 1, 1),

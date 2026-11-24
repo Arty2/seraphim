@@ -60,6 +60,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
+            panic_eye(ui, app, rect, out);
             super::usage::readout(
                 ui,
                 app,
@@ -67,6 +68,38 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Align2::RIGHT_TOP,
             );
         });
+}
+
+/// The panic eye, top left of the canvas: blacks out the audience screens, or every
+/// screen when none is marked, in one click; again to bring them back.
+fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    if app.monitors().is_empty() {
+        return;
+    }
+    let any_audience = app.monitors().iter().any(|m| app.is_audience(&m.key));
+    let on = app.panic_on();
+    let tip = match (on, any_audience) {
+        (true, _) => app.i18n.t("panic-off-tip"),
+        (false, true) => app.i18n.t("panic-audience-tip"),
+        (false, false) => app.i18n.t("panic-all-tip"),
+    };
+    let at = Rect::from_min_size(
+        rect.min + vec2(12.0, 10.0),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let clicked = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            let icon = if on { Icon::ViewOff } else { Icon::View };
+            crate::widgets::Btn::icon(icon)
+                .on(on)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        out.push(Command::Panic);
+    }
 }
 
 /// A tile being dragged on the Pixels canvas: where it started (desktop px) and where
@@ -611,7 +644,11 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    let border = if selected {
+    // An audience screen's tile has a red (tally) border, selected or not.
+    let audience = app.is_audience(&m.key);
+    let border = if audience {
+        theme::DANGER
+    } else if selected {
         theme::ACCENT
     } else {
         theme::LINE2
@@ -639,6 +676,11 @@ fn tile(
             self_marker(ui, app, now, inner);
         }
     }
+    // What the screen shows over its desktop (clock, mask, pattern), which capture
+    // leaves out of the preview.
+    if same_shape {
+        super::layers::paint(ui, app, now, inner);
+    }
     // Blacked out: the preview still shows what's under the overlay, dimmed.
     if app.is_blacked_out(&m.gdi_name) {
         ui.painter()
@@ -660,7 +702,7 @@ fn tile(
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(2.0, border),
+        Stroke::new(if audience { 3.0 } else { 2.0 }, border),
         StrokeKind::Inside,
     );
 
@@ -771,8 +813,25 @@ fn header(
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
-    // Right-click the number: the Windows menu for this monitor.
+    // Right-click the number: the Windows menu for this monitor. Double-click: mark it
+    // as a screen the audience sees, or not.
     badge_resp.context_menu(|ui| windows_menu(ui, app, m, out));
+    if badge_resp.double_clicked() {
+        out.push(Command::ToggleAudience(m.key.clone()));
+    }
+    let audience = app.is_audience(&m.key);
+    if audience {
+        // A people mark on the number box's corner.
+        let mark = Rect::from_center_size(badge.right_top() + vec2(-2.0, 2.0), vec2(16.0, 16.0));
+        ui.painter()
+            .circle_filled(mark.center(), 8.0, theme::DANGER);
+        Icon::Events.paint(ui, mark.shrink(3.0), Color32::WHITE);
+    }
+    let badge_resp = badge_resp.on_hover_text(if audience {
+        app.i18n.t("audience-on-tip")
+    } else {
+        app.i18n.t("audience-tip")
+    });
     let through = specs::link_label(&app.i18n, &link);
     if rect.width() < COMPACT_W {
         let tip = match &through {

@@ -57,6 +57,19 @@ macro_rules! choice {
         impl Default for $name {
             fn default() -> Self { Self::$default }
         }
+        // As their stored names, in other files too (`show.json`).
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                let name = Self::ALL.iter().find(|(v, _)| v == self).map_or("", |(_, n)| *n);
+                s.serialize_str(name)
+            }
+        }
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let n = String::deserialize(d)?;
+                Ok(Self::ALL.iter().find(|(_, s)| *s == n).map(|(v, _)| *v).unwrap_or_default())
+            }
+        }
     };
 }
 
@@ -104,6 +117,8 @@ choice!(
         Fit = "fit",
         /// Cropped to fill.
         Cover = "cover",
+        /// Fills the screen, ignoring the picture's shape.
+        Stretch = "stretch",
     }
     default Fit
 );

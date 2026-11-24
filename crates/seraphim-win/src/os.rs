@@ -31,6 +31,7 @@ pub struct LocalTime {
     pub day: u16,
     pub hour: u16,
     pub minute: u16,
+    pub second: u16,
 }
 
 /// Seconds since the Unix epoch → local time (the current time-zone rules).
@@ -57,5 +58,20 @@ pub fn local_time(unix_secs: u64) -> Option<LocalTime> {
         day: local.wDay,
         hour: local.wHour,
         minute: local.wMinute,
+        second: local.wSecond,
     })
+}
+
+/// The time now, for the clock layer: Unix seconds and seconds since local midnight.
+pub fn now() -> seraphim_core::show::Now {
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let local_secs = local_time(unix).map_or((unix % 86_400) as u32, |t| {
+        u32::from(t.hour) * 3600 + u32::from(t.minute) * 60 + u32::from(t.second)
+    });
+    seraphim_core::show::Now {
+        unix: unix as i64,
+        local_secs,
+    }
 }

@@ -424,6 +424,26 @@ nickname-hint = Nickname (empty for the model name)
 size-reset-tip = Back to the size the monitor reports
 
 ## Test patterns
+pattern-window-title = Patterns · { $n } · { $name }
+pattern-pin-tip = Keep this monitor while another is selected
+pattern-unpin-tip = Follow the selected monitor
+pw-clock = Clock / Timer
+pw-off = Off
+pw-clock-time = Clock
+pw-countdown = Countdown
+pw-until = Until
+pw-minutes = Minutes
+pw-at = At
+pw-start = Start
+pw-pause = Pause
+pw-reset = Reset
+pw-message-hint = A message under the numbers
+pw-media = Media
+pw-loop-tip = Loop (videos)
+pw-mute-tip = Mute (videos)
+fit-stretch = Stretch
+pw-masks = Masks
+pw-patterns = Patterns
 
 pattern-tip = Show a test pattern (← → to cycle, Esc to close)
 pattern-on-tip = Test pattern: { $name } (click to change or close)
@@ -435,6 +455,7 @@ pattern-green = Green
 pattern-blue = Blue
 pattern-grey = Grey 50%
 pattern-gradient = Gradient
+pattern-gradient-v = Vertical Gradient
 pattern-grid = Grid
 pattern-outline = Outline
 pattern-motion = Motion
@@ -450,6 +471,11 @@ fit-cover = Cover
 
 speakerless-tip = This monitor says it has no speakers: the sound may go nowhere.
 audio = Audio
+audience-tip = Double-click to mark this as a screen the audience sees
+audience-on-tip = The audience sees this screen (double-click to unmark)
+panic-all-tip = Black out every screen
+panic-audience-tip = Black out the audience screens
+panic-off-tip = Bring the screens back
 bring-windows-here = Bring All Windows Here
 minimize-all = Minimize All
 restore-all = Restore All

@@ -22,6 +22,7 @@ pub mod published;
 pub mod rate;
 pub mod settings;
 pub mod shortcut;
+pub mod show;
 pub mod staging;
 pub mod update;
 pub mod usage;

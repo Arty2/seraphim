@@ -140,6 +140,16 @@ pub enum Command {
         gdi_name: String,
         pattern: Option<seraphim_core::patterns::Pattern>,
     },
+    /// A change to one screen's layers (clock, mask, media), by display name.
+    Screen(String, ScreenEdit),
+    /// Marks a monitor as one the audience sees, or not.
+    ToggleAudience(MonitorKey),
+    /// The panic eye: black out the audience screens (or all), or bring them back.
+    Panic,
+    /// The pattern window: open (for a monitor), or closed.
+    OpenPatternWindow(Option<MonitorKey>),
+    /// The pattern window's pin: keep its monitor, or follow the selection.
+    PinPatternWindow(bool),
     /// Picks a picture for the Image pattern and copies it into `images\`.
     ChoosePatternImage,
     OpenImagesFolder,
@@ -234,14 +244,11 @@ pub struct SeraphimApp {
     profile_store: ProfileStore,
     /// When `seraphim.conf` was last written.
     last_save: Option<std::time::Instant>,
-    /// Open test-pattern windows, by monitor (GDI name), and what each shows.
-    patterns: std::collections::HashMap<
-        String,
-        (
-            seraphim_win::pattern::PatternWindow,
-            seraphim_core::patterns::Pattern,
-        ),
-    >,
+    /// Each screen's output window (pattern, or clock over media), by display name; open
+    /// while the screen's layers take the screen (see `Screen::takes_input`).
+    outputs: std::collections::HashMap<String, Output>,
+    /// Each screen's mask bars (click-through black windows), by display name.
+    masks: std::collections::HashMap<String, Vec<seraphim_win::overlay::Blackout>>,
     pattern_tx: std::sync::mpsc::Sender<seraphim_win::pattern::PatternEvent>,
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
     /// The Image pattern's picture, decoded.
@@ -286,6 +293,14 @@ pub struct SeraphimApp {
     pub pending: Option<Pending>,
     /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
     pub history: seraphim_core::history::History,
+    /// What each screen shows and which ones the audience sees (`show.json`).
+    pub show: seraphim_core::show::Show,
+    /// What's on disk, to save when `show` changes.
+    show_saved: seraphim_core::show::Show,
+    /// The saved show has been put back on the screens (once, after the first reading).
+    show_restored: bool,
+    /// The pattern window, while it's open.
+    pub pattern_window: Option<PatternWindowState>,
     pub history_open: bool,
     /// The profile whose settings are staged, for the History description.
     staged_profile: Option<String>,
@@ -421,6 +436,7 @@ impl SeraphimApp {
         // `saved` is what was read, so a first run or an update writes the file at once.
         let saved = settings.clone();
         let mut settings = settings;
+        let show = seraphim_core::show::Show::load(&startup.dirs.show_file());
         let history = {
             let path = startup.dirs.history_file();
             let loaded =
@@ -507,7 +523,8 @@ impl SeraphimApp {
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
-            patterns: std::collections::HashMap::new(),
+            outputs: std::collections::HashMap::new(),
+            masks: std::collections::HashMap::new(),
             pattern_tx,
             pattern_rx,
             pattern_image: None,
@@ -542,6 +559,10 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             pending: None,
             history,
+            show_saved: show.clone(),
+            show,
+            show_restored: false,
+            pattern_window: None,
             history_open: false,
             staged_profile: None,
             #[cfg(feature = "apply")]
@@ -771,9 +792,6 @@ impl SeraphimApp {
             Command::Identify if self.is_demo() => {
                 tracing::info!("demo: Identify skipped (the monitors are made up)");
             }
-            Command::ShowPattern { .. } if self.is_demo() => {
-                tracing::info!("demo: test patterns skipped (the monitors are made up)");
-            }
             Command::Identify => {
                 let monitors = self.monitors();
                 let labels = monitors
@@ -1001,6 +1019,32 @@ impl SeraphimApp {
                 self.reapply_prefs();
             }
             Command::ShowPattern { gdi_name, pattern } => self.show_pattern(ctx, gdi_name, pattern),
+            Command::Screen(gdi, edit) => {
+                let now = seraphim_win::os::now();
+                self.edit_screen(ctx, &gdi, |s| edit.apply(s, now));
+            }
+            Command::ToggleAudience(key) => {
+                let id = key.id();
+                let on = !self.show.is_audience(&id);
+                self.show.set_audience(&id, on);
+            }
+            Command::Panic => self.panic(ctx),
+            Command::OpenPatternWindow(target) => {
+                self.pattern_window = target.map(|k| PatternWindowState {
+                    pinned_to: None,
+                    last: Some(k),
+                });
+            }
+            Command::PinPatternWindow(pin) => {
+                let selected = self.selected.clone();
+                if let Some(w) = &mut self.pattern_window {
+                    w.pinned_to = if pin {
+                        w.last.clone().or(selected)
+                    } else {
+                        None
+                    };
+                }
+            }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::OpenImagesFolder => {
                 let dir = self.startup.dirs.images();
@@ -1108,89 +1152,195 @@ impl SeraphimApp {
 
     /// The test pattern showing on a monitor, if any.
     pub fn pattern_on(&self, gdi_name: &str) -> Option<seraphim_core::patterns::Pattern> {
-        self.patterns.get(gdi_name).map(|(_, p)| *p)
+        self.screen_id(gdi_name)
+            .and_then(|id| self.show.screen(&id).pattern)
     }
 
+    /// Shows a test pattern on a monitor (or none), over its other layers.
     fn show_pattern(
         &mut self,
         ctx: &Context,
         gdi_name: String,
         pattern: Option<seraphim_core::patterns::Pattern>,
     ) {
-        let Some(pattern) = pattern else {
-            // Dropping the handle closes the window.
-            self.patterns.remove(&gdi_name);
+        let Some(id) = self.screen_id(&gdi_name) else {
             return;
         };
-        if let Some((win, current)) = self.patterns.get_mut(&gdi_name) {
-            win.set(pattern);
-            *current = pattern;
+        self.show.update(&id, |s| s.pattern = pattern);
+        self.refresh_output(ctx, &gdi_name);
+    }
+
+    /// Opens, updates or closes a screen's output window to match its layers.
+    fn refresh_output(&mut self, ctx: &Context, gdi_name: &str) {
+        let Some(id) = self.screen_id(gdi_name) else {
+            return;
+        };
+        let screen = self.show.screen(&id);
+        if !screen.takes_input() || self.is_demo() {
+            // Dropping the handle closes the window.
+            self.outputs.remove(gdi_name);
             return;
         }
-        // A window closed on this monitor (dropped handles join their thread) has already
-        // queued its Closed event; take it now, or it would close the new window.
-        self.pattern_events();
-        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
-            return;
-        };
         let image = self
             .pattern_image
             .as_ref()
             .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
-        let has_image = image.is_some();
-        let fit = self.settings.test_pattern.fit;
-        let render: seraphim_win::pattern::Render =
-            std::sync::Arc::new(move |p, w, h| match (&image, p) {
-                (Some((rgba, iw, ih)), seraphim_core::patterns::Pattern::Image) => {
-                    seraphim_core::patterns::compose_image(rgba, *iw, *ih, w, h, fit)
-                }
-                _ => seraphim_core::patterns::render(p, w, h),
-            });
+        let state = OutputState {
+            screen: screen.clone(),
+            image,
+            fit: self.settings.test_pattern.fit,
+        };
+        if let Some(o) = self.outputs.get_mut(gdi_name) {
+            if let Ok(mut s) = o.shared.lock() {
+                *s = state;
+            }
+            o.win.set(screen.pattern);
+            return;
+        }
+        // A window closed on this monitor (dropped handles join their thread) has already
+        // queued its Closed event; take it now, or it would close the new window.
+        self.pattern_events(ctx);
+        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
+            return;
+        };
+        let has_image = state.image.is_some();
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
+        let reader = std::sync::Arc::clone(&shared);
+        let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
+            let Ok(st) = reader.lock() else {
+                return seraphim_win::pattern::Frame {
+                    pixels: seraphim_core::patterns::render(
+                        seraphim_core::patterns::Pattern::Grid,
+                        w,
+                        h,
+                    ),
+                    text: None,
+                };
+            };
+            render_screen(&st, p, w, h)
+        });
         let wake = ctx.clone();
         match seraphim_win::pattern::PatternWindow::open(
-            gdi_name.clone(),
+            gdi_name.to_owned(),
             m.rect,
-            pattern,
+            screen.pattern,
             has_image,
             render,
             self.pattern_tx.clone(),
             std::sync::Arc::new(move || wake.request_repaint()),
         ) {
             Ok(win) => {
-                self.patterns.insert(gdi_name, (win, pattern));
+                self.outputs.insert(
+                    gdi_name.to_owned(),
+                    Output {
+                        win,
+                        shared,
+                        drawn_at: 0,
+                    },
+                );
                 self.restack(ctx);
             }
-            Err(e) => tracing::error!("test pattern on {gdi_name}: {e}"),
+            Err(e) => tracing::error!("output window on {gdi_name}: {e}"),
         }
     }
 
-    /// Open pattern windows pick up a new picture or fit by reopening. All of them, not
-    /// only those showing Image: each window's renderer holds the picture it opened with,
-    /// so one opened before the picture was chosen would show Image as black.
-    fn reopen_patterns(&mut self, ctx: &Context) {
-        self.pattern_events();
-        let showing: Vec<(String, seraphim_core::patterns::Pattern)> = self
-            .patterns
+    /// Puts a screen's mask bars up, moves them, or takes them down.
+    fn refresh_masks(&mut self, gdi_name: &str) {
+        self.masks.remove(gdi_name);
+        let Some(m) = self
+            .monitors()
             .iter()
-            .map(|(g, (_, p))| (g.clone(), *p))
+            .find(|m| m.gdi_name == gdi_name)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(mask) = self.show.screen(&m.key.id()).mask else {
+            return;
+        };
+        if self.is_demo() {
+            return;
+        }
+        let bars: Vec<seraphim_win::overlay::Blackout> = mask
+            .bars(m.rect.w.max(1) as u32, m.rect.h.max(1) as u32)
+            .into_iter()
+            .filter_map(|b| {
+                let r = IRect::new(m.rect.x + b.x, m.rect.y + b.y, b.w, b.h);
+                seraphim_win::overlay::Blackout::open(r)
+                    .inspect_err(|e| tracing::error!("mask on {gdi_name}: {e}"))
+                    .ok()
+            })
             .collect();
-        for (g, p) in showing {
-            self.patterns.remove(&g);
-            self.show_pattern(ctx, g, Some(p));
+        self.masks.insert(gdi_name.to_owned(), bars);
+    }
+
+    /// Clocks tick: each output window with a clock is drawn again once a second.
+    fn tick_clocks(&mut self, ctx: &Context) {
+        let now = seraphim_win::os::now();
+        let mut any = false;
+        for o in self.outputs.values_mut() {
+            let has_clock = o.shared.lock().is_ok_and(|s| s.screen.clock.is_some());
+            if has_clock {
+                any = true;
+                if o.drawn_at != now.unix {
+                    o.drawn_at = now.unix;
+                    o.win.refresh();
+                }
+            }
+        }
+        let on_tiles = self.show.screens.values().any(|s| s.clock.is_some());
+        if any || on_tiles {
+            // The next second, on the screens and on the tiles.
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
 
-    /// Takes the pattern windows' news (← → changes, closes).
-    fn pattern_events(&mut self) {
+    /// Changes one screen's layers, then brings its windows in line.
+    pub(crate) fn edit_screen(
+        &mut self,
+        ctx: &Context,
+        gdi_name: &str,
+        f: impl FnOnce(&mut seraphim_core::show::Screen),
+    ) {
+        let Some(id) = self.screen_id(gdi_name) else {
+            return;
+        };
+        let mask_before = self.show.screen(&id).mask;
+        self.show.update(&id, f);
+        self.refresh_output(ctx, gdi_name);
+        if self.show.screen(&id).mask != mask_before {
+            self.refresh_masks(gdi_name);
+        }
+    }
+
+    /// Open output windows pick up a new picture or fit.
+    fn reopen_patterns(&mut self, ctx: &Context) {
+        let open: Vec<String> = self.outputs.keys().cloned().collect();
+        for g in open {
+            self.refresh_output(ctx, &g);
+        }
+    }
+
+    /// Takes the output windows' news: ← → changed the pattern; Esc (or Alt+F4) closed
+    /// the window, which clears what it showed (pattern, media, clock).
+    fn pattern_events(&mut self, ctx: &Context) {
+        let _ = ctx;
         for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
             match e {
                 seraphim_win::pattern::PatternEvent::Changed(g, p) => {
-                    if let Some((_, current)) = self.patterns.get_mut(&g) {
-                        *current = p;
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| s.pattern = Some(p));
                     }
                 }
                 seraphim_win::pattern::PatternEvent::Closed(g) => {
-                    self.patterns.remove(&g);
+                    self.outputs.remove(&g);
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| {
+                            s.pattern = None;
+                            s.media = None;
+                            s.clock = None;
+                        });
+                    }
                 }
             }
         }
@@ -2026,12 +2176,12 @@ impl SeraphimApp {
                 return;
             };
             if self.is_demo() {
-                self.blackouts.insert(gdi, None);
+                self.blackouts.insert(gdi.clone(), None);
             } else {
                 match seraphim_win::overlay::Blackout::open(rect) {
                     Ok(b) => {
                         tracing::info!("blackout on: {gdi}");
-                        self.blackouts.insert(gdi, Some(b));
+                        self.blackouts.insert(gdi.clone(), Some(b));
                     }
                     Err(e) => {
                         tracing::error!("blackout on {gdi}: {e}");
@@ -2040,7 +2190,112 @@ impl SeraphimApp {
                 }
             }
         }
+        if let Some(id) = self.screen_id(&gdi) {
+            let on = self.blackouts.contains_key(&gdi);
+            self.show.update(&id, |s| s.blackout = on);
+        }
         self.restack(ctx);
+    }
+
+    /// The `show.json` id of the monitor with this display name.
+    pub fn screen_id(&self, gdi: &str) -> Option<String> {
+        self.monitors()
+            .iter()
+            .find(|m| m.gdi_name == gdi)
+            .map(|m| m.key.id())
+    }
+
+    /// Whether the audience sees this monitor (marked in Seraphim).
+    pub fn is_audience(&self, key: &MonitorKey) -> bool {
+        self.show.is_audience(&key.id())
+    }
+
+    /// Saves `show.json` when the show changed.
+    fn save_show(&mut self) {
+        if self.show == self.show_saved || self.is_demo() {
+            return;
+        }
+        match self.show.save(&self.startup.dirs.show_file()) {
+            Ok(()) => self.show_saved = self.show.clone(),
+            Err(e) => {
+                tracing::error!("saving show: {e}");
+                // Don't try again every frame.
+                self.show_saved = self.show.clone();
+            }
+        }
+    }
+
+    /// After the first reading of the monitors: puts back what each screen showed
+    /// (blackouts, patterns) when Seraphim last ran. Seraphim stays above all of it.
+    fn restore_show(&mut self, ctx: &Context) {
+        if self.show_restored || self.monitors().is_empty() {
+            return;
+        }
+        self.show_restored = true;
+        let screens: Vec<(String, seraphim_core::show::Screen)> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| (m.gdi_name.clone(), self.show.screen(&m.key.id())))
+            .filter(|(_, s)| !s.is_clear())
+            .collect();
+        for (gdi, screen) in screens {
+            if screen.blackout && !self.blackouts.contains_key(&gdi) {
+                self.toggle_blackout(ctx, gdi.clone());
+            }
+            if screen.pattern.is_some() || screen.clock.is_some() || screen.media.is_some() {
+                self.refresh_output(ctx, &gdi);
+            }
+            if screen.mask.is_some() {
+                self.refresh_masks(&gdi);
+            }
+        }
+        tracing::info!("show restored");
+    }
+
+    /// Blacks out the audience screens, or every screen when none is marked; all back if
+    /// they're all out already (the panic eye, top left of the canvas).
+    fn panic(&mut self, ctx: &Context) {
+        let audience: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none() && self.show.is_audience(&m.key.id()))
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        let targets = if audience.is_empty() {
+            self.monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| m.gdi_name.clone())
+                .collect()
+        } else {
+            audience
+        };
+        let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
+        for g in targets {
+            if all_out == self.blackouts.contains_key(&g) {
+                self.toggle_blackout(ctx, g);
+            }
+        }
+    }
+
+    /// Whether the panic eye's screens (the audience's, or all) are all blacked out.
+    pub fn panic_on(&self) -> bool {
+        let screens: Vec<&Monitor> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .collect();
+        let audience: Vec<&&Monitor> = screens
+            .iter()
+            .filter(|m| self.show.is_audience(&m.key.id()))
+            .collect();
+        let targets: Vec<&str> = if audience.is_empty() {
+            screens.iter().map(|m| m.gdi_name.as_str()).collect()
+        } else {
+            audience.iter().map(|m| m.gdi_name.as_str()).collect()
+        };
+        !targets.is_empty() && targets.iter().all(|g| self.blackouts.contains_key(*g))
     }
 
     /// Applies Settings → Window & Tray → Hide from screen captures when it changed.
@@ -2070,7 +2325,13 @@ impl SeraphimApp {
             .values()
             .flatten()
             .map(seraphim_win::overlay::Blackout::hwnd)
-            .chain(self.patterns.values().map(|(w, _)| w.hwnd()));
+            .chain(
+                self.masks
+                    .values()
+                    .flatten()
+                    .map(seraphim_win::overlay::Blackout::hwnd),
+            )
+            .chain(self.outputs.values().map(|o| o.win.hwnd()));
         for h in overlays {
             seraphim_win::shell::place_below(h, me);
         }
@@ -2178,7 +2439,7 @@ impl SeraphimApp {
                             .find(|m| m.gdi_name == g)
                             .map(|m| (m.key.clone(), m.rect))
                     };
-                    self.patterns.retain(|g, _| {
+                    self.outputs.retain(|g, _| {
                         let keep = at(prev, g).is_some() && at(prev, g) == at(&monitors, g);
                         if !keep {
                             tracing::info!("test pattern on {g} closed: its display changed");
@@ -2582,6 +2843,9 @@ impl eframe::App for SeraphimApp {
         }
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
+        self.restore_show(ctx);
+        self.tick_clocks(ctx);
+        self.save_show();
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
@@ -2602,7 +2866,7 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("mouse hooks");
         self.find_mouse(ctx);
         self.mouse_edges();
-        self.pattern_events();
+        self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
             h.sync(&self.settings.shortcuts);
             for action in h.poll() {
@@ -2723,6 +2987,9 @@ impl eframe::App for SeraphimApp {
             }
             View::Tabular => views::table::show(ui, self, &mut cmds),
         }
+        if self.pattern_window.is_some() && self.widget.is_none() {
+            views::pattern_window::show(ui, self, &mut cmds);
+        }
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
         }
@@ -2796,6 +3063,153 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatternWindowState {
+    /// Pinned: it stays on this monitor whatever is selected.
+    pub pinned_to: Option<MonitorKey>,
+    /// The monitor it was opened for (or last followed).
+    pub last: Option<MonitorKey>,
+}
+
+impl SeraphimApp {
+    /// The monitor the pattern window works on: its pinned one, else the selected one,
+    /// else the one it was opened for.
+    pub fn pattern_target(&self) -> Option<&Monitor> {
+        let w = self.pattern_window.as_ref()?;
+        let key = w
+            .pinned_to
+            .as_ref()
+            .or(self.selected.as_ref())
+            .or(w.last.as_ref())?;
+        self.monitors().iter().find(|m| &m.key == key)
+    }
+}
+
+/// A change to one screen's layers, from the pattern window or a shortcut.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScreenEdit {
+    /// Show a clock or countdown (stopped), or take it away.
+    Clock(Option<seraphim_core::show::ClockMode>),
+    /// Start, or pause / resume, the countdown.
+    StartPause,
+    /// Back to the full length, stopped.
+    Reset,
+    Message(String),
+    Mask(Option<seraphim_core::show::Mask>),
+    /// Show the chosen picture as media, or take it away.
+    Media(bool),
+}
+
+impl ScreenEdit {
+    fn apply(&self, s: &mut seraphim_core::show::Screen, now: seraphim_core::show::Now) {
+        use seraphim_core::show::Clock;
+        match self {
+            ScreenEdit::Clock(None) => s.clock = None,
+            ScreenEdit::Clock(Some(mode)) => {
+                let message = s
+                    .clock
+                    .as_ref()
+                    .map(|c| c.message.clone())
+                    .unwrap_or_default();
+                let mut c = Clock::new(*mode);
+                c.message = message;
+                // The clock runs at once; a countdown waits for Start.
+                if *mode == seraphim_core::show::ClockMode::Clock {
+                    c.start(now);
+                }
+                s.clock = Some(c);
+            }
+            ScreenEdit::StartPause => {
+                if let Some(c) = &mut s.clock {
+                    c.toggle_pause(now);
+                }
+            }
+            ScreenEdit::Reset => {
+                if let Some(c) = &mut s.clock {
+                    c.reset();
+                }
+            }
+            ScreenEdit::Message(m) => {
+                if let Some(c) = &mut s.clock {
+                    c.message.clone_from(m);
+                }
+            }
+            ScreenEdit::Mask(m) => s.mask = *m,
+            ScreenEdit::Media(on) => {
+                s.media = on.then(|| seraphim_core::show::Media {
+                    path: String::new(),
+                    fit: seraphim_core::settings::ImageFit::default(),
+                    looping: true,
+                    muted: true,
+                    position_secs: 0.0,
+                    paused: false,
+                });
+            }
+        }
+    }
+}
+
+/// A screen's output window and what it draws from.
+struct Output {
+    win: seraphim_win::pattern::PatternWindow,
+    shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
+    /// The second it was last drawn for, so a clock is drawn once a second.
+    drawn_at: i64,
+}
+
+/// What an output window draws: the screen's layers and the picture for its media.
+struct OutputState {
+    screen: seraphim_core::show::Screen,
+    image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
+    fit: seraphim_core::settings::ImageFit,
+}
+
+/// An output window's picture at `w`×`h`: the pattern `p` the window shows (it can change
+/// it with ← →), else the media, clock and mask, with the clock's message.
+fn render_screen(
+    st: &OutputState,
+    p: Option<seraphim_core::patterns::Pattern>,
+    w: u32,
+    h: u32,
+) -> seraphim_win::pattern::Frame {
+    use seraphim_core::patterns::{Pattern, compose_image};
+    let mut screen = st.screen.clone();
+    screen.pattern = p;
+    screen.blackout = false;
+    // The Image pattern is the picture itself.
+    if p == Some(Pattern::Image) {
+        let pixels = match &st.image {
+            Some((rgba, iw, ih)) => compose_image(rgba, *iw, *ih, w, h, st.fit),
+            None => seraphim_core::patterns::render(Pattern::Image, w, h),
+        };
+        return seraphim_win::pattern::Frame { pixels, text: None };
+    }
+    let media = screen
+        .media
+        .as_ref()
+        .and(st.image.as_ref())
+        .map(|(rgba, iw, ih)| compose_image(rgba, *iw, *ih, w, h, st.fit));
+    let now = seraphim_win::os::now();
+    let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
+        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
+    let text = match (&screen.clock, p) {
+        (Some(c), None) if !c.message.is_empty() => {
+            let area = screen
+                .mask
+                .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+            let (_, rect) = seraphim_core::show::clock_fills(&c.face(now), area);
+            Some(seraphim_win::pattern::Text {
+                text: c.message.clone(),
+                rect,
+                rgb: [0xa8, 0xa8, 0xa8],
+            })
+        }
+        _ => None,
+    };
+    seraphim_win::pattern::Frame { pixels, text }
+}
 
 /// The decoded picture for the Image pattern.
 pub struct PatternImage {

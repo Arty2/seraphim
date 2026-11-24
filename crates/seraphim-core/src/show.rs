@@ -1,0 +1,850 @@
+//! What each screen shows on top of its desktop, and which screens the audience sees.
+//!
+//! A clock or countdown, a mask, a test pattern, a blackout (docs/plan-v0.2.0.md §2.2),
+//! and `show.json`, which brings it all back after a restart.
+//!
+//! Layers, bottom to top: media (or black under a clock), clock, mask. A test pattern
+//! covers them all while it's on; a blackout covers everything. Pure: the time comes in
+//! as an argument, and rendering is to BGRA pixels or rectangles, so it's tested here and
+//! drawn by `seraphim-win` on the screen and by the app on the tiles.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::IRect;
+use crate::patterns::Pattern;
+
+/// `show.json`'s format version.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// A countdown this long or shorter warns from [`SHORT_WARN_SECS`] left; longer ones from
+/// [`LONG_WARN_SECS`].
+pub const SHORT_COUNTDOWN_SECS: i64 = 10 * 60;
+/// Orange from two minutes left, for countdowns of ten minutes or less.
+pub const SHORT_WARN_SECS: i64 = 2 * 60;
+/// Orange from five minutes left, for longer countdowns.
+pub const LONG_WARN_SECS: i64 = 5 * 60;
+
+/// What the clock layer counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClockMode {
+    /// The time of day, 24-hour.
+    Clock,
+    /// Down from this many seconds.
+    Minutes { secs: i64 },
+    /// Down to this time of day (minutes after midnight, 0–1440; 1440 is 24:00).
+    Until { minute_of_day: u32 },
+}
+
+/// The time, as the clock needs it: Unix seconds (for counting) and the local time of
+/// day (for the clock and "until"), both from the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Now {
+    pub unix: i64,
+    /// Seconds since local midnight.
+    pub local_secs: u32,
+}
+
+/// A clock or countdown on a screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clock {
+    pub mode: ClockMode,
+    /// When the countdown reaches zero (Unix seconds); unset for the clock, or before
+    /// Start.
+    pub ends_at: Option<i64>,
+    /// How long the countdown was when started, for the warning threshold and its format.
+    pub total_secs: i64,
+    /// Paused at this moment (Unix seconds); the countdown resumes from where it was.
+    pub paused_at: Option<i64>,
+    /// A line shown under the numbers; empty for none.
+    pub message: String,
+}
+
+/// How the clock layer's digits are coloured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Band {
+    Normal,
+    /// Near the end: orange.
+    Warning,
+    /// Past zero: red, counting up.
+    Over,
+}
+
+/// What the clock layer shows now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Face {
+    /// Digits and colons only (`12:05`, `4:59`, `1:02:03`); the sign is apart.
+    pub digits: String,
+    /// The `+` of overtime, drawn hanging left of the digits.
+    pub plus: bool,
+    pub band: Band,
+    /// The clock's colon blinks with the seconds; a countdown's always shows.
+    pub colon: bool,
+}
+
+impl Clock {
+    /// A clock or countdown, not started (a countdown shows its full length until Start).
+    pub fn new(mode: ClockMode) -> Self {
+        Self {
+            mode,
+            ends_at: None,
+            total_secs: 0,
+            paused_at: None,
+            message: String::new(),
+        }
+    }
+
+    /// Starts (or restarts) a countdown from `now`; the clock just runs.
+    pub fn start(&mut self, now: Now) {
+        self.paused_at = None;
+        let length = match self.mode {
+            ClockMode::Clock => {
+                self.ends_at = None;
+                return;
+            }
+            ClockMode::Minutes { secs } => secs.max(0),
+            ClockMode::Until { minute_of_day } => {
+                let target = i64::from(minute_of_day.min(24 * 60)) * 60;
+                let mut d = target - i64::from(now.local_secs);
+                if d <= 0 {
+                    // Already past today: tomorrow's.
+                    d += 24 * 3600;
+                }
+                d
+            }
+        };
+        self.total_secs = length;
+        self.ends_at = Some(now.unix + length);
+    }
+
+    /// Pauses a running countdown, or resumes a paused one where it was.
+    pub fn toggle_pause(&mut self, now: Now) {
+        match (self.paused_at, self.ends_at) {
+            (Some(p), Some(end)) => {
+                self.ends_at = Some(end + (now.unix - p).max(0));
+                self.paused_at = None;
+            }
+            (None, Some(_)) => self.paused_at = Some(now.unix),
+            (_, None) => self.start(now),
+        }
+    }
+
+    /// Back to the full length, stopped.
+    pub fn reset(&mut self) {
+        self.ends_at = None;
+        self.paused_at = None;
+    }
+
+    /// Whether a countdown is counting now (started and not paused).
+    pub fn running(&self) -> bool {
+        self.ends_at.is_some() && self.paused_at.is_none()
+    }
+
+    /// Seconds left (negative past zero), as of `now` or the pause.
+    fn left(&self, now: Now) -> Option<i64> {
+        let end = self.ends_at?;
+        Some(end - self.paused_at.unwrap_or(now.unix))
+    }
+
+    /// What it shows at `now`.
+    pub fn face(&self, now: Now) -> Face {
+        match self.mode {
+            ClockMode::Clock => {
+                let s = now.local_secs % (24 * 3600);
+                Face {
+                    digits: format!("{:02}:{:02}", s / 3600, s / 60 % 60),
+                    plus: false,
+                    band: Band::Normal,
+                    colon: s.is_multiple_of(2),
+                }
+            }
+            ClockMode::Minutes { .. } | ClockMode::Until { .. } => {
+                let total = if self.ends_at.is_some() {
+                    self.total_secs
+                } else {
+                    self.preview_length(now)
+                };
+                let left = self.left(now).unwrap_or(total);
+                let long = total >= 3600;
+                let warn_from = if total <= SHORT_COUNTDOWN_SECS {
+                    SHORT_WARN_SECS
+                } else {
+                    LONG_WARN_SECS
+                };
+                let band = if left < 0 {
+                    Band::Over
+                } else if left <= warn_from && self.ends_at.is_some() {
+                    Band::Warning
+                } else {
+                    Band::Normal
+                };
+                let shown = left.unsigned_abs();
+                let digits = if long && left >= 0 {
+                    format!("{}:{:02}:{:02}", shown / 3600, shown / 60 % 60, shown % 60)
+                } else {
+                    format!("{:02}:{:02}", shown / 60, shown % 60)
+                };
+                Face {
+                    digits,
+                    plus: left < 0,
+                    band,
+                    colon: true,
+                }
+            }
+        }
+    }
+
+    /// The length a countdown would have if started at `now` (shown before Start).
+    fn preview_length(&self, now: Now) -> i64 {
+        let mut c = self.clone();
+        c.start(now);
+        c.total_secs
+    }
+}
+
+/// A mask: black bars that leave part of the screen showing.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mask {
+    /// The largest area of this shape, centred (16:9 on a 16:10 projector).
+    Aspect { w: u16, h: u16 },
+    /// Shares of the screen cut off at each edge, 0–0.45 each.
+    Edges {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    },
+}
+
+/// The masks offered as presets: 16:9, 4:3, 2.39:1 (cinema), 1:1.
+pub const MASK_PRESETS: [(u16, u16); 4] = [(16, 9), (4, 3), (239, 100), (1, 1)];
+
+impl Mask {
+    /// The part of a `w`×`h` screen left showing.
+    pub fn visible(&self, w: u32, h: u32) -> IRect {
+        let (w, h) = (w as i32, h as i32);
+        match *self {
+            Mask::Aspect { w: aw, h: ah } => {
+                let (aw, ah) = (i64::from(aw.max(1)), i64::from(ah.max(1)));
+                // As wide as fits, then as tall as fits.
+                let mut vw = i64::from(w);
+                let mut vh = vw * ah / aw;
+                if vh > i64::from(h) {
+                    vh = i64::from(h);
+                    vw = vh * aw / ah;
+                }
+                let (vw, vh) = (vw as i32, vh as i32);
+                IRect::new((w - vw) / 2, (h - vh) / 2, vw, vh)
+            }
+            Mask::Edges {
+                left,
+                top,
+                right,
+                bottom,
+            } => {
+                let c = |v: f32| v.clamp(0.0, 0.45);
+                let l = (c(left) * w as f32).round() as i32;
+                let t = (c(top) * h as f32).round() as i32;
+                let r = (c(right) * w as f32).round() as i32;
+                let b = (c(bottom) * h as f32).round() as i32;
+                IRect::new(l, t, (w - l - r).max(1), (h - t - b).max(1))
+            }
+        }
+    }
+
+    /// The black bars around [`Mask::visible`], as rectangles.
+    pub fn bars(&self, w: u32, h: u32) -> Vec<IRect> {
+        let v = self.visible(w, h);
+        let (w, h) = (w as i32, h as i32);
+        [
+            IRect::new(0, 0, w, v.y),
+            IRect::new(0, v.bottom(), w, h - v.bottom()),
+            IRect::new(0, v.y, v.x, v.h),
+            IRect::new(v.right(), v.y, w - v.right(), v.h),
+        ]
+        .into_iter()
+        .filter(|r| r.w > 0 && r.h > 0)
+        .collect()
+    }
+}
+
+/// A picture or video shown full screen (the Media section).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Media {
+    /// Full path. Personal: never in Debug or logs.
+    pub path: String,
+    pub fit: crate::settings::ImageFit,
+    /// Video only: start over at the end.
+    pub looping: bool,
+    /// Video only: no sound.
+    pub muted: bool,
+    /// Video only: where it was, seconds, to resume after a pause or a restart.
+    pub position_secs: f64,
+    pub paused: bool,
+}
+
+/// Everything on one screen.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Screen {
+    #[serde(default)]
+    pub blackout: bool,
+    /// A test pattern, by its name in [`Pattern::ALL`]; covers the layers below.
+    #[serde(default, with = "pattern_name")]
+    pub pattern: Option<Pattern>,
+    #[serde(default)]
+    pub media: Option<Media>,
+    #[serde(default)]
+    pub clock: Option<Clock>,
+    #[serde(default)]
+    pub mask: Option<Mask>,
+}
+
+impl Screen {
+    /// Nothing on it: the desktop shows.
+    pub fn is_clear(&self) -> bool {
+        !self.blackout
+            && self.pattern.is_none()
+            && self.media.is_none()
+            && self.clock.is_none()
+            && self.mask.is_none()
+    }
+
+    /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
+    /// media or the clock fill the screen; a blackout or a mask alone let clicks through
+    /// to the desktop, as a blackout always has.
+    pub fn takes_input(&self) -> bool {
+        self.pattern.is_some() || self.media.is_some() || self.clock.is_some()
+    }
+}
+
+/// Serialises a pattern by its stable name (`colour_bars`), not its position.
+mod pattern_name {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::patterns::Pattern;
+
+    pub fn serialize<S: Serializer>(p: &Option<Pattern>, s: S) -> Result<S::Ok, S::Error> {
+        match p {
+            Some(p) => s.serialize_some(p.name()),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Pattern>, D::Error> {
+        let name: Option<String> = Option::deserialize(d)?;
+        Ok(name.and_then(|n| Pattern::from_name(&n)))
+    }
+}
+
+/// Every screen's layers and the audience marks, as saved in `show.json`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Show {
+    /// By [`crate::model::MonitorKey::id`]; screens that aren't connected keep theirs for
+    /// when they come back.
+    #[serde(default)]
+    pub screens: BTreeMap<String, Screen>,
+    /// The screens the audience sees, by the same ids.
+    #[serde(default)]
+    pub audience: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct File {
+    schema_version: u32,
+    #[serde(flatten)]
+    show: Show,
+}
+
+impl Show {
+    /// A screen's layers (clear if it has none).
+    pub fn screen(&self, id: &str) -> Screen {
+        self.screens.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Changes a screen's layers; a screen left clear isn't kept.
+    pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
+        let mut s = self.screen(id);
+        f(&mut s);
+        if s.is_clear() {
+            self.screens.remove(id);
+        } else {
+            self.screens.insert(id.to_owned(), s);
+        }
+    }
+
+    pub fn is_audience(&self, id: &str) -> bool {
+        self.audience.iter().any(|a| a == id)
+    }
+
+    /// Marks a screen as one the audience sees, or not.
+    pub fn set_audience(&mut self, id: &str, on: bool) {
+        self.audience.retain(|a| a != id);
+        if on {
+            self.audience.push(id.to_owned());
+        }
+    }
+
+    /// Reads `show.json`. A missing file is an empty show; one that can't be read is
+    /// renamed `.bad` (as `history.json` is) and gives an empty show.
+    pub fn load(path: &Path) -> Show {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Show::default(),
+            Err(_) => {
+                set_aside(path);
+                return Show::default();
+            }
+        };
+        match serde_json::from_str::<File>(&text) {
+            Ok(f) if f.schema_version <= SCHEMA_VERSION => f.show,
+            _ => {
+                set_aside(path);
+                Show::default()
+            }
+        }
+    }
+
+    /// Writes `show.json` (atomically).
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be written.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let file = File {
+            schema_version: SCHEMA_VERSION,
+            show: self.clone(),
+        };
+        let json = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
+        crate::settings::write_atomic(path, json.as_bytes())
+    }
+}
+
+fn set_aside(path: &Path) {
+    let to = crate::settings::aside_path(path, "bad");
+    if let Err(e) = std::fs::rename(path, &to) {
+        // No path in the message: it's under the user's folder.
+        let _ = e;
+    }
+}
+
+/// A file name shortened to `max` characters in the middle, keeping its start and its end
+/// with the extension: `my-long-wallp…final-v2.png`.
+pub fn short_name(name: &str, max: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= max || max < 5 {
+        return name.to_owned();
+    }
+    // The end keeps the extension and a little before it; the start gets the rest.
+    let ext = name.rfind('.').map_or(0, |i| name[i..].chars().count());
+    let tail = (ext + 8).min(max / 2);
+    let head = max - 1 - tail;
+    let mut out: String = chars[..head].iter().collect();
+    out.push('…');
+    out.extend(&chars[chars.len() - tail..]);
+    out
+}
+
+/// A filled rectangle in a picture, for the clock's digits and the mask's bars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fill {
+    pub rect: IRect,
+    pub rgb: [u8; 3],
+}
+
+/// White, orange and red, for the clock's bands.
+const WHITE: [u8; 3] = [255, 255, 255];
+const ORANGE: [u8; 3] = [255, 131, 43];
+const RED: [u8; 3] = [218, 30, 40];
+
+impl Band {
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Band::Normal => WHITE,
+            Band::Warning => ORANGE,
+            Band::Over => RED,
+        }
+    }
+}
+
+/// The clock's digits as rectangles, large and centred in `area`.
+///
+/// Seven-segment digits of one width (so nothing shifts as they change), colons as two
+/// squares centred on the digits' height, and overtime's `+` hanging to the left without
+/// moving the digits.
+///
+/// Also returns where the message line goes: under the digits, the same whether there's
+/// a message or not.
+pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
+    let chars: Vec<char> = face.digits.chars().collect();
+    let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
+    let colons = chars.len() as i32 - digits;
+    // In units of the digit height: a digit is 0.5 wide plus 0.25 gap; a colon 0.3.
+    let units_w = digits as f32 * 0.75 + colons as f32 * 0.3;
+    let by_width = (area.w as f32 * 0.8 / units_w.max(1.0)) as i32;
+    let by_height = area.h * 45 / 100;
+    let h = by_width.min(by_height).max(8);
+    let w = h / 2;
+    let gap = h / 4;
+    let colon_w = h * 3 / 10;
+    let total = digits * (w + gap) - gap + colons * colon_w;
+    let x0 = area.x + (area.w - total) / 2;
+    // A little above the middle, leaving room for the message under it.
+    let y = area.y + (area.h - h) * 42 / 100;
+    let rgb = face.band.rgb();
+    let t = (h / 10).max(2);
+    let mut out = Vec::with_capacity(chars.len() * 7 + 2);
+    let mut x = x0;
+    for c in &chars {
+        if let Some(d) = c.to_digit(10) {
+            out.extend(segments(d as u8, x, y, w, h, t).map(|rect| Fill { rect, rgb }));
+            x += w + gap;
+        } else {
+            if face.colon {
+                let dot = t + t / 2;
+                let cx = x + (colon_w - dot) / 2 - gap / 2;
+                for fy in [y + h / 3 - dot / 2, y + 2 * h / 3 - dot / 2] {
+                    out.push(Fill {
+                        rect: IRect::new(cx, fy, dot, dot),
+                        rgb,
+                    });
+                }
+            }
+            x += colon_w;
+        }
+    }
+    if face.plus {
+        let s = w * 3 / 4;
+        let px = x0 - gap - s;
+        let py = y + (h - s) / 2;
+        out.push(Fill {
+            rect: IRect::new(px, py + (s - t) / 2, s, t),
+            rgb,
+        });
+        out.push(Fill {
+            rect: IRect::new(px + (s - t) / 2, py, t, s),
+            rgb,
+        });
+    }
+    let message = IRect::new(area.x, y + h + h / 4, area.w, (h / 3).max(12));
+    (out, message)
+}
+
+/// Segments a–g of each digit: a top, b top right, c bottom right, d bottom, e bottom
+/// left, f top left, g middle.
+const SEGMENTS: [u8; 10] = [
+    0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
+    0b1111111, 0b1101111,
+];
+
+fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
+    let bits = SEGMENTS[usize::from(d.min(9))];
+    let half = h / 2;
+    let seg = [
+        IRect::new(x, y, w, t),
+        IRect::new(x + w - t, y, t, half),
+        IRect::new(x + w - t, y + half, t, h - half),
+        IRect::new(x, y + h - t, w, t),
+        IRect::new(x, y + half, t, h - half),
+        IRect::new(x, y, t, half),
+        IRect::new(x, y + half - t / 2, w, t),
+    ];
+    (0..7)
+        .filter(move |s| bits & (1 << s) != 0)
+        .map(move |s| seg[s])
+}
+
+/// Paints `fills` onto a top-down BGRA picture `w` wide.
+pub fn paint(buf: &mut [u8], w: u32, fills: &[Fill]) {
+    let w = w as i32;
+    let h = (buf.len() / 4) as i32 / w.max(1);
+    for f in fills {
+        let r = f.rect;
+        let (x0, x1) = (r.x.max(0), r.right().min(w));
+        let (y0, y1) = (r.y.max(0), r.bottom().min(h));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = ((y * w + x) * 4) as usize;
+                buf[i..i + 4].copy_from_slice(&[f.rgb[2], f.rgb[1], f.rgb[0], 255]);
+            }
+        }
+    }
+}
+
+/// A screen's picture, `w`×`h` BGRA; `None` when there's nothing to draw.
+///
+/// Media (`media`, already fitted to the size) or black, the clock, the mask; or the
+/// pattern over all of it; or black for a blackout. With nothing on the screen, its
+/// desktop shows.
+pub fn compose(
+    screen: &Screen,
+    w: u32,
+    h: u32,
+    media: Option<Vec<u8>>,
+    now: Now,
+) -> Option<Vec<u8>> {
+    if screen.is_clear() {
+        return None;
+    }
+    let black = || {
+        let mut b = vec![0u8; (w.max(1) * h.max(1) * 4) as usize];
+        for px in b.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        b
+    };
+    if screen.blackout {
+        return Some(black());
+    }
+    if let Some(p) = screen.pattern {
+        return Some(crate::patterns::render(p, w, h));
+    }
+    let mut buf = media
+        .filter(|m| m.len() == (w * h * 4) as usize)
+        .unwrap_or_else(black);
+    let visible = screen
+        .mask
+        .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+    if let Some(c) = &screen.clock {
+        let (fills, _) = clock_fills(&c.face(now), visible);
+        paint(&mut buf, w, &fills);
+    }
+    if let Some(m) = screen.mask {
+        let bars: Vec<Fill> = m
+            .bars(w, h)
+            .into_iter()
+            .map(|rect| Fill {
+                rect,
+                rgb: [0, 0, 0],
+            })
+            .collect();
+        paint(&mut buf, w, &bars);
+    }
+    Some(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(unix: i64, local_secs: u32) -> Now {
+        Now { unix, local_secs }
+    }
+
+    #[test]
+    fn countdown_counts_down_then_up_in_red() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 15 * 60 });
+        assert_eq!(c.face(at(0, 0)).digits, "15:00", "full length before Start");
+        c.start(at(1000, 0));
+        assert_eq!(c.face(at(1000, 0)).digits, "15:00");
+        assert_eq!(c.face(at(1001, 0)).digits, "14:59");
+        assert_eq!(c.face(at(1000 + 15 * 60, 0)).band, Band::Warning);
+        let over = c.face(at(1000 + 15 * 60 + 42, 0));
+        assert_eq!((over.digits.as_str(), over.plus), ("00:42", true));
+        assert_eq!(over.band, Band::Over);
+    }
+
+    #[test]
+    fn warning_starts_by_length() {
+        let band_at = |total: i64, left: i64| {
+            let mut c = Clock::new(ClockMode::Minutes { secs: total });
+            c.start(at(0, 0));
+            c.face(at(total - left, 0)).band
+        };
+        // Ten minutes or less: orange from two minutes left.
+        assert_eq!(band_at(600, 121), Band::Normal);
+        assert_eq!(band_at(600, 120), Band::Warning);
+        // Longer: from five minutes left.
+        assert_eq!(band_at(601, 301), Band::Normal);
+        assert_eq!(band_at(601, 300), Band::Warning);
+        assert_eq!(band_at(3600, 300), Band::Warning);
+    }
+
+    #[test]
+    fn an_hour_or_more_shows_hours_and_keeps_its_format() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 3600 });
+        c.start(at(0, 0));
+        assert_eq!(c.face(at(0, 0)).digits, "1:00:00");
+        // Below an hour left: same format, so the digits don't jump.
+        assert_eq!(c.face(at(1, 0)).digits, "0:59:59");
+    }
+
+    #[test]
+    fn until_a_time_crosses_midnight() {
+        // 23:30 now, to 24:00: half an hour.
+        let mut c = Clock::new(ClockMode::Until {
+            minute_of_day: 24 * 60,
+        });
+        c.start(at(0, 23 * 3600 + 30 * 60));
+        assert_eq!(c.face(at(0, 0)).digits, "30:00");
+        // 18:30 asked at 19:00: tomorrow's.
+        let mut c = Clock::new(ClockMode::Until {
+            minute_of_day: 18 * 60 + 30,
+        });
+        c.start(at(0, 19 * 3600));
+        assert_eq!(c.face(at(0, 0)).digits, "23:30:00");
+    }
+
+    #[test]
+    fn pause_holds_and_resume_carries_on() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        c.start(at(0, 0));
+        c.toggle_pause(at(10, 0));
+        assert_eq!(c.face(at(500, 0)).digits, "00:50", "held while paused");
+        c.toggle_pause(at(500, 0));
+        assert_eq!(c.face(at(505, 0)).digits, "00:45");
+        c.reset();
+        assert_eq!(c.face(at(600, 0)).digits, "01:00");
+    }
+
+    #[test]
+    fn clock_blinks_its_colon() {
+        let c = Clock::new(ClockMode::Clock);
+        let f = c.face(at(0, 9 * 3600 + 5 * 60));
+        assert_eq!(f.digits, "09:05");
+        assert_ne!(f.colon, c.face(at(0, 9 * 3600 + 5 * 60 + 1)).colon);
+    }
+
+    #[test]
+    fn digits_stay_put_as_they_change() {
+        let area = IRect::new(0, 0, 1920, 1080);
+        let face = |d: &str, plus| Face {
+            digits: d.into(),
+            plus,
+            band: Band::Normal,
+            colon: true,
+        };
+        // 1 lights a subset of 8's segments: drawn at the same places, every digit is
+        // as wide, and nothing moves as the digits change.
+        let (ones, _) = clock_fills(&face("11:11", false), area);
+        let (eights, _) = clock_fills(&face("88:88", false), area);
+        assert!(ones.iter().all(|f| eights.contains(f)));
+        // The + hangs left; the digits don't move.
+        let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
+        let (without, msg_b) = clock_fills(&face("00:42", false), area);
+        assert_eq!(with_plus.len(), without.len() + 2);
+        assert_eq!(msg_a, msg_b, "the message line doesn't move either");
+        for f in &without {
+            assert!(with_plus.contains(f));
+        }
+    }
+
+    #[test]
+    fn colon_is_centred_on_the_digits() {
+        let area = IRect::new(0, 0, 1000, 500);
+        let face = Face {
+            digits: "12:34".into(),
+            plus: false,
+            band: Band::Normal,
+            colon: true,
+        };
+        let (fills, _) = clock_fills(&face, area);
+        let top = fills.iter().map(|f| f.rect.y).min().unwrap();
+        let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap();
+        // The two colon dots: the small squares.
+        let dots: Vec<IRect> = fills
+            .iter()
+            .map(|f| f.rect)
+            .filter(|r| r.w == r.h)
+            .collect();
+        assert_eq!(dots.len(), 2);
+        let mid = (dots[0].y + dots[1].bottom()) / 2;
+        assert!(
+            (mid - (top + bottom) / 2).abs() <= 2,
+            "{mid} vs {}",
+            (top + bottom) / 2
+        );
+    }
+
+    #[test]
+    fn long_names_lose_their_middle() {
+        assert_eq!(short_name("sunset.png", 20), "sunset.png");
+        let s = short_name("my-long-wallpaper-for-the-stage-final-v2.png", 26);
+        assert_eq!(s.chars().count(), 26);
+        assert!(
+            s.starts_with("my-long-wallp") && s.ends_with("final-v2.png"),
+            "{s}"
+        );
+        assert!(s.contains('…'));
+    }
+
+    #[test]
+    fn masks_leave_the_right_area() {
+        // 16:9 on 16:10: bars top and bottom.
+        let v = Mask::Aspect { w: 16, h: 9 }.visible(1920, 1200);
+        assert_eq!(v, IRect::new(0, 60, 1920, 1080));
+        assert_eq!(Mask::Aspect { w: 16, h: 9 }.bars(1920, 1200).len(), 2);
+        // 4:3 on 16:9: bars left and right.
+        let v = Mask::Aspect { w: 4, h: 3 }.visible(1920, 1080);
+        assert_eq!(v, IRect::new(240, 0, 1440, 1080));
+        let e = Mask::Edges {
+            left: 0.1,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.9,
+        };
+        assert_eq!(e.visible(1000, 1000), IRect::new(100, 0, 900, 550));
+    }
+
+    #[test]
+    fn layers_pattern_wins_blackout_wins_all() {
+        let now = at(0, 0);
+        let mut s = Screen {
+            clock: Some(Clock::new(ClockMode::Clock)),
+            ..Default::default()
+        };
+        assert!(s.takes_input());
+        let with_clock = compose(&s, 64, 36, None, now).unwrap();
+        assert!(with_clock.chunks(4).any(|p| p[0] == 255), "white digits");
+        s.pattern = Some(Pattern::Red);
+        let red = compose(&s, 64, 36, None, now).unwrap();
+        assert!(red.chunks(4).all(|p| p == [0, 0, 255, 255]));
+        s.blackout = true;
+        let black = compose(&s, 64, 36, None, now).unwrap();
+        assert!(black.chunks(4).all(|p| p == [0, 0, 0, 255]));
+        let mask_only = Screen {
+            mask: Some(Mask::Aspect { w: 1, h: 1 }),
+            ..Default::default()
+        };
+        assert!(!mask_only.takes_input(), "a mask alone lets clicks through");
+        assert!(compose(&Screen::default(), 4, 4, None, now).is_none());
+    }
+
+    #[test]
+    fn show_round_trips_and_drops_clear_screens() {
+        let mut show = Show::default();
+        show.update("A", |s| {
+            s.pattern = Some(Pattern::Grid);
+            s.mask = Some(Mask::Aspect { w: 16, h: 9 });
+            let mut c = Clock::new(ClockMode::Minutes { secs: 900 });
+            c.start(at(100, 0));
+            c.message = "Q&A".into();
+            s.clock = Some(c);
+        });
+        show.update("B", |s| s.blackout = true);
+        show.set_audience("B", true);
+        show.update("B", |s| s.blackout = false);
+        assert!(!show.screens.contains_key("B"), "nothing left on B");
+        assert!(show.is_audience("B"));
+        let dir = std::env::temp_dir().join(format!("seraphim-show-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("show.json");
+        show.save(&path).unwrap();
+        assert_eq!(Show::load(&path), show);
+        // A countdown carries on across a restart: it counts from when it started.
+        let back = Show::load(&path);
+        let c = back.screen("A").clock.unwrap();
+        assert_eq!(c.face(at(100 + 600, 0)).digits, "05:00");
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(Show::load(&path), Show::default());
+        assert!(
+            crate::settings::aside_path(&path, "bad").exists()
+                || dir.join("show.json.bad").exists()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

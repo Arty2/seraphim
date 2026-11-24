@@ -113,7 +113,9 @@ fn tiles(
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
-        // The widget itself, outlined where it sits, as the canvas shows the full window.
+        // What the screen shows over its desktop, then the widget itself, outlined where
+        // it sits, as the canvas shows the full window.
+        super::layers::paint(ui, app, m, r);
         super::canvas::self_marker(ui, app, m, r);
         super::find_mouse::paint(ui, app, m, r);
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
