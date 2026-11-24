@@ -9,6 +9,8 @@ Not implemented yet. Each item gives the decision and, where useful, where the c
 - **Words:** "Inspector" = the right side panel (Settings / Specs tabs, nickname, Copy).
   "Tray" = the Windows notification-area icon only.
 - Items still marked **[?]** need the user to confirm.
+- **How it's built:** architecture, phases, saved data, tests and risks are in
+  [`docs/plan-v0.2.0.md`](docs/plan-v0.2.0.md).
 
 ---
 
