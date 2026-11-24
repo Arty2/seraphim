@@ -38,6 +38,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     status(ui, app);
                 }
 
+                // Read-only (Inspector closed): no staging controls.
+                if app.read_only() {
+                    return;
+                }
                 let changes = app.staging.changes(app.monitors());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     // Apply becomes Confirm while the Staged list is open. Applying stays

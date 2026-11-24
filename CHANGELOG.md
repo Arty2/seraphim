@@ -21,6 +21,9 @@
 - Settings: each section starts with a large title over a line; the section list has its top border
 - The tray icon's menu also has Widget Mode, Minimize and Settings…
 - Every button shows the hand pointer; text in the window (warnings, values) can't be selected by accident
+- With the Inspector closed, the canvas is read-only: monitors can't be picked or moved and the staging buttons are hidden, while windows on the previews still work, as in the widget
+- Identify also shows each monitor's nickname and model beside its number, and outlines the whole screen's edge
+- The Inspector's Copy copies as Markdown in one click, and has no outline
 - Apply, in builds without it, has a dashed outline instead of looking merely disabled
 - Windows sent to another monitor keep their size (Windows rescales them for that monitor's scale), and are only made smaller when they wouldn't fit; they're brought to the front there. Moved within a monitor, a window stays where it is in the stack
 - Bring All Windows Here is on the monitor number's menu rather than anywhere on the tile

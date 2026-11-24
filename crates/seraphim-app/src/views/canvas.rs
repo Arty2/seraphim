@@ -592,7 +592,7 @@ fn floating_header(
         StrokeKind::Inside,
     );
     let resp = ui.interact(f.tile, Id::unique(("mirror", &m.key)), Sense::click());
-    if resp.clicked() {
+    if resp.clicked() && !app.read_only() {
         out.push(Command::Select(m.key.clone()));
     }
     header(ui, app, m, f.header, selected, out);
@@ -666,7 +666,10 @@ fn tile(
         super::find_mouse::paint(ui, app, now, inner);
     }
 
-    let sense = if app.settings.ui.canvas_units == CanvasUnits::Pixels {
+    // Read-only (Inspector closed): monitors can't be picked or moved; windows still can.
+    let sense = if app.read_only() {
+        Sense::hover()
+    } else if app.settings.ui.canvas_units == CanvasUnits::Pixels {
         Sense::click_and_drag()
     } else {
         Sense::click()
@@ -802,7 +805,7 @@ fn header(
         (Icon::Checkbox, theme::TEXT3, app.i18n.t("make-primary-tip"))
     };
     // ☐ stages this monitor as primary (mirrors can't be).
-    let can_stage = !m.primary && m.mirror_of.is_none();
+    let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
     let sense = if can_stage {
         Sense::click()
     } else {

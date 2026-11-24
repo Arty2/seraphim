@@ -306,6 +306,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
         );
+        // Copies as Markdown in one click: a quiet button, no menu of formats.
         let resp = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -313,22 +314,21 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    Btn::new(Icon::Copy, &copy).tip(&tip).show(ui)
+                    Btn::new(Icon::Copy, &copy)
+                        .kind(crate::widgets::Kind::Quiet)
+                        .tip(&tip)
+                        .show(ui)
                 },
             )
             .inner;
-        if let Some(markdown) = crate::widgets::copy_format_menu(
-            &resp,
-            &app.i18n.t("copy-as-text"),
-            &app.i18n.t("copy-as-markdown"),
-        ) {
+        if resp.clicked() {
             let text = if settings {
                 // Overlaid with every monitor, so a duplicate finds its source.
                 let staged = app.staging.overlay(app.monitors());
                 let shown = staged.iter().find(|s| s.key == m.key).unwrap_or(m);
-                specs::settings_export(&app.i18n, shown, markdown)
+                specs::settings_export(&app.i18n, shown, true)
             } else {
-                specs::export(&app.i18n, m, markdown)
+                specs::export(&app.i18n, m, true)
             };
             out.push(Command::CopyText(text));
         }

@@ -787,11 +787,20 @@ impl SeraphimApp {
                             monitors[..i].iter().filter(|o| o.rect == m.rect).count() as i32;
                         let step = 220 * i32::from(scale) / 100;
                         let mut rect = m.rect;
-                        rect.x += before * step;
+                        rect.x += before * step * seraphim_win::overlay::LABEL_WIDTH;
+                        // The nickname over the model, or the model over the resolution.
+                        let model = m.model();
+                        let (title, subtitle) = match &m.nickname {
+                            Some(nick) => (nick.clone(), model),
+                            None => (model, format!("{} × {}", m.mode.width, m.mode.height)),
+                        };
                         seraphim_win::overlay::Label {
                             number: m.number,
+                            title,
+                            subtitle,
                             rect,
                             scale_pct: scale,
+                            border: before == 0,
                         }
                     })
                     .collect();
@@ -1359,6 +1368,13 @@ impl SeraphimApp {
         saved
     }
 
+    /// Read-only: the Graphical view with the Inspector closed. Monitors can't be picked
+    /// or moved, and staging (Staged, Apply, Undo, History) is out of sight; windows on
+    /// the previews still work, as in the widget.
+    pub fn read_only(&self) -> bool {
+        self.settings.ui.view == View::Graphical && !self.settings.ui.inspector
+    }
+
     /// The program file name of a window in the list (empty if it's gone or unknown).
     fn window_exe(&self, hwnd: isize) -> String {
         self.windows
@@ -1815,8 +1831,9 @@ impl SeraphimApp {
                 }
             }
         });
-        // Ctrl+Enter and Ctrl+Z belong to a text field while one is being typed in.
-        if !ctx.egui_wants_keyboard_input() {
+        // Ctrl+Enter and Ctrl+Z belong to a text field while one is being typed in, and
+        // there's no staging while read-only.
+        if !ctx.egui_wants_keyboard_input() && !self.read_only() {
             ctx.input_mut(|i| {
                 if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
                     out.push(Command::Apply);
@@ -1840,6 +1857,7 @@ impl SeraphimApp {
             && ui.canvas_units == CanvasUnits::Pixels
             && !ctx.egui_wants_keyboard_input()
             && self.selected.is_some()
+            && !self.read_only()
         {
             let step = self.settings.canvas.nudge_shift_px as i32;
             ctx.input(|i| {
