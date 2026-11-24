@@ -217,8 +217,13 @@ saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-dev-test.ps1 -Mode Real` runs it on the real Seraphim and monitors. It only
   uses screens that show nothing and aren't for the audience, asks first, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
-Then go through its "Look at these" and "Checks by eye", and the sections below for what
-it can't reach.
+Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` where you ran it, or
+`-Out <folder>`): the report, a log of every CLI call, the state before and after, the
+screenshots, and Seraphim's own log files from the run (`app-logs\`). At the end it zips
+the folder (`<folder>.zip` beside it) and prints what to collect:
+- **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
+  looked wrong).
+Then go through the sections below for what it can't reach.
 
 ### New in v0.2.0 (test these first)
 What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says

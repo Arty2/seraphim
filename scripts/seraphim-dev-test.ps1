@@ -18,9 +18,16 @@
         every screen it touched back as it was at the end, even when a check fails or the
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
 
-    The report is `results.md` in the output folder, with a PNG for each screenshot, the
-    state before and after, and a log of every CLI call. Things only a person can judge
-    (how a fade looks, sound, video, a projector) are listed at the end as checks by eye.
+    Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
+    the current folder) and, at the end, one zip of it beside it:
+      results.md      the report: every check, passed or failed, and what to look at
+      cli-log.txt     every seraphim-cli call and its answer
+      state-*.json    what every screen showed before and after
+      screen-*.png    the screens as Seraphim drew them
+      app-*.png       Seraphim's own window; views\ its views (demo)
+      app-logs\       Seraphim's own log files from this run
+    For review, send the zip, with notes on the checks by eye listed in results.md (how
+    a fade looks, sound, video, a projector: things only a person can judge).
 
     Exit code: 0 when every check passed, 1 when any failed, 2 when the run couldn't start.
 
@@ -88,6 +95,9 @@ New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $Log = Join-Path $Out 'cli-log.txt'
 $Demo = $Mode -eq 'Demo'
+$RunStart = Get-Date
+# The demo apps this run started: their logs are in their own temporary folders.
+$DemoPids = New-Object System.Collections.Generic.List[int]
 
 # --- Running the CLI --------------------------------------------------------------------
 
@@ -243,6 +253,7 @@ function Wait-ForApp {
 
 if ($Demo) {
     $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
+    $DemoPids.Add($Started.Id)
 } elseif (-not (Get-State)) {
     $Started = Start-Process -FilePath $App -PassThru
 }
@@ -430,6 +441,7 @@ if ($Demo -and $Started) {
     Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
     $views = Join-Path $Out 'views'
     $walk = Start-Process -FilePath $App -ArgumentList '--screenshots', "`"$views`"" -PassThru -Wait
+    $DemoPids.Add($walk.Id)
     Check 'the app saves a screenshot of each view' {
         $pngs = @(Get-ChildItem -Path $views -Filter '*.png' -ErrorAction SilentlyContinue)
         if ($walk.ExitCode -eq 0 -and $pngs.Count -gt 0) { $true } else { "exit $($walk.ExitCode), $($pngs.Count) PNGs" }
@@ -440,6 +452,33 @@ if ($Demo -and $Started) {
 # to the widget); one that was already running is left alone.
 if (-not $Demo -and $Started) {
     Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
+}
+
+# --- Seraphim's own logs ----------------------------------------------------------------
+
+# Copies the app's log files from this run into app-logs\. Demo: each demo app's
+# temporary folder. Real: the portable data folder or %LOCALAPPDATA%\Seraphim\logs, only
+# files written since the run started (personal data is kept out of them by the app).
+$AppLogs = Join-Path $Out 'app-logs'
+New-Item -ItemType Directory -Force -Path $AppLogs | Out-Null
+$logSources = @()
+if ($Demo) {
+    foreach ($id in $DemoPids) {
+        $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $env:TEMP "seraphim-demo-$id\logs"); All = $true }
+    }
+} else {
+    $dir = if (Test-Path (Join-Path $BinDir 'portable')) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
+    $logSources += [pscustomobject]@{ Name = 'seraphim'; Dir = $dir; All = $false }
+}
+$copiedLogs = 0
+foreach ($src in $logSources) {
+    if (-not (Test-Path $src.Dir)) { continue }
+    $dest = Join-Path $AppLogs $src.Name
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Get-ChildItem -Path $src.Dir -File | Where-Object { $src.All -or $_.LastWriteTime -ge $RunStart.AddMinutes(-1) } | ForEach-Object {
+        Copy-Item $_.FullName $dest
+        $copiedLogs++
+    }
 }
 
 # --- The report -------------------------------------------------------------------------
@@ -472,8 +511,36 @@ foreach ($item in @(
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front.'
 )) { [void]$md.AppendLine("- [ ] $item") }
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## For review')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Send the zip next to this folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
+# Everything in one file to send.
+$Zip = "$Out.zip"
+try {
+    Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
+} catch {
+    $Zip = $null
+}
+
 Write-Host ''
-Write-Host ("{0} of {1} checks passed. Report: {2}" -f ($Results.Count - $failed.Count), $Results.Count, (Join-Path $Out 'results.md'))
+Write-Host ("{0} of {1} checks passed." -f ($Results.Count - $failed.Count), $Results.Count)
+Write-Host ''
+Write-Host "Everything from this run is in: $Out"
+Write-Host '  results.md      the report (start here)'
+Write-Host '  cli-log.txt     every seraphim-cli call and its answer'
+Write-Host '  state-*.json    what every screen showed before and after'
+Write-Host '  screen-*.png    the screens as Seraphim drew them'
+Write-Host '  app-*.png       Seraphim''s own window (views\ too, in demo mode)'
+Write-Host ("  app-logs\       Seraphim's log files from this run ({0} copied)" -f $copiedLogs)
+Write-Host ''
+Write-Host 'To collect for review:'
+if ($Zip) {
+    Write-Host "  1. This one file: $Zip"
+} else {
+    Write-Host "  1. The whole folder above (zipping it didn't work here)"
+}
+Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
 if ($failed.Count -gt 0) { exit 1 } else { exit 0 }
