@@ -14,7 +14,11 @@
 - Vertical gradient pattern; the Outline pattern has a circle and corner squares that are round and square only when nothing stretches the picture; images can Stretch, and Tile starts from the screen's middle; long file names lose their middle, not their extension
 - Audience screens: double-click a monitor's number to mark it as one the audience sees (red border on its tile, a people mark on its number)
 - The pattern window remembers the last pictures: the newest shown with its preview, four more under it to pick again with a click
-- Drag a picture from Explorer onto a monitor's tile: it's copied into Seraphim's pictures and shown on that screen
+- The pattern window floats in a window of its own (by default) or docks beside the Inspector, with a dock button next to the pin; it can't be dragged about over the canvas any more
+- The window menu's Borderless hides a window's title bar and frame, leaving just its content (a picture in a viewer, say); Show Title Bar and Frame puts them back. Apps that draw their own title bar (browsers, Store apps) may not change
+- Pictures can be SVG; a % field sets a picture's size on top of its fit; Cover is the default fit
+- While a picture is dragged over the canvas, every tile shows it's a place to drop it, the one under the pointer highlighted
+- Drag a picture from Explorer onto a monitor's tile: it's copied into Seraphim's pictures and shown on that screen, filling it (Cover)
 - Audience screens in the Tabular view: a column with a people icon; Settings → Safety → Ask Before Moving a Window onto an Audience Screen (off by default); in builds with Apply, applying a change to an audience screen asks first
 - Brightness and contrast over DDC/CI can be dragged in the Inspector, in builds with Apply (writes are sent at most ten times a second); other builds still show them read-only
 - `seraphim-cli` can ask the running Seraphim to act, for a Stream Deck or a script: `blackout`, `pattern`, `audience`, `timer` (start 15m, to 18:30, clock, pause, reset, message, off) and `profile load`, on a monitor by number or id, `all` or `audience`. It goes over a local pipe that refuses remote connections; nothing goes over the network. Exit code 3 when Seraphim isn't running or there's no such monitor

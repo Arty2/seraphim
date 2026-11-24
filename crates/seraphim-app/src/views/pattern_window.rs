@@ -339,6 +339,19 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                         out.push(Command::SetImageFit(f));
                     }
                 }
+                // The picture's size on top of its fit: numbers only, in percent.
+                let mut pct = app.settings.test_pattern.scale_pct;
+                let r = ui
+                    .add(
+                        egui::DragValue::new(&mut pct)
+                            .range(seraphim_core::settings::IMAGE_SCALE)
+                            .speed(1.0)
+                            .suffix(" %"),
+                    )
+                    .on_hover_text(t("pw-scale-tip"));
+                if r.changed() {
+                    out.push(Command::SetImageScale(pct));
+                }
             });
         });
     });

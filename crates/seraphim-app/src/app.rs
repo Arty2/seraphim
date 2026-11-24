@@ -165,6 +165,8 @@ pub enum Command {
     UseRecentImage(String),
     OpenImagesFolder,
     SetImageFit(seraphim_core::settings::ImageFit),
+    /// The picture's size, percent of its fit.
+    SetImageScale(u32),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -1227,6 +1229,13 @@ impl SeraphimApp {
             Command::KeepApplied => self.keep_applied(),
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
+            Command::SetImageScale(pct) => {
+                self.settings.test_pattern.scale_pct = pct.clamp(
+                    *seraphim_core::settings::IMAGE_SCALE.start(),
+                    *seraphim_core::settings::IMAGE_SCALE.end(),
+                );
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageFit(fit) => {
                 self.settings.test_pattern.fit = fit;
                 self.reopen_patterns(ctx);
@@ -1286,6 +1295,7 @@ impl SeraphimApp {
             screen: screen.clone(),
             image,
             fit: self.settings.test_pattern.fit,
+            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
         };
         if let Some(o) = self.outputs.get_mut(gdi_name) {
             if let Ok(mut s) = o.shared.lock() {
@@ -1456,9 +1466,8 @@ impl SeraphimApp {
             return;
         }
         let path = self.startup.dirs.images().join(&name);
-        match image::open(&path) {
-            Ok(img) => {
-                let rgba = img.to_rgba8();
+        match decode_picture(&path) {
+            Ok(rgba) => {
                 let (w, h) = rgba.dimensions();
                 // A small copy for previews in the swatch and picker.
                 let k = (136.0 / f64::from(w.max(h).max(1))).min(1.0);
@@ -1489,10 +1498,7 @@ impl SeraphimApp {
 
     fn choose_pattern_image(&mut self, ctx: &Context) {
         let Some(src) = rfd::FileDialog::new()
-            .add_filter(
-                self.i18n.t("filter-pictures"),
-                &["png", "jpg", "jpeg", "bmp", "webp"],
-            )
+            .add_filter(self.i18n.t("filter-pictures"), PICTURE_TYPES)
             .pick_file()
         else {
             return;
@@ -1553,8 +1559,8 @@ impl SeraphimApp {
             return;
         };
         let path = self.startup.dirs.images().join(&name);
-        let tex = image::open(&path).ok().map(|img| {
-            let t = img.thumbnail(96, 64).to_rgba8();
+        let tex = decode_picture(&path).ok().map(|img| {
+            let t = image::imageops::thumbnail(&img, 96, 64);
             ctx.load_texture(
                 format!("recent {name}"),
                 egui::ColorImage::from_rgba_unmultiplied(
@@ -1573,9 +1579,9 @@ impl SeraphimApp {
     fn dropped_files(&mut self, ctx: &Context) {
         let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
         let Some(path) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
-            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                ["png", "jpg", "jpeg", "bmp", "webp"].contains(&e.to_ascii_lowercase().as_str())
-            })
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| PICTURE_TYPES.contains(&e.to_ascii_lowercase().as_str()))
         }) else {
             return;
         };
@@ -1596,6 +1602,9 @@ impl SeraphimApp {
             );
             return;
         }
+        // A dropped picture fills its screen (Cover), at its fitted size.
+        self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
+        self.settings.test_pattern.scale_pct = 100;
         self.use_recent_image(ctx, &name);
         let tiles: Vec<(String, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
@@ -3640,6 +3649,8 @@ struct OutputState {
     screen: seraphim_core::show::Screen,
     image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
     fit: seraphim_core::settings::ImageFit,
+    /// The picture's scale, 1.0 as fitted.
+    scale: f64,
 }
 
 /// An output window's picture at `w`×`h`: the pattern `p` the window shows (it can change
@@ -3650,14 +3661,14 @@ fn render_screen(
     w: u32,
     h: u32,
 ) -> seraphim_win::pattern::Frame {
-    use seraphim_core::patterns::{Pattern, compose_image};
+    use seraphim_core::patterns::{Pattern, compose_image_scaled};
     let mut screen = st.screen.clone();
     screen.pattern = p;
     screen.blackout = false;
     // The Image pattern is the picture itself.
     if p == Some(Pattern::Image) {
         let pixels = match &st.image {
-            Some((rgba, iw, ih)) => compose_image(rgba, *iw, *ih, w, h, st.fit),
+            Some((rgba, iw, ih)) => compose_image_scaled(rgba, *iw, *ih, w, h, st.fit, st.scale),
             None => seraphim_core::patterns::render(Pattern::Image, w, h),
         };
         return seraphim_win::pattern::Frame { pixels, text: None };
@@ -3666,7 +3677,7 @@ fn render_screen(
         .media
         .as_ref()
         .and(st.image.as_ref())
-        .map(|(rgba, iw, ih)| compose_image(rgba, *iw, *ih, w, h, st.fit));
+        .map(|(rgba, iw, ih)| compose_image_scaled(rgba, *iw, *ih, w, h, st.fit, st.scale));
     let now = seraphim_win::os::now();
     let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
@@ -3685,6 +3696,43 @@ fn render_screen(
         _ => None,
     };
     seraphim_win::pattern::Frame { pixels, text }
+}
+
+/// Picture files patterns and media can show: what the `image` crate decodes, and SVG.
+pub const PICTURE_TYPES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp", "svg"];
+
+/// The largest side an SVG is drawn at: big enough for a 4K screen without scaling up.
+const SVG_SIDE: u32 = 3840;
+
+/// Decodes a picture file to RGBA: SVG drawn at up to [`SVG_SIDE`], anything else
+/// through the `image` crate.
+fn decode_picture(path: &std::path::Path) -> Result<image::RgbaImage, String> {
+    let svg = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !svg {
+        return image::open(path)
+            .map(|i| i.to_rgba8())
+            .map_err(|e| e.to_string());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let drawn = egui_extras::image::load_svg_bytes_with_size(
+        &bytes,
+        egui::SizeHint::Size {
+            width: SVG_SIDE,
+            height: SVG_SIDE,
+            maintain_aspect_ratio: true,
+        },
+        &resvg::usvg::Options::default(),
+    )?;
+    let [w, h] = drawn.size;
+    let rgba: Vec<u8> = drawn
+        .pixels
+        .iter()
+        .flat_map(|c| c.to_srgba_unmultiplied())
+        .collect();
+    image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| "SVG size".to_owned())
 }
 
 /// The decoded picture for the Image pattern.

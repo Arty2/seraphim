@@ -219,6 +219,22 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
 /// Tile repeats it at 1:1 from the middle outwards, Fit shows all of it (letterboxed),
 /// Cover fills the screen (cropped), Stretch fills it ignoring the picture's shape. Nearest-neighbour sampling: patterns are for checking pixels.
 pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit) -> Vec<u8> {
+    compose_image_scaled(src, sw, sh, w, h, fit, 1.0)
+}
+
+/// [`compose_image`], the picture then made `scale` times bigger (1.0 as fitted), round
+/// the screen's middle: Fit and Cover from their size, Tile from 1:1. Stretch fills the
+/// screen whatever the scale.
+pub fn compose_image_scaled(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    w: u32,
+    h: u32,
+    fit: ImageFit,
+    scale: f64,
+) -> Vec<u8> {
+    let scale = scale.clamp(0.01, 100.0);
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
     let mut out = vec![0u8; w * h * 4];
@@ -236,14 +252,15 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     match fit {
         ImageFit::Tile => {
             // From the middle outwards: one copy centred, the rest around it.
-            let start =
-                |len: usize, s: usize| (len as isize / 2 - s as isize / 2).rem_euclid(s as isize);
+            let start = |len: usize, s: usize| len as f64 / 2.0 - s as f64 * scale / 2.0;
             let (ox, oy) = (start(w, sw), start(h, sh));
+            let at = |d: usize, o: f64, s: usize| {
+                (((d as f64 - o) / scale).floor() as isize).rem_euclid(s as isize) as usize
+            };
             for y in 0..h {
-                let sy = (y as isize - oy).rem_euclid(sh as isize) as usize;
+                let sy = at(y, oy, sh);
                 for x in 0..w {
-                    let sx = (x as isize - ox).rem_euclid(sw as isize) as usize;
-                    copy(&mut out, x, y, sx, sy);
+                    copy(&mut out, x, y, at(x, ox, sw), sy);
                 }
             }
         }
@@ -266,7 +283,7 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
                 sx.min(sy)
             } else {
                 sx.max(sy)
-            };
+            } * scale;
             let (dw, dh) = (sw as f64 * s, sh as f64 * s);
             let (ox, oy) = ((w as f64 - dw) / 2.0, (h as f64 - dh) / 2.0);
             for y in 0..h {
@@ -708,6 +725,11 @@ mod tests {
         let st = compose_image(&src, 2, 1, 4, 4, ImageFit::Stretch);
         assert_eq!(px(&st, 4, 0, 3), [0, 0, 255, 255]);
         assert_eq!(px(&st, 4, 3, 0), [255, 0, 0, 255]);
+        // Scaled: half size, Fit's band is half as wide, centred.
+        let half = compose_image_scaled(&src, 2, 1, 8, 8, ImageFit::Fit, 0.5);
+        assert_eq!(px(&half, 8, 0, 3), [0, 0, 0, 255], "letterboxed left");
+        assert_eq!(px(&half, 8, 2, 3), [0, 0, 255, 255], "red from x 2");
+        assert_eq!(px(&half, 8, 6, 3), [0, 0, 0, 255], "black again from x 6");
         // Short source: black, no panic.
         assert_eq!(
             px(&compose_image(&[1, 2], 2, 2, 2, 2, ImageFit::Fit), 2, 1, 1),

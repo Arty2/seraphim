@@ -30,6 +30,8 @@ bytemuck = { version = "1.25", features = ["extern_crate_alloc"] }
 egui = "0.37"
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
 egui_extras = { version = "0.37", features = ["svg"] }
+# Pictures for patterns and media can be SVG (rasterised with the resvg egui_extras uses).
+resvg = { version = "0.45", default-features = false }
 fluent-bundle = "0.16"
 unic-langid = "0.9"
 directories = "6"

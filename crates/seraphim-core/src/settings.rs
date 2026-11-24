@@ -120,7 +120,7 @@ choice!(
         /// Fills the screen, ignoring the picture's shape.
         Stretch = "stretch",
     }
-    default Fit
+    default Cover
 );
 choice!(
     /// Settings → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
@@ -233,7 +233,12 @@ pub struct TestPatternSettings {
     /// The pictures chosen before, newest first, as file names in `images\`, joined by
     /// `|` (which file names can't hold). Personal: never in Debug.
     pub recent: String,
+    /// The picture's size, percent of its fit (100: as fitted).
+    pub scale_pct: u32,
 }
+
+/// The picture's scale, percent: from a tenth to ten times its fitted size.
+pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
 
 /// How many pictures the recent list keeps: the newest shown wide, four more under it.
 pub const RECENT_IMAGES: usize = 5;
@@ -261,6 +266,7 @@ impl Default for TestPatternSettings {
             fit: ImageFit::default(),
             fade_ms: 1000,
             recent: String::new(),
+            scale_pct: 100,
         }
     }
 }
@@ -621,6 +627,12 @@ impl Settings {
             FADE_MS,
         );
         v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.range(
+            "test_pattern",
+            "scale_pct",
+            &mut self.test_pattern.scale_pct,
+            IMAGE_SCALE,
+        );
     }
 
     /// Checks rules that span several values. Called after reading.
@@ -1365,6 +1377,7 @@ mod tests {
             fit: ImageFit::Cover,
             fade_ms: 2000,
             recent: "a.png|b.jpg".into(),
+            scale_pct: 150,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

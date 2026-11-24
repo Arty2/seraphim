@@ -398,8 +398,36 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(TILE_RECTS_KEY), tile_rects));
+    // A picture dragged in from Explorer: every tile is a place to drop it, the one under
+    // the pointer most of all.
+    let dragging_file = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+    let pointer = ui.ctx().pointer_latest_pos();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
+        if dragging_file {
+            let here = pointer.is_some_and(|p| r.contains(p));
+            let p = ui.painter();
+            if here {
+                p.rect_filled(*r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.25));
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    app.i18n.t("drop-here"),
+                    theme::body(),
+                    Color32::WHITE,
+                );
+            }
+            dashed_rect(
+                ui,
+                r.shrink(3.0),
+                if here {
+                    theme::ACCENT
+                } else {
+                    theme::ACCENT.gamma_multiply(0.5)
+                },
+            );
+            ui.ctx().request_repaint();
+        }
         if pixels
             && resp.drag_started()
             && let Some(grab) = resp.interact_pointer_pos()

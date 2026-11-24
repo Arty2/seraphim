@@ -462,6 +462,8 @@ pw-media = Media
 pw-loop-tip = Loop (videos)
 pw-mute-tip = Mute (videos)
 fit-stretch = Stretch
+pw-scale-tip = The picture's size, percent of its fit
+drop-here = Show it here
 pw-masks = Masks
 pw-patterns = Patterns
 

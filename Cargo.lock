@@ -3368,6 +3368,7 @@ dependencies = [
  "global-hotkey",
  "image",
  "raw-window-handle",
+ "resvg",
  "rfd",
  "seraphim-core",
  "seraphim-win",
