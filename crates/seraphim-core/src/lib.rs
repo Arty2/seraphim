@@ -4,6 +4,7 @@
 //! See `docs/architecture.md` for how the modules fit together.
 
 pub mod audio;
+pub mod control;
 pub mod crash;
 pub mod ddc;
 pub mod demo;

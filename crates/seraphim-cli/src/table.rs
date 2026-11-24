@@ -21,6 +21,7 @@ pub fn render(command: &Command, v: &Value) -> String {
             text(&v["changes"])
         ),
         Command::Edid(_) => edid(v),
+        Command::Control(_) => "Done.\n".to_owned(),
         Command::Help | Command::Version => format!(
             "seraphim-cli for Seraphim {} (JSON contract version {})\n",
             text(&v["seraphim"]),

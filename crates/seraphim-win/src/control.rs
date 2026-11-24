@@ -1,0 +1,126 @@
+//! The running app's control pipe: `\\.\pipe\Seraphim.<session>`, one JSON request line
+//! in, one JSON reply line out (`seraphim_core::control`).
+//!
+//! Local only: remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`), and the pipe's
+//! default security lets only this user (and administrators) write to it. No network.
+
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, FlushFileBuffers, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, WaitNamedPipeW,
+};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::core::HSTRING;
+
+/// The largest request or reply, bytes: far more than any command needs.
+const MAX_MESSAGE: u32 = 64 * 1024;
+/// How long the CLI waits for the app to take the pipe, ms.
+const CONNECT_WAIT_MS: u32 = 2000;
+
+/// This Windows session's pipe name (another user's Seraphim has its own).
+fn pipe_name() -> HSTRING {
+    let mut session = 0u32;
+    // SAFETY: plain query; the out-pointer is valid for the call.
+    let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+    HSTRING::from(format!(r"\\.\pipe\Seraphim.{session}"))
+}
+
+/// Serves requests on a thread of its own for the app's whole life: each line goes to
+/// `handle`, whose answer goes back.
+///
+/// # Errors
+///
+/// When the thread can't be started.
+pub fn serve(handle: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("control-pipe".into())
+        .spawn(move || {
+            let name = pipe_name();
+            loop {
+                // SAFETY: plain call; the handle is closed below.
+                let pipe = unsafe {
+                    CreateNamedPipeW(
+                        &name,
+                        PIPE_ACCESS_DUPLEX,
+                        PIPE_TYPE_MESSAGE
+                            | PIPE_READMODE_MESSAGE
+                            | PIPE_WAIT
+                            | PIPE_REJECT_REMOTE_CLIENTS,
+                        1,
+                        MAX_MESSAGE,
+                        MAX_MESSAGE,
+                        0,
+                        None,
+                    )
+                };
+                if pipe.is_invalid() {
+                    tracing::warn!("control pipe: not created; seraphim-cli can't reach the app");
+                    return;
+                }
+                answer(pipe, &handle);
+                // SAFETY: our pipe; closed once per loop.
+                unsafe {
+                    let _ = DisconnectNamedPipe(pipe);
+                    let _ = CloseHandle(pipe);
+                }
+            }
+        })?;
+    Ok(())
+}
+
+/// Waits for a client, reads its request, writes the answer.
+fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
+    // SAFETY: plain calls on our pipe; the buffers outlive them.
+    unsafe {
+        if let Err(e) = ConnectNamedPipe(pipe, None)
+            && GetLastError() != ERROR_PIPE_CONNECTED
+        {
+            tracing::warn!(error = %e, "control pipe: connect");
+            return;
+        }
+        let mut buf = vec![0u8; MAX_MESSAGE as usize];
+        let mut read = 0u32;
+        if ReadFile(pipe, Some(&mut buf), Some(&mut read), None).is_err() {
+            return;
+        }
+        let line = String::from_utf8_lossy(&buf[..read as usize]);
+        let reply = handle(line.trim());
+        let _ = WriteFile(pipe, Some(reply.as_bytes()), None, None);
+        let _ = FlushFileBuffers(pipe);
+    }
+}
+
+/// Sends one request line to the running app and returns its reply line; `None` when
+/// Seraphim isn't running (or doesn't answer).
+pub fn send(line: &str) -> Option<String> {
+    let name = pipe_name();
+    // SAFETY: plain calls; the handle is closed before returning; buffers outlive calls.
+    unsafe {
+        if !WaitNamedPipeW(&name, CONNECT_WAIT_MS).as_bool() {
+            return None;
+        }
+        let pipe = CreateFileW(
+            &name,
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
+        let ok = WriteFile(pipe, Some(line.as_bytes()), None, None).is_ok();
+        let mut buf = vec![0u8; MAX_MESSAGE as usize];
+        let mut read = 0u32;
+        let got = ok && ReadFile(pipe, Some(&mut buf), Some(&mut read), None).is_ok();
+        let _ = CloseHandle(pipe);
+        got.then(|| String::from_utf8_lossy(&buf[..read as usize]).into_owned())
+    }
+}

@@ -3371,6 +3371,7 @@ dependencies = [
  "rfd",
  "seraphim-core",
  "seraphim-win",
+ "serde_json",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

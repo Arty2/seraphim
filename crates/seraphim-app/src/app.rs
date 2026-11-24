@@ -255,6 +255,8 @@ pub struct SeraphimApp {
     masks: std::collections::HashMap<String, Vec<seraphim_win::overlay::Blackout>>,
     pattern_tx: std::sync::mpsc::Sender<seraphim_win::pattern::PatternEvent>,
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
+    /// Requests from `seraphim-cli`, with where to send each answer.
+    control_rx: Option<Receiver<ControlRequest>>,
     /// The Image pattern's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
@@ -439,6 +441,34 @@ impl SeraphimApp {
         tracing::info!("{} profile(s)", loaded_profiles.len());
 
         let (pattern_tx, pattern_rx) = channel();
+        // seraphim-cli's requests: answered on the UI thread, where the state is.
+        let control_rx = (!demo).then(|| {
+            let (tx, rx) = channel::<ControlRequest>();
+            let wake = ctx.clone();
+            let served = seraphim_win::control::serve(move |line| {
+                use seraphim_core::control::{Envelope, Reply};
+                let reply = match serde_json::from_str::<Envelope>(line) {
+                    Ok(e) if e.version == seraphim_core::control::VERSION => {
+                        let (reply_tx, reply_rx) = channel();
+                        if tx.send((e.request, reply_tx)).is_err() {
+                            Reply::failed("Seraphim is closing")
+                        } else {
+                            wake.request_repaint();
+                            reply_rx
+                                .recv_timeout(std::time::Duration::from_secs(2))
+                                .unwrap_or_else(|_| Reply::failed("Seraphim didn't answer"))
+                        }
+                    }
+                    Ok(_) => Reply::failed("another version of the request format"),
+                    Err(e) => Reply::failed(format!("not a request: {e}")),
+                };
+                serde_json::to_string(&reply).unwrap_or_default()
+            });
+            if let Err(e) = served {
+                tracing::warn!(error = %e, "control pipe: not started");
+            }
+            rx
+        });
 
         let live_geometry = settings.window.geometry;
         // `saved` is what was read, so a first run or an update writes the file at once.
@@ -535,6 +565,7 @@ impl SeraphimApp {
             masks: std::collections::HashMap::new(),
             pattern_tx,
             pattern_rx,
+            control_rx,
             pattern_image: None,
             pattern_image_tried: false,
             hotkeys: (!demo)
@@ -2927,6 +2958,7 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.restore_show(ctx);
+        self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         self.fading_out.retain(|(till, _)| *till > now);
@@ -3184,6 +3216,154 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// A request from `seraphim-cli`, and where its answer goes.
+type ControlRequest = (
+    seraphim_core::control::Request,
+    std::sync::mpsc::Sender<seraphim_core::control::Reply>,
+);
+
+impl SeraphimApp {
+    /// Answers `seraphim-cli`'s requests: the same commands as the UI's buttons.
+    fn control_requests(&mut self, ctx: &Context) {
+        let Some(rx) = &self.control_rx else {
+            return;
+        };
+        let requests: Vec<ControlRequest> = rx.try_iter().collect();
+        for (request, reply_to) in requests {
+            let reply = self.control(ctx, request);
+            let _ = reply_to.send(reply);
+        }
+    }
+
+    /// The screens a request names (display names), or why there are none.
+    fn control_targets(
+        &self,
+        target: &seraphim_core::control::Target,
+    ) -> Result<Vec<String>, seraphim_core::control::Reply> {
+        use seraphim_core::control::{Reply, Target};
+        let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        let found: Vec<String> = match target {
+            Target::Number(n) => screens
+                .filter(|m| m.number == *n)
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+            Target::Id(id) => screens
+                .filter(|m| &m.key.id() == id)
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+            Target::All => screens.map(|m| m.gdi_name.clone()).collect(),
+            Target::Audience => screens
+                .filter(|m| self.show.is_audience(&m.key.id()))
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+        };
+        if found.is_empty() {
+            return Err(Reply::not_found(format!("no monitor {target:?}")));
+        }
+        Ok(found)
+    }
+
+    fn control(
+        &mut self,
+        ctx: &Context,
+        request: seraphim_core::control::Request,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::{Reply, Request, Switch, Timer};
+        use seraphim_core::show::ClockMode;
+        tracing::info!("seraphim-cli request");
+        let targets = |app: &Self, t| app.control_targets(t);
+        match request {
+            Request::Blackout { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let all_on = gdis.iter().all(|g| self.blackouts.contains_key(g));
+                let want = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !all_on,
+                };
+                for g in gdis {
+                    if self.blackouts.contains_key(&g) != want {
+                        self.toggle_blackout(ctx, g);
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Pattern { target, pattern } => {
+                let pattern = match pattern
+                    .as_deref()
+                    .map(seraphim_core::patterns::Pattern::from_name)
+                {
+                    Some(None) => return Reply::not_found("no such pattern"),
+                    Some(p) => p,
+                    None => None,
+                };
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    self.show_pattern(ctx, g, pattern);
+                }
+                Reply::ok()
+            }
+            Request::Audience { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    if let Some(id) = self.screen_id(&g) {
+                        let on = match state {
+                            Switch::On => true,
+                            Switch::Off => false,
+                            Switch::Toggle => !self.show.is_audience(&id),
+                        };
+                        self.show.set_audience(&id, on);
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Timer { target, timer } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let edits: Vec<ScreenEdit> = match timer {
+                    Timer::Start { secs } => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Minutes { secs })),
+                        ScreenEdit::StartPause,
+                    ],
+                    Timer::To { minute_of_day } => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Until { minute_of_day })),
+                        ScreenEdit::StartPause,
+                    ],
+                    Timer::Clock => vec![ScreenEdit::Clock(Some(ClockMode::Clock))],
+                    Timer::Pause => vec![ScreenEdit::StartPause],
+                    Timer::Reset => vec![ScreenEdit::Reset],
+                    Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    Timer::Off => vec![ScreenEdit::Clock(None)],
+                };
+                for g in gdis {
+                    for e in &edits {
+                        self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
+                    }
+                }
+                Reply::ok()
+            }
+            Request::ProfileLoad { name } => {
+                if !self.profiles.iter().any(|p| p.name == name) {
+                    return Reply::not_found(format!("no profile {name}"));
+                }
+                self.dispatch(ctx, Command::SelectProfile(name));
+                Reply::ok()
+            }
+        }
+    }
+}
 
 /// What's waiting for a second confirmation because an audience screen would see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

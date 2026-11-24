@@ -23,6 +23,7 @@ seraphim-core.workspace = true
 seraphim-win.workspace = true
 tracing.workspace = true
 anyhow = "1"
+serde_json.workspace = true
 # Hands preview frames to egui without copying them (egui already enables its bytemuck
 # support, so this adds no crate).
 bytemuck = { version = "1.25", features = ["extern_crate_alloc"] }

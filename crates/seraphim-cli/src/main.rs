@@ -159,6 +159,10 @@ mod windows {
             seraphim_win::ddc::read_now(&seraphim_win::ddc::targets_for(monitors))
         }
 
+        fn control(&self, line: &str) -> Option<String> {
+            seraphim_win::control::send(line)
+        }
+
         /// The app's display watcher: a report now, then one per settled display change.
         fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
             let (tx, rx) = std::sync::mpsc::channel();
