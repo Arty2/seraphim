@@ -886,7 +886,9 @@ mod tests {
         /// staggered) keeps neighbours touching and none overlapping, and resizing it back
         /// puts everything back.
         #[test]
-        fn reflow_keeps_a_row_touching(specs in prop::collection::vec((640..4000i32, 480..2500i32, -300..300i32), 2..5), pick in 0..5usize, w in 640..4000i32, h in 480..2500i32) {
+        // Tops within ±200 px and at least 480 px tall: neighbours always share an edge
+        // segment, never just a corner.
+        fn reflow_keeps_a_row_touching(specs in prop::collection::vec((640..4000i32, 480..2500i32, -200..200i32), 2..5), pick in 0..5usize, w in 640..4000i32, h in 480..2500i32) {
             let mut rects = Vec::new();
             let mut x = 0;
             for (rw, rh, y) in specs {
