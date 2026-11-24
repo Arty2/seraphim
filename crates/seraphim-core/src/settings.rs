@@ -310,6 +310,8 @@ pub struct SafetySettings {
     pub confirm_disable: bool,
     pub history_size: u32,
     pub clear_history_on_exit: bool,
+    /// Ask before a window dropped on a preview lands on an audience screen.
+    pub warn_audience_drop: bool,
 }
 
 /// Settings → Window & Tray.
@@ -351,6 +353,14 @@ pub struct ShortcutSettings {
     pub identify: Shortcut,
     /// Another Find My Mouse trigger.
     pub find_mouse: Shortcut,
+    /// The panic eye: black out the audience screens (or all), or bring them back.
+    pub panic: Shortcut,
+    /// Black out the monitor under the pointer, or bring it back.
+    pub blackout_here: Shortcut,
+    /// Start or pause the countdown on the pattern window's monitor; empty for none.
+    pub clock_start: String,
+    /// Reset that countdown; empty for none.
+    pub clock_reset: String,
 }
 
 /// Find My Mouse: a ring on the tile previews where the pointer is.
@@ -419,6 +429,7 @@ impl Default for Settings {
                 confirm_disable: true,
                 history_size: 50,
                 clear_history_on_exit: false,
+                warn_audience_drop: false,
             },
             window: WindowSettings {
                 start_with_windows: false,
@@ -464,6 +475,10 @@ impl Default for ShortcutSettings {
             toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
             find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
+            panic: Shortcut::ctrl_shift(Key::Letter('B')),
+            blackout_here: Shortcut::ctrl_shift(Key::Letter('K')),
+            clock_start: String::new(),
+            clock_reset: String::new(),
         }
     }
 }
@@ -503,6 +518,7 @@ impl Settings {
         );
         v.bool("safety", "confirm_scale", &mut s.confirm_scale);
         v.bool("safety", "confirm_disable", &mut s.confirm_disable);
+        v.bool("safety", "warn_audience_drop", &mut s.warn_audience_drop);
         v.range("safety", "history_size", &mut s.history_size, HISTORY_SIZE);
         v.bool(
             "safety",
@@ -527,6 +543,10 @@ impl Settings {
         v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
         v.shortcut("shortcuts", "identify", &mut k.identify);
         v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
+        v.shortcut("shortcuts", "panic", &mut k.panic);
+        v.shortcut("shortcuts", "blackout_here", &mut k.blackout_here);
+        v.string("shortcuts", "clock_start", &mut k.clock_start);
+        v.string("shortcuts", "clock_reset", &mut k.clock_reset);
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);

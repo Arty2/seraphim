@@ -385,6 +385,12 @@ fn page(
                     None,
                     &mut s.safety.clear_history_on_exit,
                 );
+                toggle_row(
+                    ui,
+                    &t("set-warn-audience"),
+                    Some(&t("set-warn-audience-sub")),
+                    &mut s.safety.warn_audience_drop,
+                );
 
                 heading(ui, Section::Window, "nav-window");
                 toggle_row(
@@ -496,10 +502,18 @@ fn page(
                     ("sc-toggle-widget", 0usize),
                     ("sc-identify", 1),
                     ("sc-find-mouse", 2),
+                    ("sc-panic", 3),
+                    ("sc-blackout-here", 4),
                 ];
                 for (id, i) in globals {
                     let k = &mut s.shortcuts;
-                    let all = [k.toggle_widget, k.identify, k.find_mouse];
+                    let all = [
+                        k.toggle_widget,
+                        k.identify,
+                        k.find_mouse,
+                        k.panic,
+                        k.blackout_here,
+                    ];
                     let others: Vec<Shortcut> = all
                         .iter()
                         .enumerate()
@@ -510,13 +524,36 @@ fn page(
                         defaults.toggle_widget,
                         defaults.identify,
                         defaults.find_mouse,
+                        defaults.panic,
+                        defaults.blackout_here,
                     ][i];
                     let slot = match i {
                         0 => &mut k.toggle_widget,
                         1 => &mut k.identify,
-                        _ => &mut k.find_mouse,
+                        2 => &mut k.find_mouse,
+                        3 => &mut k.panic,
+                        _ => &mut k.blackout_here,
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
+                }
+                // The countdown's: typed, unset by default.
+                for (id, slot) in [
+                    ("sc-clock-start", &mut s.shortcuts.clock_start),
+                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
+                ] {
+                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
+                    let sub = if bad {
+                        t("sc-not-a-shortcut")
+                    } else {
+                        t("sc-clock-sub")
+                    };
+                    row(ui, &t(id), Some(&sub), |ui| {
+                        ui.add(
+                            TextEdit::singleline(slot)
+                                .hint_text("Ctrl+Alt+S")
+                                .desired_width(CONTROL_W),
+                        );
+                    });
                 }
                 caps_heading(ui, &t("mouse-edges"));
                 row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {

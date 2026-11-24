@@ -144,6 +144,8 @@ pub enum Command {
     Screen(String, ScreenEdit),
     /// Marks a monitor as one the audience sees, or not.
     ToggleAudience(MonitorKey),
+    /// The answer to the audience confirmation (go ahead, or not).
+    Confirmed(bool),
     /// The panic eye: black out the audience screens (or all), or bring them back.
     Panic,
     /// The pattern window: open (for a monitor), or closed.
@@ -301,6 +303,8 @@ pub struct SeraphimApp {
     show_restored: bool,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// A question about an audience screen waiting for its answer.
+    pub confirm: Option<Confirm>,
     pub history_open: bool,
     /// The profile whose settings are staged, for the History description.
     staged_profile: Option<String>,
@@ -563,6 +567,7 @@ impl SeraphimApp {
             show,
             show_restored: false,
             pattern_window: None,
+            confirm: None,
             history_open: false,
             staged_profile: None,
             #[cfg(feature = "apply")]
@@ -722,6 +727,28 @@ impl SeraphimApp {
                     seraphim_win::winlist::move_by(hwnd, dx, dy);
                 }
                 self.windows_at = None;
+            }
+            Command::SendWindow { hwnd, rect }
+                if self.settings.safety.warn_audience_drop
+                    && self.confirm.is_none()
+                    && self.lands_on_audience(rect) =>
+            {
+                self.confirm = Some(Confirm::Send { hwnd, rect });
+            }
+            Command::Confirmed(go) => {
+                let asked = self.confirm.take();
+                match asked {
+                    Some(Confirm::Send { hwnd, rect }) if go => {
+                        // Through the normal path, with the question answered.
+                        let warn = self.settings.safety.warn_audience_drop;
+                        self.settings.safety.warn_audience_drop = false;
+                        self.dispatch(ctx, Command::SendWindow { hwnd, rect });
+                        self.settings.safety.warn_audience_drop = warn;
+                    }
+                    #[cfg(feature = "apply")]
+                    Some(Confirm::Apply) if go => self.apply_staged(true),
+                    _ => {}
+                }
             }
             Command::SendWindow { hwnd, rect } => {
                 if self.is_demo() {
@@ -1115,6 +1142,10 @@ impl SeraphimApp {
                     self.history_open = false;
                     self.staged_open = true;
                 }
+            }
+            #[cfg(feature = "apply")]
+            Command::Apply if self.confirm.is_none() && self.apply_touches_audience() => {
+                self.confirm = Some(Confirm::Apply);
             }
             #[cfg(feature = "apply")]
             Command::Apply => self.apply_staged(true),
@@ -2885,6 +2916,38 @@ impl eframe::App for SeraphimApp {
                         }
                         self.dispatch(ctx, Command::WidgetMode);
                     }
+                    crate::hotkeys::HotkeyAction::Panic => self.dispatch(ctx, Command::Panic),
+                    crate::hotkeys::HotkeyAction::BlackoutHere => {
+                        let pointer = seraphim_win::os::cursor_pos();
+                        let here = pointer.and_then(|(x, y)| {
+                            self.monitors()
+                                .iter()
+                                .find(|m| m.mirror_of.is_none() && m.rect.contains(x, y))
+                                .map(|m| m.gdi_name.clone())
+                        });
+                        if let Some(g) = here {
+                            self.dispatch(ctx, Command::ToggleBlackout(g));
+                        }
+                    }
+                    crate::hotkeys::HotkeyAction::ClockStart
+                    | crate::hotkeys::HotkeyAction::ClockReset => {
+                        let edit = if action == crate::hotkeys::HotkeyAction::ClockStart {
+                            ScreenEdit::StartPause
+                        } else {
+                            ScreenEdit::Reset
+                        };
+                        // The pattern window's monitor, else the selected one.
+                        let target = self
+                            .pattern_target()
+                            .or_else(|| {
+                                let k = self.selected.as_ref()?;
+                                self.monitors().iter().find(|m| &m.key == k)
+                            })
+                            .map(|m| m.gdi_name.clone());
+                        if let Some(g) = target {
+                            self.dispatch(ctx, Command::Screen(g, edit));
+                        }
+                    }
                 }
             }
         }
@@ -2987,6 +3050,9 @@ impl eframe::App for SeraphimApp {
             }
             View::Tabular => views::table::show(ui, self, &mut cmds),
         }
+        if self.confirm.is_some() {
+            dialogs::confirm::show(ui, self, &mut cmds);
+        }
         if self.pattern_window.is_some() && self.widget.is_none() {
             views::pattern_window::show(ui, self, &mut cmds);
         }
@@ -3063,6 +3129,37 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// What's waiting for a second confirmation because an audience screen would see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirm {
+    /// A window dropped on an audience screen's preview.
+    Send { hwnd: isize, rect: IRect },
+    /// Apply, with a staged change that would flash or move an audience screen.
+    #[cfg(feature = "apply")]
+    Apply,
+}
+
+impl SeraphimApp {
+    /// Whether a window at `rect` (desktop px) would sit on an audience screen.
+    fn lands_on_audience(&self, rect: IRect) -> bool {
+        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+        self.monitors()
+            .iter()
+            .any(|m| m.rect.contains(cx, cy) && self.show.is_audience(&m.key.id()))
+    }
+
+    /// Whether a staged change would flash or move an audience screen: any change to its
+    /// mode, orientation, position, primary or duplicate (HDR and scale too: Windows
+    /// redraws the screen for them).
+    #[cfg(feature = "apply")]
+    fn apply_touches_audience(&self) -> bool {
+        self.staging
+            .changes(self.monitors())
+            .iter()
+            .any(|c| self.show.is_audience(&c.key().id()))
+    }
+}
 
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
 #[derive(Debug, Clone, PartialEq, Eq)]

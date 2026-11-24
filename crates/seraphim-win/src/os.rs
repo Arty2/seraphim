@@ -75,3 +75,13 @@ pub fn now() -> seraphim_core::show::Now {
         local_secs,
     }
 }
+
+/// Where the mouse pointer is, desktop pixels.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    // SAFETY: plain query; the out-pointer is valid for the call.
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x, p.y))
+}
