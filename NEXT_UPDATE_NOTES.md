@@ -1,208 +1,306 @@
-# Notes for the next update
+# Notes for v0.1.1
 
-Feedback collected 2026-11-24. Not yet triaged or implemented.
-Items marked **[?]** were unclear in the original dictation; please confirm the reading.
+Feedback collected 2026-11-24, then checked against the code and settled with the user.
+Not implemented yet. Each item gives the decision and, where useful, where the code starts.
+
+- **Version:** v0.1.0 is out; this is v0.1.1. Close the `v0.1.0 · unreleased` section in
+  `CHANGELOG.md` (date it, tag it) and open `v0.1.1`.
+- **Words:** "Inspector" = the right side panel (Settings / Specs tabs, nickname, Copy).
+  "Tray" = the Windows notification-area icon only.
+- Items still marked **[?]** need the user to confirm.
 
 ---
 
-## Bugs / rendering artifacts
+## Bugs
 
-- [ ] **Icon artifacts:** a pale dark or black rectangle shows behind icons on the toolbar, minimize, close, etc.
-- [ ] **Canvas background artifacts:** lines between the dots, sometimes black, red or white. They change as the window moves.
-- [ ] **Always on top:** the app currently seems to stay on top all the time. It should be on top only in widget mode.
-  - The main window should always stay above its **own overlays** (patterns, fade-to-black), but not above other windows. Otherwise you can lose access to the app behind a blackened screen. **Important.** **[?]** (dictated as "Seraphim"; read as the app/main window)
-- [ ] **Audio device:** changing the level or mute on the audio device doesn't work.
-- [ ] **Demo, window positions:** demo windows sometimes forget where they were moved, or outlines show where no window exists.
-- [ ] **Demo, overlays:** overlays don't work in the demo. They should.
-- [ ] **Motion pattern:** has a glitch.
-- [ ] **Rotation loses position:** rotate landscape → portrait → back to landscape without applying in between, and the monitor ends up somewhere else. It should return to its original position. Right now the move caused by the portrait step gets kept.
-- [ ] **Resolution change leaves a gap:** after changing a resolution, the neighbours no longer touch it. Adjacency should be kept. **[?]** (you said "window"; I read this as the monitor)
-- [ ] **Duplicate size on canvas:** a duplicate should be the same width on the canvas as the one it duplicates, not larger. **[?]** (I read "duplicate windows" as duplicated/mirrored monitors)
-- [ ] **Settings/Specs tab shift:** switching between the Settings and Specs tabs shifts the content against the tray's left border. Looks like an extra margin on the Settings tab.
+- [ ] **Always on top (important).** Seraphim stays on top everywhere. Causes:
+  - `Settings.ui.pinned` is a single saved setting, shared by the widget and the full window.
+  - `keep_above_blackouts` (`app.rs`) makes Seraphim topmost while any blackout is on,
+    because blackouts and patterns are `WS_EX_TOPMOST` (`win/overlay.rs`, `win/pattern.rs`).
+
+  **Decision: Pin only in widget mode.**
+  - The full window is never topmost.
+  - Overlays (blackout, fade, patterns) stop being topmost. Each is placed just below
+    Seraphim in z-order (`SetWindowPos` with `hWndInsertAfter` = Seraphim). Repeat that
+    whenever Seraphim activates, so Seraphim is always above its own overlays but never
+    above other apps.
+  - Check that the "always a way out" rules (`minimize_blocked`) still hold.
+- [ ] **Rotation loses position.** Landscape → portrait → landscape without applying leaves
+  the monitor elsewhere.
+  - Cause: `Staging::set_rotation` → `resolve` moves an overlapping tile with `snap_drop`,
+    and that move sticks.
+  - Fix: when a target's shape matches its current (unstaged) shape again, put it back at
+    its original position if that still fits. Better still, resolve from the user's last
+    placed position, not the previously resolved one.
+  - Add a test: rotate there and back, and the position is unchanged.
+- [ ] **Resolution change leaves a gap.** `Staging::set_mode` keeps the top-left corner, so
+  neighbours on the right or below stop touching.
+  - **Decision: neighbours follow.** Monitors that touched the moved edge shift with it, as
+    Windows Settings reflows, so the arrangement keeps its shape.
+  - Same rule for rotation and scale.
+  - Add a property test: adjacency is preserved.
+- [ ] **Duplicate size on canvas.** A duplicate's box should be as wide as its source on the
+  canvas, not wider. `views/canvas.rs`, mirror header box.
+- [ ] **Audio in `--demo`.** Volume and mute do nothing in demo mode: there's no audio
+  backend. Give the demo a made-up `AudioState` that `SetVolume`, `SetMute` and `SetOutput`
+  update, so every control works.
+  - Related: the slider is disabled while muted (`views/audio.rs` `slider`). Make dragging
+    it unmute and set the level, as in Windows' flyout.
+- [ ] **Demo: window positions.** Made-up windows sometimes forget where they were moved,
+  or outlines show where no window is (`app/demo.rs`, `core/demo.rs`).
+- [ ] **Demo: overlays** don't work in the demo. They should (blackout, patterns, fade),
+  shown on the tile previews at least.
+- [ ] **Icon artifacts:** a pale dark or black rectangle behind toolbar and title-bar icons
+  (minimize, close…). Likely the SVG raster's background or premultiplied alpha
+  (`icons.rs`).
+- [ ] **Canvas background artifacts:** black, red or white lines between the dots that
+  change as the window moves. Likely the repeating dot-grid texture: sampling or
+  fractional offsets at 125 / 150 % scaling.
+- [ ] **Motion pattern** has a glitch (`win/pattern.rs`).
+- [ ] **Inspector tab shift:** switching between Settings and Specs moves the content
+  against the panel's left border. The Settings tab seems to have an extra margin.
 
 ---
 
 ## Widget mode
 
-- [ ] Show the widget as an outline on the tile previews.
-- [ ] Pin icon: outline, not solid.
-- [ ] Keep safe space around the widget buttons so they don't overlap the tile previews. This sets a minimum size for resizing.
-- [ ] Add a corner resize handle to the widget.
-- [ ] Press Esc twice while the app is focused to toggle between widget and full mode.
-- [ ] Show the FPS controller in widget mode too.
-- [ ] If the FPS display is on (see Debug), show the current FPS in the widget, to the left of the pin button.
+- [ ] Draw the widget as an outline on the tile previews, like the full window's own
+  outline.
+- [ ] Pin icon: outline, not filled (add Carbon `pin.svg`).
+- [ ] Pin exists only here (see "Always on top").
+- [ ] Keep safe space around the widget's buttons so they never cover the previews. This
+  sets the widget's minimum size (`WIDGET_MIN`).
+- [ ] Add a corner resize handle.
+- [ ] Esc twice while Seraphim is focused toggles between widget and full window.
+- [ ] Show the FPS control here too (`preview.widget_fps`).
+- [ ] When the FPS readout is on (Debug), show the current FPS left of the Pin button.
 
 ---
 
-## Eye button / fades
+## Inspector (right side panel)
 
-- [ ] Long press the eye button for 1 s to fade out to black; long press again to fade in from black.
-- [ ] Give the eye button some right margin so it doesn't touch neighbouring elements when monitors are side by side.
-- [ ] Make the eye button hit area as big as the monitor-number square, so hover shows its real size.
-- [ ] Tray eye icon: same size as the overlay button.
+- [ ] **Read-only when the Inspector is closed**, like the widget:
+  - Hide Staged, Apply, History and Undo / Redo.
+  - Monitors can't be selected or dragged.
+  - Interactive window control still works.
+- [ ] Keep the subtitle above the bottom edge of the monitor-number square, as on the
+  canvas.
+- [ ] Inspector and canvas: align the top of the monitor name with the top of the
+  number square.
+- [ ] Nickname: edit in place, in exactly the nickname's font. Today's input overlaps
+  other elements.
+- [ ] Copy: no border or outline; only "Copy as Markdown" (drop plain text).
+- [ ] Inspector eye button: same size as the overlay button.
 
 ---
 
-## Tile preview: window right-click menu
+## Eye button and fades
 
-Order from top to bottom:
+- [ ] Long press the eye (1 s) fades the monitor to black; long press again fades back.
+- [ ] Right margin on the eye button, so it doesn't touch things when monitors sit side by
+  side.
+- [ ] Eye button's hit area as big as the number square, so hover shows its real size.
 
-1. **Stacking:** Bring to front, Send to back
+---
+
+## Window right-click menu (tile previews)
+
+From top to bottom:
+
+1. Bring to front, Send to back
 2. *(separator)*
-3. **Fullscreen shortcuts:** F11, Shift+F5, Ctrl+L
+3. Fullscreen shortcuts: F11, Shift+F5, Ctrl+L, plus custom ones
 4. *(separator)*
-5. **Window actions, with icons:** Restore, Maximize, Minimize, Close (Alt+F4)
-   - Grey out Maximize or Restore when it can't apply.
+5. With icons: Restore, Maximize, Minimize, Close (Alt+F4). Grey out Maximize or Restore
+   when it doesn't apply.
 
-### Preferred action (double-click)
+### Preferred action
 
-- [ ] A checkmark in the menu marks the **preferred action**. The candidates are Maximize/Restore and the fullscreen shortcuts (F11, Shift+F5, Ctrl+L, plus custom ones).
-- [ ] Default: Maximize/Restore.
-- [ ] Double-clicking a window in the tile preview runs the preferred action.
-- [ ] **Per application:** remember the preferred action per app, e.g. keyed by process/executable name.
-  - Example: PowerPoint → Shift+F5.
-  - Ship no built-in per-app defaults. Every app starts with Maximize/Restore, and the user's choice is remembered for that app.
-- [ ] **Settings section for custom shortcuts:** let the user add more shortcuts to send. These appear in the menu and can be the preferred action.
+- [ ] A checkmark marks the preferred action. Default: Maximize / Restore.
+- [ ] Double-clicking a window runs it (today: `winlist::toggle_maximize`).
+- [ ] Remembered per app, keyed by executable name (e.g. `POWERPNT.EXE` → Shift+F5).
+  No built-in per-app defaults.
+  - New saved data → `seraphim.conf` table, or its own file with `schema_version`. Update
+    writer, reader and round-trip test together.
+- [ ] Settings → Shortcuts: a list to add custom keystrokes to send.
+- [ ] **Preferred action on send (new):** an option to run the app's preferred action when
+  its window is sent to another monitor (e.g. PowerPoint presents there).
 
-Other menu items:
+### Other menu changes
 
 - [ ] Constrain the width of all right-click menus.
 
 ---
 
-## Monitor number right-click: Windows menu
+## Monitor-number right-click: Windows menu
 
-- [ ] "Bring all windows here" should only appear when right-clicking the monitor number.
-- [ ] Turn it into a **Windows** menu with: Bring all here, Minimize all, Restore all.
-
----
-
-## Moving windows between monitors
-
-- [ ] When moving to a monitor with different scaling, don't rescale the window ourselves. Windows seems to handle that already; double-check.
-- [ ] **Moving to another monitor:** focus the window and bring it to the front.
-- [ ] **Moving within the same monitor:** keep its focus and z-order as they are.
+- [ ] Only the monitor number gets this menu, not the whole tile. It holds:
+  - Bring all here
+  - Minimize all
+  - Restore all
+- [ ] **Window list (new):** below those, list that monitor's windows. Clicking one
+  focuses it.
 
 ---
 
-## Find My Mouse
+## Moving windows
 
-- [ ] Visual: just the locating circle with a crosshair in the middle. Remove the darker outline and the white overlay inside.
-- [ ] Give it its own section in Settings.
-- [ ] Make "shake to locate" its own setting with an on/off toggle, separate from the shortcut. Default: **on**.
+- [ ] **Decision: keep the window's size.** Don't scale it by the screens' size ratio
+  (`layout::send_window` does today). Windows' per-monitor DPI handling keeps it looking
+  the same size. Shrink only when it wouldn't fit on the target monitor. Update
+  `send_window`, `bring_window` and their tests.
+- [ ] To another monitor: focus it and bring it to the front.
+- [ ] Within one monitor: keep its focus and z-order (`SWP_NOACTIVATE | SWP_NOZORDER`, as
+  today).
+- [ ] **Windows in profiles (new):** a profile can remember where each app's windows go
+  (by executable), and loading it moves them. Already planned as "move windows on
+  apply" (status.md), not built.
+
+---
+
+## Undo / Redo and History
+
+- [ ] **Decision: one undo stack.**
+  - Every staged edit is a step.
+  - Undo and Redo buttons sit left of History (Ctrl+Z / Ctrl+Y).
+  - Undoing past an apply stages the setup from before, as History's Undo does today.
+- [ ] History shows a divider with the time at each apply.
+- [ ] `core/history.rs` changes shape: entries gain staged steps and apply markers. Bump
+  `schema_version` (no backward compatibility needed). Add property tests: undo then
+  redo is identity.
+
+---
+
+## Find My Mouse (own Settings section)
+
+- [ ] **Decision: independent triggers, any combination.** Today
+  `FindMouseSettings.trigger` is a single choice.
+  - Shake to locate: on / off, **default on**, with its sensitivity.
+  - Double-tap Ctrl: Off / Left / Right.
+  - Global shortcut (Ctrl+Shift+L).
+  - On the screen: When hidden / Never.
+- [ ] Look: just the locating circle with a crosshair. Remove the darker outline and the
+  white fill.
 
 ---
 
 ## Audio
 
-- [ ] The equalizer animation appears quickly when audio starts. It should be just as quick to show that audio has stopped. **[?]**
-- [ ] Remove the halo/outline around selected windows, around the audio connection cable, and around the audio button.
-- [ ] Mute button becomes an equalizer:
-  - Playing: show the equalizer.
-  - Muted: show the muted icon (only when actually muted).
-  - No sound: show the current icon.
-  - Remove the circle output and its connecting cable.
-  - Show a cable only when a monitor is connected to the output.
-- [ ] Muted state: use red, not the highlight colour. Treat level 0 as muted.
-- [ ] Level percent dropdown:
-  - Give it a fixed width, so moving the slider doesn't shift the layout. The percent value isn't tabular/monospaced.
-  - The open list should be as wide as the dropdown, not huge.
-- [ ] Output device dropdown: same width rules.
-- [ ] Remove the accessibility focus outline from the audio slider, the FPS dropdown and the profile dropdown.
-- [ ] Dropdown lists should hug/match the width of the element that opens them. **[?]** ("hoods and mats")
-- [ ] "There should be another rule." **[?]** Unclear; please restate.
+- [ ] Equalizer: it appears soon after sound starts; make it disappear just as soon when
+  sound stops. The playback poll is 200 ms (`win/audio.rs`); add a short hold so it
+  doesn't flicker, and no more.
+- [ ] Mute button shows state:
+  - Equalizer while sound plays.
+  - Mute icon only when muted.
+  - Today's speaker icon otherwise.
+- [ ] Remove the round output badge and its cable. Draw a cable only when the output is a
+  monitor.
+- [ ] No halo around the selected window, the audio cable or the audio button (the
+  `highlight` stroke in `views/audio.rs`).
+- [ ] Muted is red, not the accent colour. Volume 0 counts as muted.
+- [ ] Volume % dropdown: fixed width (digits shift today because they're proportional;
+  use tabular figures or a fixed box). Its open list is as wide as the button.
+- [ ] Output dropdown: same.
+- [ ] All dropdowns: the open list matches the width of its button.
+- [ ] No focus outline on the volume slider, FPS dropdown or profile dropdown.
 
 ---
 
 ## Overlays and patterns
 
-- [ ] When an overlay is active, reflect it in the tile preview: show the overlay square preview to the right of the eye icon.
-- [ ] Overlay modal: don't close it when a pattern is clicked. Keep it open and close it when the mouse leaves. Same for fit modes.
-- [ ] Click a selected pattern again to turn it off (toggle).
-- [ ] Long press a pattern to fade it in/out, like the eye button.
-- [ ] Hide the cursor while a pattern or image overlay is shown.
-- [ ] Outline pattern: add a circle. Treat it as a shape-correctness check (aspect ratio / geometry) and adjust it for that.
-- [ ] New pattern: vertical gradient.
-- [ ] Custom image memory: remember the last 4 images used as a custom pattern.
+- [ ] Show the active overlay on the tile preview, and its small square right of the eye
+  icon.
+- [ ] Pattern picker stays open after a click; it closes when the mouse leaves. Same for
+  fit modes.
+- [ ] Clicking the selected pattern turns it off.
+- [ ] Long press a pattern fades it in or out, like the eye.
+- [ ] Hide the cursor over a monitor showing a pattern or image.
+- [ ] Outline pattern: add a circle. It's a shape check (aspect ratio and geometry), so
+  draw a true circle and squares that should look round and square on a correct mode.
+- [ ] New: vertical gradient.
+- [ ] Remember the last 4 custom images (new saved list).
 
-### Overlay modal: image section
+### Image section
 
-- [ ] Remove the "Image" label below the image preview title; it's redundant.
-- [ ] Remove the "No picture chosen" text; the placeholder already shows that.
-- [ ] Truncate long image file names in the middle. Keep the start and the end, extension included, e.g. `my-long-wallp…final-v2.png`.
-- [ ] Fit options: **Tile, Stretch, Fit, Color**. "Stretch" is new; the dictation said "threads". **[?]**
-- [ ] Vertically centre each fit icon with its label.
-- [ ] Tile mode: start tiling from the centre of the screen outwards.
+- [ ] Remove the "Image" label under the preview title and the "No picture chosen" text.
+- [ ] Long file names are shortened in the middle, keeping the start, end and extension
+  (`my-long-wallp…final-v2.png`).
+- [ ] **Decision: fit modes Tile, Stretch, Fit, Cover.** Stretch is new: it fills the
+  screen and ignores aspect ratio (`ImageFit` in `core/settings.rs`).
+- [ ] Centre each fit icon vertically with its label.
+- [ ] Tile from the centre of the screen outwards.
 
 ---
 
 ## Identify
 
-- [ ] Keep the Identify graphics at the **top left**. Next to the monitor number, also show the monitor's nickname and model.
-- [ ] Draw a border around the monitor's edge, in the same colour as the Identify graphics, so the edges are visible while identifying. This replaces the corner crop marks idea.
+- [ ] Graphics stay top left. Next to the number, show nickname and model.
+- [ ] A border around the monitor's edge, in the Identify colour.
 
 ---
 
-## Canvas text readability
+## Canvas text
 
-- [ ] Add a smart halo (text stroke) in the canvas background colour behind:
-  - the specs text below the tile previews;
-  - the monitor title and subtitle.
-
-  Text stays readable when something is behind it.
+- [ ] Halo (text stroke) in the canvas background colour behind specs text, titles and
+  subtitles, so they stay readable over previews.
 
 ---
 
-## Staging / history
+## Frame rate
 
-- [ ] Add **Undo** and **Redo** buttons to the left of History. They should also cover changes that haven't been applied yet (staged edits).
-- [ ] In History, insert a divider/marker each time a group of changes is applied, so you can see when each apply happened.
-
----
-
-## General UI
-
-- [ ] Show the hand (pointer) cursor when hovering any button.
-- [ ] Warning messages in the bottom toolbar should not be selectable (no text selection).
-
----
-
-## Tray
-
-- [ ] **Read-only mode when the tray is closed/collapsed**, like the widget. **[?]** (you said "closing the tray")
-  - Hide staging, Apply and similar buttons.
-  - Monitors can't be selected; only their windows can be controlled.
-- [ ] Keep the subtitle from going below the bottom edge of the monitor-number square, as on the canvas.
-- [ ] Tray and canvas: align the top of the monitor name with the top edge of the monitor-number square.
-- [ ] Nickname editing: edit in place, with exactly the same font as the nickname. The current input overlaps other elements.
-- [ ] Copy button: remove its border/outline. Offer only "Copy as Markdown".
+- [ ] **Decision: "30 (adaptive)" becomes the default, adapting in two ways:**
+  - Background: drops to 1 fps when unfocused, covered or hidden. This is today's
+    `preview.background` rule.
+  - Content: per monitor, slides towards 1 fps while the screen is still. Capture already
+    reports changed regions, so stillness is free to detect.
+- [ ] Plain 30 and 60 stay as fixed choices.
+- [ ] Debug: show the current FPS next to CPU and RAM.
 
 ---
 
 ## Tray icon menu
 
-- [ ] Add: Minimize.
-- [ ] Add: Toggle widget.
-- [ ] Add: Settings (shortcut).
+- [ ] Add: Minimize, Toggle widget, Settings…
 
 ---
 
 ## Settings window
 
-- [ ] Clearer separators between sections: much larger section headers, with a border.
-- [ ] Add a top border to the left pane, matching its bottom border.
-- [ ] Settings tile previews look mirrored left-to-right. Check how they map visually to the window. **[?]** ("times" read as "tiles")
-- [ ] Make **About** the first pane.
-- [ ] About: add a **Check for updates** button.
-- [ ] About: add a scrollable text area with the changelog.
-- [ ] FPS: add a **30 FPS (adaptive)** option and make it the default. Today's default already adapts, but the label doesn't say so. Plain 30 FPS stays as a separate fixed option. **[?]**
-- [ ] Debug: next to CPU and RAM, show the current FPS (this also drives the widget FPS display above).
+- [ ] Much larger section headers with a border, so sections stand apart.
+- [ ] Left pane: a top border matching its bottom one.
+- [ ] Settings → Preview's tile sample looks mirrored left to right. Check how it maps to
+  the window. **[?]**
+- [ ] **About** is the first pane. It gets:
+  - a Check for updates button (`win/update.rs`);
+  - the changelog in a scrollable area.
+- [ ] Find My Mouse gets its own section.
+- [ ] Shortcuts: custom keystrokes for the window menu.
 
 ---
 
 ## Changelog
 
-- [ ] Version number: no background on hover.
-- [ ] Make the changelog modal scrollable.
-- [ ] The changelog entry point should be a shortcut to Settings → About, where the changelog lives.
-- [ ] Bullets: hanging indent. Bullets sit in the padding so wrapped text lines up with the first line instead of being pushed in.
+- [ ] The version number opens Settings → About, with no background on hover. The changelog
+  modal goes away (or at least scrolls).
+- [ ] Bullets hang in the margin, so wrapped lines align with the text.
+
+---
+
+## General UI
+
+- [ ] Hand cursor over every button (`widgets.rs` `Btn`).
+- [ ] Bottom bar warnings aren't selectable.
+
+---
+
+## Not chosen this round (ideas to revisit)
+
+- Global shortcut: send the active window to the next monitor.
+- Blackout at a dim level (50 / 80 / 100 %), not only black.
+- Tray menu: profiles submenu.
+- Global shortcut for the last pattern on the monitor under the mouse.
+- Identify on hover over a monitor number.
+
+## Open
+
+- "There should be another rule" (audio / dropdowns): what did it mean? **[?]**
