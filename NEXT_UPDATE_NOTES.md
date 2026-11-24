@@ -572,6 +572,14 @@ feature here is one button or one menu item.
 
 - [ ] Hand cursor over every button (`widgets.rs` `Btn`).
 - [ ] Bottom bar warnings aren't selectable.
+- [ ] **Apply when not built:** in builds without the `apply` feature, Apply is just
+  greyed out, the same as "nothing to apply" (`views/bottom_bar.rs`, `can_apply`). Give
+  it a different look:
+  - a **dashed border**, at normal strength, so it's clearly a different state from
+    "disabled for now";
+  - it's still not clickable;
+  - the tooltip stays as it is (`apply-off-tip`), explaining it isn't in this build.
+  - With changes staged, it keeps the dashed look. Only the count shows they exist.
 
 ---
 
