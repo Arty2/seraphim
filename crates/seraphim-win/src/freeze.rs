@@ -102,6 +102,10 @@ struct StackLimits {
 
 impl StackLimits {
     /// Whether `len` bytes at `addr` are on this stack.
+    #[cfg_attr(
+        not(target_arch = "x86_64"),
+        expect(dead_code, reason = "only the x86-64 stack walk reads the stack")
+    )]
     fn holds(self, addr: u64, len: u64) -> bool {
         usize::try_from(addr).is_ok_and(|a| {
             a >= self.low
