@@ -38,8 +38,8 @@
     Real mode: don't ask before showing anything on the monitors.
 
 .EXAMPLE
-    .\test-windows.ps1
-    .\test-windows.ps1 -Mode Real -Out C:\Temp\seraphim-real
+    .\seraphim-dev-test.ps1
+    .\seraphim-dev-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
 #>
 [CmdletBinding()]
 param(
@@ -151,12 +151,17 @@ function Check {
 }
 
 # A screen saved through the CLI, as Seraphim draws it.
+# A failure is a failed check, not the end of the run: $null comes back.
 function Save-ScreenShot {
     param([int]$Number, [string]$Name)
     $file = Join-Path $Out ("screen-{0}-{1}.png" -f $Number, $Name)
     if (Test-Path $file) { Remove-Item $file }
     $r = Invoke-Cli @('screenshot', "$Number", $file)
-    if ($r.Code -ne 0) { throw "screenshot failed: $($r.Error)" }
+    if ($r.Code -ne 0) {
+        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
+        Write-Host "[FAIL] screenshot of screen $Number ($Name) - exit $($r.Code)"
+        return $null
+    }
     return $file
 }
 

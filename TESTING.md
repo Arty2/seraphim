@@ -210,11 +210,11 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 Tick what works; note what doesn't.
 
 ### Automated run (first)
-`scripts\test-windows.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
+`scripts\seraphim-dev-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
 saves screenshots of what needs a look, and writes `results.md`:
-- `.\test-windows.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
+- `.\seraphim-dev-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
-- `.\test-windows.ps1 -Mode Real` runs it on the real Seraphim and monitors. It only
+- `.\seraphim-dev-test.ps1 -Mode Real` runs it on the real Seraphim and monitors. It only
   uses screens that show nothing and aren't for the audience, asks first, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
 Then go through its "Look at these" and "Checks by eye", and the sections below for what

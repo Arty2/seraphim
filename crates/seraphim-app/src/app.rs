@@ -3942,6 +3942,7 @@ impl SeraphimApp {
         for (request, reply_to) in requests {
             // A screenshot is drawn here and saved on a worker, which answers.
             if let seraphim_core::control::Request::Screenshot { target, path } = request {
+                tracing::info!("seraphim-cli request: screenshot");
                 match self.control_screenshot(&target, std::path::Path::new(&path)) {
                     Ok(job) => {
                         let spawned = std::thread::Builder::new()
@@ -3949,7 +3950,10 @@ impl SeraphimApp {
                             .spawn(move || {
                                 let reply = match job() {
                                     Ok(()) => seraphim_core::control::Reply::ok(),
-                                    Err(e) => seraphim_core::control::Reply::failed(e),
+                                    Err(e) => {
+                                        tracing::warn!(error = %e, "screenshot not saved");
+                                        seraphim_core::control::Reply::failed(e)
+                                    }
                                 };
                                 let _ = reply_to.send(reply);
                             });
