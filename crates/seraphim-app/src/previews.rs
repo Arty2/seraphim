@@ -10,6 +10,11 @@ use seraphim_core::model::{IRect, Monitor};
 use seraphim_core::pixels::Region;
 use seraphim_win::capture::{Capture, Target};
 
+/// Above this mean luminance (0–1) what's under Seraphim's window counts as light, and
+/// its marker is drawn dark: a little past the middle, as mid-grey text on mid-grey reads
+/// better light.
+pub const LIGHT_UNDER_SELF: f32 = 0.55;
+
 /// Egui memory key where the canvas leaves each tile's width in physical pixels.
 pub const TILE_PX_KEY: &str = "preview_tile_px";
 /// Thumbnail width in the Tabular view, physical px.
@@ -135,7 +140,8 @@ impl Previews {
                 if let Some(lum) =
                     capture.mean_luminance(&m.gdi_name, x0, y0, x1.max(x0 + 1), y1.max(y0 + 1))
                 {
-                    self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
+                    self.light_under_self
+                        .insert(m.gdi_name.clone(), lum > LIGHT_UNDER_SELF);
                 }
             }
             let Some(update) = update else {

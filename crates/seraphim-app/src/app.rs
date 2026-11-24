@@ -3083,6 +3083,10 @@ impl SeraphimApp {
 
     /// Minimizing is off while the monitor Seraphim's window is on is blacked out.
     pub fn minimize_blocked(&self) -> bool {
+        // In demo mode the window's place is made up (the marker on the primary tile).
+        if self.is_demo() {
+            return false;
+        }
         let Some(r) = self.self_rect else {
             return false;
         };
@@ -3712,8 +3716,7 @@ impl eframe::App for SeraphimApp {
         }
         if self.is_demo() {
             // Still pictures, no capture; Seraphim's own window stands in the middle of
-            // the made-up primary monitor, so its tile shows the marker.
-            self.self_rect = crate::demo::self_rect(self.monitors());
+            // the made-up primary monitor (set by `demo::redraw`, when they change).
             if let Some(mut shots) = self.shots.take()
                 && !shots.step(self, ctx)
             {

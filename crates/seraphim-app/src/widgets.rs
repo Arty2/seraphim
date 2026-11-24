@@ -366,10 +366,14 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     resp
 }
 
-/// Right-click menus are as wide as their widest row needs, within these: never a
-/// sliver, and a long window title doesn't stretch one across the canvas (it's shortened).
+/// Right-click menus are as wide as their widest row needs, at least this: never a sliver.
 pub const MENU_MIN_W: f32 = 140.0;
+/// …and at most this: a long window title doesn't stretch one across the canvas (it's
+/// shortened with …).
 pub const MENU_MAX_W: f32 = 320.0;
+/// Slack on a row's measured width, so the widest label isn't cut by the menu's
+/// rounding to whole pixels.
+const MENU_SLACK: f32 = 2.0;
 /// A menu row's insides: the icon column before the label, the gap before a hint, and
 /// the padding at the right end.
 const MENU_LABEL_X: f32 = 38.0;
@@ -428,7 +432,7 @@ pub fn menu_row(
     let hint_w = hint.map_or(0.0, |h| MENU_HINT_GAP + text_w(h, theme::small()));
     menu_need(
         ui,
-        MENU_LABEL_X + text_w(label, theme::body()) + hint_w + MENU_END_PAD,
+        MENU_LABEL_X + text_w(label, theme::body()) + hint_w + MENU_END_PAD + MENU_SLACK,
     );
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), sense);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };

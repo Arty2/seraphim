@@ -152,10 +152,18 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
             let r = &m.rect;
             let k = kinds[i] % Kind::ALL.len();
             let kind = Kind::ALL[k];
+            // Round the kinds again: told apart by a number, as Windows' own copies are.
+            let round = kinds[i] / Kind::ALL.len();
+            let title = if round == 0 {
+                kind.title().to_owned()
+            } else {
+                let (name, app_name) = kind.title().split_once(" - ").unwrap_or((kind.title(), ""));
+                format!("{name} ({}) - {app_name}", round + 1)
+            };
             out.push(seraphim_win::winlist::TopWindow {
                 // Unique, and its kind recoverable ([`Kind::from_hwnd`]).
                 hwnd: (kinds[i] * WINDOW_STRIDE + m.number as usize) as isize,
-                title: kind.title().to_owned(),
+                title,
                 rect: seraphim_core::model::IRect::new(
                     r.x + (x0 * r.w as f32) as i32,
                     r.y + (y0 * r.h as f32) as i32,
@@ -182,6 +190,7 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
         .cloned()
         .collect();
     let me = self_rect(&monitors);
+    app.self_rect = me;
     for m in &monitors {
         let image = desktop(m, &app.windows);
         // Light or dark under Seraphim's window there, so its marker stands out.
@@ -215,7 +224,7 @@ fn light_under(img: &ColorImage, m: &Monitor, w: seraphim_core::model::IRect) ->
             n += 1;
         }
     }
-    n > 0 && sum / n > u64::from(u8::MAX / 2)
+    n > 0 && sum as f32 / n as f32 / f32::from(u8::MAX) > crate::previews::LIGHT_UNDER_SELF
 }
 
 /// Colours of the made-up desktops, after Windows 11's light theme.
@@ -681,6 +690,10 @@ fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     }
     let (cols, rows) = (w / ART_PX, h / ART_PX);
     let block = |c: &mut Canvas, col: i32, row: i32, colour: [u8; 3]| {
+        // Inside the picture only (a cloud on a narrow picture reaches past its edge).
+        if col < 0 || row < 0 || col >= cols || row >= rows {
+            return;
+        }
         let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
         c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
     };

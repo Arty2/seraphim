@@ -995,16 +995,19 @@ fn header(
     let s_rect = Rect::from_min_size(pos2(text_left, s_top), sg.size());
     let s_elided = sg.elided;
     crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, theme::CANVAS);
-    // Right-click the title or subtitle: the same Windows menu as the number.
+    // Right-click the title or subtitle: the same Windows menu as the number. A left
+    // click still selects the monitor (the tile under it doesn't get it), and a drag
+    // still goes to the tile (these sense clicks only).
     let t_resp = ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::click());
-    t_resp.context_menu(|ui| windows_menu(ui, app, m, out));
-    if t_elided {
-        t_resp.on_hover_text(&title);
-    }
     let s_resp = ui.interact(s_rect, Id::unique(("subtitle", &m.key)), Sense::click());
-    s_resp.context_menu(|ui| windows_menu(ui, app, m, out));
-    if s_elided {
-        s_resp.on_hover_text(&subtitle);
+    for (resp, elided, text) in [(t_resp, t_elided, &title), (s_resp, s_elided, &subtitle)] {
+        if resp.clicked() {
+            out.push(Command::Select(m.key.clone()));
+        }
+        resp.context_menu(|ui| windows_menu(ui, app, m, out));
+        if elided {
+            resp.on_hover_text(text);
+        }
     }
 }
 
