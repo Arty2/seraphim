@@ -677,26 +677,22 @@ windows, overlays, the canvas), and mention 1 in the help.
 **Wanted:** instead of going through TESTING.md by hand, a Windows script that drives
 Seraphim through `seraphim-cli` and takes screenshots of what needs a look.
 
-**Yes, most of it.** A PowerShell script (`scripts\smoke.ps1`) can:
-- start `seraphim.exe --demo` (made-up monitors, nothing changes on the real ones), and
-  later the real thing;
-- drive it with `seraphim-cli`: blackout, patterns, audience marks, timers, profiles, and
-  (once the CLI catches up, below) media, masks, the soundboard, windows;
-- check the answers: exit codes and the JSON replies, plus a new `seraphim-cli state`
-  that prints what every screen shows (layers, clock, media, paused video), so most
-  checks are plain comparisons with no picture involved;
-- save screenshots for what only eyes can judge: `seraphim-cli screenshot <monitor>
-  <file.png>` asks the app for that screen as it's composed, and the app's existing
-  `--screenshots <dir>` saves its own window in each view.
-- write a report: a folder of PNGs and a `results.md` (passed / failed / look at this).
+**Built:** `scripts\test-windows.ps1` (see TESTING.md, "Automated run"). It:
+- runs on `seraphim.exe --demo` (made-up monitors; its own control pipe, so it never
+  reaches a real Seraphim), or with `-Mode Real` on the real monitors: only screens
+  showing nothing and not for the audience, asked first, and every screen it touched put
+  back as it was at the end, even after a failure or Ctrl+C;
+- drives it with `seraphim-cli` (blackout, patterns, audience marks, timers, profiles,
+  refusals) and checks exit codes and `seraphim-cli state`, which prints what every
+  screen shows;
+- saves screenshots: `seraphim-cli screenshot <monitor> <file.png>` (a screen as Seraphim
+  composes it, so the output windows' capture exclusion doesn't matter), Seraphim's own
+  window, and the app's `--screenshots` views;
+- writes `results.md`: passed / failed, the screenshots to look at, and the checks by eye.
 
-Two things to know:
-- The output windows are hidden from screen capture on purpose (the audience's screen
-  never shows in a screenshot or a call). For tests, `--capturable` (test builds and
-  `--demo` only) turns that off, so Windows' own screenshot shows them too.
-- Some checks stay by hand: how a fade looks, sound out of the speakers, a projector,
-  DPI on real monitors, UAC. The script lists them at the end as "check by eye", with
-  the screenshot next to each where one helps.
+Still to come as the CLI catches up: media, masks, the soundboard, windows.
+Some checks stay by hand: how a fade looks, sound out of the speakers, video playing, a
+projector, DPI on real monitors. The report lists them.
 - It can run on GitHub's Windows runners (one virtual display) for the demo-mode part,
   on every push; the real-monitor part runs on a test machine.
 
@@ -715,8 +711,8 @@ drifting apart.
 
 **Wanted:** a screen that isn't a monitor but a camera: Seraphim draws on it (patterns,
 pictures, video, clocks, or a copy of a real monitor) and other apps (Teams, Zoom, OBS,
-the browser) pick it as their camera. Admin rights where needed, with the button shown
-accordingly.
+the browser) pick it as their camera. Future development: turned on from its own section
+in Settings.
 
 **Possible on Windows 11, medium-hard (one to two weeks).**
 - Windows 11 has a virtual camera API (`MFCreateVirtualCamera`, build 22000 and later).
@@ -731,17 +727,20 @@ accordingly.
   Much more work. The camera screen would instead be a **virtual screen inside
   Seraphim**: a tile on the canvas, with its own layers, which no window can be dragged
   onto, unless it mirrors a real monitor (then it shows that monitor's capture).
-- **The button and admin rights:** Windows can tell whether Seraphim runs elevated and
-  whether the user could elevate. Recommended:
+- **Where it's turned on: its own section in Settings** ("Virtual Camera"), not a
+  button elsewhere. It holds the switch, which screen the camera shows (a virtual screen
+  of its own, or a copy of a monitor), its size and frame rate, and its name as other apps
+  list it.
   - Seraphim itself never runs as admin (an elevated app can't take files dropped from
     Explorer, and every window it moves would be at a different trust level).
-  - The button always shows. Until the camera is installed it carries Windows' shield
-    and says "Install virtual camera"; pressing it runs a small helper
-    (`seraphim.exe --install-camera`) through UAC, which registers the DLL and exits.
-    Seraphim stays as it was: no restart, nothing to restore.
-  - For a user who isn't an administrator, UAC asks for an admin's password; if the
-    organisation blocks that, the button says the camera needs an administrator once.
-  - Uninstall the same way, from Settings.
+  - The first time the switch is turned on, Windows asks once for an administrator
+    (UAC) to install the camera's component; a small helper does that and exits.
+    Seraphim stays as it was: no restart, nothing to restore. After that the switch just
+    turns the camera on and off, no admin needed.
+  - Where the organisation doesn't allow that, the section says the camera needs an
+    administrator once. Uninstalling is in the same section.
+  - The automated test doesn't cover the admin step; it's checked by hand once, when the
+    camera is built.
 - **Alternatives:** OBS's virtual camera already exists; Seraphim could feed OBS (a window
   or a shared-memory source) instead. Less to build, but it needs OBS.
 

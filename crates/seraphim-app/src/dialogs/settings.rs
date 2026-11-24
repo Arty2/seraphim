@@ -32,12 +32,15 @@ const CONTROL_W: f32 = 168.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
-const SECTIONS: [(Section, Icon, &str); 9] = [
+/// In the order the page shows them: the app itself, then what's on the canvas, what's
+/// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
+const SECTIONS: [(Section, Icon, &str); 10] = [
     (Section::About, Icon::Information, "nav-about"),
+    (Section::Window, Icon::Application, "nav-window"),
     (Section::Preview, Icon::Image, "nav-preview"),
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
+    (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
-    (Section::Window, Icon::Application, "nav-window"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
     (Section::FindMouse, Icon::Cursor1, "nav-find-mouse"),
@@ -277,6 +280,41 @@ fn page(
                 heading(ui, Section::About, "nav-about");
                 about(ui, app, out);
 
+                heading(ui, Section::Window, "nav-window");
+                toggle_row(
+                    ui,
+                    &t("set-autostart"),
+                    None,
+                    &mut s.window.start_with_windows,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-check-updates"),
+                    Some(&t("set-check-updates-sub")),
+                    &mut s.window.check_updates,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-remember-geometry"),
+                    None,
+                    &mut s.window.remember_geometry,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-hide-capture"),
+                    Some(&t("set-hide-capture-sub")),
+                    &mut s.window.hide_from_capture,
+                );
+                row(ui, &t("set-close-button"), None, |ui| {
+                    let opts = [
+                        (CloseButton::WidgetMode, t("close-widget")),
+                        (CloseButton::Quit, t("close-quit")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
+                        s.window.close_button = v;
+                    }
+                });
+
                 heading(ui, Section::Preview, "nav-preview");
                 row(
                     ui,
@@ -319,19 +357,6 @@ fn page(
                         s.preview.widget_fps = v;
                     }
                 });
-                row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
-                    let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
-                        .iter()
-                        .map(|&ms| {
-                            let secs = format!("{}", f64::from(ms) / 1000.0);
-                            (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
-                        })
-                        .collect();
-                    if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
-                        s.test_pattern.fade_ms = v;
-                    }
-                });
-
                 heading(ui, Section::Canvas, "nav-canvas");
                 toggle_row(
                     ui,
@@ -350,6 +375,67 @@ fn page(
                     }
                 });
 
+                caps_heading(ui, &t("show-windows-heading"));
+                let bad = s.window_actions.bad_custom();
+                let keys_sub = if bad.is_empty() {
+                    t("window-keys-sub")
+                } else {
+                    app.i18n
+                        .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
+                };
+                row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut s.window_actions.custom)
+                            .hint_text("F9, Ctrl+Alt+P")
+                            .desired_width(CONTROL_W),
+                    );
+                });
+                toggle_row(
+                    ui,
+                    &t("window-run-on-send"),
+                    Some(&t("window-run-on-send-sub")),
+                    &mut s.window_actions.run_on_send,
+                );
+                heading(ui, Section::Show, "nav-show");
+                row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
+                    let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
+                        .iter()
+                        .map(|&ms| {
+                            let secs = format!("{}", f64::from(ms) / 1000.0);
+                            (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
+                        })
+                        .collect();
+                    if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
+                        s.test_pattern.fade_ms = v;
+                    }
+                });
+
+                toggle_row(
+                    ui,
+                    &t("set-warn-audience"),
+                    Some(&t("set-warn-audience-sub")),
+                    &mut s.safety.warn_audience_drop,
+                );
+
+                // The countdown's: typed, unset by default.
+                for (id, slot) in [
+                    ("sc-clock-start", &mut s.shortcuts.clock_start),
+                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
+                ] {
+                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
+                    let sub = if bad {
+                        t("sc-not-a-shortcut")
+                    } else {
+                        t("sc-clock-sub")
+                    };
+                    row(ui, &t(id), Some(&sub), |ui| {
+                        ui.add(
+                            TextEdit::singleline(slot)
+                                .hint_text("Ctrl+Alt+S")
+                                .desired_width(CONTROL_W),
+                        );
+                    });
+                }
                 heading(ui, Section::Safety, "nav-safety");
                 row(
                     ui,
@@ -397,48 +483,6 @@ fn page(
                     None,
                     &mut s.safety.clear_history_on_exit,
                 );
-                toggle_row(
-                    ui,
-                    &t("set-warn-audience"),
-                    Some(&t("set-warn-audience-sub")),
-                    &mut s.safety.warn_audience_drop,
-                );
-
-                heading(ui, Section::Window, "nav-window");
-                toggle_row(
-                    ui,
-                    &t("set-autostart"),
-                    None,
-                    &mut s.window.start_with_windows,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-check-updates"),
-                    Some(&t("set-check-updates-sub")),
-                    &mut s.window.check_updates,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-remember-geometry"),
-                    None,
-                    &mut s.window.remember_geometry,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-hide-capture"),
-                    Some(&t("set-hide-capture-sub")),
-                    &mut s.window.hide_from_capture,
-                );
-                row(ui, &t("set-close-button"), None, |ui| {
-                    let opts = [
-                        (CloseButton::WidgetMode, t("close-widget")),
-                        (CloseButton::Quit, t("close-quit")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
-                        s.window.close_button = v;
-                    }
-                });
-
                 heading(ui, Section::Profiles, "nav-profiles");
                 let folder = app.startup.dirs.root.display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
@@ -548,57 +592,6 @@ fn page(
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }
-                // The countdown's: typed, unset by default.
-                for (id, slot) in [
-                    ("sc-clock-start", &mut s.shortcuts.clock_start),
-                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
-                ] {
-                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
-                    let sub = if bad {
-                        t("sc-not-a-shortcut")
-                    } else {
-                        t("sc-clock-sub")
-                    };
-                    row(ui, &t(id), Some(&sub), |ui| {
-                        ui.add(
-                            TextEdit::singleline(slot)
-                                .hint_text("Ctrl+Alt+S")
-                                .desired_width(CONTROL_W),
-                        );
-                    });
-                }
-                caps_heading(ui, &t("mouse-edges"));
-                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
-                    let opts = [
-                        (MouseEdges::Off, t("mouse-edges-off")),
-                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
-                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
-                        s.mouse_edges = v;
-                    }
-                });
-                caps_heading(ui, &t("window-menu"));
-                let bad = s.window_actions.bad_custom();
-                let keys_sub = if bad.is_empty() {
-                    t("window-keys-sub")
-                } else {
-                    app.i18n
-                        .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
-                };
-                row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
-                    ui.add(
-                        TextEdit::singleline(&mut s.window_actions.custom)
-                            .hint_text("F9, Ctrl+Alt+P")
-                            .desired_width(CONTROL_W),
-                    );
-                });
-                toggle_row(
-                    ui,
-                    &t("window-run-on-send"),
-                    Some(&t("window-run-on-send-sub")),
-                    &mut s.window_actions.run_on_send,
-                );
                 caps_heading(ui, &t("shortcuts-app"));
                 for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);
@@ -665,6 +658,17 @@ fn page(
                     );
                 }
 
+                caps_heading(ui, &t("mouse-edges"));
+                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
+                    let opts = [
+                        (MouseEdges::Off, t("mouse-edges-off")),
+                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
+                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
+                        s.mouse_edges = v;
+                    }
+                });
                 heading(ui, Section::Debug, "nav-debug");
                 toggle_row(
                     ui,

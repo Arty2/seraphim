@@ -136,7 +136,7 @@ choice!(
     default Left
 );
 choice!(
-    /// Settings → Shortcuts → Find My Mouse → On the Screen.
+    /// Settings → Mouse → Find My Mouse → On the Screen.
     FindMouseScreen {
         /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
         WhenHidden = "when_hidden",
@@ -146,7 +146,7 @@ choice!(
     default WhenHidden
 );
 choice!(
-    /// Settings → Shortcuts → Mouse Between Screens.
+    /// Settings → Mouse → Mouse Between Screens.
     MouseEdges {
         /// Windows' own behaviour: the pointer stops where monitors' edges don't meet.
         Off = "off",
@@ -163,6 +163,7 @@ choice!(
         About = "about",
         Preview = "preview",
         Canvas = "canvas",
+        Show = "show",
         Safety = "safety",
         Window = "window",
         Profiles = "profiles",
