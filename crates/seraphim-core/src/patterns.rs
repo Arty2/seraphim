@@ -639,9 +639,40 @@ pub mod motion {
     }
 }
 
+/// One step of a crossfade: `out` = `from` × (1 − `t`) + `to` × `t`, byte by byte
+/// (BGRA or RGBA alike). `t` runs 0 → 1. Buffers of different sizes leave `out` as `to`.
+pub fn crossfade(from: &[u8], to: &[u8], t: f32, out: &mut Vec<u8>) {
+    out.clear();
+    if from.len() != to.len() {
+        out.extend_from_slice(to);
+        return;
+    }
+    // In 1/256ths: whole-number maths, fast enough for a 4K screen many times a second.
+    let k = (t.clamp(0.0, 1.0) * 256.0) as u32;
+    out.extend(
+        from.iter()
+            .zip(to)
+            .map(|(&a, &b)| ((u32::from(a) * (256 - k) + u32::from(b) * k) >> 8) as u8),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crossfade_runs_from_one_to_the_other() {
+        let (a, b) = ([0u8, 100, 255, 255], [200u8, 100, 55, 255]);
+        let mut out = Vec::new();
+        crossfade(&a, &b, 0.0, &mut out);
+        assert_eq!(out, a);
+        crossfade(&a, &b, 1.0, &mut out);
+        assert_eq!(out, b);
+        crossfade(&a, &b, 0.5, &mut out);
+        assert_eq!(out, [100, 100, 155, 255]);
+        crossfade(&a, &b[..2], 0.5, &mut out);
+        assert_eq!(out, b[..2]);
+    }
 
     #[test]
     fn find_mouse_ring_is_premultiplied_and_hollow() {

@@ -15,6 +15,7 @@ mod freeze;
 mod hotkeys;
 mod i18n;
 mod icons;
+mod media;
 mod messages;
 mod previews;
 mod redact;

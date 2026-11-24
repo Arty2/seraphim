@@ -3,6 +3,7 @@
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
 //! See `docs/architecture.md` for how the modules fit together.
 
+pub mod animation;
 pub mod audio;
 pub mod control;
 pub mod crash;

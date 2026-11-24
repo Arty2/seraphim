@@ -349,6 +349,10 @@ pub struct SeraphimApp {
     sounds: Option<seraphim_win::sound::Sounds>,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Previews being made.
+    thumbs_asked: std::collections::HashSet<String>,
+    /// Decoding off the UI thread.
+    media_workers: crate::media::Workers,
     /// A question about an audience screen waiting for its answer.
     pub confirm: Option<Confirm>,
     pub history_open: bool,
@@ -658,6 +662,8 @@ impl SeraphimApp {
             undo_into_history: 0,
             pattern_window: None,
             recent_thumbs: std::collections::HashMap::new(),
+            thumbs_asked: std::collections::HashSet::new(),
+            media_workers: crate::media::Workers::default(),
             sounds: (!demo)
                 .then(|| {
                     let wake = ctx.clone();
@@ -1396,19 +1402,31 @@ impl SeraphimApp {
             .pattern_image
             .as_ref()
             .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
+        let animation = self
+            .pattern_image
+            .as_ref()
+            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
         let state = OutputState {
             screen: screen.clone(),
             image,
+            animation,
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
         };
         let video = self.video_spec();
         let as_media = screen.media.is_some();
+        let fade_ms = self.settings.test_pattern.fade_ms;
         if let Some(o) = self.outputs.get_mut(gdi_name) {
+            // A new pattern or picture crossfades; the clock and masks just change.
+            let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
+                fade = s.screen.pattern != state.screen.pattern
+                    || s.screen.media.is_some() != state.screen.media.is_some()
+                    || !same_picture(&s, &state);
                 *s = state;
             }
-            o.win.set(screen.pattern);
+            o.win
+                .set_faded(screen.pattern, if fade { fade_ms } else { 0 });
             o.win.set_video(video, as_media);
             return;
         }
@@ -1431,6 +1449,7 @@ impl SeraphimApp {
                     ),
                     text: None,
                     clock: Vec::new(),
+                    next_in: None,
                 };
             };
             render_screen(&st, p, w, h)
@@ -1598,21 +1617,23 @@ impl SeraphimApp {
         }
     }
 
-    /// Loads `images\<name>` from Settings, if set.
+    /// Loads `images\<name>` from Settings, if set: a video at once (the output windows
+    /// play it), a picture on a worker ([`Self::media_done`] takes it). The picture shown
+    /// stays until the new one is ready, so the change can crossfade.
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
-        self.pattern_image = None;
         let before = self.pattern_video.take();
-        if name.is_empty() {
-            return;
-        }
         // Only a file inside `images\` (the setting comes from a hand-editable file).
-        if name.contains(['/', '\\', ':']) || name.starts_with('.') {
-            tracing::warn!("test pattern image {name:?} isn't a plain file name; ignored");
+        if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
+            if !name.is_empty() {
+                tracing::warn!("test pattern image {name:?} isn't a plain file name; ignored");
+            }
+            self.pattern_image = None;
             return;
         }
         let path = self.startup.dirs.images().join(&name);
         if seraphim_core::video::is_video(&name) {
+            self.pattern_image = None;
             // Played by mpv or Windows in the output windows; nothing to decode here.
             if path.is_file() {
                 if before.as_deref() != Some(name.as_str()) {
@@ -1627,33 +1648,61 @@ impl SeraphimApp {
             }
             return;
         }
-        match decode_picture(&path) {
-            Ok(rgba) => {
-                let (w, h) = rgba.dimensions();
-                // A small copy for previews in the swatch and picker.
-                let k = (136.0 / f64::from(w.max(h).max(1))).min(1.0);
-                let thumb = image::imageops::thumbnail(
-                    &rgba,
-                    ((f64::from(w) * k).round() as u32).max(1),
-                    ((f64::from(h) * k).round() as u32).max(1),
-                );
-                let tex = ctx.load_texture(
-                    "pattern image",
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [thumb.width() as usize, thumb.height() as usize],
-                        thumb.as_raw(),
-                    ),
-                    egui::TextureOptions::LINEAR,
-                );
-                self.pattern_image = Some(PatternImage {
-                    name,
-                    width: w,
-                    height: h,
-                    rgba: std::sync::Arc::new(rgba.into_raw()),
-                    texture: tex,
-                });
+        self.media_workers.picture(ctx, name, path);
+    }
+
+    /// Takes what the media workers finished: the chosen picture (shown at once on every
+    /// screen with media), and recent files' previews.
+    fn media_done(&mut self, ctx: &Context) {
+        for done in self.media_workers.done() {
+            match done {
+                crate::media::Done::Picture { name, decoded } => {
+                    if name != self.settings.test_pattern.image {
+                        // Another was chosen meanwhile.
+                        continue;
+                    }
+                    match decoded {
+                        Ok(d) => {
+                            let (w, h) = d.still.dimensions();
+                            // A small copy for previews in the swatch and picker.
+                            let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+                            let thumb = image::imageops::thumbnail(
+                                &d.still,
+                                ((f64::from(w) * k).round() as u32).max(1),
+                                ((f64::from(h) * k).round() as u32).max(1),
+                            );
+                            let texture = ctx.load_texture(
+                                "pattern image",
+                                egui::ColorImage::from_rgba_unmultiplied(
+                                    [thumb.width() as usize, thumb.height() as usize],
+                                    thumb.as_raw(),
+                                ),
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.pattern_image = Some(PatternImage {
+                                name,
+                                width: w,
+                                height: h,
+                                rgba: std::sync::Arc::new(d.still.into_raw()),
+                                animation: d.animation,
+                                loaded_at: std::time::Instant::now(),
+                                texture,
+                            });
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "test pattern image not read");
+                            self.pattern_image = None;
+                        }
+                    }
+                    self.reopen_patterns(ctx);
+                }
+                crate::media::Done::Thumb { name, image } => {
+                    let tex = image.map(|i| {
+                        ctx.load_texture(format!("recent {name}"), i, egui::TextureOptions::LINEAR)
+                    });
+                    self.recent_thumbs.insert(name, tex);
+                }
             }
-            Err(e) => tracing::warn!("test pattern image {}: {e}", crate::redact::path(&path)),
         }
     }
 
@@ -1852,8 +1901,8 @@ impl SeraphimApp {
         self.reopen_patterns(ctx);
     }
 
-    /// A small preview of a recent picture, decoded the first time it's asked for (one a
-    /// frame, so opening the pattern window never stalls).
+    /// A small preview of a recent picture or video, made on a worker the first time it's
+    /// asked for.
     pub fn recent_thumb(&self, name: &str) -> Option<&egui::TextureHandle> {
         self.recent_thumbs.get(name).and_then(Option::as_ref)
     }
@@ -1862,30 +1911,20 @@ impl SeraphimApp {
         if self.pattern_window.is_none() {
             return;
         }
-        let missing = self
+        let missing: Vec<String> = self
             .settings
             .test_pattern
             .recent()
             .into_iter()
-            .find(|n| !self.recent_thumbs.contains_key(*n))
-            .map(str::to_owned);
-        let Some(name) = missing else {
-            return;
-        };
-        let path = self.startup.dirs.images().join(&name);
-        let tex = decode_picture(&path).ok().map(|img| {
-            let t = image::imageops::thumbnail(&img, RECENT_THUMB.0, RECENT_THUMB.1);
-            ctx.load_texture(
-                format!("recent {name}"),
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [t.width() as usize, t.height() as usize],
-                    t.as_raw(),
-                ),
-                egui::TextureOptions::LINEAR,
-            )
-        });
-        self.recent_thumbs.insert(name, tex);
-        ctx.request_repaint();
+            .filter(|n| !self.recent_thumbs.contains_key(*n) && !self.thumbs_asked.contains(*n))
+            .map(str::to_owned)
+            .collect();
+        for name in missing {
+            let path = self.startup.dirs.images().join(&name);
+            self.thumbs_asked.insert(name.clone());
+            self.media_workers
+                .thumb(ctx, name, path, RECENT_THUMB.0, RECENT_THUMB.1);
+        }
     }
 
     /// Pictures and videos dropped from Explorer: copied into `images\` and shown as media
@@ -3483,6 +3522,7 @@ impl eframe::App for SeraphimApp {
             self.relayer_screens(ctx);
         }
         self.load_recent_thumbs(ctx);
+        self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
         self.control_requests(ctx);
@@ -3777,6 +3817,8 @@ const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
 const RECENT_THUMB: (u32, u32) = (96, 64);
+/// The chosen picture's preview in the swatch and picker, longest side in pixels.
+const PREVIEW_SIDE: f64 = 136.0;
 
 /// A request from `seraphim-cli`, and where its answer goes.
 type ControlRequest = (
@@ -4063,9 +4105,23 @@ struct Output {
 struct OutputState {
     screen: seraphim_core::show::Screen,
     image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
+    /// The picture's frames when it moves, and when it started.
+    animation: Option<(
+        std::sync::Arc<seraphim_core::animation::Animation>,
+        std::time::Instant,
+    )>,
     fit: seraphim_core::settings::ImageFit,
     /// The picture's scale, 1.0 as fitted.
     scale: f64,
+}
+
+/// Whether two output states show the same picture (the same decoded pixels).
+fn same_picture(a: &OutputState, b: &OutputState) -> bool {
+    match (&a.image, &b.image) {
+        (Some((x, ..)), Some((y, ..))) => std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit,
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// An output window's picture at `w`×`h`: the pattern `p` the window shows (it can change
@@ -4080,23 +4136,42 @@ fn render_screen(
     let mut screen = st.screen.clone();
     screen.pattern = p;
     screen.blackout = false;
+    // A moving picture: the frame for now, and when the next one is due.
+    let (frame, next_in) = match &st.animation {
+        Some((a, start)) => {
+            let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let (i, next) = seraphim_core::animation::frame_at(&a.delays_ms, ms);
+            (
+                a.frames.get(i).map(|f| (f.as_slice(), a.width, a.height)),
+                Some(std::time::Duration::from_millis(u64::from(next))),
+            )
+        }
+        None => (None, None),
+    };
+    let picture = frame.or_else(|| {
+        st.image
+            .as_ref()
+            .map(|(rgba, iw, ih)| (rgba.as_slice(), *iw, *ih))
+    });
     // The Image pattern is the picture itself.
     if p == Some(Pattern::Image) {
-        let pixels = match &st.image {
-            Some((rgba, iw, ih)) => compose_image_scaled(rgba, *iw, *ih, w, h, st.fit, st.scale),
+        let pixels = match picture {
+            Some((rgba, iw, ih)) => compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale),
             None => seraphim_core::patterns::render(Pattern::Image, w, h),
         };
         return seraphim_win::pattern::Frame {
             pixels,
             text: None,
             clock: Vec::new(),
+            next_in,
         };
     }
+    let shows_media = screen.media.is_some() && picture.is_some();
     let media = screen
         .media
         .as_ref()
-        .and(st.image.as_ref())
-        .map(|(rgba, iw, ih)| compose_image_scaled(rgba, *iw, *ih, w, h, st.fit, st.scale));
+        .and(picture)
+        .map(|(rgba, iw, ih)| compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale));
     let now = seraphim_win::os::now();
     let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
@@ -4119,11 +4194,11 @@ fn render_screen(
         pixels,
         text,
         clock,
+        next_in: next_in.filter(|_| shows_media && p.is_none()),
     }
 }
 
-/// Picture files patterns and media can show: what the `image` crate decodes, and SVG.
-pub const PICTURE_TYPES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp", "svg"];
+pub use crate::media::PICTURE_TYPES;
 
 /// Picture and video extensions together, for the Choose dialog.
 fn media_types() -> Vec<&'static str> {
@@ -4141,40 +4216,6 @@ pub fn is_media_file(path: &std::path::Path) -> bool {
         PICTURE_TYPES.contains(&e.as_str())
             || seraphim_core::video::VIDEO_TYPES.contains(&e.as_str())
     })
-}
-
-/// The largest side an SVG is drawn at: big enough for a 4K screen without scaling up.
-const SVG_SIDE: u32 = 3840;
-
-/// Decodes a picture file to RGBA: SVG drawn at up to [`SVG_SIDE`], anything else
-/// through the `image` crate.
-fn decode_picture(path: &std::path::Path) -> Result<image::RgbaImage, String> {
-    let svg = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-    if !svg {
-        return image::open(path)
-            .map(|i| i.to_rgba8())
-            .map_err(|e| e.to_string());
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let drawn = egui_extras::image::load_svg_bytes_with_size(
-        &bytes,
-        egui::SizeHint::Size {
-            width: SVG_SIDE,
-            height: SVG_SIDE,
-            maintain_aspect_ratio: true,
-        },
-        &resvg::usvg::Options::default(),
-    )?;
-    let [w, h] = drawn.size;
-    let rgba: Vec<u8> = drawn
-        .pixels
-        .iter()
-        .flat_map(|c| c.to_srgba_unmultiplied())
-        .collect();
-    image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| "SVG size".to_owned())
 }
 
 /// Each media copy's temporary name has its own number.
@@ -4198,8 +4239,12 @@ pub struct PatternImage {
     pub name: String,
     pub width: u32,
     pub height: u32,
-    /// RGBA pixels.
+    /// RGBA pixels (the first frame of an animation).
     pub rgba: std::sync::Arc<Vec<u8>>,
+    /// All its frames, when it moves (GIF, WebP, APNG).
+    pub animation: Option<std::sync::Arc<seraphim_core::animation::Animation>>,
+    /// When it was loaded: every screen's animation counts from here, so they agree.
+    pub loaded_at: std::time::Instant,
     /// Small preview for the swatch and picker.
     pub texture: egui::TextureHandle,
 }

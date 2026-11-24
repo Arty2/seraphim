@@ -57,6 +57,8 @@ pub struct Frame {
     /// The clock's shapes (already in `pixels`): drawn again over a playing video, with
     /// the text, which would otherwise cover them.
     pub clock: Vec<Fill>,
+    /// A moving picture: draw again after this long (its next frame).
+    pub next_in: Option<Duration>,
 }
 
 /// A line of text centred in a rectangle (screen pixels, from the window's corner).
@@ -100,6 +102,14 @@ const WM_VIDEO: u32 = WM_APP + 5;
 const VIDEO_TIMER: usize = 1;
 /// How often, in ms.
 const VIDEO_TICK_MS: u32 = 100;
+/// The timer for a moving picture's next frame.
+const ANIM_TIMER: usize = 2;
+/// The timer that steps a crossfade.
+const FADE_TIMER: usize = 3;
+/// A crossfade's steps, ms apart: about 60 a second, what the screen can show.
+const FADE_STEP_MS: u32 = 16;
+/// The shortest delay Windows' timers keep, ms.
+const MIN_TIMER_MS: u32 = 10;
 
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
@@ -120,6 +130,10 @@ struct State {
     pixels: Vec<u8>,
     text: Option<Text>,
     clock: Vec<Fill>,
+    /// A crossfade under way: from these pixels, since then, over so many ms.
+    fade: Option<(Vec<u8>, Instant, u32)>,
+    /// What a crossfade shows now (painted instead of `pixels` while it runs).
+    blend: Vec<u8>,
     /// The clock and text over a playing video ([`sync_overlay`]).
     overlay: Option<isize>,
     /// Set by each paint: the Motion pattern then redraws in full.
@@ -173,6 +187,8 @@ impl PatternWindow {
                         pixels: frame.pixels,
                         text: frame.text,
                         clock: frame.clock,
+                        fade: None,
+                        blend: Vec::new(),
                         overlay: None,
                         repainted: false,
                         render,
@@ -214,6 +230,12 @@ impl PatternWindow {
 
     /// Shows another pattern, or none (the other layers).
     pub fn set(&self, p: Option<Pattern>) {
+        self.set_faded(p, 0);
+    }
+
+    /// Shows another pattern (or none), crossfading from what shows now over `fade_ms`
+    /// (0: at once): for a new pattern or picture, not for the clock's every second.
+    pub fn set_faded(&self, p: Option<Pattern>, fade_ms: u32) {
         let index = p.map_or(Pattern::ALL.len(), Pattern::index);
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
@@ -221,7 +243,7 @@ impl PatternWindow {
                 Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_SET_PATTERN,
                 WPARAM(index),
-                LPARAM(0),
+                LPARAM(fade_ms as isize),
             )
         };
     }
@@ -516,6 +538,19 @@ fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
         st.pixels = frame.pixels;
         st.text = frame.text;
         st.clock = frame.clock;
+        // A moving picture's next frame, when it's due.
+        // SAFETY: our own window's timer.
+        unsafe {
+            match frame.next_in {
+                Some(d) => {
+                    let ms = u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
+                    SetTimer(Some(hwnd), ANIM_TIMER, ms.max(MIN_TIMER_MS), None);
+                }
+                None => {
+                    let _ = KillTimer(Some(hwnd), ANIM_TIMER);
+                }
+            }
+        }
         if announce && let Some(p) = p {
             let _ = st
                 .events
@@ -776,6 +811,11 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     if let Some(st) = s.borrow_mut().as_mut() {
                         st.repainted = true;
                         let info = bitmap_info(st.width, st.height);
+                        let shown = if st.fade.is_some() && st.blend.len() == st.pixels.len() {
+                            &st.blend
+                        } else {
+                            &st.pixels
+                        };
                         SetDIBitsToDevice(
                             hdc,
                             0,
@@ -786,7 +826,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                             0,
                             0,
                             st.height,
-                            st.pixels.as_ptr().cast(),
+                            shown.as_ptr().cast(),
                             &info,
                             DIB_RGB_COLORS,
                         );
@@ -862,7 +902,67 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_SET_PATTERN => {
-            show_pattern(hwnd, Pattern::ALL.get(wparam.0).copied(), false);
+            let p = Pattern::ALL.get(wparam.0).copied();
+            let fade_ms = u32::try_from(lparam.0).unwrap_or(0);
+            // What shows now (mid-fade: the blend), to fade from. The Motion pattern
+            // draws itself, so it never fades.
+            let from = STATE.with(|s| {
+                let s = s.borrow();
+                let st = s.as_ref()?;
+                let motion = st.pattern == Some(Pattern::Motion) || p == Some(Pattern::Motion);
+                (fade_ms > 0 && !motion).then(|| {
+                    if st.fade.is_some() && st.blend.len() == st.pixels.len() {
+                        st.blend.clone()
+                    } else {
+                        st.pixels.clone()
+                    }
+                })
+            });
+            show_pattern(hwnd, p, false);
+            if let Some(from) = from {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.blend.clone_from(&from);
+                        st.fade = Some((from, Instant::now(), fade_ms));
+                    }
+                });
+                // SAFETY: our own window's timer.
+                unsafe { SetTimer(Some(hwnd), FADE_TIMER, FADE_STEP_MS, None) };
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == ANIM_TIMER => {
+            // SAFETY: our own window's timer; show_pattern sets it again if needed.
+            let _ = unsafe { KillTimer(Some(hwnd), ANIM_TIMER) };
+            let p = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.pattern));
+            show_pattern(hwnd, p, false);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == FADE_TIMER => {
+            let done = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                let Some(st) = s.as_mut() else { return true };
+                let Some((from, start, ms)) = &st.fade else {
+                    return true;
+                };
+                let t = start.elapsed().as_secs_f32() * 1000.0 / (*ms).max(1) as f32;
+                if t >= 1.0 {
+                    st.fade = None;
+                    st.blend = Vec::new();
+                    return true;
+                }
+                let mut out = std::mem::take(&mut st.blend);
+                seraphim_core::patterns::crossfade(from, &st.pixels, t, &mut out);
+                st.blend = out;
+                false
+            });
+            // SAFETY: our own window and its timer.
+            unsafe {
+                if done {
+                    let _ = KillTimer(Some(hwnd), FADE_TIMER);
+                }
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
             LRESULT(0)
         }
         WM_REFRESH => {

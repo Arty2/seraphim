@@ -15,6 +15,7 @@ pub mod edges;
 pub mod findmouse;
 pub mod freeze;
 pub mod instance;
+pub mod media;
 pub mod os;
 pub mod overlay;
 pub mod pattern;
