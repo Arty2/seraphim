@@ -37,6 +37,8 @@ pub struct Btn<'a> {
     tip: Option<&'a str>,
     min_width: f32,
     muted_label: bool,
+    /// Not available in this build: a dashed outline instead of a greyed-out button.
+    unavailable: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -65,7 +67,17 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             muted_label: false,
+            unavailable: false,
         }
+    }
+
+    /// Something this build doesn't do (Apply without the `apply` feature): not
+    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
+    /// a button that's only waiting for something.
+    pub fn unavailable(mut self) -> Self {
+        self.unavailable = true;
+        self.enabled = false;
+        self
     }
 
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -178,6 +190,9 @@ impl<'a> Btn<'a> {
         if let Some(tip) = self.tip {
             response = response.on_hover_text(tip);
         }
+        if self.enabled {
+            response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
         response
     }
 
@@ -216,7 +231,10 @@ impl<'a> Btn<'a> {
         }
         let mut chevron_color = theme::TEXT3;
         let mut label_color = if self.muted_label { theme::TEXT3 } else { fg };
-        if !self.enabled {
+        if self.unavailable {
+            (fill, stroke, fg) = (Color32::TRANSPARENT, theme::TEXT3, theme::TEXT2);
+            label_color = theme::TEXT2;
+        } else if !self.enabled {
             let a = theme::DISABLED_ALPHA;
             (fill, stroke, fg) = (
                 fill.gamma_multiply(a),
@@ -230,7 +248,22 @@ impl<'a> Btn<'a> {
         let p = ui.painter();
         let radius = CornerRadius::same(theme::BUTTON_RADIUS);
         p.rect_filled(rect, radius, fill);
-        if stroke != Color32::TRANSPARENT {
+        if self.unavailable {
+            let r = rect.shrink(0.5);
+            let corners = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            p.extend(egui::Shape::dashed_line(
+                &corners,
+                Stroke::new(1.0, stroke),
+                4.0,
+                3.0,
+            ));
+        } else if stroke != Color32::TRANSPARENT {
             p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
         }
         // No focus ring on dropdowns: they keep focus after their menu closes, and the

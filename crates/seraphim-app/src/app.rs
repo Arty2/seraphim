@@ -51,7 +51,8 @@ pub enum Command {
     SetInspectorTab(InspectorTab),
     ToggleUnits,
     TogglePin,
-    ToggleChangelog(bool),
+    /// Settings → About's Check for Updates: ask now (with the update check on).
+    CheckUpdates,
     StartWindowDrag,
     BeginResize(egui::ResizeDirection),
     Minimize,
@@ -220,7 +221,6 @@ pub struct SeraphimApp {
     pub startup: Startup,
     pub i18n: I18n,
     tray: Option<Tray>,
-    pub changelog_open: bool,
     pub settings_open: bool,
     /// Last known window placement, written to settings on exit only (not while dragging).
     live_geometry: Option<WindowGeometry>,
@@ -442,7 +442,6 @@ impl SeraphimApp {
             startup,
             i18n,
             tray,
-            changelog_open: false,
             settings_open: false,
             live_geometry,
             maximized: false,
@@ -631,7 +630,20 @@ impl SeraphimApp {
                 ui.pinned = !ui.pinned;
                 self.restack(ctx);
             }
-            Command::ToggleChangelog(open) => self.changelog_open = open,
+            Command::CheckUpdates => {
+                if self.settings.window.check_updates && !self.is_demo() {
+                    let repaint = ctx.clone();
+                    self.update_status = "checking".to_owned();
+                    self.update_rx = seraphim_win::update::start(
+                        seraphim_core::update::REPO,
+                        std::time::Duration::ZERO,
+                        std::time::Duration::from_secs(24 * 60 * 60),
+                        move || repaint.request_repaint(),
+                    )
+                    .inspect_err(|e| tracing::warn!("update check thread: {e}"))
+                    .ok();
+                }
+            }
             Command::StartWindowDrag => ctx.send_viewport_cmd(ViewportCommand::StartDrag),
             Command::BeginResize(dir) => ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir)),
             // Always a way out: no minimizing onto a blacked-out screen.
@@ -787,15 +799,11 @@ impl SeraphimApp {
             }
             Command::Open(target) => seraphim_win::shell::open(&target),
             Command::CopyText(text) => ctx.copy_text(text),
-            Command::OpenSettings(open) => {
-                self.settings_open = open;
-                self.changelog_open = false;
-            }
+            Command::OpenSettings(open) => self.settings_open = open,
             Command::OpenSettingsAt(section) => {
                 // Settings opens at the remembered section.
                 self.settings.ui.settings_section = section;
                 self.settings_open = true;
-                self.changelog_open = false;
             }
             Command::UpdateSettings(new) => {
                 if new.window.start_with_windows != self.settings.window.start_with_windows
@@ -1760,7 +1768,6 @@ impl SeraphimApp {
             || self.exit_prompt
             || self.staged_open
             || self.history_open
-            || self.changelog_open
             || ctx.egui_wants_keyboard_input();
         if busy {
             self.last_escape = None;
@@ -1831,7 +1838,6 @@ impl SeraphimApp {
         let ui = &self.settings.ui;
         if ui.view == View::Graphical
             && ui.canvas_units == CanvasUnits::Pixels
-            && !self.changelog_open
             && !ctx.egui_wants_keyboard_input()
             && self.selected.is_some()
         {
@@ -1856,9 +1862,6 @@ impl SeraphimApp {
         if self.history_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             out.push(Command::OpenHistory(false));
         }
-        if self.changelog_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            out.push(Command::ToggleChangelog(false));
-        }
     }
 
     /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; the window keeps
@@ -1877,7 +1880,6 @@ impl SeraphimApp {
             rect: outer,
             maximized: self.maximized,
         });
-        self.changelog_open = false;
         self.staged_open = false;
         self.history_open = false;
         if self.maximized {
@@ -2538,11 +2540,27 @@ impl eframe::App for SeraphimApp {
         }
         let actions = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for action in actions {
-            let cmd = match action {
-                TrayAction::Open => Command::ShowWindow,
-                TrayAction::Exit => Command::Quit,
-            };
-            self.dispatch(ctx, cmd);
+            match action {
+                TrayAction::Open => self.dispatch(ctx, Command::ShowWindow),
+                TrayAction::Widget => {
+                    // From the tray, show it first: the widget is a window too.
+                    if self.hidden {
+                        self.hidden = false;
+                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    }
+                    self.dispatch(ctx, Command::WidgetMode);
+                }
+                TrayAction::Minimize => {
+                    if !self.hidden {
+                        self.dispatch(ctx, Command::Minimize);
+                    }
+                }
+                TrayAction::Settings => {
+                    self.dispatch(ctx, Command::ShowWindow);
+                    self.dispatch(ctx, Command::OpenSettings(true));
+                }
+                TrayAction::Exit => self.dispatch(ctx, Command::Quit),
+            }
         }
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
@@ -2686,9 +2704,6 @@ impl eframe::App for SeraphimApp {
                 views::canvas::show(ui, self, &mut cmds);
             }
             View::Tabular => views::table::show(ui, self, &mut cmds),
-        }
-        if self.changelog_open {
-            chrome::changelog(ui, self, &mut cmds);
         }
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);

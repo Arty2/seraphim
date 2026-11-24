@@ -125,6 +125,9 @@ pub fn apply(ctx: &egui::Context) {
         v.widgets.active.weak_bg_fill = HOVER;
         v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
         style.visuals = v;
+        // Labels are for reading, not selecting (warnings, values); text that's meant to
+        // be copied has its own Copy button or a read-only text box.
+        style.interaction.selectable_labels = false;
 
         style.text_styles.insert(egui::TextStyle::Body, body());
         style.text_styles.insert(egui::TextStyle::Button, body());

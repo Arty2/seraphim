@@ -3,8 +3,8 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Order, Panel, Rect,
-    ResizeDirection, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, CursorIcon, Frame, Id, Layout, Panel, Rect, ResizeDirection, Sense, Stroke, Ui,
+    UiBuilder, Vec2, pos2, vec2,
 };
 use seraphim_core::settings::{PREVIEW_FPS, View};
 
@@ -206,7 +206,6 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .painter()
         .layout_no_wrap(version, theme::mono_small(), theme::TEXT3);
     let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
-    let open = app.changelog_open;
     // On the wordmark's baseline, not centred: the two fonts differ in size.
     let text = Rect::from_min_size(
         pos2(
@@ -215,14 +214,8 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ),
         g.size(),
     );
-    if open || resp.hovered() {
-        ui.painter().rect_filled(
-            text.expand2(vec2(7.0, 3.0)),
-            CornerRadius::same(5),
-            theme::HOVER,
-        );
-    }
-    let color = if open || resp.hovered() {
+    // No background on hover: the text brightens, as a link does.
+    let color = if resp.hovered() {
         theme::TEXT
     } else {
         theme::TEXT3
@@ -237,10 +230,12 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(CursorIcon::PointingHand);
+    // Settings → About: the changelog, and the update when there is one.
     if resp.clicked() {
-        out.push(Command::ToggleChangelog(!open));
+        out.push(Command::OpenSettingsAt(
+            seraphim_core::settings::SettingsSection::About,
+        ));
     }
-    ui.memory_mut(|m| m.data.insert_temp(Id::unique("version_rect"), vr));
     ui.add_space(10.0);
 }
 
@@ -391,7 +386,7 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
 }
 
 /// A newer release: its tag and notes, and a Download button to its GitHub page.
-fn update_notice(
+pub(crate) fn update_notice(
     ui: &mut Ui,
     app: &SeraphimApp,
     u: &seraphim_core::update::Release,
@@ -431,68 +426,13 @@ fn update_notice(
     ui.add_space(6.0);
 }
 
-/// The "what's new" popover under the version label (mockup `.clog`): the newest release
-/// from `CHANGELOG.md`.
-pub fn changelog(ui: &Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let ctx = ui.ctx();
-    let anchor: Option<Rect> = ctx.memory(|m| m.data.get_temp(Id::unique("version_rect")));
-    let pos = anchor.map_or(pos2(92.0, 46.0), |r| {
-        pos2(r.left() - 8.0, theme::TOOLBAR_H - 4.0)
-    });
-    let area = egui::Area::new(Id::unique("changelog"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            popup_frame()
-                .inner_margin(Margin::symmetric(16, 14))
-                .show(ui, |ui| {
-                    ui.set_width(388.0);
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    if let Some(u) = &app.update {
-                        update_notice(ui, app, u, out);
-                    }
-                    render_latest_release(ui);
-                    ui.add_space(6.0);
-                    let (r, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                    ui.painter()
-                        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(app.i18n.t("changelog-older"))
-                                .font(theme::body())
-                                .color(theme::TEXT3),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let (r, _) = ui.allocate_exact_size(
-                                Vec2::splat(theme::ICON_SMALL),
-                                Sense::hover(),
-                            );
-                            Icon::ChevronRight.paint(ui, r, theme::TEXT3);
-                        });
-                    });
-                });
-        });
-    // Close on a click anywhere else (the version label toggles it itself).
-    let clicked_elsewhere = ctx.input(|i| i.pointer.any_click())
-        && !area.response.contains_pointer()
-        && !anchor.is_some_and(|r| ctx.pointer_latest_pos().is_some_and(|p| r.contains(p)));
-    if clicked_elsewhere {
-        out.push(Command::ToggleChangelog(false));
-    }
-}
-
-/// Draws the first `## ` section of the changelog: version heading, `### ` tags, bullets.
-fn render_latest_release(ui: &mut Ui) {
-    let mut in_release = false;
+/// Draws the changelog: each `## ` release heading, its `### ` tags and its bullets, the
+/// bullets hanging in the margin so wrapped lines line up with the first.
+pub(crate) fn render_changelog(ui: &mut Ui) {
     for line in CHANGELOG.lines() {
         if let Some(h) = line.strip_prefix("## ") {
-            if in_release {
-                break;
-            }
-            in_release = true;
             let (version, rest) = h.split_once(" · ").unwrap_or((h, ""));
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold())),
@@ -505,8 +445,6 @@ fn render_latest_release(ui: &mut Ui) {
                     );
                 }
             });
-        } else if !in_release {
-            continue;
         } else if let Some(tag) = line.strip_prefix("### ") {
             ui.add_space(4.0);
             ui.label(
@@ -515,12 +453,20 @@ fn render_latest_release(ui: &mut Ui) {
                     .color(theme::TEXT3),
             );
         } else if let Some(item) = line.strip_prefix("- ") {
-            ui.horizontal_wrapped(|ui| {
-                ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(format!("•  {item}"))
-                        .font(egui::FontId::new(12.5, egui::FontFamily::Proportional))
-                        .color(theme::TEXT2),
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let font = egui::FontId::new(12.5, egui::FontFamily::Proportional);
+                ui.add_sized(
+                    vec2(16.0, font.size + 4.0),
+                    egui::Label::new(
+                        egui::RichText::new("•")
+                            .font(font.clone())
+                            .color(theme::TEXT3),
+                    ),
+                );
+                ui.add(
+                    egui::Label::new(egui::RichText::new(item).font(font).color(theme::TEXT2))
+                        .wrap(),
                 );
             });
         }

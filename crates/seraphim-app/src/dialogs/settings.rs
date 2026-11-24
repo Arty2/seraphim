@@ -100,6 +100,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
 
             dialog_header(ui, app, header, out);
+            // The nav pane's fill first, then the lines over it: its top border shows as
+            // its bottom one does.
+            ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
             ui.painter().hline(
                 rect.x_range(),
                 header.bottom(),
@@ -107,7 +110,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             );
             ui.painter()
                 .hline(rect.x_range(), footer.top(), Stroke::new(1.0, theme::LINE));
-            ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
             ui.painter()
                 .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
 
@@ -245,12 +247,21 @@ fn page(
             })
             .show(ui, |ui| {
                 let origin = ui.min_rect().top();
+                // Each section starts with a large title over a full-width line, so the
+                // sections stand apart in the one long page.
                 let mut heading = |ui: &mut Ui, section: Section, id: &str| {
-                    ui.add_space(14.0);
+                    ui.add_space(26.0);
                     let resp = ui.label(
                         RichText::new(app.i18n.t(id))
-                            .font(egui::FontId::new(15.0, theme::semibold()))
+                            .font(egui::FontId::new(20.0, theme::semibold()))
                             .color(theme::TEXT),
+                    );
+                    let (line, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.center().y,
+                        Stroke::new(1.0, theme::LINE2),
                     );
                     tops.push((section, resp.rect.top() - origin));
                     if jump == Some(section) {
@@ -939,13 +950,6 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     {
         out.push(Command::Open("https://heracl.es/seraphim".into()));
     }
-    if link(ui, Icon::Document, &t("about-changelog"), theme::TEXT2)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
-        out.push(Command::OpenSettings(false));
-        out.push(Command::ToggleChangelog(true));
-    }
     link(ui, Icon::Information, &t("about-licences"), theme::TEXT2);
     link(ui, Icon::Security, &t("about-offline"), theme::TEXT3);
     ui.add_space(14.0);
@@ -959,6 +963,51 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .font(egui::FontId::proportional(12.0))
             .color(theme::TEXT3),
     );
+    ui.add_space(12.0);
+    // Updates: ask now, and what the last check found.
+    ui.horizontal(|ui| {
+        let can = app.settings.window.check_updates;
+        let tip = if can {
+            t("check-updates-tip")
+        } else {
+            t("check-updates-off-tip")
+        };
+        if Btn::new(Icon::Renew, &t("check-updates"))
+            .enabled(can)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::CheckUpdates);
+        }
+        let status = match (&app.update, app.update_status.as_str()) {
+            (Some(u), _) => app
+                .i18n
+                .t_args("update-available", &[("tag", u.tag.clone().into())]),
+            (None, "checking") => t("update-checking"),
+            (None, s) if s.contains("up to date") => t("update-current"),
+            _ => String::new(),
+        };
+        ui.label(RichText::new(status).color(theme::TEXT3));
+    });
+    if let Some(u) = &app.update {
+        ui.add_space(8.0);
+        crate::chrome::update_notice(ui, app, u, out);
+    }
+    ui.add_space(12.0);
+    caps_heading(ui, &t("about-changelog"));
+    Frame::new()
+        .fill(theme::BG2)
+        .stroke(Stroke::new(1.0, theme::LINE))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt("about_changelog")
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show(ui, crate::chrome::render_changelog);
+        });
 }
 
 /// Read-only debug report with a Copy button at the field's top right.

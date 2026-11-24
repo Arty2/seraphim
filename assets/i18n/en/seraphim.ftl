@@ -285,6 +285,11 @@ set-autostart = Start with Windows
 set-remember-geometry = Remember Size and Position
 set-hide-capture = Hide from Screen Captures
 set-hide-capture-sub = Screenshots and screen recordings leave Seraphim out
+check-updates = Check for Updates
+check-updates-tip = Ask now whether a newer release is out
+check-updates-off-tip = The update check is off (Window & Tray)
+update-checking = Checking…
+update-current = Up to date
 set-close-button = Close Button
 close-widget = Widget Mode
 close-quit = Quit
@@ -486,6 +491,9 @@ changelog-older = Older Releases
 
 tray-tip = Seraphim
 tray-open = Open Seraphim
+tray-widget = Widget Mode
+tray-minimize = Minimize
+tray-settings = Settings…
 tray-exit = Exit
 
 ## Errors

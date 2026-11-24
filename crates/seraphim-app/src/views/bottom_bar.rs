@@ -53,13 +53,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     } else {
                         t("apply-off-tip")
                     };
-                    if Btn::new(Icon::Checkmark, &apply_label)
-                        .kind(Kind::Primary)
-                        .tip(&apply_tip)
-                        .enabled(can_apply && !changes.is_empty())
-                        .show(ui)
-                        .clicked()
-                    {
+                    let apply = Btn::new(Icon::Checkmark, &apply_label).tip(&apply_tip);
+                    // Not built in: a dashed outline, unlike "nothing to apply yet".
+                    let apply = if can_apply {
+                        apply.kind(Kind::Primary).enabled(!changes.is_empty())
+                    } else {
+                        apply.unavailable()
+                    };
+                    if apply.show(ui).clicked() {
                         out.push(Command::Apply);
                     }
                     let staged_tip = t("staged-tip");

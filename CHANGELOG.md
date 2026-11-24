@@ -17,6 +17,11 @@
 - Find My Mouse's ring is just the circle with a crosshair in the middle (no dark halo or fill)
 - The widget's previews sit below its buttons, never under them; the widget's smallest size keeps room for both. Pin is an outline
 - Settings opens with About first
+- The version number opens Settings → About, which has the whole changelog (scrollable, bullets hanging in the margin), a Check for Updates button, and the update with its Download button when there is one; the changelog popover is gone. The version number has no background on hover
+- Settings: each section starts with a large title over a line; the section list has its top border
+- The tray icon's menu also has Widget Mode, Minimize and Settings…
+- Every button shows the hand pointer; text in the window (warnings, values) can't be selected by accident
+- Apply, in builds without it, has a dashed outline instead of looking merely disabled
 - Windows sent to another monitor keep their size (Windows rescales them for that monitor's scale), and are only made smaller when they wouldn't fit; they're brought to the front there. Moved within a monitor, a window stays where it is in the stack
 - Bring All Windows Here is on the monitor number's menu rather than anywhere on the tile
 - Pin is for the widget only: the full window is never on top of other apps. Blackouts and test patterns no longer stay above everything: they sit just below Seraphim (which comes back above them whenever it's brought forward), so Seraphim is always reachable and other apps can be brought above them
