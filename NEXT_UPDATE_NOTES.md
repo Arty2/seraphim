@@ -8,7 +8,6 @@ Not implemented yet. Each item gives the decision and, where useful, where the c
   so it records what's out today as 0.1.x) and open `v0.2.0`.
 - **Words:** "Inspector" = the right side panel (Settings / Specs tabs, nickname, Copy).
   "Tray" = the Windows notification-area icon only.
-- Items still marked **[?]** need the user to confirm.
 - **How it's built:** architecture, phases, saved data, tests and risks are in
   [`docs/plan-v0.2.0.md`](docs/plan-v0.2.0.md).
 
@@ -596,9 +595,3 @@ feature here is one button or one menu item.
 - Media playlist per screen.
 - MIDI controller mapping.
 - Show lock (only show controls usable).
-
-## Parked (revisit once the meaning is clear)
-
-- "There should be another rule" (from the audio slider / dropdown notes).
-- "In settings, the times seem to be inverted, like left to right" (possibly Settings →
-  Preview's tile sample).

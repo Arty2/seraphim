@@ -452,10 +452,3 @@ big one: build it behind the demo first, then on hardware, before 8–10 depend 
 | Restoring a show at start surprises someone | Seraphim is always above its own overlays; Debug notes "show restored"; the panic eye clears it all in one click. |
 | `show.json`, recent media and window actions hold paths and app names | Never in Debug or logs (redacted), as `AGENTS.md` asks. |
 | Scope of one release | Phases land separately; each keeps `main` releasable. |
-
----
-
-## 8. Parked
-
-Two unclear notes are parked in `NEXT_UPDATE_NOTES.md` until their meaning is known. They
-aren't part of this plan.
