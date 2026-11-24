@@ -287,6 +287,9 @@ pub struct WindowSettings {
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     pub geometry: Option<WindowGeometry>,
+    /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
+    /// its own previews.
+    pub hide_from_capture: bool,
 }
 
 /// The main window's last position and size, in logical pixels.
@@ -348,6 +351,7 @@ pub struct UiState {
     pub settings_section: SettingsSection,
     /// Name of the profile picked in the bottom bar; empty when none.
     pub profile: String,
+    /// Pin, in widget mode: the widget stays on top. The full window never does.
     pub pinned: bool,
     pub canvas_units: CanvasUnits,
 }
@@ -381,6 +385,7 @@ impl Default for Settings {
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 geometry: None,
+                hide_from_capture: false,
             },
             profiles: ProfileSettings {
                 store_ddc: true,
@@ -468,6 +473,7 @@ impl Settings {
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.geometry("window", "geometry", &mut w.geometry);
+        v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
         let pr = &mut self.profiles;
         v.bool("profiles", "store_ddc", &mut pr.store_ddc);
@@ -1179,6 +1185,7 @@ mod tests {
         s.ui.fps = 60;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
+        s.window.hide_from_capture = true;
         s.window.geometry = Some(WindowGeometry {
             x: -1200,
             y: 40,

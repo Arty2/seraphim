@@ -111,6 +111,10 @@ pub struct Staging {
     /// Each monitor's mode, scale and offered scales now, to tell which scales a staged
     /// mode offers.
     now: Vec<NowScale>,
+    /// Where each monitor was last put on purpose (dragged, nudged, moved along with a
+    /// neighbour), as opposed to where overlap pushed it: a resize that frees that spot
+    /// again puts it back.
+    placed: Vec<(MonitorKey, (i32, i32))>,
 }
 
 /// A connected monitor's mode and scales, as Windows reports them now.
@@ -131,6 +135,27 @@ impl Staging {
                 .map(|m| MonitorSetup::from_monitor(m, current))
                 .collect(),
             now: Self::now_scales(current),
+            placed: current
+                .iter()
+                .map(|m| (m.key.clone(), (m.rect.x, m.rect.y)))
+                .collect(),
+        }
+    }
+
+    /// Takes every target's position as placed on purpose, after targets were replaced
+    /// wholesale (a display change, Undo, a profile).
+    fn sync_placed(&mut self) {
+        self.placed = self
+            .target
+            .iter()
+            .map(|t| (t.key.clone(), (t.rect.x, t.rect.y)))
+            .collect();
+    }
+
+    fn remember_placed(&mut self, key: &MonitorKey, at: (i32, i32)) {
+        match self.placed.iter_mut().find(|p| &p.0 == key) {
+            Some(p) => p.1 = at,
+            None => self.placed.push((key.clone(), at)),
         }
     }
 
@@ -217,6 +242,7 @@ impl Staging {
         }
         self.flatten_mirrors();
         self.now = Self::now_scales(current);
+        self.sync_placed();
         dropped
     }
 
@@ -354,6 +380,12 @@ impl Staging {
 
     /// Moves a monitor (already snapped by the canvas); its mirrors go with it.
     pub fn set_position(&mut self, key: &MonitorKey, x: i32, y: i32) {
+        self.remember_placed(key, (x, y));
+        self.move_to(key, x, y);
+    }
+
+    /// Moves a monitor and its mirrors without taking it as placed on purpose.
+    fn move_to(&mut self, key: &MonitorKey, x: i32, y: i32) {
         for t in &mut self.target {
             if &t.key == key || t.mirror_of.as_ref() == Some(key) {
                 t.rect.x = x;
@@ -401,6 +433,12 @@ impl Staging {
     /// A new resolution / refresh rate, in desktop orientation. A staged scale the new
     /// resolution doesn't offer is dropped (back to the scale now).
     pub fn set_mode(&mut self, key: &MonitorKey, mode: Mode) {
+        self.change_mode(key, mode, true);
+    }
+
+    /// [`Self::set_mode`], with or without moving the neighbours along.
+    fn change_mode(&mut self, key: &MonitorKey, mode: Mode, reflow: bool) {
+        let old = self.target(key).map(|t| t.rect);
         if let Some(t) = self.target_mut(key) {
             t.mode = mode;
             t.rect.w = mode.width as i32;
@@ -415,7 +453,7 @@ impl Staging {
             // The scale now when the new resolution offers it, else its largest step.
             t.scale_pct = now.filter(|s| choices.contains(s)).or(Some(largest));
         }
-        self.resolve(key);
+        self.reshaped(key, old, reflow);
     }
 
     /// The scales `key` offers at its staged resolution (see
@@ -429,6 +467,12 @@ impl Staging {
 
     /// A new orientation; the tile (and mode) swap sides when portrait-ness changes.
     pub fn set_rotation(&mut self, key: &MonitorKey, rotation: Rotation) {
+        self.change_rotation(key, rotation, true);
+    }
+
+    /// [`Self::set_rotation`], with or without moving the neighbours along.
+    fn change_rotation(&mut self, key: &MonitorKey, rotation: Rotation, reflow: bool) {
+        let old = self.target(key).map(|t| t.rect);
         if let Some(t) = self.target_mut(key) {
             if t.rotation.is_portrait() != rotation.is_portrait() {
                 t.mode = Mode {
@@ -440,6 +484,39 @@ impl Staging {
                 t.rect.h = t.mode.height as i32;
             }
             t.rotation = rotation;
+        }
+        self.reshaped(key, old, reflow);
+    }
+
+    /// After `key`'s tile changed size from `old`: the monitors beside and below it move
+    /// along (`reflow`), then it's put clear of the rest.
+    fn reshaped(&mut self, key: &MonitorKey, old: Option<IRect>, reflow: bool) {
+        let Some(old) = old else {
+            return;
+        };
+        let is_free = |t: &MonitorSetup| t.mirror_of.is_none();
+        let Some(i) = self
+            .target
+            .iter()
+            .filter(|t| is_free(t))
+            .position(|t| &t.key == key)
+        else {
+            return;
+        };
+        if reflow {
+            let free: Vec<(MonitorKey, IRect)> = self
+                .target
+                .iter()
+                .filter(|t| is_free(t))
+                .map(|t| (t.key.clone(), t.rect))
+                .collect();
+            let rects: Vec<IRect> = free.iter().map(|f| f.1).collect();
+            let moved = crate::layout::reflow(&rects, i, old);
+            for ((k, before), after) in free.iter().zip(moved) {
+                if (before.x, before.y) != (after.x, after.y) {
+                    self.set_position(k, after.x, after.y);
+                }
+            }
         }
         self.resolve(key);
     }
@@ -577,6 +654,7 @@ impl Staging {
         for k in &keys {
             self.resolve(k);
         }
+        self.sync_placed();
         missing
     }
 
@@ -634,8 +712,9 @@ impl Staging {
                     t.mirror_of = of;
                 }
             }
+            // With the layout stored, positions come from the profile: nothing reflows.
             if s.orientation {
-                self.set_rotation(&key, d.rotation);
+                self.change_rotation(&key, d.rotation, !s.layout);
             }
             if s.mode {
                 let rotated_ok = d.rotation.is_portrait()
@@ -649,7 +728,7 @@ impl Staging {
                         ..d.mode
                     }
                 };
-                self.set_mode(&key, mode);
+                self.change_mode(&key, mode, !s.layout);
             }
             // Only a scale Windows offers this display at the staged resolution: Apply
             // can't set any other, so it would sit in the Staged list and never happen.
@@ -710,6 +789,7 @@ impl Staging {
                     self.resolve(&key);
                 }
             }
+            self.sync_placed();
         }
         m.missing.len()
     }
@@ -742,15 +822,28 @@ impl Staging {
             .filter(|(j, t)| *j != i && t.mirror_of.is_none())
             .map(|(_, t)| t.rect)
             .collect();
+        let fits = |r: &IRect| {
+            others.is_empty()
+                || (!others.iter().any(|o| o.overlaps(r))
+                    && others.iter().any(|o| crate::layout::touches(o, r)))
+        };
         let me = self.target[i].rect;
-        let fine = others.is_empty()
-            || (!others.iter().any(|o| o.overlaps(&me))
-                && others.iter().any(|o| crate::layout::touches(o, &me)));
-        if !fine {
-            let r = snap_drop(&others, me, 0).0;
-            // Through set_position, so its mirrors move with it.
-            let key = self.target[i].key.clone();
-            self.set_position(&key, r.x, r.y);
+        let key = self.target[i].key.clone();
+        // Where it was put on purpose, if that's free again (a rotation undone).
+        let placed = self
+            .placed
+            .iter()
+            .find(|p| p.0 == key)
+            .map(|p| IRect::new(p.1.0, p.1.1, me.w, me.h))
+            .filter(|r| (r.x, r.y) != (me.x, me.y) && fits(r));
+        let to = match placed {
+            Some(r) => Some(r),
+            None if fits(&me) => None,
+            None => Some(snap_drop(&others, me, 0).0),
+        };
+        // Through move_to, so its mirrors move with it.
+        if let Some(r) = to {
+            self.move_to(&key, r.x, r.y);
         }
     }
 }
@@ -881,6 +974,40 @@ mod tests {
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert!(changes[0].reshapes());
         assert!(crate::layout::touches(&cur[0].rect, &t.rect));
+    }
+
+    #[test]
+    fn rotating_there_and_back_puts_everything_back() {
+        // The left monitor turns: its neighbour follows, and comes back with it.
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let before = s.targets().to_vec();
+        let k = cur[0].key.clone();
+        s.set_rotation(&k, Rotation::Portrait);
+        let a = s.target(&k).unwrap().rect;
+        let b = s.target(&cur[1].key).unwrap().rect;
+        assert!(crate::layout::touches(&a, &b), "{a:?} {b:?}");
+        s.set_rotation(&k, Rotation::Landscape);
+        assert_eq!(s.targets(), &*before);
+        assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
+    }
+
+    #[test]
+    fn smaller_mode_keeps_the_neighbour_touching() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let k = cur[0].key.clone();
+        s.set_mode(
+            &k,
+            Mode {
+                width: 1280,
+                height: 720,
+                refresh_mhz: 60_000,
+            },
+        );
+        let a = s.target(&k).unwrap().rect;
+        let b = s.target(&cur[1].key).unwrap().rect;
+        assert_eq!(a.right(), b.x, "{a:?} {b:?}");
     }
 
     #[test]

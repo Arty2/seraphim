@@ -277,6 +277,10 @@ pub struct SeraphimApp {
     _watcher: Option<Watcher>,
     reports: Receiver<Report>,
     hwnd: Option<Hwnd>,
+    /// Whether the window had focus last frame, to restack the overlays when it gains it.
+    was_focused: bool,
+    /// The capture exclusion last set on the window (Settings → Window & Tray).
+    capture_excluded: Option<bool>,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
@@ -344,8 +348,8 @@ impl SeraphimApp {
         let hwnd = hwnd_of(cc);
         if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
-            // Seraphim's windows are never in its own previews (PLAN.md §1).
-            seraphim_win::shell::exclude_from_capture(hwnd);
+            // Kept out of screen capture only when Settings asks (see `capture_setting`);
+            // its own previews mask its place instead.
         }
         // Not in demo mode, whose logs are a temporary folder nobody reads.
         let freeze_watch = hwnd
@@ -432,6 +436,8 @@ impl SeraphimApp {
             _watcher: watcher,
             reports,
             hwnd,
+            was_focused: false,
+            capture_excluded: None,
             self_rect: None,
             previews: if demo {
                 Previews::still()
@@ -594,9 +600,7 @@ impl SeraphimApp {
             }
             Command::TogglePin => {
                 ui.pinned = !ui.pinned;
-                // Blackouts keep Seraphim on top regardless.
-                let top = ui.pinned || !self.blackouts.is_empty();
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
+                self.restack(ctx);
             }
             Command::ToggleChangelog(open) => self.changelog_open = open,
             Command::StartWindowDrag => ctx.send_viewport_cmd(ViewportCommand::StartDrag),
@@ -1039,6 +1043,7 @@ impl SeraphimApp {
         ) {
             Ok(win) => {
                 self.patterns.insert(gdi_name, (win, pattern));
+                self.restack(ctx);
             }
             Err(e) => tracing::error!("test pattern on {gdi_name}: {e}"),
         }
@@ -1605,10 +1610,7 @@ impl SeraphimApp {
             return;
         }
         let ctrl = Modifiers::COMMAND;
-        let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
         let table = [
-            // Ctrl+Shift+P before Ctrl+P, so the shorter one doesn't swallow it.
-            (ctrl_shift, Key::P, Command::TogglePin),
             (ctrl, Key::T, Command::ToggleView),
             (ctrl, Key::P, Command::TogglePreview),
             (ctrl, Key::I, Command::ToggleInteractive),
@@ -1696,6 +1698,7 @@ impl SeraphimApp {
         if let Some(h) = self.hwnd {
             seraphim_win::shell::set_taskbar_button(h, false);
         }
+        self.restack(ctx);
         tracing::info!("widget mode");
     }
 
@@ -1715,6 +1718,7 @@ impl SeraphimApp {
         if let Some(h) = self.hwnd {
             seraphim_win::shell::set_taskbar_button(h, true);
         }
+        self.restack(ctx);
         tracing::info!("full window");
     }
 
@@ -1824,18 +1828,39 @@ impl SeraphimApp {
                 }
             }
         }
-        self.keep_above_blackouts(ctx);
+        self.restack(ctx);
     }
 
-    /// Seraphim stays above its own overlays while any is up; otherwise back to Pin.
-    fn keep_above_blackouts(&self, ctx: &Context) {
-        // Always through egui too: winit only applies a level that differs from the one it
-        // last set, so a topmost set behind its back would never be undone.
-        let top = self.settings.ui.pinned || !self.blackouts.is_empty();
+    /// Applies Settings → Window & Tray → Hide from screen captures when it changed.
+    fn capture_setting(&mut self) {
+        let want = self.settings.window.hide_from_capture;
+        if self.capture_excluded == Some(want) {
+            return;
+        }
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_capture_excluded(h, want);
+        }
+        self.capture_excluded = Some(want);
+    }
+
+    /// Puts Seraphim and its overlays in order: the widget on top of everything only
+    /// when pinned (the full window never), and every blackout and test pattern directly
+    /// below Seraphim, so Seraphim is always above its own overlays but they never sit
+    /// above other apps on their own.
+    fn restack(&self, ctx: &Context) {
+        let top = self.settings.ui.pinned && self.widget.is_some();
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
-        if let Some(h) = self.hwnd.filter(|_| !self.blackouts.is_empty()) {
-            // Re-assert: the newest overlay went to the top of the topmost band.
-            seraphim_win::shell::set_topmost(h, true);
+        let Some(me) = self.hwnd else {
+            return;
+        };
+        let overlays = self
+            .blackouts
+            .values()
+            .flatten()
+            .map(seraphim_win::overlay::Blackout::hwnd)
+            .chain(self.patterns.values().map(|(w, _)| w.hwnd()));
+        for h in overlays {
+            seraphim_win::shell::place_below(h, me);
         }
     }
 
@@ -1997,7 +2022,7 @@ impl SeraphimApp {
                 }
                 if any_moved {
                     // A reopened overlay went above Seraphim; or the last one went away.
-                    self.keep_above_blackouts(ctx);
+                    self.restack(ctx);
                 }
                 // Monitors that just connected (none on the first reading, at startup).
                 let arrived: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
@@ -2283,6 +2308,14 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.capture_setting();
+        // Coming forward: overlays go back just below Seraphim (another app may have been
+        // above them).
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
+        if focused && !self.was_focused {
+            self.restack(ctx);
+        }
+        self.was_focused = focused;
         // Closing with unsaved changes asks first (from the window, the tray or Windows).
         if ctx.input(|i| i.viewport().close_requested())
             && !self.quit_confirmed

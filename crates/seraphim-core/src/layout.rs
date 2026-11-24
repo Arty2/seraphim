@@ -457,6 +457,59 @@ pub fn nudge(others: &[IRect], r: IRect, dx: i32, dy: i32) -> IRect {
     if ok { moved } else { r }
 }
 
+/// Where every monitor goes when monitor `i` changes size from `old` to `rects[i]`, its
+/// top-left corner kept (a new resolution, orientation or scale).
+///
+/// Monitors that touched its right edge move by as much as that edge moved, and so do the
+/// ones touching those in turn; the same for its bottom edge. Neighbours stay touching and
+/// the arrangement keeps its shape, as Windows Settings reflows it. Resizing back moves
+/// them back.
+pub fn reflow(rects: &[IRect], i: usize, old: IRect) -> Vec<IRect> {
+    let mut out = rects.to_vec();
+    let Some(new) = rects.get(i).copied() else {
+        return out;
+    };
+    let dx = new.right() - old.right();
+    let dy = new.bottom() - old.bottom();
+    // Before any move, so a monitor that's both right of and below the resized one moves
+    // once in each direction, never twice in one.
+    let right = chain(rects, i, old, Side::Right);
+    let below = chain(rects, i, old, Side::Below);
+    for j in right {
+        out[j].x += dx;
+    }
+    for j in below {
+        out[j].y += dy;
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Right,
+    Below,
+}
+
+/// The monitors reached from `from` (monitor `i`'s rectangle before the resize) by
+/// touching one edge after another on `side`, by index, without `i`.
+fn chain(rects: &[IRect], i: usize, from: IRect, side: Side) -> Vec<usize> {
+    let next = |a: &IRect, b: &IRect| match side {
+        Side::Right => b.x == a.right() && a.y.max(b.y) < a.bottom().min(b.bottom()),
+        Side::Below => b.y == a.bottom() && a.x.max(b.x) < a.right().min(b.right()),
+    };
+    let mut found: Vec<usize> = Vec::with_capacity(rects.len());
+    let mut frontier = vec![from];
+    while let Some(a) = frontier.pop() {
+        for (j, b) in rects.iter().enumerate() {
+            if j != i && !found.contains(&j) && next(&a, b) {
+                found.push(j);
+                frontier.push(*b);
+            }
+        }
+    }
+    found
+}
+
 /// Moves everything so the primary sits at (0, 0), as Windows requires.
 pub fn normalize(rects: &mut [IRect], primary: usize) {
     let Some(p) = rects.get(primary).copied() else {
@@ -826,6 +879,53 @@ mod tests {
         normalize(&mut rs, 0);
         assert_eq!((rs[0].x, rs[0].y), (0, 0));
         assert_eq!((rs[1].x, rs[1].y), (1920, -100));
+    }
+
+    proptest! {
+        /// Resizing any monitor in a row of them (side by side, any heights, tops
+        /// staggered) keeps neighbours touching and none overlapping, and resizing it back
+        /// puts everything back.
+        #[test]
+        fn reflow_keeps_a_row_touching(specs in prop::collection::vec((640..4000i32, 480..2500i32, -300..300i32), 2..5), pick in 0..5usize, w in 640..4000i32, h in 480..2500i32) {
+            let mut rects = Vec::new();
+            let mut x = 0;
+            for (rw, rh, y) in specs {
+                rects.push(IRect::new(x, y, rw, rh));
+                x += rw;
+            }
+            let i = pick % rects.len();
+            let old = rects[i];
+            let mut resized = rects.clone();
+            resized[i] = IRect::new(old.x, old.y, w, h);
+            let out = reflow(&resized, i, old);
+            for k in 0..out.len() - 1 {
+                prop_assert_eq!(out[k].right(), out[k + 1].x, "{:?}", out);
+            }
+            for a in 0..out.len() {
+                for b in a + 1..out.len() {
+                    prop_assert!(!out[a].overlaps(&out[b]), "{:?}", out);
+                }
+            }
+            let mut back = out.clone();
+            back[i] = old;
+            prop_assert_eq!(reflow(&back, i, out[i]), rects);
+        }
+    }
+
+    #[test]
+    fn reflow_moves_the_monitor_below_too() {
+        // A over B, C right of A.
+        let rects = vec![
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 1080, 1920, 1080),
+            IRect::new(1920, 0, 1920, 1080),
+        ];
+        let old = rects[0];
+        let mut resized = rects.clone();
+        resized[0] = IRect::new(0, 0, 1080, 1920);
+        let out = reflow(&resized, 0, old);
+        assert_eq!(out[1], IRect::new(0, 1920, 1920, 1080));
+        assert_eq!(out[2], IRect::new(1080, 0, 1920, 1080));
     }
 
     proptest! {

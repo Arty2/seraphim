@@ -210,6 +210,11 @@ impl Blackout {
         })
     }
 
+    /// Its window, to keep it just below Seraphim ([`crate::shell::place_below`]).
+    pub fn hwnd(&self) -> crate::Hwnd {
+        crate::Hwnd(self.hwnd)
+    }
+
     /// Hides or shows it again without closing it.
     pub fn set_visible(&self, visible: bool) {
         use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -261,7 +266,9 @@ fn create_blackout(rect: IRect) -> Option<HWND> {
             RegisterClassExW(&class);
         });
         let hwnd = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            // Not topmost: Seraphim keeps it just below itself, and other apps can still
+            // come above it.
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("SeraphimBlackout"),
             w!("Seraphim blackout"),
             WS_POPUP,

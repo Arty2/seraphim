@@ -127,6 +127,11 @@ impl PatternWindow {
         })
     }
 
+    /// Its window, to keep it just below Seraphim ([`crate::shell::place_below`]).
+    pub fn hwnd(&self) -> crate::Hwnd {
+        crate::Hwnd(self.hwnd)
+    }
+
     /// Shows another pattern.
     pub fn set(&self, p: Pattern) {
         // SAFETY: posting to a window of ours; harmless if it has closed.
@@ -175,7 +180,8 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
         };
         RegisterClassExW(&class);
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            // Not topmost: Seraphim keeps it just below itself.
+            WS_EX_TOOLWINDOW,
             w!("SeraphimTestPattern"),
             w!("Seraphim test pattern"),
             WS_POPUP,

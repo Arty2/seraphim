@@ -390,6 +390,12 @@ fn page(
                     None,
                     &mut s.window.remember_geometry,
                 );
+                toggle_row(
+                    ui,
+                    &t("set-hide-capture"),
+                    Some(&t("set-hide-capture-sub")),
+                    &mut s.window.hide_from_capture,
+                );
                 row(ui, &t("set-close-button"), None, |ui| {
                     let opts = [
                         (CloseButton::WidgetMode, t("close-widget")),
