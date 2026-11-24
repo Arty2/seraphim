@@ -1001,7 +1001,7 @@ fn header(
     let t_resp = ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::click());
     let s_resp = ui.interact(s_rect, Id::unique(("subtitle", &m.key)), Sense::click());
     for (resp, elided, text) in [(t_resp, t_elided, &title), (s_resp, s_elided, &subtitle)] {
-        if resp.clicked() {
+        if resp.clicked() && !app.read_only() {
             out.push(Command::Select(m.key.clone()));
         }
         resp.context_menu(|ui| windows_menu(ui, app, m, out));

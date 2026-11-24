@@ -256,13 +256,18 @@ struct Canvas {
     w: i32,
     h: i32,
     px: Vec<Color32>,
+    /// While a window is drawn: its rectangle, which nothing it draws goes past.
+    clip: Option<[i32; 4]>,
 }
 
 impl Canvas {
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: [u8; 3]) {
         let colour = Color32::from_rgb(c[0], c[1], c[2]);
-        for y in y0.max(0)..y1.min(self.h) {
-            for x in x0.max(0)..x1.min(self.w) {
+        let [cx0, cy0, cx1, cy1] = self.clip.unwrap_or([0, 0, self.w, self.h]);
+        let (x0, y0) = (x0.max(cx0).max(0), y0.max(cy0).max(0));
+        let (x1, y1) = (x1.min(cx1).min(self.w), y1.min(cy1).min(self.h));
+        for y in y0..y1 {
+            for x in x0..x1 {
                 self.px[(y * self.w + x) as usize] = colour;
             }
         }
@@ -320,6 +325,7 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
         w,
         h,
         px: vec![Color32::BLACK; (w * h) as usize],
+        clip: None,
     };
     let wall = win11::WALLPAPERS[(m.number as usize).saturating_sub(1) % 4];
     c.fill(0, 0, w, h, wall);
@@ -348,15 +354,18 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
         })
         .collect();
     for (i, (win, [x0, y0, x1, y1])) in here.iter().enumerate().rev() {
-        if *x1 < x0 + 40 || *y1 < y0 + 30 {
+        if *x1 < x0 + MIN_WINDOW.0 || *y1 < y0 + MIN_WINDOW.1 {
             continue;
         }
+        // Whatever the app draws stays inside its frame, however small the window.
+        c.clip = Some([*x0, *y0, *x1, *y1]);
         draw_window(
             &mut c,
             Kind::from_hwnd(win.hwnd),
             [*x0, *y0, *x1, *y1],
             i == 0,
         );
+        c.clip = None;
     }
     let kinds_here: Vec<Kind> = here.iter().map(|(w, _)| Kind::from_hwnd(w.hwnd)).collect();
     taskbar(&mut c, &kinds_here);
@@ -412,7 +421,7 @@ fn desktop_icons(c: &mut Canvas) {
         }
         // Its name: a short light line, centred under it.
         c.fill(x - 1, y + 17, x + 17, y + 18, [0xf0, 0xf0, 0xf0]);
-        y += 28;
+        y += DESKTOP_ICON_STEP;
     }
 }
 
@@ -420,6 +429,19 @@ fn desktop_icons(c: &mut Canvas) {
 /// few hundred pixels: details smaller than these vanish).
 const TITLE_H: i32 = 12;
 const TASKBAR_H: i32 = 18;
+/// A window smaller than this (width, height) is left out: too small to read as one.
+const MIN_WINDOW: (i32, i32) = (40, 30);
+/// The desktop icons' spacing, top to top: an icon, its name, a gap.
+const DESKTOP_ICON_STEP: i32 = 28;
+/// The media player's controls under its picture: progress line and ▶.
+const PLAYER_CONTROLS_H: i32 = 20;
+/// A spreadsheet cell, width and height.
+const CELL: (i32, i32) = (18, 6);
+/// Taskbar icons' side, and their spacing left edge to left edge.
+const TASKBAR_ICON: i32 = 10;
+const TASKBAR_STEP: i32 = 15;
+/// The tray's date line, the wider of its two lines.
+const TRAY_DATE_W: i32 = 18;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
 /// maximize, close), and the app's page.
@@ -459,7 +481,8 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
     c.frame(x0, y0, x1, y1, FRAME);
 }
 
-/// Lines of "text": short bars of `colour`, `gap` px apart, lengths from `pattern`.
+/// Lines of "text": short bars of `colour`, `gap` px apart, their lengths from a fixed
+/// pattern.
 fn text_lines(c: &mut Canvas, x: i32, y0: i32, y1: i32, max_w: i32, gap: i32, colour: [u8; 3]) {
     const PATTERN: [i32; 9] = [90, 72, 85, 40, 0, 80, 66, 92, 30];
     let mut y = y0;
@@ -564,7 +587,7 @@ fn spreadsheet(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0 + 14, x1, y0 + 20, win11::PAGE);
     c.frame(x0 + 2, y0 + 15, x1 - 2, y0 + 19, [0xd0, 0xd0, 0xd0]);
     let top = y0 + 21;
-    let (cw, ch) = (18, 6);
+    let (cw, ch) = CELL;
     c.fill(x0, top, x1, top + ch, [0xe8, 0xe8, 0xe8]);
     c.fill(x0, top, x0 + 10, y1, [0xe8, 0xe8, 0xe8]);
     let mut x = x0 + 10;
@@ -642,7 +665,7 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
 /// a progress line and its button.
 fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
-    let controls = 20;
+    let controls = PLAYER_CONTROLS_H;
     valley(c, [x0 + 2, y0 + 2, x1 - 2, y1 - controls]);
     let py = y1 - controls + 4;
     c.fill(x0 + 8, py, x1 - 8, py + 1, [0x55, 0x55, 0x55]);
@@ -803,8 +826,8 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
     let top = h - TASKBAR_H;
     c.fill(0, top, w, h, TASKBAR);
     c.fill(0, top, w, top + 1, TASKBAR_LINE);
-    let icon = 10;
-    let step = 15;
+    let icon = TASKBAR_ICON;
+    let step = TASKBAR_STEP;
     let apps = [
         Kind::Explorer,
         Kind::Browser,
@@ -840,7 +863,7 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
     // and battery together; then the time over the date, both ending at the same place.
     let mid = top + TASKBAR_H / 2;
     let right = w - 6;
-    let date_w = 18;
+    let date_w = TRAY_DATE_W;
     c.fill(right - 12, mid - 3, right, mid - 1, INK);
     c.fill(right - date_w, mid + 2, right, mid + 3, INK_SOFT);
     let mut tx = right - date_w - 10;
