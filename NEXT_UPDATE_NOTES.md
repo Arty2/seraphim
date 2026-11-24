@@ -27,6 +27,8 @@ Items marked **[?]** were unclear in the original dictation; please confirm the 
 - [ ] Show the widget as an outline on the tile previews.
 - [ ] Pin icon: outline, not solid.
 - [ ] Keep safe space around the widget buttons so they don't overlap the tile previews. This sets a minimum size for resizing.
+- [ ] Add a corner resize handle to the widget.
+- [ ] Press Esc twice while the app is focused to toggle between widget and full mode.
 - [ ] Show the FPS controller in widget mode too.
 - [ ] If the FPS display is on (see Debug), show the current FPS in the widget, to the left of the pin button.
 
