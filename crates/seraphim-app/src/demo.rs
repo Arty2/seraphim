@@ -529,38 +529,12 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
 }
 
-/// A dark player: a picture (sky, sun, hills), then a progress line and its buttons.
+/// A dark player: a pixel-art picture (green hills under a blue sky with clouds), then
+/// a progress line and its button.
 fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
     let controls = 16;
-    let (vy0, vy1) = (y0 + 2, y1 - controls);
-    let vh = (vy1 - vy0).max(1);
-    for y in vy0..vy1 {
-        let t = (y - vy0) as f32 / vh as f32;
-        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
-        c.fill(
-            x0 + 2,
-            y,
-            x1 - 2,
-            y + 1,
-            [mix(0xf4, 0xff), mix(0x8c, 0xc8), mix(0x42, 0x7a)],
-        );
-    }
-    let (sx, sy, sr) = ((x0 + x1) / 2, vy0 + vh / 2, (vh / 6).max(3));
-    for dy in -sr..=sr {
-        let half = ((sr * sr - dy * dy) as f32).sqrt() as i32;
-        c.fill(
-            sx - half,
-            sy + dy,
-            sx + half,
-            sy + dy + 1,
-            [0xff, 0xf2, 0xb0],
-        );
-    }
-    for x in x0 + 2..x1 - 2 {
-        let hill = ((x - x0) as f32 / 30.0).sin() * 6.0 + vh as f32 * 0.25;
-        c.fill(x, vy1 - hill as i32, x + 1, vy1, [0x3a, 0x2a, 0x4a]);
-    }
+    valley(c, [x0 + 2, y0 + 2, x1 - 2, y1 - controls]);
     let py = y1 - controls + 5;
     c.fill(x0 + 8, py, x1 - 8, py + 1, [0x55, 0x55, 0x55]);
     c.fill(
@@ -568,17 +542,93 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
         py,
         x0 + 8 + (x1 - x0 - 16) * 2 / 5,
         py + 1,
-        [0xf2, 0x6b, 0x3a],
+        Kind::MediaPlayer.colour(),
     );
+    // ▶: columns getting shorter to the right.
     let (cx, cy) = ((x0 + x1) / 2, py + 6);
     for d in 0..4 {
         c.fill(
             cx - 2 + d,
-            cy - 3 + d / 2,
+            cy - 3 + d,
             cx - 1 + d,
-            cy + 4 - d / 2,
+            cy + 4 - d,
             [0xee, 0xee, 0xee],
         );
+    }
+}
+
+/// The size of a "pixel" in the pixel-art picture, in drawing pixels.
+const ART_PX: i32 = 3;
+
+/// A green valley in pixel art: a sky in bands of blue, blocky clouds, a far hill and a
+/// near one with a lighter crest, all on a coarse grid of [`ART_PX`].
+fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    const SKY: [[u8; 3]; 4] = [
+        [0x2a, 0x6c, 0xd6],
+        [0x3d, 0x82, 0xe0],
+        [0x5a, 0x9c, 0xea],
+        [0x80, 0xb8, 0xf2],
+    ];
+    const FAR: [u8; 3] = [0x5e, 0xa8, 0x3a];
+    const NEAR: [u8; 3] = [0x3f, 0x8f, 0x22];
+    const CREST: [u8; 3] = [0x8c, 0xcc, 0x4a];
+    const SHADE: [u8; 3] = [0x2f, 0x74, 0x18];
+    const CLOUD: [u8; 3] = [0xf6, 0xf8, 0xfc];
+    const CLOUD_SHADE: [u8; 3] = [0xd6, 0xe2, 0xf2];
+    let (w, h) = (x1 - x0, y1 - y0);
+    if w < ART_PX * 4 || h < ART_PX * 4 {
+        return;
+    }
+    let (cols, rows) = (w / ART_PX, h / ART_PX);
+    let block = |c: &mut Canvas, col: i32, row: i32, colour: [u8; 3]| {
+        let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
+        c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
+    };
+    // The hills' tops, in rows from the top: rounded domes, the far one peaking to the
+    // right, the near one, larger, to the left.
+    let dome = |col: i32, peak: f32, top: f32, fall: f32| {
+        let t = col as f32 / cols as f32 - peak;
+        (rows as f32 * (top + fall * t * t)).round() as i32
+    };
+    // Where the sky's four bands end, as a share of the height.
+    let horizon = rows * 3 / 5;
+    for col in 0..cols {
+        let far = dome(col, 0.78, 0.48, 0.9);
+        let near = dome(col, 0.3, 0.58, 1.1);
+        for row in 0..rows {
+            let colour = if row >= near {
+                // The near hill: a lighter crest, then grass, darker towards the bottom.
+                match row - near {
+                    0 => CREST,
+                    // Tufts of darker grass, scattered.
+                    _ if (col * 7 + row * 3) % 11 == 0 => SHADE,
+                    _ => NEAR,
+                }
+            } else if row >= far {
+                FAR
+            } else {
+                // The sky in four even bands, each first row dithered with the one above.
+                let n = SKY.len() as i32;
+                let band = (row * n / horizon.max(1)).min(n - 1);
+                let first = band > 0 && (row - 1) * n / horizon.max(1) < band;
+                let b = if first && (row + col) % 2 == 0 {
+                    band - 1
+                } else {
+                    band
+                };
+                SKY[b as usize]
+            };
+            block(c, col, row, colour);
+        }
+    }
+    // Two blocky clouds: rows of blocks, widest in the middle, shaded underneath.
+    for (cx, cy, size) in [(cols / 4, rows / 6, 4), (cols * 2 / 3, rows / 4, 3)] {
+        for (dy, half) in [(0, size / 2), (1, size), (2, size + 1), (3, size)] {
+            let colour = if dy == 3 { CLOUD_SHADE } else { CLOUD };
+            for dx in -half..=half {
+                block(c, cx + dx, cy + dy, colour);
+            }
+        }
     }
 }
 
@@ -682,21 +732,35 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
         }
         x += step;
     }
-    // The tray: ^, network, sound, battery as tiny marks; then the time over the date.
-    let mut tx = w - 46;
-    for t in 0..4 {
-        let (tw, th) = if t == 0 { (3, 2) } else { (4, 4) };
-        c.fill(
-            tx,
-            top + TASKBAR_H / 2 - th / 2,
-            tx + tw,
-            top + TASKBAR_H / 2 - th / 2 + th,
-            INK_SOFT,
-        );
-        tx += 7;
+    // The tray, right-aligned with an even margin: ^ for hidden icons; network, sound
+    // and battery together; then the time over the date, both ending at the same place.
+    let mid = top + TASKBAR_H / 2;
+    let right = w - 6;
+    let date_w = 18;
+    c.fill(right - 12, mid - 3, right, mid - 1, INK);
+    c.fill(right - date_w, mid + 2, right, mid + 3, INK_SOFT);
+    let mut tx = right - date_w - 10;
+    // Battery: an outline with its nub.
+    c.frame(tx - 7, mid - 2, tx, mid + 2, INK);
+    c.fill(tx, mid - 1, tx + 1, mid + 1, INK);
+    c.fill(tx - 6, mid - 1, tx - 3, mid + 1, INK);
+    tx -= 13;
+    // Sound: a small box and its cone.
+    c.fill(tx - 6, mid - 1, tx - 4, mid + 1, INK);
+    c.fill(tx - 4, mid - 2, tx - 3, mid + 2, INK);
+    c.fill(tx - 3, mid - 3, tx - 2, mid + 3, INK);
+    c.fill(tx - 1, mid - 1, tx, mid + 1, INK_SOFT);
+    tx -= 11;
+    // Network: bars rising to the right.
+    for (k, bh) in [1, 3, 5].into_iter().enumerate() {
+        let bx = tx - 6 + k as i32 * 2;
+        c.fill(bx, mid + 2 - bh, bx + 1, mid + 2, INK);
     }
-    c.fill(w - 16, top + 5, w - 4, top + 7, INK);
-    c.fill(w - 18, top + 11, w - 4, top + 12, INK_SOFT);
+    tx -= 12;
+    // ^: the hidden icons.
+    c.fill(tx - 2, mid - 1, tx - 1, mid, INK_SOFT);
+    c.fill(tx - 3, mid, tx - 2, mid + 1, INK_SOFT);
+    c.fill(tx - 1, mid, tx, mid + 1, INK_SOFT);
 }
 
 /// The screenshot walk: set up a view, let it settle, save it, next.
