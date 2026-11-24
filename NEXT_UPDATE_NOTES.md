@@ -358,6 +358,47 @@ feature here is one button or one menu item.
 - [ ] This answers the open "blackout all monitors" shortcut: the global shortcut does the
   same as the panic button.
 
+### Clock and countdown (a new kind of pattern)
+
+- [ ] **Three modes:**
+  - **Clock:** the time now, 24-hour.
+  - **Countdown from minutes:** e.g. 15:00 counting down.
+  - **Countdown to a time:** to a clock time, 24-hour (e.g. 18:30; 24:00 = midnight).
+- [ ] **Overtime:** at zero it shows a **+** and keeps counting up (+00:42), in **red**.
+- [ ] **Warning in orange**, depending on the countdown's total length:
+  - 10 minutes or less: orange from the **2-minute** mark;
+  - longer than 10 minutes: orange from the **5-minute** mark.
+  - For "countdown to a time", the total length is measured from when it was started.
+- [ ] Layout:
+  - Numbers are **large**, centred on the screen, in **fixed-width (tabular) digits**, so
+    nothing shifts as they change.
+  - The **colon** is centred vertically on the digits, not sitting on the baseline.
+  - The **+** doesn't move the digits off centre: it hangs to their left.
+- [ ] **Message:** a line of text typed in the popup, shown below the numbers. The numbers
+  stay in exactly the same place with or without a message.
+- [ ] Drawn by the pattern window: a core function renders it, with tests for the
+  thresholds and overtime. It's excluded from capture like other patterns. It repaints
+  once a second, not every frame.
+
+---
+
+### Pattern popup becomes a movable window
+
+- [ ] **Three sections, top to bottom:**
+  1. **Clock / Timer:** mode, minutes or target time, Start / Pause / Reset, message.
+  2. **Media:** image or video, fit modes, Loop / Mute, recent files.
+  3. **Patterns:** colour bars, solids, gradients, grid, outline, motion.
+  - Masks: in this window too, as a fourth section or part of Patterns. **[?]**
+- [ ] A real floating window that can be dragged around, not a dropdown.
+- [ ] **Title:** "Patterns · 2 · Nickname" (the target monitor's number and name).
+- [ ] **Follows the selection:** selecting another monitor on the canvas retargets the
+  window, and the title updates.
+- [ ] **[?] Closing:** an earlier note says the popup closes when the mouse leaves. A
+  movable window should close only with × or Esc. Confirm that this replaces the
+  mouse-leave rule.
+
+---
+
 ### Masks / letterbox
 
 - [ ] A **Masks** part of the overlay patterns popup: black bars or a crop rectangle
@@ -490,7 +531,6 @@ feature here is one button or one menu item.
 
 - Scenes (a profile plus what each screen shows, recalled with keys 1–9).
 - Freeze frame (hold a screen's picture while changing things behind it).
-- Clock / countdown pattern for a confidence monitor.
 - Show a live copy of screen A (or one window) on screen B.
 - Media playlist per screen.
 - MIDI controller mapping.
