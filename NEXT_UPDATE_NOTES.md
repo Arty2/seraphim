@@ -143,6 +143,14 @@ Other menu items:
 ## Staging / history
 
 - [ ] Add **Undo** and **Redo** buttons to the left of History. They should also cover changes that haven't been applied yet (staged edits).
+- [ ] In History, insert a divider/marker each time a group of changes is applied, so you can see when each apply happened.
+
+---
+
+## General UI
+
+- [ ] Show the hand (pointer) cursor when hovering any button.
+- [ ] Warning messages in the bottom toolbar should not be selectable (no text selection).
 
 ---
 
