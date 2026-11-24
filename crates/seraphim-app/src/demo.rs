@@ -26,17 +26,9 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     let monitors = seraphim_core::demo::monitors();
     let audio = seraphim_core::demo::audio(&monitors);
     let ddc = seraphim_core::demo::ddc(&monitors).into_iter().collect();
-    for m in monitors.iter().filter(|m| m.mirror_of.is_none()) {
-        let image = desktop(m);
-        let tex = ctx.load_texture(
-            format!("demo {}", m.gdi_name),
-            image,
-            TextureOptions::LINEAR,
-        );
-        app.previews.set_still(&m.gdi_name, tex);
-    }
     app.windows = windows(&monitors);
     app.set_demo_state(monitors, audio, ddc);
+    redraw(app, ctx);
     let dir = app
         .startup
         .demo
@@ -111,8 +103,29 @@ mod tango {
     ];
 }
 
-/// A made-up desktop in the Tango style: a quiet wallpaper, two windows and a panel.
-fn desktop(m: &Monitor) -> ColorImage {
+/// Draws every made-up desktop again with its windows where they are now, after one was
+/// moved, sent, brought here or focused: the previews then match the window outlines.
+pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
+    let monitors: Vec<Monitor> = app
+        .monitors()
+        .iter()
+        .filter(|m| m.mirror_of.is_none())
+        .cloned()
+        .collect();
+    for m in &monitors {
+        let image = desktop(m, &app.windows);
+        let tex = ctx.load_texture(
+            format!("demo {}", m.gdi_name),
+            image,
+            TextureOptions::LINEAR,
+        );
+        app.previews.set_still(&m.gdi_name, tex);
+    }
+}
+
+/// A made-up desktop in the Tango style: a quiet wallpaper, its windows (`windows` is
+/// front first, in desktop pixels) and a panel.
+fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
     use tango::{ALUMINIUM, CHAMELEON, CHOCOLATE, PLUM, SKY_BLUE};
     let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
     let w = 640usize;
@@ -134,7 +147,6 @@ fn desktop(m: &Monitor) -> ColorImage {
         let row = Color32::from_rgb(c(0), c(1), c(2));
         px[y * w..(y + 1) * w].fill(row);
     }
-    let to_px = |x: f32, y: f32| ((x * w as f32) as usize, (y * h as f32) as usize);
     let mut fill = |x0: usize, y0: usize, x1: usize, y1: usize, color: Color32| {
         for y in y0..y1.min(h) {
             for x in x0..x1.min(w) {
@@ -142,15 +154,38 @@ fn desktop(m: &Monitor) -> ColorImage {
             }
         }
     };
-    // Windows, back one first: outline, title bar (blue when in front), page.
-    let windows = window_fractions(m.rect.h > m.rect.w);
+    // Windows, back one first: outline, title bar (blue for the front one), page. A window
+    // across two monitors is drawn on both, cut at the edge.
+    let r = m.rect;
+    let on_this: Vec<(f32, f32, f32, f32)> = windows
+        .iter()
+        .filter(|win| win.rect.overlaps(&r))
+        .map(|win| {
+            let f = |v: i32, o: i32, len: i32| (v - o) as f32 / len.max(1) as f32;
+            (
+                f(win.rect.x, r.x, r.w),
+                f(win.rect.y, r.y, r.h),
+                f(win.rect.right(), r.x, r.w),
+                f(win.rect.bottom(), r.y, r.h),
+            )
+        })
+        .collect();
+    let to_px = |x: f32, y: f32| {
+        (
+            (x.clamp(0.0, 1.0) * w as f32) as usize,
+            (y.clamp(0.0, 1.0) * h as f32) as usize,
+        )
+    };
     // Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it
     // at a few hundred pixels: details smaller than this vanish).
     let title_h = 14;
-    for (i, &(fx0, fy0, fx1, fy1)) in windows.iter().enumerate() {
-        let front = i == 1;
+    for (i, &(fx0, fy0, fx1, fy1)) in on_this.iter().enumerate().rev() {
+        let front = i == 0;
         let (x0, y0) = to_px(fx0, fy0);
         let (x1, y1) = to_px(fx1, fy1);
+        if x1 < x0 + 3 || y1 < y0 + title_h + 2 {
+            continue;
+        }
         let title = if front {
             SKY_BLUE
         } else {

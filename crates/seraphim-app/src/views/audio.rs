@@ -85,8 +85,12 @@ pub fn controls(
                 volume_dropdown(ui, app, state, out);
             }
             if room >= 450.0
-                && let Some(v) = slider(ui, state.volume, !state.muted, &app.i18n.t("volume-tip"))
+                && let Some(v) = slider(ui, state.volume, state.muted, &app.i18n.t("volume-tip"))
             {
+                // Moving the volume while muted unmutes, as Windows' own slider does.
+                if state.muted {
+                    out.push(Command::SetMute(false));
+                }
                 out.push(Command::SetVolume(v));
             }
         },
@@ -97,13 +101,14 @@ pub fn controls(
 }
 
 /// The volume slider (`.vsl`): drag or click to set; ← → / ↑ ↓ step 1 %, Shift 10 %.
-fn slider(ui: &mut Ui, volume: f32, enabled: bool, tip: &str) -> Option<f32> {
+/// Dimmed while muted, and still works then (the caller unmutes).
+fn slider(ui: &mut Ui, volume: f32, dimmed: bool, tip: &str) -> Option<f32> {
     let (rect, resp) = ui.allocate_exact_size(
         vec2(SLIDER_W + 12.0, theme::BUTTON_H),
         Sense::click_and_drag(),
     );
     let track = Rect::from_center_size(rect.center(), vec2(SLIDER_W, 4.0));
-    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let a = if dimmed { theme::DISABLED_ALPHA } else { 1.0 };
     let p = ui.painter();
     p.rect_filled(
         track,
@@ -130,9 +135,6 @@ fn slider(ui: &mut Ui, volume: f32, enabled: bool, tip: &str) -> Option<f32> {
         );
     }
     let resp = resp.on_hover_text(tip);
-    if !enabled {
-        return None;
-    }
     if resp.clicked() || resp.drag_started() {
         resp.request_focus();
     }

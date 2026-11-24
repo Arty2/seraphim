@@ -258,6 +258,8 @@ pub struct SeraphimApp {
     pub update_status: String,
     /// Other apps' windows, topmost first, for Interactive mode (refreshed while it's on).
     pub windows: Vec<seraphim_win::winlist::TopWindow>,
+    /// Demo mode: a made-up window moved, so the drawn desktops need drawing again.
+    demo_redraw: bool,
     windows_at: Option<std::time::Instant>,
     /// `--demo --screenshots`: the walk through the views.
     pub shots: Option<crate::demo::Shots>,
@@ -512,6 +514,7 @@ impl SeraphimApp {
             update_status: "not checked".to_owned(),
             windows: Vec::new(),
             windows_at: None,
+            demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
             task_manager: false,
             task_manager_checked: None,
@@ -616,6 +619,7 @@ impl SeraphimApp {
                         let w = self.windows.remove(i);
                         self.windows.insert(0, w);
                     }
+                    self.demo_redraw = true;
                 } else {
                     seraphim_win::winlist::focus(hwnd);
                 }
@@ -633,6 +637,7 @@ impl SeraphimApp {
                         w.rect.x += dx;
                         w.rect.y += dy;
                     }
+                    self.demo_redraw = true;
                 } else {
                     seraphim_win::winlist::move_by(hwnd, dx, dy);
                 }
@@ -643,6 +648,7 @@ impl SeraphimApp {
                     if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
                         w.rect = rect;
                     }
+                    self.demo_redraw = true;
                 } else {
                     seraphim_win::winlist::move_all(vec![(hwnd, rect)]);
                 }
@@ -771,6 +777,11 @@ impl SeraphimApp {
             Command::SetOutput(id) => {
                 // The new output has its own volume.
                 self.audio_requested.clear();
+                if self.is_demo()
+                    && let Some(s) = &mut self.audio_state
+                {
+                    s.default_id = Some(id.clone());
+                }
                 if let Some(a) = &self.audio {
                     a.set_default(&id);
                 }
@@ -1292,6 +1303,7 @@ impl SeraphimApp {
                     d.rect = rect;
                 }
             }
+            self.demo_redraw = true;
         } else {
             seraphim_win::winlist::move_all(moves);
         }
@@ -2309,6 +2321,9 @@ impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.capture_setting();
+        if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
+            crate::demo::redraw(self, ctx);
+        }
         // Coming forward: overlays go back just below Seraphim (another app may have been
         // above them).
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));

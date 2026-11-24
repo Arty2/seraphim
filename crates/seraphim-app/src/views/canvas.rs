@@ -332,12 +332,19 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let lo = rect.left() + FLOAT_MARGIN;
     let hi = rect.right() - FLOAT_MARGIN;
     let n = duplicates.len() as f32;
+    // No wider than the narrowest source tile, so a duplicate box matches the tile it
+    // duplicates rather than overhanging it.
+    let narrowest = duplicates
+        .iter()
+        .map(|&(si, _)| rects[si].width())
+        .fold(f32::INFINITY, f32::min);
     let box_w = ((hi - lo - FLOAT_GAP * (n - 1.0)) / n.max(1.0))
+        .min(narrowest)
         // Never narrower than the number badge (a tiny window): then they may overlap.
         .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
     let prefs: Vec<f64> = duplicates
         .iter()
-        .map(|&(si, _)| f64::from(rects[si].left() - MIRROR_PAD.x))
+        .map(|&(si, _)| f64::from(rects[si].left()))
         .collect();
     let lefts = layout::pack_row(
         &prefs,
@@ -1273,9 +1280,15 @@ fn dot_grid(ui: &Ui, rect: Rect) {
         }
     };
     // The tile is whole pixels (crisp dots), so it repeats every `n / ppp` points, within
-    // half a pixel of GRID.
+    // half a pixel of GRID. On whole physical pixels, and counted from the window's
+    // corner: every screen pixel then samples the middle of one texel, never the edge
+    // between two, where nearest sampling flickers as the window moves.
+    let rect = rect.round_to_pixels(ppp);
     let tile_pt = texture.size()[0] as f32 / ppp;
-    let uv = Rect::from_min_size(egui::Pos2::ZERO, rect.size() / tile_pt);
+    let uv = Rect::from_min_max(
+        (rect.min.to_vec2() / tile_pt).to_pos2(),
+        (rect.max.to_vec2() / tile_pt).to_pos2(),
+    );
     ui.painter_at(rect)
         .image(texture.id(), rect, uv, Color32::WHITE);
 }
