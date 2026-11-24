@@ -14,6 +14,9 @@ Items marked **[?]** were unclear in the original dictation; please confirm the 
 - [ ] **Demo, window positions:** demo windows sometimes forget where they were moved, or outlines show where no window exists.
 - [ ] **Demo, overlays:** overlays don't work in the demo. They should.
 - [ ] **Motion pattern:** has a glitch.
+- [ ] **Rotation loses position:** rotate landscape → portrait → back to landscape without applying in between, and the monitor ends up somewhere else. It should return to its original position. Right now the move caused by the portrait step gets kept.
+- [ ] **Resolution change leaves a gap:** after changing a resolution, the neighbours no longer touch it. Adjacency should be kept. **[?]** (you said "window"; I read this as the monitor)
+- [ ] **Duplicate size on canvas:** a duplicate should be the same width on the canvas as the one it duplicates, not larger. **[?]** (I read "duplicate windows" as duplicated/mirrored monitors)
 - [ ] **Settings/Specs tab shift:** switching between the Settings and Specs tabs shifts the content against the tray's left border. Looks like an extra margin on the Settings tab.
 
 ---
@@ -113,14 +116,34 @@ Other menu items:
 
 - [ ] Remove the "Image" label below the image preview title; it's redundant.
 - [ ] Remove the "No picture chosen" text; the placeholder already shows that.
+- [ ] Truncate long image file names in the middle. Keep the start and the end, extension included, e.g. `my-long-wallp…final-v2.png`.
 - [ ] Fit options: **Tile, Stretch, Fit, Color**. "Stretch" is new; the dictation said "threads". **[?]**
 - [ ] Vertically centre each fit icon with its label.
 - [ ] Tile mode: start tiling from the centre of the screen outwards.
 
 ---
 
+## Canvas text readability
+
+- [ ] Add a smart halo (text stroke) in the canvas background colour behind:
+  - the specs text below the tile previews;
+  - the monitor title and subtitle.
+
+  Text stays readable when something is behind it.
+
+---
+
+## Staging / history
+
+- [ ] Add **Undo** and **Redo** buttons to the left of History. They should also cover changes that haven't been applied yet (staged edits).
+
+---
+
 ## Tray
 
+- [ ] **Read-only mode when the tray is closed/collapsed**, like the widget. **[?]** (you said "closing the tray")
+  - Hide staging, Apply and similar buttons.
+  - Monitors can't be selected; only their windows can be controlled.
 - [ ] Keep the subtitle from going below the bottom edge of the monitor-number square, as on the canvas.
 - [ ] Tray and canvas: align the top of the monitor name with the top edge of the monitor-number square.
 - [ ] Nickname editing: edit in place, with exactly the same font as the nickname. The current input overlaps other elements.
