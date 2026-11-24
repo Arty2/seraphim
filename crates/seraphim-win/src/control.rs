@@ -14,7 +14,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, WaitNamedPipeW,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -22,6 +22,8 @@ use windows::core::HSTRING;
 
 /// The largest request or reply, bytes: far more than any command needs.
 const MAX_MESSAGE: u32 = 64 * 1024;
+/// How long a connected client has to send its request: the CLI writes at once.
+const REQUEST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// How long the CLI waits for the app to take the pipe, ms.
 const CONNECT_WAIT_MS: u32 = 2000;
 
@@ -84,6 +86,23 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
         {
             tracing::warn!(error = %e, "control pipe: connect");
             return;
+        }
+        // A client that connects and says nothing mustn't hold the only instance: wait
+        // for its request a short while, then let the next one in.
+        let until = std::time::Instant::now() + REQUEST_WAIT;
+        loop {
+            let mut ready = 0u32;
+            if PeekNamedPipe(pipe, None, 0, None, Some(&mut ready), None).is_err() {
+                return;
+            }
+            if ready > 0 {
+                break;
+            }
+            if std::time::Instant::now() >= until {
+                tracing::warn!("control pipe: a client sent nothing; let go");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let mut buf = vec![0u8; MAX_MESSAGE as usize];
         let mut read = 0u32;

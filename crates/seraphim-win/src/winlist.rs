@@ -369,6 +369,9 @@ pub fn move_to(hwnd: isize, rect: IRect, forward: bool) {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
+        // Arriving on a monitor at a larger scale, the app may have grown past it: kept
+        // within that monitor's work area.
+        fit_to_monitor(hwnd);
         if was_max {
             let _ = ShowWindow(h(hwnd), SW_MAXIMIZE);
         }
@@ -376,6 +379,58 @@ pub fn move_to(hwnd: isize, rect: IRect, forward: bool) {
             let _ = SetForegroundWindow(h(hwnd));
         }
     }
+}
+
+/// Shrinks and moves the window, if need be, to lie within its monitor's work area.
+fn fit_to_monitor(hwnd: isize) {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    let mut r = RECT::default();
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain queries; the out-pointers are valid for the calls.
+    unsafe {
+        if DwmGetWindowAttribute(
+            h(hwnd),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut r).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .is_err()
+        {
+            return;
+        }
+        let mon = MonitorFromWindow(h(hwnd), MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(mon, &mut info).as_bool() {
+            return;
+        }
+    }
+    let work = info.rcWork;
+    let (ww, wh) = (work.right - work.left, work.bottom - work.top);
+    let (w, hgt) = ((r.right - r.left).min(ww), (r.bottom - r.top).min(wh));
+    let x = r.left.clamp(work.left, work.right - w);
+    let y = r.top.clamp(work.top, work.bottom - hgt);
+    if (x, y, w, hgt) == (r.left, r.top, r.right - r.left, r.bottom - r.top) {
+        return;
+    }
+    let Some(border) = borders(hwnd) else {
+        return;
+    };
+    // SAFETY: plain call on the window.
+    let _ = unsafe {
+        SetWindowPos(
+            h(hwnd),
+            None,
+            x - border.0,
+            y - border.1,
+            w + border.0 + border.2,
+            hgt + border.1 + border.3,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
 }
 
 /// The window's visible width and height, desktop px.

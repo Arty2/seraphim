@@ -209,10 +209,12 @@ impl Staging {
         true
     }
 
+    /// Whether there's a staged edit to undo.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
+    /// Whether there's an undone edit to redo.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }

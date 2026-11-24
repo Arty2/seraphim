@@ -480,7 +480,7 @@ impl SeraphimApp {
                         } else {
                             wake.request_repaint();
                             reply_rx
-                                .recv_timeout(std::time::Duration::from_secs(2))
+                                .recv_timeout(CONTROL_REPLY_WAIT)
                                 .unwrap_or_else(|_| Reply::failed("Seraphim didn't answer"))
                         }
                     }
@@ -807,6 +807,8 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
+            // A question is waiting: nothing else that would need one goes ahead meanwhile.
+            Command::SendWindow { .. } if self.confirm.is_some() => {}
             Command::SendWindow { hwnd, rect }
                 if self.settings.safety.warn_audience_drop
                     && self.confirm.is_none()
@@ -1054,6 +1056,7 @@ impl SeraphimApp {
                 self.save_as_open = false;
             }
             Command::SelectProfile(name) => {
+                self.undo_into_history = 0;
                 self.settings.ui.profile.clone_from(&name);
                 self.load_profile(&name);
             }
@@ -1256,6 +1259,8 @@ impl SeraphimApp {
                 }
             }
             Command::UndoHistory(n) => {
+                // From the History list: Ctrl+Z starts over (the Undo key sets it after).
+                self.undo_into_history = 0;
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
                     let missing = self.staging.edit(|s| s.stage_setup(&before));
@@ -1269,11 +1274,16 @@ impl SeraphimApp {
                 }
             }
             #[cfg(feature = "apply")]
-            Command::Apply if self.confirm.is_none() && self.apply_touches_audience() => {
+            Command::Apply if self.confirm.is_some() => {}
+            #[cfg(feature = "apply")]
+            Command::Apply if self.apply_touches_audience() => {
                 self.confirm = Some(Confirm::Apply);
             }
             #[cfg(feature = "apply")]
-            Command::Apply => self.apply_staged(true),
+            Command::Apply => {
+                self.undo_into_history = 0;
+                self.apply_staged(true);
+            }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
                 // Without the `apply` feature nothing here changes the displays.
@@ -1404,7 +1414,7 @@ impl SeraphimApp {
                 );
                 self.restack(ctx);
             }
-            Err(e) => tracing::error!("output window on {gdi_name}: {e}"),
+            Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
         }
     }
 
@@ -1431,7 +1441,9 @@ impl SeraphimApp {
             .filter_map(|b| {
                 let r = IRect::new(m.rect.x + b.x, m.rect.y + b.y, b.w, b.h);
                 seraphim_win::overlay::Blackout::open(r)
-                    .inspect_err(|e| tracing::error!("mask on {gdi_name}: {e}"))
+                    .inspect_err(
+                        |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
+                    )
                     .ok()
             })
             .collect();
@@ -1452,10 +1464,14 @@ impl SeraphimApp {
                 }
             }
         }
-        let on_tiles = self.show.screens.values().any(|s| s.clock.is_some());
+        // Only clocks on connected screens have tiles to tick on.
+        let on_tiles = self
+            .monitors()
+            .iter()
+            .any(|m| self.show.screen(&m.key.id()).clock.is_some());
         if any || on_tiles {
             // The next second, on the screens and on the tiles.
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            ctx.request_repaint_after(CLOCK_TICK);
         }
     }
 
@@ -1608,7 +1624,7 @@ impl SeraphimApp {
             let written = std::fs::create_dir_all(&dir)
                 .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
             if let Err(e) = written {
-                tracing::error!("soundboard: writing a built-in sound: {e}");
+                tracing::error!(error = %e, "soundboard: writing a built-in sound");
                 return;
             }
         }
@@ -1651,7 +1667,7 @@ impl SeraphimApp {
             Ok(())
         });
         if let Err(e) = copied {
-            tracing::error!("soundboard: copying {}: {e}", crate::redact::path(path));
+            tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
             return;
         }
         self.settings.sounds.custom = set_slot(&self.settings.sounds.custom, slot, &name);
@@ -1690,7 +1706,7 @@ impl SeraphimApp {
         };
         let path = self.startup.dirs.images().join(&name);
         let tex = decode_picture(&path).ok().map(|img| {
-            let t = image::imageops::thumbnail(&img, 96, 64);
+            let t = image::imageops::thumbnail(&img, RECENT_THUMB.0, RECENT_THUMB.1);
             ctx.load_texture(
                 format!("recent {name}"),
                 egui::ColorImage::from_rgba_unmultiplied(
@@ -2290,6 +2306,8 @@ impl SeraphimApp {
             || self.exit_prompt
             || self.staged_open
             || self.history_open
+            || self.confirm.is_some()
+            || (self.pattern_window.is_some() && self.settings.ui.patterns_docked)
             || ctx.egui_wants_keyboard_input();
         if busy {
             self.last_escape = None;
@@ -2603,7 +2621,7 @@ impl SeraphimApp {
                 b.fade(0, ms);
                 self.fading_out.push((till, b));
             }
-            tracing::info!("blackout fading off: {gdi}");
+            tracing::info!(screen = %gdi, "blackout fading off");
         } else {
             if self.task_manager {
                 return;
@@ -2622,7 +2640,7 @@ impl SeraphimApp {
                 match seraphim_win::overlay::Blackout::open_at(rect, 0) {
                     Ok(b) => {
                         b.fade(255, ms);
-                        tracing::info!("blackout fading on: {gdi}");
+                        tracing::info!(screen = %gdi, "blackout fading on");
                         self.blackouts.insert(gdi.clone(), Some(b));
                     }
                     Err(e) => {
@@ -2673,7 +2691,7 @@ impl SeraphimApp {
         match self.show.save(&self.startup.dirs.show_file()) {
             Ok(()) => self.show_saved = self.show.clone(),
             Err(e) => {
-                tracing::error!("saving show: {e}");
+                tracing::error!(error = %e, "saving show.json");
                 // Don't try again every frame.
                 self.show_saved = self.show.clone();
             }
@@ -2711,6 +2729,8 @@ impl SeraphimApp {
     /// After a display change: each screen's output window and mask bars again, over its
     /// area now; those of screens that left go.
     fn relayer_screens(&mut self, ctx: &Context) {
+        // Staged steps start over after a display change (`Staging::reconcile`).
+        self.undo_into_history = 0;
         let here: Vec<String> = self
             .monitors()
             .iter()
@@ -3610,6 +3630,15 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// How often the UI wakes while a clock shows: four times a second, so the second's
+/// change is never more than a quarter of a second late on the tiles.
+const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long the control pipe waits for the UI thread's answer before telling the CLI
+/// it failed: a frame takes milliseconds; this only covers a busy or frozen UI.
+const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
+const RECENT_THUMB: (u32, u32) = (96, 64);
 
 /// A request from `seraphim-cli`, and where its answer goes.
 type ControlRequest = (

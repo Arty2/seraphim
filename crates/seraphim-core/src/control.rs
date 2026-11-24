@@ -154,7 +154,7 @@ fn parse_switch(s: Option<&str>) -> Result<Switch, String> {
 /// `15m`, `90s`, `1h`, `1h30m`, or plain minutes (`15`).
 pub fn parse_duration(s: &str) -> Option<i64> {
     if let Ok(m) = s.parse::<i64>() {
-        return (m > 0).then_some(m * 60);
+        return (m > 0).then(|| m.checked_mul(60)).flatten();
     }
     let mut total = 0i64;
     let mut num = String::new();
@@ -165,12 +165,13 @@ pub fn parse_duration(s: &str) -> Option<i64> {
         }
         let n: i64 = num.parse().ok()?;
         num.clear();
-        total += n * match c {
+        let unit = match c {
             'h' => 3600,
             'm' => 60,
             's' => 1,
             _ => return None,
         };
+        total = total.checked_add(n.checked_mul(unit)?)?;
     }
     (num.is_empty() && total > 0).then_some(total)
 }
@@ -295,6 +296,7 @@ mod tests {
         assert_eq!(parse_duration("90s"), Some(90));
         assert_eq!(parse_duration("2h"), Some(7200));
         assert_eq!(parse_duration("1h5"), None);
+        assert_eq!(parse_duration("200000000000000000"), None, "no overflow");
         assert_eq!(parse_time("18:30"), Some(1110));
         assert_eq!(parse_time("24:01"), None);
     }

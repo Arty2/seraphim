@@ -20,6 +20,9 @@ use crate::patterns::Pattern;
 /// `show.json`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// The longest countdown: 99:59:59, all the digits show.
+pub const MAX_COUNTDOWN_SECS: i64 = 100 * 3600 - 1;
+
 /// A countdown this long or shorter warns from [`SHORT_WARN_SECS`] left; longer ones from
 /// [`LONG_WARN_SECS`].
 pub const SHORT_COUNTDOWN_SECS: i64 = 10 * 60;
@@ -106,7 +109,7 @@ impl Clock {
                 self.ends_at = None;
                 return;
             }
-            ClockMode::Minutes { secs } => secs.max(0),
+            ClockMode::Minutes { secs } => secs.clamp(0, MAX_COUNTDOWN_SECS),
             ClockMode::Until { minute_of_day } => {
                 let target = i64::from(minute_of_day.min(24 * 60)) * 60;
                 let mut d = target - i64::from(now.local_secs);
@@ -139,11 +142,13 @@ impl Clock {
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
             (ClockMode::Clock, _) => {}
-            (ClockMode::Minutes { secs: len }, None) => *len = (*len + secs).max(60),
+            (ClockMode::Minutes { secs: len }, None) => {
+                *len = len.saturating_add(secs).clamp(60, MAX_COUNTDOWN_SECS);
+            }
             (ClockMode::Until { minute_of_day }, None) => {
                 // Round the clock: past midnight comes 00:10, not 00:09. 24:00 stays itself
                 // (it's midnight at the end of today, which is what was asked).
-                let m = i64::from(*minute_of_day) + secs / 60;
+                let m = i64::from(*minute_of_day) + (secs / 60).rem_euclid(24 * 60);
                 *minute_of_day = if m == 24 * 60 {
                     24 * 60
                 } else {
@@ -154,9 +159,15 @@ impl Clock {
                 let at = self.paused_at.unwrap_or(now.unix);
                 let left = end - at;
                 // Taking time off stops at zero; adding to an overrun counts from zero.
-                let new_left = (left.max(0) + secs).max(0);
+                let new_left = left
+                    .max(0)
+                    .saturating_add(secs)
+                    .clamp(0, MAX_COUNTDOWN_SECS);
                 self.ends_at = Some(at + new_left);
-                self.total_secs = (self.total_secs + secs).max(new_left);
+                self.total_secs = self
+                    .total_secs
+                    .saturating_add(secs)
+                    .clamp(new_left, MAX_COUNTDOWN_SECS);
             }
         }
     }
@@ -735,6 +746,15 @@ mod tests {
         assert_eq!(c.face(at(505, 0)).digits, "00:45");
         c.reset();
         assert_eq!(c.face(at(600, 0)).digits, "01:00");
+    }
+
+    #[test]
+    fn huge_lengths_are_capped() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: i64::MAX });
+        c.start(at(1_000, 0));
+        assert_eq!(c.face(at(1_000, 0)).digits, "99:59:59");
+        c.adjust(i64::MAX, at(1_000, 0));
+        assert_eq!(c.face(at(1_000, 0)).digits, "99:59:59");
     }
 
     #[test]
