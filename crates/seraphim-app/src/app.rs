@@ -3711,8 +3711,9 @@ impl eframe::App for SeraphimApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
         if self.is_demo() {
-            // Still pictures, no capture; Seraphim's own window isn't on the made-up screens.
-            self.self_rect = None;
+            // Still pictures, no capture; Seraphim's own window stands in the middle of
+            // the made-up primary monitor, so its tile shows the marker.
+            self.self_rect = crate::demo::self_rect(self.monitors());
             if let Some(mut shots) = self.shots.take()
                 && !shots.step(self, ctx)
             {

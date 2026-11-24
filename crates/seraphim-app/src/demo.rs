@@ -57,12 +57,13 @@ enum Kind {
 
 impl Kind {
     /// The order windows are handed out in, two to a monitor, so neighbours differ.
-    const ALL: [Kind; 7] = [
+    /// Seraphim isn't one: its own window is marked on the primary monitor's tile
+    /// ([`self_rect`]), as on a live preview.
+    const ALL: [Kind; 6] = [
         Kind::Browser,
         Kind::CodeEditor,
         Kind::Spreadsheet,
         Kind::MediaPlayer,
-        Kind::Seraphim,
         Kind::Notepad,
         Kind::Explorer,
     ];
@@ -108,6 +109,23 @@ impl Kind {
         Kind::ALL[(hwnd as usize / WINDOW_STRIDE) % Kind::ALL.len()]
     }
 }
+
+/// Where Seraphim's own window stands in demo mode: the middle of the primary monitor,
+/// over its windows, so its tile shows the marker a live preview would.
+pub fn self_rect(monitors: &[Monitor]) -> Option<seraphim_core::model::IRect> {
+    let m = monitors.iter().find(|m| m.primary)?;
+    let r = m.rect;
+    let (w, h) = (r.w * SELF_SHARE.0 / 100, r.h * SELF_SHARE.1 / 100);
+    Some(seraphim_core::model::IRect::new(
+        r.x + (r.w - w) / 2,
+        r.y + (r.h - h) / 2,
+        w,
+        h,
+    ))
+}
+
+/// Seraphim's demo window, percent of the primary monitor's width and height.
+const SELF_SHARE: (i32, i32) = (46, 56);
 
 /// Made-up window handles carry their kind: handle / this, round the kinds.
 const WINDOW_STRIDE: usize = 100;
@@ -163,8 +181,14 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
         .filter(|m| m.mirror_of.is_none())
         .cloned()
         .collect();
+    let me = self_rect(&monitors);
     for m in &monitors {
         let image = desktop(m, &app.windows);
+        // Light or dark under Seraphim's window there, so its marker stands out.
+        if let Some(w) = me.and_then(|w| crate::previews::intersect(w, m.rect)) {
+            app.previews
+                .set_light_under_self(&m.gdi_name, light_under(&image, m, w));
+        }
         let tex = ctx.load_texture(
             format!("demo {}", m.gdi_name),
             image,
@@ -172,6 +196,26 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
         );
         app.previews.set_still(&m.gdi_name, tex);
     }
+}
+
+/// Whether a drawn desktop is light, on average, under `w` (desktop pixels).
+fn light_under(img: &ColorImage, m: &Monitor, w: seraphim_core::model::IRect) -> bool {
+    let [iw, ih] = img.size;
+    let sx = iw as f32 / m.rect.w.max(1) as f32;
+    let sy = ih as f32 / m.rect.h.max(1) as f32;
+    let x0 = ((w.x - m.rect.x) as f32 * sx) as usize;
+    let y0 = ((w.y - m.rect.y) as f32 * sy) as usize;
+    let x1 = (((w.right() - m.rect.x) as f32 * sx) as usize).min(iw);
+    let y1 = (((w.bottom() - m.rect.y) as f32 * sy) as usize).min(ih);
+    let (mut sum, mut n) = (0u64, 0u64);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = img.pixels[y * iw + x];
+            sum += (u64::from(p.r()) * 3 + u64::from(p.g()) * 6 + u64::from(p.b())) / 10;
+            n += 1;
+        }
+    }
+    n > 0 && sum / n > u64::from(u8::MAX / 2)
 }
 
 /// Colours of the made-up desktops, after Windows 11's light theme.
@@ -270,6 +314,9 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
     };
     let wall = win11::WALLPAPERS[(m.number as usize).saturating_sub(1) % 4];
     c.fill(0, 0, w, h, wall);
+    if m.primary {
+        desktop_icons(&mut c);
+    }
     // Windows, back one first. A window across two monitors is drawn on both, cut at
     // the edge.
     let r = m.rect;
@@ -305,6 +352,59 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
     let kinds_here: Vec<Kind> = here.iter().map(|(w, _)| Kind::from_hwnd(w.hwnd)).collect();
     taskbar(&mut c, &kinds_here);
     ColorImage::new([w as usize, h as usize], c.px)
+}
+
+/// The primary monitor's desktop icons, down the left: Recycle Bin, a folder, a
+/// document, a picture and a video, each with its name under it.
+fn desktop_icons(c: &mut Canvas) {
+    const ICONS: [[u8; 3]; 5] = [
+        [0xc8, 0xd0, 0xd8],
+        [0xf6, 0xc3, 0x43],
+        [0x23, 0x7c, 0xc4],
+        [0x4c, 0xa8, 0x5a],
+        [0xf2, 0x6b, 0x3a],
+    ];
+    let (x, mut y) = (10, 10);
+    for (k, colour) in ICONS.into_iter().enumerate() {
+        match k {
+            // The bin: a lid and a body with ribs.
+            0 => {
+                c.fill(x + 2, y, x + 14, y + 2, colour);
+                c.fill(x + 3, y + 3, x + 13, y + 14, colour);
+                for rib in [6, 8, 10] {
+                    c.fill(x + rib, y + 5, x + rib + 1, y + 12, [0x88, 0x92, 0x9c]);
+                }
+            }
+            // The folder: a tab and its body.
+            1 => {
+                c.fill(x + 1, y + 2, x + 7, y + 4, colour);
+                c.fill(x + 1, y + 4, x + 15, y + 14, colour);
+            }
+            // A page with lines, a picture with a hill, a film with sprocket holes.
+            2 => {
+                c.fill(x + 3, y, x + 13, y + 14, win11::PAGE);
+                c.fill(x + 3, y, x + 13, y + 3, colour);
+                for l in [5, 7, 9, 11] {
+                    c.fill(x + 5, y + l, x + 11, y + l + 1, win11::INK_SOFT);
+                }
+            }
+            3 => {
+                c.fill(x + 1, y + 2, x + 15, y + 13, [0x9c, 0xc4, 0xe4]);
+                c.fill(x + 1, y + 9, x + 15, y + 13, colour);
+                c.fill(x + 10, y + 4, x + 13, y + 7, [0xff, 0xf2, 0xb0]);
+            }
+            _ => {
+                c.fill(x + 1, y + 2, x + 15, y + 13, colour);
+                for hole in [3, 7, 11] {
+                    c.fill(x + hole, y + 3, x + hole + 2, y + 4, [0x30, 0x30, 0x30]);
+                    c.fill(x + hole, y + 11, x + hole + 2, y + 12, [0x30, 0x30, 0x30]);
+                }
+            }
+        }
+        // Its name: a short light line, centred under it.
+        c.fill(x - 1, y + 17, x + 17, y + 18, [0xf0, 0xf0, 0xf0]);
+        y += 28;
+    }
 }
 
 /// Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it at a
@@ -533,9 +633,9 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
 /// a progress line and its button.
 fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
-    let controls = 16;
+    let controls = 20;
     valley(c, [x0 + 2, y0 + 2, x1 - 2, y1 - controls]);
-    let py = y1 - controls + 5;
+    let py = y1 - controls + 4;
     c.fill(x0 + 8, py, x1 - 8, py + 1, [0x55, 0x55, 0x55]);
     c.fill(
         x0 + 8,
@@ -544,14 +644,14 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
         py + 1,
         Kind::MediaPlayer.colour(),
     );
-    // ▶: columns getting shorter to the right.
-    let (cx, cy) = ((x0 + x1) / 2, py + 6);
-    for d in 0..4 {
+    // ▶: a triangle, each column a pixel shorter at both ends, to a point.
+    let (cx, cy) = ((x0 + x1) / 2, py + 8);
+    for d in 0..5 {
         c.fill(
             cx - 2 + d,
-            cy - 3 + d,
+            cy - 4 + d,
             cx - 1 + d,
-            cy + 4 - d,
+            cy + 5 - d,
             [0xee, 0xee, 0xee],
         );
     }
@@ -715,15 +815,6 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
     x += step;
     for k in apps {
         c.fill(x, iy, x + icon, iy + icon, k.colour());
-        if k == Kind::Seraphim {
-            c.glyph(
-                crate::icons::Icon::Seraphim.svg(),
-                x + icon / 2,
-                iy + icon / 2,
-                8,
-                [0xff, 0xff, 0xff],
-            );
-        }
         if let Some(pos) = open_here.iter().position(|o| *o == k) {
             // The front window's app gets the longer accent mark.
             let (len, colour) = if pos == 0 { (6, ACCENT) } else { (3, INK_SOFT) };

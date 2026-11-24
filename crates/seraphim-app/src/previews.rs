@@ -178,6 +178,11 @@ impl Previews {
         self.textures.get(gdi_name)
     }
 
+    /// Demo mode: what's under Seraphim's made-up window on a drawn desktop.
+    pub fn set_light_under_self(&mut self, gdi_name: &str, light: bool) {
+        self.light_under_self.insert(gdi_name.to_owned(), light);
+    }
+
     pub fn light_under_self(&self, gdi_name: &str) -> bool {
         self.light_under_self
             .get(gdi_name)

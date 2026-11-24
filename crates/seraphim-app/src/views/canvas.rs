@@ -1606,7 +1606,8 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         ),
         vec2(w.w as f32 * sx, w.h as f32 * sy),
     );
-    let covered = !app.settings.window.hide_from_capture;
+    // In demo mode the drawn desktop is there to see: the marker contrasts with it.
+    let covered = !app.settings.window.hide_from_capture && !app.is_demo();
     let (fg, shadow) = if covered {
         (theme::TEXT3, Color32::TRANSPARENT)
     } else if app.previews.light_under_self(&m.gdi_name) {
