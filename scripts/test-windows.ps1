@@ -169,22 +169,38 @@ public static class SeraphimTestWin32 {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-}
-'@
 
-# Whether a PNG is all black (sampled on a 5×5 grid).
+    // Pixels brighter than near-black, every `step`th one across and down (all of the
+    // picture, so a 1 px grid line or a clock's digits are found).
+    public static long CountLit(string file, int step) {
+        using (var bmp = new System.Drawing.Bitmap(file)) {
+            var rect = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try {
+                long lit = 0;
+                var row = new byte[data.Stride];
+                for (int y = 0; y < bmp.Height; y += step) {
+                    Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, data.Stride);
+                    for (int x = 0; x < bmp.Width; x += step) {
+                        int i = x * 4;
+                        if (row[i] > 8 || row[i + 1] > 8 || row[i + 2] > 8) lit++;
+                    }
+                }
+                return lit;
+            } finally { bmp.UnlockBits(data); }
+        }
+    }
+}
+'@ -ReferencedAssemblies (@(
+    [System.Drawing.Bitmap].Assembly.Location,
+    [System.Drawing.Rectangle].Assembly.Location
+) | Select-Object -Unique)
+
+# Whether a PNG is all black: every pixel looked at, in steps of one (a grid line is 1 px).
 function Test-AllBlack {
     param([string]$File)
-    $bmp = [System.Drawing.Bitmap]::FromFile($File)
-    try {
-        for ($i = 0; $i -lt 5; $i++) {
-            for ($j = 0; $j -lt 5; $j++) {
-                $c = $bmp.GetPixel([int](($bmp.Width - 1) * ($i + 0.5) / 5), [int](($bmp.Height - 1) * ($j + 0.5) / 5))
-                if ($c.R -gt 8 -or $c.G -gt 8 -or $c.B -gt 8) { return $false }
-            }
-        }
-        return $true
-    } finally { $bmp.Dispose() }
+    return [SeraphimTestWin32]::CountLit($File, 1) -eq 0
 }
 
 # Seraphim's own window as it looks now (Windows' screenshot of it).
@@ -415,9 +431,10 @@ if ($Demo -and $Started) {
     }
 }
 
-# Real: a Seraphim this run started is closed again (one already running is left alone).
+# Real: a Seraphim this run started is stopped again (its close button may only send it
+# to the widget); one that was already running is left alone.
 if (-not $Demo -and $Started) {
-    $Started.CloseMainWindow() | Out-Null
+    Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
 }
 
 # --- The report -------------------------------------------------------------------------

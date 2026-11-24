@@ -349,7 +349,6 @@ mouse-edges-sub = Where monitors' edges don't line up, the pointer stops. Carry 
 mouse-edges-off = Off (stop at the edge)
 mouse-edges-bridge = Carry across
 mouse-edges-wrap = Carry across and wrap around
-window-menu = Window Menu
 window-keys = More Keystrokes
 window-keys-sub = Offered in a window's right-click menu after F11, Shift+F5 and Ctrl+L.
 window-keys-bad = Not keystrokes: { $keys }

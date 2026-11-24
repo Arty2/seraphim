@@ -430,3 +430,31 @@ fn control_commands_reach_the_app_and_map_its_answers() {
         Command::Control(_)
     ));
 }
+
+/// `state` passes the app's data through; `screenshot` sends a whole path, so the app
+/// saves where the person running the CLI meant.
+#[test]
+fn state_and_screenshot() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true,"data":{"screens":[{"number":1}]}}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let v = run(&args(&["state"]).unwrap().command, &app, None).unwrap();
+    assert_eq!(v["data"]["screens"][0]["number"], 1);
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
+    assert_eq!(sent["command"], "state");
+
+    let a = args(&["screenshot", "2", "shot.png"]).unwrap();
+    let Command::Control(seraphim_core::control::Request::Screenshot { path, .. }) = &a.command
+    else {
+        panic!("not a screenshot request: {:?}", a.command);
+    };
+    let path = Path::new(path);
+    assert!(path.is_absolute(), "{path:?} made whole");
+    assert!(path.ends_with("shot.png"));
+
+    // Without a running app: not found, exit 3; a missing file name: usage, exit 2.
+    let e = run(&args(&["state"]).unwrap().command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    assert_eq!(args(&["screenshot", "2"]).unwrap_err().exit_code(), 2);
+}

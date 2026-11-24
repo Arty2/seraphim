@@ -499,13 +499,22 @@ impl SeraphimApp {
                 use seraphim_core::control::{Envelope, Reply};
                 let reply = match serde_json::from_str::<Envelope>(line) {
                     Ok(e) if e.version == seraphim_core::control::VERSION => {
+                        // A screenshot is drawn and saved before its answer: more time.
+                        let wait = if matches!(
+                            e.request,
+                            seraphim_core::control::Request::Screenshot { .. }
+                        ) {
+                            SCREENSHOT_REPLY_WAIT
+                        } else {
+                            CONTROL_REPLY_WAIT
+                        };
                         let (reply_tx, reply_rx) = channel();
                         if tx.send((e.request, reply_tx)).is_err() {
                             Reply::failed("Seraphim is closing")
                         } else {
                             wake.request_repaint();
                             reply_rx
-                                .recv_timeout(CONTROL_REPLY_WAIT)
+                                .recv_timeout(wait)
                                 .unwrap_or_else(|_| Reply::failed("Seraphim didn't answer"))
                         }
                     }
@@ -3894,6 +3903,11 @@ const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 /// How long the control pipe waits for the UI thread's answer before telling the CLI
 /// it failed: a frame takes milliseconds; this only covers a busy or frozen UI.
 const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// For a screenshot: an 8K screen's PNG takes a few seconds to encode and write.
+const SCREENSHOT_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// A clock message in `state` is cut to this many characters, so the reply always fits
+/// the control pipe's message, however many screens have long messages.
+const STATE_MESSAGE_CHARS: usize = 500;
 /// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
 const RECENT_THUMB: (u32, u32) = (96, 64);
 /// The digit keys, 0 to 9, for typed countdowns.
@@ -3926,6 +3940,29 @@ impl SeraphimApp {
         };
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
+            // A screenshot is drawn here and saved on a worker, which answers.
+            if let seraphim_core::control::Request::Screenshot { target, path } = request {
+                match self.control_screenshot(&target, std::path::Path::new(&path)) {
+                    Ok(job) => {
+                        let spawned = std::thread::Builder::new()
+                            .name("cli-screenshot".into())
+                            .spawn(move || {
+                                let reply = match job() {
+                                    Ok(()) => seraphim_core::control::Reply::ok(),
+                                    Err(e) => seraphim_core::control::Reply::failed(e),
+                                };
+                                let _ = reply_to.send(reply);
+                            });
+                        if let Err(e) = spawned {
+                            tracing::error!(error = %e, "screenshot not saved");
+                        }
+                    }
+                    Err(reply) => {
+                        let _ = reply_to.send(reply);
+                    }
+                }
+                continue;
+            }
             let reply = self.control(ctx, request);
             let _ = reply_to.send(reply);
         }
@@ -4057,19 +4094,8 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::State => Reply::with(self.control_state()),
-            Request::Screenshot { target, path } => {
-                let gdis = match targets(self, &target) {
-                    Ok(g) => g,
-                    Err(r) => return r,
-                };
-                let [gdi] = gdis.as_slice() else {
-                    return Reply::failed("a screenshot is of one screen");
-                };
-                match self.control_screenshot(gdi, std::path::Path::new(&path)) {
-                    Ok(()) => Reply::ok(),
-                    Err(e) => Reply::failed(e),
-                }
-            }
+            // Answered in `control_requests` (saved on a worker).
+            Request::Screenshot { .. } => Reply::failed("screenshot taken elsewhere"),
         }
     }
 
@@ -4100,7 +4126,7 @@ impl SeraphimApp {
                             "mode": c.mode,
                             "digits": face.digits,
                             "running": c.running(),
-                            "message": c.message,
+                            "message": c.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
                         })
                     }),
                 })
@@ -4132,20 +4158,35 @@ impl SeraphimApp {
     }
 
     /// `screenshot`: one screen as its output window draws it (a blackout is black; a
-    /// video, drawn by its player, isn't in it), saved as a new PNG at `path`.
-    fn control_screenshot(&self, gdi: &str, path: &std::path::Path) -> Result<(), String> {
+    /// video, drawn by its player, isn't in it). Drawn now; the returned job saves it as
+    /// a new PNG at `path` (off the UI thread: encoding a big screen takes a while).
+    ///
+    /// # Errors
+    ///
+    /// The reply to send when it can't be taken (no such screen, a bad path).
+    fn control_screenshot(
+        &self,
+        target: &seraphim_core::control::Target,
+        path: &std::path::Path,
+    ) -> Result<impl FnOnce() -> Result<(), String> + Send + 'static, seraphim_core::control::Reply>
+    {
+        use seraphim_core::control::Reply;
         let is_png = path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("png"));
         if !path.is_absolute() || !is_png {
-            return Err("the path must be absolute and end in .png".into());
+            return Err(Reply::failed("the path must be absolute and end in .png"));
         }
+        let gdis = self.control_targets(target)?;
+        let [gdi] = gdis.as_slice() else {
+            return Err(Reply::failed("a screenshot is of one screen"));
+        };
         let m = self
             .monitors()
             .iter()
-            .find(|m| m.gdi_name == gdi)
-            .ok_or("no such screen")?;
+            .find(|m| &m.gdi_name == gdi)
+            .ok_or_else(|| Reply::not_found("no such screen"))?;
         let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
         let screen = self.show.screen(&m.key.id());
         let bgra = if self.is_blacked_out(gdi) {
@@ -4156,17 +4197,26 @@ impl SeraphimApp {
             let state = self.output_state(&screen);
             render_screen(&state, screen.pattern, w, h).pixels
         };
-        let mut rgba = bgra;
-        rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-        let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
-        // A new file only: never one already there.
-        let file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|e| e.to_string())?;
-        img.write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
-            .map_err(|e| e.to_string())
+        let path = path.to_path_buf();
+        Ok(move || {
+            let mut rgba = bgra;
+            rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+            let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
+            // A new file only: never one already there.
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| e.to_string())?;
+            let written = img
+                .write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
+                .map_err(|e| e.to_string());
+            if written.is_err() {
+                // No half-written picture left behind (it would also block a retry).
+                let _ = std::fs::remove_file(&path);
+            }
+            written
+        })
     }
 }
 
