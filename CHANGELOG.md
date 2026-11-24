@@ -19,6 +19,8 @@
 - Pictures are decoded by Windows, so the media also takes HEIC, AVIF, JPEG XL, TIFF and camera RAW when their codecs are installed; animated GIF, WebP and APNG loop on the screens; decoding never holds up the window
 - A new pattern or picture on a screen crossfades from the old one over the Fade Time
 - Demo mode looks like Windows 11: a solid wallpaper per monitor, a taskbar with Start, search and separate app icons in the middle and the tray at the right, caption buttons at each window's top right, and windows that look like their apps (a browser with tabs, a code editor, Excel, a media player showing a pixel-art green valley, Notepad, File Explorer); desktop icons down the primary monitor's left; Seraphim's own window marked in the middle of the primary monitor's tile, its outline and ꙮ black or white against what's under it, as on a live preview; the tray is three small marks and a block for the clock
+- `seraphim-cli state` prints what every screen shows; `seraphim-cli screenshot <monitor> <file.png>` saves a screen as Seraphim draws it. With `--demo`, control commands go to `seraphim.exe --demo` (its own pipe), never to the real one
+- `scripts\test-windows.ps1`: an automated test through the CLI, on the demo or (auto-restoring) on the real monitors, with screenshots and a report
 - Right-click menus are only as wide as their longest entry (a very long window title is shortened with …)
 - Right-clicking a monitor's title or subtitle opens the same Windows menu as its number (Bring All Windows Here, Minimize All, Restore All)
 - Typed countdowns: over a monitor's tile, type 15 then Enter for a 15-minute countdown, or 1830 then Enter to count down to 18:30; the same in the pattern window's Clock section
