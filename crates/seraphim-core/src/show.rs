@@ -43,6 +43,33 @@ pub enum ClockMode {
     Until { minute_of_day: u32 },
 }
 
+/// The most digits a typed countdown takes: four make a time of day.
+pub const TYPED_DIGITS: usize = 4;
+
+/// A countdown typed as digits.
+///
+/// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to (`1830` → until 18:30; `2400` is midnight). `18:30`
+/// works too. `None` for anything else, or nothing to count.
+pub fn parse_typed(s: &str) -> Option<ClockMode> {
+    let digits: String = s.trim().chars().filter(|c| *c != ':').collect();
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n: u32 = digits.parse().ok()?;
+    match digits.len() {
+        1..=3 if n > 0 => Some(ClockMode::Minutes {
+            secs: i64::from(n) * 60,
+        }),
+        TYPED_DIGITS => {
+            let (h, m) = (n / 100, n % 100);
+            (h <= 24 && m < 60 && h * 60 + m <= 24 * 60).then_some(ClockMode::Until {
+                minute_of_day: h * 60 + m,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// The time, as the clock needs it: Unix seconds (for counting) and the local time of
 /// day (for the clock and "until"), both from the system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -677,6 +704,38 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_countdowns() {
+        assert_eq!(parse_typed("15"), Some(ClockMode::Minutes { secs: 900 }));
+        assert_eq!(parse_typed("5"), Some(ClockMode::Minutes { secs: 300 }));
+        assert_eq!(parse_typed("120"), Some(ClockMode::Minutes { secs: 7200 }));
+        assert_eq!(
+            parse_typed("1830"),
+            Some(ClockMode::Until {
+                minute_of_day: 1110
+            })
+        );
+        assert_eq!(
+            parse_typed("18:30"),
+            Some(ClockMode::Until {
+                minute_of_day: 1110
+            })
+        );
+        assert_eq!(
+            parse_typed("0905"),
+            Some(ClockMode::Until { minute_of_day: 545 })
+        );
+        assert_eq!(
+            parse_typed("2400"),
+            Some(ClockMode::Until {
+                minute_of_day: 1440
+            })
+        );
+        for bad in ["", "0", "000", "2460", "2401", "12345", "1a", "-5"] {
+            assert_eq!(parse_typed(bad), None, "{bad:?}");
+        }
+    }
 
     fn at(unix: i64, local_secs: u32) -> Now {
         Now { unix, local_secs }

@@ -204,6 +204,31 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             }
         }
     });
+    // Or type it: `15` (minutes) or `1830` (until 18:30), then Enter to start.
+    let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
+    let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut typed)
+            .hint_text(t("pw-typed-hint"))
+            .char_limit(5)
+            .desired_width(WIDTH),
+    );
+    if resp.lost_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+        && let Some(mode) = seraphim_core::show::parse_typed(&typed)
+    {
+        edit(out, m, ScreenEdit::Go(mode));
+        typed.clear();
+    }
+    let bad = !typed.is_empty() && seraphim_core::show::parse_typed(&typed).is_none();
+    if bad {
+        ui.label(
+            RichText::new(t("pw-typed-bad"))
+                .font(theme::small())
+                .color(theme::TEXT3),
+        );
+    }
+    ui.data_mut(|d| d.insert_temp(key, typed));
     let Some(clock) = &s.clock else {
         return;
     };

@@ -163,6 +163,8 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// Digits typed over a tile for a countdown (screen, digits), or none.
+    Typed(Option<(String, String)>),
     /// Plays or pauses the video on every screen.
     ToggleVideoPause,
     /// A video starts over at its end.
@@ -349,6 +351,8 @@ pub struct SeraphimApp {
     sounds: Option<seraphim_win::sound::Sounds>,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Digits typed over a tile for a countdown: which screen, and the digits so far.
+    typed: Option<(String, String)>,
     /// Previews being made.
     thumbs_asked: std::collections::HashSet<String>,
     /// Decoding off the UI thread.
@@ -663,6 +667,7 @@ impl SeraphimApp {
             pattern_window: None,
             recent_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
+            typed: None,
             media_workers: crate::media::Workers::default(),
             sounds: (!demo)
                 .then(|| {
@@ -1326,6 +1331,7 @@ impl SeraphimApp {
             Command::KeepApplied => self.keep_applied(),
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
+            Command::Typed(t) => self.typed = t,
             Command::ToggleVideoPause => {
                 self.video_paused = !self.video_paused;
                 for o in self.outputs.values() {
@@ -2531,12 +2537,69 @@ impl SeraphimApp {
                     out.push(Command::ToggleBlackout(g.clone()));
                 }
             });
+            // Digits typed over a tile: a countdown (`15`: minutes; `1830`: until 18:30),
+            // started with Enter; Backspace takes one back, Esc drops them.
+            let none = Modifiers::NONE;
+            let typed = ctx.input_mut(|i| {
+                let mut digits = match &self.typed {
+                    Some((on, d)) if *on == g => d.clone(),
+                    _ => String::new(),
+                };
+                for (n, key) in DIGIT_KEYS.iter().enumerate() {
+                    if i.consume_key(none, *key) && digits.len() < seraphim_core::show::TYPED_DIGITS
+                    {
+                        digits.push(char::from(b'0' + n as u8));
+                    }
+                }
+                if !digits.is_empty() {
+                    if i.consume_key(none, Key::Backspace) {
+                        digits.pop();
+                    }
+                    if i.consume_key(none, Key::Escape) {
+                        digits.clear();
+                    }
+                    if i.consume_key(none, Key::Enter) {
+                        if let Some(mode) = seraphim_core::show::parse_typed(&digits) {
+                            out.push(Command::Screen(g.clone(), ScreenEdit::Go(mode)));
+                        }
+                        digits.clear();
+                    }
+                }
+                digits
+            });
+            if typed.is_empty() {
+                if self.typed.is_some() {
+                    out.push(Command::Typed(None));
+                }
+            } else {
+                let hint = match seraphim_core::show::parse_typed(&typed) {
+                    Some(seraphim_core::show::ClockMode::Until { .. }) => self.i18n.t_args(
+                        "typed-until",
+                        &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
+                    ),
+                    Some(_) => self
+                        .i18n
+                        .t_args("typed-minutes", &[("n", typed.clone().into())]),
+                    None => self
+                        .i18n
+                        .t_args("typed-bad", &[("typed", typed.clone().into())]),
+                };
+                egui::Tooltip::always_open(
+                    ctx.clone(),
+                    egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("typed countdown")),
+                    egui::Id::unique("typed countdown tip"),
+                    egui::PopupAnchor::Pointer,
+                )
+                .show(|ui| ui.label(hint));
+                if self.typed.as_ref() != Some(&(g.clone(), typed.clone())) {
+                    out.push(Command::Typed(Some((g.clone(), typed))));
+                }
+            }
             let has_clock = self
                 .screen_id(&g)
                 .is_some_and(|id| self.show.screen(&id).clock.is_some());
             if has_clock {
                 timer_keys = true;
-                let none = Modifiers::NONE;
                 ctx.input_mut(|i| {
                     let mut edit = |e| out.push(Command::Screen(g.clone(), e));
                     if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
@@ -3817,6 +3880,19 @@ const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
 const RECENT_THUMB: (u32, u32) = (96, 64);
+/// The digit keys, 0 to 9, for typed countdowns.
+const DIGIT_KEYS: [egui::Key; 10] = [
+    egui::Key::Num0,
+    egui::Key::Num1,
+    egui::Key::Num2,
+    egui::Key::Num3,
+    egui::Key::Num4,
+    egui::Key::Num5,
+    egui::Key::Num6,
+    egui::Key::Num7,
+    egui::Key::Num8,
+    egui::Key::Num9,
+];
 /// The chosen picture's preview in the swatch and picker, longest side in pixels.
 const PREVIEW_SIDE: f64 = 136.0;
 
@@ -4033,6 +4109,8 @@ pub enum ScreenEdit {
     Reset,
     /// Adds seconds to the countdown (negative: takes them off).
     Adjust(i64),
+    /// A typed countdown (minutes, or a time to count to), started at once.
+    Go(seraphim_core::show::ClockMode),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
     /// Show the chosen picture as media, or take it away.
@@ -4056,6 +4134,17 @@ impl ScreenEdit {
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
                 }
+                s.clock = Some(c);
+            }
+            ScreenEdit::Go(mode) => {
+                let message = s
+                    .clock
+                    .as_ref()
+                    .map(|c| c.message.clone())
+                    .unwrap_or_default();
+                let mut c = Clock::new(*mode);
+                c.message = message;
+                c.start(now);
                 s.clock = Some(c);
             }
             ScreenEdit::StartPause => {
