@@ -219,6 +219,26 @@ pub struct Settings {
     pub monitors: BTreeMap<String, MonitorPrefs>,
     /// The window menu's keystrokes and each app's preferred action.
     pub window_actions: crate::winactions::WindowActions,
+    /// The soundboard's own sounds and its volume.
+    pub sounds: SoundSettings,
+}
+
+/// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundSettings {
+    /// The user's slots' file names in the sounds folder, joined by `|` (empty: none).
+    pub custom: String,
+    /// The buttons' volume, percent of the output's.
+    pub volume_pct: u32,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        Self {
+            custom: String::new(),
+            volume_pct: 80,
+        }
+    }
 }
 
 /// Test patterns' Image choice and fades (app-wide, not in profiles).
@@ -497,6 +517,7 @@ impl Default for Settings {
             test_pattern: TestPatternSettings::default(),
             monitors: BTreeMap::new(),
             window_actions: crate::winactions::WindowActions::default(),
+            sounds: SoundSettings::default(),
         }
     }
 }
@@ -615,6 +636,8 @@ impl Settings {
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
         v.string("window_actions", "custom", &mut self.window_actions.custom);
+        v.string("sounds", "custom", &mut self.sounds.custom);
+        v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
         v.bool(
             "window_actions",
             "run_on_send",
@@ -1352,6 +1375,8 @@ mod tests {
         s.window.hide_from_capture = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
+        s.sounds.custom = "|applause.mp3".into();
+        s.sounds.volume_pct = 40;
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {

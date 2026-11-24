@@ -66,6 +66,11 @@ impl DataDirs {
         self.root.join("history.json")
     }
 
+    /// The soundboard's sounds: the built-in ones (written on first use) and the user's.
+    pub fn sounds(&self) -> PathBuf {
+        self.root.join("sounds")
+    }
+
     /// What each screen shows (clock, mask, pattern, blackout) and the audience marks.
     pub fn show_file(&self) -> PathBuf {
         self.root.join("show.json")
