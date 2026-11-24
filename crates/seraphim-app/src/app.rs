@@ -490,11 +490,12 @@ impl SeraphimApp {
 
         let (pattern_tx, pattern_rx) = channel();
         let (imports_tx, imports_rx) = channel();
-        // seraphim-cli's requests: answered on the UI thread, where the state is.
-        let control_rx = (!demo).then(|| {
+        // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
+        // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
+        let control_rx = Some({
             let (tx, rx) = channel::<ControlRequest>();
             let wake = ctx.clone();
-            let served = seraphim_win::control::serve(move |line| {
+            let served = seraphim_win::control::serve(demo, move |line| {
                 use seraphim_core::control::{Envelope, Reply};
                 let reply = match serde_json::from_str::<Envelope>(line) {
                     Ok(e) if e.version == seraphim_core::control::VERSION => {
@@ -1393,6 +1394,25 @@ impl SeraphimApp {
         self.refresh_output(ctx, &gdi_name);
     }
 
+    /// What an output window draws for `screen`: its layers and the chosen picture.
+    fn output_state(&self, screen: &seraphim_core::show::Screen) -> OutputState {
+        let image = self
+            .pattern_image
+            .as_ref()
+            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
+        let animation = self
+            .pattern_image
+            .as_ref()
+            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
+        OutputState {
+            screen: screen.clone(),
+            image,
+            animation,
+            fit: self.settings.test_pattern.fit,
+            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
+        }
+    }
+
     /// Opens, updates or closes a screen's output window to match its layers.
     fn refresh_output(&mut self, ctx: &Context, gdi_name: &str) {
         let Some(id) = self.screen_id(gdi_name) else {
@@ -1404,21 +1424,7 @@ impl SeraphimApp {
             self.outputs.remove(gdi_name);
             return;
         }
-        let image = self
-            .pattern_image
-            .as_ref()
-            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
-        let animation = self
-            .pattern_image
-            .as_ref()
-            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
-        let state = OutputState {
-            screen: screen.clone(),
-            image,
-            animation,
-            fit: self.settings.test_pattern.fit,
-            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
-        };
+        let state = self.output_state(&screen);
         let video = self.video_spec();
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
@@ -4050,7 +4056,117 @@ impl SeraphimApp {
                 self.dispatch(ctx, Command::SelectProfile(name));
                 Reply::ok()
             }
+            Request::State => Reply::with(self.control_state()),
+            Request::Screenshot { target, path } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [gdi] = gdis.as_slice() else {
+                    return Reply::failed("a screenshot is of one screen");
+                };
+                match self.control_screenshot(gdi, std::path::Path::new(&path)) {
+                    Ok(()) => Reply::ok(),
+                    Err(e) => Reply::failed(e),
+                }
+            }
         }
+    }
+
+    /// `state`: what every screen shows, and the media, as JSON for scripts.
+    fn control_state(&self) -> serde_json::Value {
+        use serde_json::json;
+        let now = seraphim_win::os::now();
+        let screens: Vec<serde_json::Value> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| {
+                let id = m.key.id();
+                let s = self.show.screen(&id);
+                json!({
+                    "number": m.number,
+                    "id": id,
+                    "primary": m.primary,
+                    "audience": self.show.is_audience(&id),
+                    "blackout": self.is_blacked_out(&m.gdi_name),
+                    "output_open": self.outputs.contains_key(&m.gdi_name),
+                    "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
+                    "media": s.media.is_some(),
+                    "mask": s.mask.is_some(),
+                    "clock": s.clock.as_ref().map(|c| {
+                        let face = c.face(now);
+                        json!({
+                            "mode": c.mode,
+                            "digits": face.digits,
+                            "running": c.running(),
+                            "message": c.message,
+                        })
+                    }),
+                })
+            })
+            .collect();
+        let kind = if self.pattern_video.is_some() {
+            "video"
+        } else if self
+            .pattern_image
+            .as_ref()
+            .is_some_and(|i| i.animation.is_some())
+        {
+            "animation"
+        } else if self.pattern_image.is_some() {
+            "picture"
+        } else {
+            "none"
+        };
+        json!({
+            "demo": self.is_demo(),
+            "screens": screens,
+            "media": {
+                "kind": kind,
+                "fit": self.settings.test_pattern.fit,
+                "scale_pct": self.settings.test_pattern.scale_pct,
+                "video_paused": self.video_paused,
+            },
+        })
+    }
+
+    /// `screenshot`: one screen as its output window draws it (a blackout is black; a
+    /// video, drawn by its player, isn't in it), saved as a new PNG at `path`.
+    fn control_screenshot(&self, gdi: &str, path: &std::path::Path) -> Result<(), String> {
+        let is_png = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if !path.is_absolute() || !is_png {
+            return Err("the path must be absolute and end in .png".into());
+        }
+        let m = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == gdi)
+            .ok_or("no such screen")?;
+        let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
+        let screen = self.show.screen(&m.key.id());
+        let bgra = if self.is_blacked_out(gdi) {
+            let mut b = vec![0u8; (w * h * 4) as usize];
+            b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+            b
+        } else {
+            let state = self.output_state(&screen);
+            render_screen(&state, screen.pattern, w, h).pixels
+        };
+        let mut rgba = bgra;
+        rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
+        // A new file only: never one already there.
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        img.write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
+            .map_err(|e| e.to_string())
     }
 }
 

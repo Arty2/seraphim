@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use seraphim_cli::{Args, CliError, Command, Demo, Format, Source, USAGE};
+use seraphim_cli::{Args, CliError, Command, Format, Source, USAGE};
 
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     }
     let data = args.data.clone().or_else(|| default_data(args.demo));
     let source: Box<dyn Source> = if args.demo {
-        Box::new(Demo)
+        demo_source()
     } else {
         match system() {
             Some(s) => s,
@@ -138,6 +138,18 @@ fn system() -> Option<Box<dyn Source>> {
     None
 }
 
+/// `--demo`: the made-up monitors; on Windows control commands go to the Seraphim started
+/// with `--demo` (its own pipe), never to the real one.
+#[cfg(windows)]
+fn demo_source() -> Box<dyn Source> {
+    Box::new(windows::DemoApp)
+}
+
+#[cfg(not(windows))]
+fn demo_source() -> Box<dyn Source> {
+    Box::new(seraphim_cli::Demo)
+}
+
 #[cfg(windows)]
 mod windows {
     use std::collections::HashMap;
@@ -146,6 +158,27 @@ mod windows {
     use seraphim_core::ddc::DdcState;
     use seraphim_core::model::{Monitor, TargetRef};
     use seraphim_core::staging::MonitorSetup;
+
+    /// The made-up monitors, with control commands sent to `seraphim.exe --demo`.
+    pub struct DemoApp;
+
+    impl seraphim_cli::Source for DemoApp {
+        fn monitors(&self) -> Result<Vec<Monitor>, String> {
+            seraphim_cli::Demo.monitors()
+        }
+
+        fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
+            seraphim_cli::Demo.ddc(monitors)
+        }
+
+        fn validate(&self, targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+            seraphim_cli::Demo.validate(targets)
+        }
+
+        fn control(&self, line: &str) -> Option<String> {
+            seraphim_win::control::send(true, line)
+        }
+    }
 
     /// The real monitors, read the same way as the app (CCD, EDID, DXGI).
     pub struct System;
@@ -160,7 +193,7 @@ mod windows {
         }
 
         fn control(&self, line: &str) -> Option<String> {
-            seraphim_win::control::send(line)
+            seraphim_win::control::send(false, line)
         }
 
         /// The app's display watcher: a report now, then one per settled display change.

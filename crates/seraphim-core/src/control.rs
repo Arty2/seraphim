@@ -79,6 +79,14 @@ pub enum Request {
     ProfileLoad {
         name: String,
     },
+    /// What every screen shows now (for scripts and tests).
+    State,
+    /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute, new: an
+    /// existing file is never replaced).
+    Screenshot {
+        target: Target,
+        path: String,
+    },
 }
 
 /// The request as sent: the contract's version and the request.
@@ -97,6 +105,9 @@ pub struct Reply {
     /// `not_found` (no such screen or profile) or `failed`, with why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<(String, String)>,
+    /// What was asked for, when a request returns something (`state`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 /// The wire format's version.
@@ -109,6 +120,15 @@ impl Reply {
             version: VERSION,
             ok: true,
             error: None,
+            data: None,
+        }
+    }
+
+    /// Done, with what was asked for.
+    pub fn with(data: serde_json::Value) -> Self {
+        Self {
+            data: Some(data),
+            ..Self::ok()
         }
     }
 
@@ -118,6 +138,7 @@ impl Reply {
             version: VERSION,
             ok: false,
             error: Some(("not_found".into(), why.into())),
+            data: None,
         }
     }
 
@@ -127,6 +148,7 @@ impl Reply {
             version: VERSION,
             ok: false,
             error: Some(("failed".into(), why.into())),
+            data: None,
         }
     }
 }
@@ -206,6 +228,11 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["profile", "load", name] => Ok(Request::ProfileLoad {
             name: (*name).to_owned(),
         }),
+        ["state"] => Ok(Request::State),
+        ["screenshot", t, path] => Ok(Request::Screenshot {
+            target: parse_target(t),
+            path: (*path).to_owned(),
+        }),
         ["timer", t, rest @ ..] => {
             let timer = match rest {
                 ["start", d] => Timer::Start {
@@ -234,7 +261,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 timer,
             })
         }
-        _ => Err("blackout | pattern | audience | timer | profile load".into()),
+        _ => {
+            Err("blackout | pattern | audience | timer | profile load | state | screenshot".into())
+        }
     }
 }
 
@@ -288,6 +317,15 @@ mod tests {
         parse(&words("timer 1 start soon")).unwrap_err();
         parse(&words("blackout 2 maybe")).unwrap_err();
         parse(&words("dance")).unwrap_err();
+        assert_eq!(parse(&words("state")), Ok(Request::State));
+        assert_eq!(
+            parse(&words("screenshot 2 C:/t/a.png")),
+            Ok(Request::Screenshot {
+                target: Target::Number(2),
+                path: "C:/t/a.png".into()
+            })
+        );
+        parse(&words("screenshot 2")).unwrap_err();
     }
 
     #[test]
@@ -313,6 +351,11 @@ mod tests {
         let line = serde_json::to_string(&e).unwrap();
         assert!(!line.contains('\n'));
         assert_eq!(serde_json::from_str::<Envelope>(&line).unwrap(), e);
+        let r = Reply::with(serde_json::json!({"screens": []}));
+        let back: Reply = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!(back, r);
+        let old: Reply = serde_json::from_str(r#"{"version":1,"ok":true}"#).unwrap();
+        assert_eq!(old, Reply::ok(), "replies without data still read");
         let r = Reply::not_found("no monitor 9");
         let back: Reply = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!(back, r);

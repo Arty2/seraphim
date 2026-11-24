@@ -27,12 +27,14 @@ const REQUEST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// How long the CLI waits for the app to take the pipe, ms.
 const CONNECT_WAIT_MS: u32 = 2000;
 
-/// This Windows session's pipe name (another user's Seraphim has its own).
-fn pipe_name() -> HSTRING {
+/// This Windows session's pipe name (another user's Seraphim has its own); `demo` mode
+/// has its own too, so a test run never reaches the real Seraphim, nor the other way.
+fn pipe_name(demo: bool) -> HSTRING {
     let mut session = 0u32;
     // SAFETY: plain query; the out-pointer is valid for the call.
     let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
-    HSTRING::from(format!(r"\\.\pipe\Seraphim.{session}"))
+    let suffix = if demo { ".demo" } else { "" };
+    HSTRING::from(format!(r"\\.\pipe\Seraphim.{session}{suffix}"))
 }
 
 /// Serves requests on a thread of its own for the app's whole life: each line goes to
@@ -41,11 +43,11 @@ fn pipe_name() -> HSTRING {
 /// # Errors
 ///
 /// When the thread can't be started.
-pub fn serve(handle: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
+pub fn serve(demo: bool, handle: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("control-pipe".into())
         .spawn(move || {
-            let name = pipe_name();
+            let name = pipe_name(demo);
             // One instance for the app's life: disconnected after each request and
             // listened on again, so the pipe never goes away between two requests.
             // SAFETY: plain call; the handle lives until the process ends.
@@ -117,9 +119,9 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
 }
 
 /// Sends one request line to the running app and returns its reply line; `None` when
-/// Seraphim isn't running (or doesn't answer).
-pub fn send(line: &str) -> Option<String> {
-    let name = pipe_name();
+/// Seraphim isn't running (or doesn't answer). `demo`: the one started with `--demo`.
+pub fn send(demo: bool, line: &str) -> Option<String> {
+    let name = pipe_name(demo);
     let until =
         std::time::Instant::now() + std::time::Duration::from_millis(u64::from(CONNECT_WAIT_MS));
     // SAFETY: plain calls; the handle is closed before returning; buffers outlive calls.

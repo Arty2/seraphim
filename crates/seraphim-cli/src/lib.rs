@@ -48,6 +48,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   audience <monitor> [on|off|toggle]
   timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
   profile load <name>
+  state                               What every screen shows (layers, clock, media)
+  screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
@@ -243,8 +245,15 @@ impl Args {
             Some("stage") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
-            Some("blackout" | "pattern" | "audience" | "timer" | "profile") => {
-                Command::Control(seraphim_core::control::parse(&words).map_err(CliError::Usage)?)
+            Some(
+                "blackout" | "pattern" | "audience" | "timer" | "profile" | "state" | "screenshot",
+            ) => {
+                let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
+                // The app saves where it's told: a path from here, made whole.
+                if let seraphim_core::control::Request::Screenshot { path, .. } = &mut request {
+                    *path = absolute(path)?;
+                }
+                Command::Control(request)
             }
             Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
@@ -264,6 +273,13 @@ impl Args {
     }
 }
 
+/// `path` from the current folder, if it isn't whole already.
+fn absolute(path: &str) -> Result<String, CliError> {
+    std::path::absolute(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| CliError::Usage(format!("{path}: {e}")))
+}
+
 /// Sends a request to the running app and turns its answer into a reply or an error.
 fn control(
     source: &dyn Source,
@@ -281,7 +297,10 @@ fn control(
     let reply: Reply = serde_json::from_str(&answer)
         .map_err(|e| CliError::Failed(format!("unexpected answer: {e}")))?;
     match reply.error {
-        None if reply.ok => Ok(json!({ "version": VERSION, "ok": true })),
+        None if reply.ok => Ok(match reply.data {
+            Some(data) => json!({ "version": VERSION, "ok": true, "data": data }),
+            None => json!({ "version": VERSION, "ok": true }),
+        }),
         Some((code, why)) if code == "not_found" => Err(CliError::NotFound(why)),
         Some((_, why)) => Err(CliError::Failed(why)),
         None => Err(CliError::Failed("refused".into())),
