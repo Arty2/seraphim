@@ -2185,11 +2185,51 @@ impl SeraphimApp {
             return;
         }
         let ctrl = Modifiers::COMMAND;
+        // Over a monitor's tile: Ctrl+B blacks out that screen; over one with a clock or
+        // countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and the
+        // arrows add or take off time (↑ +10 min, ↓ −5, → +1, ← −1). They win over the
+        // keys' other uses (Apply, nudging) while the pointer is there.
+        let mut timer_keys = false;
+        if !ctx.egui_wants_keyboard_input()
+            && let Some(g) = self.hovered_screen(ctx)
+        {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::B)) {
+                    out.push(Command::ToggleBlackout(g.clone()));
+                }
+            });
+            let has_clock = self
+                .screen_id(&g)
+                .is_some_and(|id| self.show.screen(&id).clock.is_some());
+            if has_clock {
+                timer_keys = true;
+                let none = Modifiers::NONE;
+                ctx.input_mut(|i| {
+                    let mut edit = |e| out.push(Command::Screen(g.clone(), e));
+                    if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
+                        edit(ScreenEdit::Reset);
+                    }
+                    if i.consume_key(none, Key::Space) || i.consume_key(none, Key::Enter) {
+                        edit(ScreenEdit::StartPause);
+                    }
+                    for (key, mins) in [
+                        (Key::ArrowUp, 10),
+                        (Key::ArrowDown, -5),
+                        (Key::ArrowRight, 1),
+                        (Key::ArrowLeft, -1),
+                    ] {
+                        if i.consume_key(none, key) {
+                            edit(ScreenEdit::Adjust(mins * 60));
+                        }
+                    }
+                });
+            }
+        }
         let table = [
             (ctrl, Key::T, Command::ToggleView),
             (ctrl, Key::P, Command::TogglePreview),
             (ctrl, Key::I, Command::ToggleInteractive),
-            (ctrl, Key::B, Command::ToggleInspector),
+            (ctrl, Key::J, Command::ToggleInspector),
         ];
         ctx.input_mut(|i| {
             for (mods, key, cmd) in table {
@@ -2225,6 +2265,7 @@ impl SeraphimApp {
             && !ctx.egui_wants_keyboard_input()
             && self.selected.is_some()
             && !self.read_only()
+            && !timer_keys
         {
             let step = self.settings.canvas.nudge_shift_px as i32;
             ctx.input(|i| {
@@ -2458,6 +2499,18 @@ impl SeraphimApp {
         }
         self.restack(ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms) + 50));
+    }
+
+    /// The monitor whose tile the pointer is over (canvas), by display name.
+    fn hovered_screen(&self, ctx: &Context) -> Option<String> {
+        let p = ctx.pointer_hover_pos()?;
+        let tiles: Vec<(String, egui::Rect)> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
+            .unwrap_or_default();
+        tiles
+            .into_iter()
+            .find(|(_, r)| r.contains(p))
+            .map(|(g, _)| g)
     }
 
     /// The `show.json` id of the monitor with this display name.
@@ -3581,6 +3634,8 @@ pub enum ScreenEdit {
     StartPause,
     /// Back to the full length, stopped.
     Reset,
+    /// Adds seconds to the countdown (negative: takes them off).
+    Adjust(i64),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
     /// Show the chosen picture as media, or take it away.
@@ -3614,6 +3669,11 @@ impl ScreenEdit {
             ScreenEdit::Reset => {
                 if let Some(c) = &mut s.clock {
                     c.reset();
+                }
+            }
+            ScreenEdit::Adjust(secs) => {
+                if let Some(c) = &mut s.clock {
+                    c.adjust(*secs, now);
                 }
             }
             ScreenEdit::Message(m) => {

@@ -133,6 +133,28 @@ impl Clock {
         }
     }
 
+    /// Adds `secs` (or takes them off, when negative) to a countdown: to its length
+    /// before Start, to what's left once started. Never below a minute before Start, nor
+    /// past zero while counting. The clock doesn't change.
+    pub fn adjust(&mut self, secs: i64, now: Now) {
+        match (&mut self.mode, self.ends_at) {
+            (ClockMode::Clock, _) => {}
+            (ClockMode::Minutes { secs: len }, None) => *len = (*len + secs).max(60),
+            (ClockMode::Until { minute_of_day }, None) => {
+                let m = i64::from(*minute_of_day) + secs / 60;
+                *minute_of_day = m.rem_euclid(24 * 60 + 1) as u32;
+            }
+            (_, Some(end)) => {
+                let at = self.paused_at.unwrap_or(now.unix);
+                let left = end - at;
+                // Taking time off stops at zero; adding to an overrun counts from zero.
+                let new_left = (left.max(0) + secs).max(0);
+                self.ends_at = Some(at + new_left);
+                self.total_secs = (self.total_secs + secs).max(new_left);
+            }
+        }
+    }
+
     /// Back to the full length, stopped.
     pub fn reset(&mut self) {
         self.ends_at = None;
@@ -699,6 +721,23 @@ mod tests {
         assert_eq!(c.face(at(505, 0)).digits, "00:45");
         c.reset();
         assert_eq!(c.face(at(600, 0)).digits, "01:00");
+    }
+
+    #[test]
+    fn arrows_add_and_take_time() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 300 });
+        c.adjust(600, at(0, 0));
+        assert_eq!(c.face(at(0, 0)).digits, "15:00", "before Start: the length");
+        c.adjust(-3600, at(0, 0));
+        assert_eq!(c.face(at(0, 0)).digits, "01:00", "never under a minute");
+        c.start(at(0, 0));
+        c.adjust(60, at(30, 0));
+        assert_eq!(c.face(at(30, 0)).digits, "01:30", "running: what's left");
+        c.adjust(-600, at(30, 0));
+        assert_eq!(c.face(at(30, 0)).digits, "00:00", "stops at zero");
+        let mut clock = Clock::new(ClockMode::Clock);
+        clock.adjust(600, at(0, 0));
+        assert_eq!(clock.mode, ClockMode::Clock);
     }
 
     #[test]

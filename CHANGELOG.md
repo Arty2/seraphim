@@ -17,6 +17,7 @@
 - The pattern window floats in a window of its own (by default) or docks beside the Inspector, with a dock button next to the pin; it can't be dragged about over the canvas any more
 - The window menu's Borderless hides a window's title bar and frame, leaving just its content (a picture in a viewer, say); Show Title Bar and Frame puts them back. Apps that draw their own title bar (browsers, Store apps) may not change
 - Pictures can be SVG; a % field sets a picture's size on top of its fit; Cover is the default fit
+- Keys over a monitor's tile: Ctrl+B blacks out that screen; over one with a clock or countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and ↑ adds 10 minutes, ↓ takes 5 off, → adds 1, ← takes 1 off. The Inspector moves to Ctrl+J
 - While a picture is dragged over the canvas, every tile shows it's a place to drop it, the one under the pointer highlighted
 - Drag a picture from Explorer onto a monitor's tile: it's copied into Seraphim's pictures and shown on that screen, filling it (Cover)
 - Audience screens in the Tabular view: a column with a people icon; Settings → Safety → Ask Before Moving a Window onto an Audience Screen (off by default); in builds with Apply, applying a change to an audience screen asks first
