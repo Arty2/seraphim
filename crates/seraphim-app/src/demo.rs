@@ -440,8 +440,8 @@ const CELL: (i32, i32) = (18, 6);
 /// Taskbar icons' side, and their spacing left edge to left edge.
 const TASKBAR_ICON: i32 = 10;
 const TASKBAR_STEP: i32 = 15;
-/// The tray's date line, the wider of its two lines.
-const TRAY_DATE_W: i32 = 18;
+/// The tray's clock, drawn as one block.
+const TRAY_CLOCK_W: i32 = 16;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
 /// maximize, close), and the app's page.
@@ -859,35 +859,15 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
         }
         x += step;
     }
-    // The tray, right-aligned with an even margin: ^ for hidden icons; network, sound
-    // and battery together; then the time over the date, both ending at the same place.
+    // The tray, abstract: three small marks for its icons and a block for the clock,
+    // right-aligned with an even margin.
     let mid = top + TASKBAR_H / 2;
     let right = w - 6;
-    let date_w = TRAY_DATE_W;
-    c.fill(right - 12, mid - 3, right, mid - 1, INK);
-    c.fill(right - date_w, mid + 2, right, mid + 3, INK_SOFT);
-    let mut tx = right - date_w - 10;
-    // Battery: an outline with its nub.
-    c.frame(tx - 7, mid - 2, tx, mid + 2, INK);
-    c.fill(tx, mid - 1, tx + 1, mid + 1, INK);
-    c.fill(tx - 6, mid - 1, tx - 3, mid + 1, INK);
-    tx -= 13;
-    // Sound: a small box and its cone.
-    c.fill(tx - 6, mid - 1, tx - 4, mid + 1, INK);
-    c.fill(tx - 4, mid - 2, tx - 3, mid + 2, INK);
-    c.fill(tx - 3, mid - 3, tx - 2, mid + 3, INK);
-    c.fill(tx - 1, mid - 1, tx, mid + 1, INK_SOFT);
-    tx -= 11;
-    // Network: bars rising to the right.
-    for (k, bh) in [1, 3, 5].into_iter().enumerate() {
-        let bx = tx - 6 + k as i32 * 2;
-        c.fill(bx, mid + 2 - bh, bx + 1, mid + 2, INK);
+    c.fill(right - TRAY_CLOCK_W, mid - 3, right, mid + 3, INK_SOFT);
+    for k in 0..3 {
+        let x = right - TRAY_CLOCK_W - 8 - k * 8;
+        c.fill(x - 4, mid - 2, x, mid + 2, INK_SOFT);
     }
-    tx -= 12;
-    // ^: the hidden icons.
-    c.fill(tx - 2, mid - 1, tx - 1, mid, INK_SOFT);
-    c.fill(tx - 3, mid, tx - 2, mid + 1, INK_SOFT);
-    c.fill(tx - 1, mid, tx, mid + 1, INK_SOFT);
 }
 
 /// The screenshot walk: set up a view, let it settle, save it, next.
