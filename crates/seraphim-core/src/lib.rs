@@ -26,6 +26,7 @@ pub mod staging;
 pub mod update;
 pub mod usage;
 pub mod vendors;
+pub mod winactions;
 
 /// The app's version, shown in the toolbar and on the About page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

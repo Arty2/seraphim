@@ -202,6 +202,8 @@ pub struct Settings {
     pub test_pattern: TestPatternSettings,
     /// Per-monitor preferences, keyed by [`crate::model::MonitorKey::id`].
     pub monitors: BTreeMap<String, MonitorPrefs>,
+    /// The window menu's keystrokes and each app's preferred action.
+    pub window_actions: crate::winactions::WindowActions,
 }
 
 /// Test patterns' Image choice and fades (app-wide, not in profiles).
@@ -436,6 +438,7 @@ impl Default for Settings {
             last_seen_version: String::new(),
             test_pattern: TestPatternSettings::default(),
             monitors: BTreeMap::new(),
+            window_actions: crate::winactions::WindowActions::default(),
         }
     }
 }
@@ -543,6 +546,12 @@ impl Settings {
 
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
+        v.string("window_actions", "custom", &mut self.window_actions.custom);
+        v.bool(
+            "window_actions",
+            "run_on_send",
+            &mut self.window_actions.run_on_send,
+        );
         v.one_of(
             "test_pattern",
             "fade_ms",
@@ -597,8 +606,11 @@ impl Settings {
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
+        if let Some(v) = table.get("window_apps") {
+            settings.window_actions.apps = read_window_apps(v, &mut fixes);
+        }
         for (section, value) in &table {
-            if section == "schema_version" || section == "monitors" {
+            if section == "schema_version" || section == "monitors" || section == "window_apps" {
                 continue;
             }
             match value {
@@ -627,6 +639,17 @@ impl Settings {
             .insert("schema_version".into(), Value::Integer(SCHEMA_VERSION));
         // `visit` takes `&mut self` so the reader can fill it in; the writer only reads.
         self.clone().visit(&mut writer);
+        if !self.window_actions.apps.is_empty() {
+            let apps: Table = self
+                .window_actions
+                .apps
+                .iter()
+                .map(|(exe, p)| (exe.clone(), Value::String(p.to_string())))
+                .collect();
+            writer
+                .table
+                .insert("window_apps".into(), Value::Table(apps));
+        }
         let monitors = write_monitors(&self.monitors);
         if !monitors.is_empty() {
             writer
@@ -705,6 +728,27 @@ pub fn redacted_id(id: &str) -> String {
         }
         _ => "<id>".to_owned(),
     }
+}
+
+/// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
+fn read_window_apps(
+    v: &Value,
+    fixes: &mut Vec<Fix>,
+) -> BTreeMap<String, crate::winactions::Preferred> {
+    let Value::Table(t) = v else {
+        fixes.push(Fix::new("window_apps", "expected a table; ignored"));
+        return BTreeMap::new();
+    };
+    t.iter()
+        .filter_map(|(exe, v)| match v.as_str().map(str::parse) {
+            Some(Ok(p)) => Some((exe.to_ascii_lowercase(), p)),
+            _ => {
+                // An app name is personal enough to leave out of Debug's list of fixes.
+                fixes.push(Fix::new("window_apps", "an entry isn't an action; ignored"));
+                None
+            }
+        })
+        .collect()
 }
 
 /// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
@@ -1220,6 +1264,10 @@ mod tests {
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.hide_from_capture = true;
+        s.window_actions.custom = "F9, Ctrl+Alt+P".into();
+        s.window_actions.run_on_send = true;
+        s.window_actions
+            .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
             x: -1200,
             y: 40,

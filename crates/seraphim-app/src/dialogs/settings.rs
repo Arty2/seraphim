@@ -518,6 +518,27 @@ fn page(
                         s.mouse_edges = v;
                     }
                 });
+                caps_heading(ui, &t("window-menu"));
+                let bad = s.window_actions.bad_custom();
+                let keys_sub = if bad.is_empty() {
+                    t("window-keys-sub")
+                } else {
+                    app.i18n
+                        .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
+                };
+                row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut s.window_actions.custom)
+                            .hint_text("F9, Ctrl+Alt+P")
+                            .desired_width(CONTROL_W),
+                    );
+                });
+                toggle_row(
+                    ui,
+                    &t("window-run-on-send"),
+                    Some(&t("window-run-on-send-sub")),
+                    &mut s.window_actions.run_on_send,
+                );
                 caps_heading(ui, &t("shortcuts-app"));
                 for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);

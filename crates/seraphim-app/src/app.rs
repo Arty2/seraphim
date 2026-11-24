@@ -69,8 +69,18 @@ pub enum Command {
     OpenSettings(bool),
     /// Interactive mode: bring a window to the front.
     FocusWindow(isize),
-    /// Interactive mode: maximize or restore a window.
-    MaximizeWindow(isize),
+    /// Interactive mode, double-click: the window's app's preferred action (Maximize /
+    /// Restore unless chosen otherwise in its menu).
+    RunPreferred(isize),
+    /// The window menu: something to do to a window.
+    Window(isize, seraphim_win::winlist::WindowCommand),
+    /// The window menu's check boxes: what a double-click does for this app (by its
+    /// program's file name).
+    SetPreferred(String, seraphim_core::winactions::Preferred),
+    /// The monitor number's Windows menu: minimize, or restore, every window on the
+    /// monitor with this desktop rectangle.
+    MinimizeAll(IRect),
+    RestoreAll(IRect),
     /// Interactive mode: move a window by (dx, dy) desktop pixels.
     MoveWindow {
         hwnd: isize,
@@ -84,7 +94,7 @@ pub enum Command {
         rect: IRect,
     },
     /// Brings every other monitor's windows to the monitor with this desktop rectangle,
-    /// each at its relative place and share of the screen.
+    /// each at its relative place, its size kept (shrunk to fit if need be).
     BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
@@ -637,11 +647,32 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
-            Command::MaximizeWindow(hwnd) => {
-                if !self.is_demo() {
-                    seraphim_win::winlist::toggle_maximize(hwnd);
+            Command::RunPreferred(hwnd) => {
+                let exe = self.window_exe(hwnd);
+                let preferred = self.settings.window_actions.preferred(&exe);
+                if self.is_demo() {
+                    self.demo_window(hwnd, preferred.into());
+                } else {
+                    seraphim_win::winlist::run_preferred(hwnd, preferred);
                 }
                 self.windows_at = None;
+            }
+            Command::Window(hwnd, cmd) => {
+                if self.is_demo() {
+                    self.demo_window(hwnd, cmd);
+                } else {
+                    seraphim_win::winlist::run(hwnd, cmd);
+                }
+                self.windows_at = None;
+            }
+            Command::SetPreferred(exe, preferred) => {
+                self.settings.window_actions.set_preferred(&exe, preferred);
+            }
+            Command::MinimizeAll(on) => {
+                self.all_windows_on(on, seraphim_win::winlist::WindowCommand::Minimize);
+            }
+            Command::RestoreAll(on) => {
+                self.all_windows_on(on, seraphim_win::winlist::WindowCommand::Restore);
             }
             Command::MoveWindow { hwnd, dx, dy } => {
                 if self.is_demo() {
@@ -662,7 +693,21 @@ impl SeraphimApp {
                     }
                     self.demo_redraw = true;
                 } else {
-                    seraphim_win::winlist::move_all(vec![(hwnd, rect)]);
+                    // Sent to another monitor: brought forward there, and, if asked, its
+                    // app's preferred action run (PowerPoint presents where it lands).
+                    let preferred = self
+                        .settings
+                        .window_actions
+                        .preferred(&self.window_exe(hwnd));
+                    let then = match preferred {
+                        seraphim_core::winactions::Preferred::Keys(k)
+                            if self.settings.window_actions.run_on_send =>
+                        {
+                            Some(seraphim_win::winlist::WindowCommand::Keys(k))
+                        }
+                        _ => None,
+                    };
+                    seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then);
                 }
                 self.windows_at = None;
             }
@@ -1288,6 +1333,62 @@ impl SeraphimApp {
         saved
     }
 
+    /// The program file name of a window in the list (empty if it's gone or unknown).
+    fn window_exe(&self, hwnd: isize) -> String {
+        self.windows
+            .iter()
+            .find(|w| w.hwnd == hwnd)
+            .map(|w| w.exe.clone())
+            .unwrap_or_default()
+    }
+
+    /// Minimizes or restores every window on the monitor at `on` (by where its middle is;
+    /// for restoring, where it was before it was minimized).
+    fn all_windows_on(&mut self, on: IRect, cmd: seraphim_win::winlist::WindowCommand) {
+        use seraphim_win::winlist::WindowCommand;
+        let centre_on = |r: &IRect| on.contains(r.x + r.w / 2, r.y + r.h / 2);
+        if self.is_demo() {
+            if cmd == WindowCommand::Minimize {
+                self.windows.retain(|w| !centre_on(&w.rect));
+                self.demo_redraw = true;
+            }
+            return;
+        }
+        let windows = if cmd == WindowCommand::Restore {
+            seraphim_win::winlist::minimized_windows()
+        } else {
+            seraphim_win::winlist::top_windows()
+        };
+        for w in windows.iter().filter(|w| !w.elevated && centre_on(&w.rect)) {
+            seraphim_win::winlist::run(w.hwnd, cmd);
+        }
+        self.windows_at = None;
+    }
+
+    /// Demo mode: a window command on the made-up windows.
+    fn demo_window(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) {
+        use seraphim_win::winlist::WindowCommand;
+        let Some(i) = self.windows.iter().position(|w| w.hwnd == hwnd) else {
+            return;
+        };
+        match cmd {
+            WindowCommand::BringToFront | WindowCommand::Keys(_) => {
+                let w = self.windows.remove(i);
+                self.windows.insert(0, w);
+            }
+            WindowCommand::SendToBack => {
+                let w = self.windows.remove(i);
+                self.windows.push(w);
+            }
+            WindowCommand::Minimize | WindowCommand::Close => {
+                self.windows.remove(i);
+            }
+            WindowCommand::Maximize => self.windows[i].maximized = true,
+            WindowCommand::Restore => self.windows[i].maximized = false,
+        }
+        self.demo_redraw = true;
+    }
+
     /// Moves every window on the other monitors to `to`, each at its relative place and
     /// share of the screen (maximized ones maximized there). Windows that run as
     /// administrator can't be moved and are left.
@@ -1330,7 +1431,7 @@ impl SeraphimApp {
             }
             self.demo_redraw = true;
         } else {
-            seraphim_win::winlist::move_all(moves);
+            seraphim_win::winlist::move_all(moves, true, None);
         }
         self.windows_at = None;
     }

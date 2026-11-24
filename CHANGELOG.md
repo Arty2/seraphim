@@ -8,12 +8,16 @@
 - Find My Mouse has its own Settings section, and its triggers combine: Shake to Locate (on by default, with its distance) and Double-Tap Ctrl (Left, Right or Off), as well as the shortcut
 - Frame rate "30 fps adaptive", the new default: a screen where nothing changes drops towards 4 fps, and comes back to 30 at the first change. The fixed rates are still there
 - Settings → Debug's readout has a third line, the previews' frames per second (in the widget too, left of Pin)
+- Right-click a window on a preview for its menu: Bring to Front, Send to Back; Maximize / Restore and keystrokes that put apps full screen (F11, Shift+F5, Ctrl+L, and your own from Settings → Shortcuts → Window Menu); then Restore, Maximize, Minimize and Close (Alt+F4), greyed out when they don't apply. The box beside Maximize / Restore or a keystroke makes it what a double-click does for that app, remembered per app (PowerPoint → Shift+F5, say). Optionally, it also runs when the window is sent to another monitor
+- Right-click a monitor's number for its Windows menu: Bring All Windows Here, Minimize All, Restore All, and the windows on that monitor to jump to
 - Widget: its own frame-rate menu, a resize grip in the bottom-right corner, its outline on its own previews, and Esc twice (with nothing else open) switches between the widget and the full window
 
 ### Changed
 - Find My Mouse's ring is just the circle with a crosshair in the middle (no dark halo or fill)
 - The widget's previews sit below its buttons, never under them; the widget's smallest size keeps room for both. Pin is an outline
 - Settings opens with About first
+- Windows sent to another monitor keep their size (Windows rescales them for that monitor's scale), and are only made smaller when they wouldn't fit; they're brought to the front there. Moved within a monitor, a window stays where it is in the stack
+- Bring All Windows Here is on the monitor number's menu rather than anywhere on the tile
 - Pin is for the widget only: the full window is never on top of other apps. Blackouts and test patterns no longer stay above everything: they sit just below Seraphim (which comes back above them whenever it's brought forward), so Seraphim is always reachable and other apps can be brought above them
 - The mute button shows the sound: an equalizer while something plays, the speaker when quiet, and solid red with the muted speaker when muted. 0 % counts as muted; unmuting from 0 % (button or the keyboard's Mute key) turns it up to 10 %
 - Dragging the volume slider while muted unmutes, as Windows' own slider does

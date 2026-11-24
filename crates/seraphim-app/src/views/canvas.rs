@@ -356,14 +356,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
-        // Right-click: bring every other monitor's windows here (not in demo mode's
-        // made-up previews only; it moves the made-up windows there).
-        resp.context_menu(|ui| {
-            if crate::widgets::menu_item(ui, &app.i18n.t("bring-windows-here"), false).clicked() {
-                out.push(Command::BringWindowsHere(m.rect));
-                ui.close();
-            }
-        });
         if pixels
             && resp.drag_started()
             && let Some(grab) = resp.interact_pointer_pos()
@@ -771,7 +763,9 @@ fn header(
 
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
-    let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::hover());
+    let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
+    // Right-click the number: the Windows menu for this monitor.
+    badge_resp.context_menu(|ui| windows_menu(ui, app, m, out));
     let through = specs::link_label(&app.i18n, &link);
     if rect.width() < COMPACT_W {
         let tip = match &through {
@@ -1042,6 +1036,31 @@ pub(crate) fn interactive(
         Id::unique(("interactive", &now.key)),
         Sense::click_and_drag(),
     );
+    // Right-click a window: its menu, for the window under the pointer at the click (the
+    // pointer then moves onto the menu).
+    let menu_id = Id::unique(("window_menu", &now.key));
+    if resp.secondary_clicked() {
+        let hit = resp
+            .interact_pointer_pos()
+            .and_then(|p| to_desktop(map, p))
+            .and_then(|at| app.windows.iter().find(|w| contains(&w.rect, at)))
+            .map(|w| w.hwnd);
+        ui.ctx().data_mut(|d| match hit {
+            Some(h) => {
+                d.insert_temp(menu_id, h);
+            }
+            None => d.remove::<isize>(menu_id),
+        });
+    }
+    if let Some(hwnd) = ui.ctx().data(|d| d.get_temp::<isize>(menu_id)) {
+        let shown = resp.context_menu(|ui| match app.windows.iter().find(|w| w.hwnd == hwnd) {
+            Some(w) => window_menu(ui, app, w, out),
+            None => ui.close(),
+        });
+        if shown.is_none() {
+            ui.ctx().data_mut(|d| d.remove::<isize>(menu_id));
+        }
+    }
     let drag: Option<WinDrag> = ui.ctx().data(|d| d.get_temp(win_drag_id()));
     if resp.drag_stopped() {
         if let Some(d) = drag {
@@ -1089,7 +1108,7 @@ pub(crate) fn interactive(
     };
     let resp = resp.on_hover_text_at_pointer(tip);
     if resp.double_clicked() {
-        out.push(Command::MaximizeWindow(w.hwnd));
+        out.push(Command::RunPreferred(w.hwnd));
     } else if resp.clicked() {
         out.push(Command::FocusWindow(w.hwnd));
     }
@@ -1101,6 +1120,156 @@ pub(crate) fn interactive(
             last: at,
         };
         ui.ctx().data_mut(|x| x.insert_temp(win_drag_id(), d));
+    }
+}
+
+/// A window's menu: front / back; the full-screen keystrokes and Maximize / Restore, each
+/// with a box to make it what a double-click does for this app; then Windows' own
+/// Restore, Maximize, Minimize and Close.
+fn window_menu(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    w: &seraphim_win::winlist::TopWindow,
+    out: &mut Vec<Command>,
+) {
+    use crate::widgets::{MENU_W, menu_check_row, menu_row, menu_separator};
+    use seraphim_core::winactions::Preferred;
+    use seraphim_win::winlist::WindowCommand;
+    let t = |id: &str| app.i18n.t(id);
+    ui.set_width(MENU_W);
+    let act = |ui: &mut Ui, out: &mut Vec<Command>, cmd: WindowCommand| {
+        out.push(Command::Window(w.hwnd, cmd));
+        ui.close();
+    };
+    if menu_row(ui, Some(Icon::ArrowUp), &t("win-front"), None, true).clicked() {
+        act(ui, out, WindowCommand::BringToFront);
+    }
+    if menu_row(ui, Some(Icon::ArrowDown), &t("win-back"), None, true).clicked() {
+        act(ui, out, WindowCommand::SendToBack);
+    }
+    menu_separator(ui);
+    // Keystrokes reach only apps that don't run as administrator.
+    let can_type = !w.elevated && !w.exe.is_empty();
+    let preferred = app.settings.window_actions.preferred(&w.exe);
+    let check_tip = t("win-preferred-tip");
+    let (pick, run) = menu_check_row(
+        ui,
+        preferred == Preferred::MaximizeRestore,
+        &t("win-maximize-restore"),
+        &check_tip,
+        !w.exe.is_empty(),
+    );
+    if pick {
+        out.push(Command::SetPreferred(
+            w.exe.clone(),
+            Preferred::MaximizeRestore,
+        ));
+    }
+    if run {
+        let cmd = if w.maximized {
+            WindowCommand::Restore
+        } else {
+            WindowCommand::Maximize
+        };
+        act(ui, out, cmd);
+    }
+    for k in app.settings.window_actions.keystrokes() {
+        let (pick, run) = menu_check_row(
+            ui,
+            preferred == Preferred::Keys(k),
+            &app.i18n
+                .t_args("win-send-keys", &[("keys", k.to_string().into())]),
+            &check_tip,
+            can_type,
+        );
+        if pick {
+            out.push(Command::SetPreferred(w.exe.clone(), Preferred::Keys(k)));
+        }
+        if run {
+            act(ui, out, WindowCommand::Keys(k));
+        }
+    }
+    menu_separator(ui);
+    if menu_row(
+        ui,
+        Some(Icon::ShrinkScreen),
+        &t("win-restore"),
+        None,
+        w.maximized,
+    )
+    .clicked()
+    {
+        act(ui, out, WindowCommand::Restore);
+    }
+    if menu_row(
+        ui,
+        Some(Icon::Maximize),
+        &t("win-maximize"),
+        None,
+        !w.maximized,
+    )
+    .clicked()
+    {
+        act(ui, out, WindowCommand::Maximize);
+    }
+    if menu_row(ui, Some(Icon::Subtract), &t("win-minimize"), None, true).clicked() {
+        act(ui, out, WindowCommand::Minimize);
+    }
+    if menu_row(ui, Some(Icon::Close), &t("win-close"), Some("Alt+F4"), true).clicked() {
+        act(ui, out, WindowCommand::Close);
+    }
+}
+
+/// The monitor number's Windows menu: bring every window here, minimize or restore the
+/// ones on this monitor, then this monitor's windows to jump to.
+fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    use crate::widgets::{MENU_W, menu_row, menu_separator};
+    let t = |id: &str| app.i18n.t(id);
+    ui.set_width(MENU_W);
+    if menu_row(
+        ui,
+        Some(Icon::FolderMoveTo),
+        &t("bring-windows-here"),
+        None,
+        true,
+    )
+    .clicked()
+    {
+        out.push(Command::BringWindowsHere(m.rect));
+        ui.close();
+    }
+    if menu_row(ui, Some(Icon::Subtract), &t("minimize-all"), None, true).clicked() {
+        out.push(Command::MinimizeAll(m.rect));
+        ui.close();
+    }
+    if menu_row(ui, Some(Icon::Popup), &t("restore-all"), None, true).clicked() {
+        out.push(Command::RestoreAll(m.rect));
+        ui.close();
+    }
+    let here: Vec<&seraphim_win::winlist::TopWindow> = app
+        .windows
+        .iter()
+        .filter(|w| {
+            m.rect
+                .contains(w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2)
+        })
+        .collect();
+    if here.is_empty() {
+        return;
+    }
+    menu_separator(ui);
+    for w in here {
+        /// About what fits in the menu's width at the body font.
+        const TITLE_CHARS: usize = 30;
+        let title: String = if w.title.chars().count() > TITLE_CHARS {
+            w.title.chars().take(TITLE_CHARS - 1).chain(['…']).collect()
+        } else {
+            w.title.clone()
+        };
+        if menu_row(ui, Some(Icon::Application), &title, None, !w.elevated).clicked() {
+            out.push(Command::FocusWindow(w.hwnd));
+            ui.close();
+        }
     }
 }
 

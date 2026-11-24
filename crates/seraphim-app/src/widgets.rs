@@ -333,6 +333,112 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     resp
 }
 
+/// The width right-click menus keep to, so a long label doesn't stretch one across the
+/// canvas.
+pub const MENU_W: f32 = 240.0;
+
+/// A thin line between groups in a menu.
+pub fn menu_separator(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+    ui.painter()
+        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
+}
+
+/// A menu row with an icon in the check column, the label, and a grey hint at the right
+/// (a key such as "Alt+F4"). Greyed out and not clickable when `enabled` is false.
+pub fn menu_row(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    label: &str,
+    hint: Option<&str>,
+    enabled: bool,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), sense);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    if enabled && resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
+    }
+    if let Some(icon) = icon {
+        let r = Rect::from_center_size(
+            pos2(rect.left() + 19.0, rect.center().y),
+            Vec2::splat(theme::ICON_SMALL),
+        );
+        icon.paint(ui, r, theme::TEXT2.gamma_multiply(a));
+    }
+    ui.painter().text(
+        pos2(rect.left() + 38.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::body(),
+        theme::TEXT.gamma_multiply(a),
+    );
+    if let Some(h) = hint {
+        ui.painter().text(
+            pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            h,
+            theme::small(),
+            theme::TEXT3.gamma_multiply(a),
+        );
+    }
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// A menu row with a check box in front: the box picks this row (`checked`), the rest of
+/// the row runs it. Returns (box clicked, row clicked).
+pub fn menu_check_row(
+    ui: &mut Ui,
+    checked: bool,
+    label: &str,
+    check_tip: &str,
+    enabled: bool,
+) -> (bool, bool) {
+    let row = menu_row(ui, None, label, None, enabled);
+    let rect = row.rect;
+    let check =
+        Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(16.0));
+    let check_resp = ui
+        .interact(
+            check.expand(4.0),
+            row.id.with("check"),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        )
+        .on_hover_text(check_tip);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let p = ui.painter();
+    if checked {
+        p.rect_filled(
+            check,
+            CornerRadius::same(3),
+            theme::ACCENT.gamma_multiply(a),
+        );
+        Icon::Checkmark.paint(ui, check.shrink(2.0), Color32::WHITE.gamma_multiply(a));
+    } else {
+        p.rect_stroke(
+            check,
+            CornerRadius::same(3),
+            Stroke::new(1.0, theme::TEXT3.gamma_multiply(a)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let boxed = check_resp.clicked();
+    (boxed, row.clicked() && !boxed && !check_resp.hovered())
+}
+
 pub fn popup_frame() -> Frame {
     Frame::new()
         .fill(theme::POPUP)
