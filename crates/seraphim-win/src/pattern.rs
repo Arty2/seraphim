@@ -85,7 +85,6 @@ enum VideoMsg {
     /// only the Image pattern does).
     Spec(Option<VideoSpec>, bool),
     Paused(bool),
-    Seek(f64),
 }
 
 /// Posted with the new pattern's index in `wparam` (past the end: no pattern).
@@ -246,11 +245,6 @@ impl PatternWindow {
     /// Pauses or plays the video.
     pub fn set_video_paused(&self, paused: bool) {
         self.post_video(VideoMsg::Paused(paused));
-    }
-
-    /// Seeks the video `delta` seconds.
-    pub fn seek_video(&self, delta: f64) {
-        self.post_video(VideoMsg::Seek(delta));
     }
 
     fn post_video(&self, m: VideoMsg) {
@@ -760,9 +754,6 @@ fn video_messages(hwnd: HWND) {
                 });
                 with_video(|v| v.set_paused(p));
             }
-            VideoMsg::Seek(d) => {
-                with_video(|v| v.seek(d));
-            }
         }
     }
     if resync {
@@ -814,8 +805,14 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
-            let has_video =
-                STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.video.is_some()));
+            let (has_video, as_media) = STATE.with(|s| {
+                s.borrow().as_ref().map_or((false, false), |st| {
+                    (
+                        st.video.is_some(),
+                        st.video.is_some() && st.pattern.is_none(),
+                    )
+                })
+            });
             if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
@@ -837,8 +834,9 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                         }
                     });
                 }
-            } else if has_video && (key == VK_LEFT.0 || key == VK_RIGHT.0) {
-                // ← → seek the video (Shift: further).
+            } else if as_media && (key == VK_LEFT.0 || key == VK_RIGHT.0) {
+                // ← → seek the video in the media layer (Shift: further); with the Image
+                // pattern they still step through the patterns.
                 // SAFETY: plain Win32 call.
                 let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
                 let step = if shift {
@@ -874,15 +872,30 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == VIDEO_TIMER => {
-            let tick = with_video(Video::tick);
-            if let Some(Tick::Failed(why)) = tick {
-                let path = with_video(|v| v.path().to_path_buf());
-                let old = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()));
-                drop(old);
-                // SAFETY: our own window's timer.
-                let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
-                put_video(None, path.map(|p| (p, why)));
-                sync_overlay(hwnd);
+            match with_video(Video::tick) {
+                Some(Tick::Failed(why)) => {
+                    let old =
+                        STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()));
+                    let path = old.as_ref().map(|v| v.path().to_path_buf());
+                    drop(old);
+                    // SAFETY: our own window's timer.
+                    let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
+                    put_video(None, path.map(|p| (p, why)));
+                    sync_overlay(hwnd);
+                }
+                Some(Tick::Ended) => {
+                    // It ended without looping: paused, so Play starts it over.
+                    STATE.with(|s| {
+                        if let Some(st) = s.borrow_mut().as_mut() {
+                            st.video_paused = true;
+                            let _ = st
+                                .events
+                                .send(PatternEvent::VideoPaused(st.gdi_name.clone(), true));
+                            (st.wake)();
+                        }
+                    });
+                }
+                _ => {}
             }
             LRESULT(0)
         }

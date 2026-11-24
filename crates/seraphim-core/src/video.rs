@@ -93,6 +93,7 @@ pub fn mpv_args(
     scale: f64,
     looping: bool,
     muted: bool,
+    paused: bool,
 ) -> Vec<String> {
     let yes = |b: bool| if b { "yes" } else { "no" };
     let mut args = vec![
@@ -111,6 +112,7 @@ pub fn mpv_args(
         "--hwdec=auto-safe".to_owned(),
         format!("--loop-file={}", if looping { "inf" } else { "no" }),
         format!("--mute={}", yes(muted)),
+        format!("--pause={}", yes(paused)),
     ];
     for (name, value) in mpv_fit(fit, scale) {
         let v = match value {
@@ -137,6 +139,13 @@ pub fn mpv_set(name: &str, value: serde_json::Value) -> String {
 /// Seeks `delta` seconds from where it plays.
 pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
+}
+
+/// Whether a line from mpv's pipe answers a command (it has `error`), rather than
+/// being an event (it has `event`, and may have an `error` too).
+pub fn mpv_is_answer(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v.get("event").is_none() && v.get("error").is_some())
 }
 
 /// Whether an answer from mpv's pipe says yes (`{"data":true,"error":"success"}`).
@@ -195,7 +204,7 @@ mod tests {
 
     #[test]
     fn mpv_words() {
-        let args = mpv_args(1234, r"\\.\pipe\x", ImageFit::Cover, 2.0, true, true);
+        let args = mpv_args(1234, r"\\.\pipe\x", ImageFit::Cover, 2.0, true, true, true);
         for want in [
             "--wid=1234",
             r"--input-ipc-server=\\.\pipe\x",
@@ -204,10 +213,11 @@ mod tests {
             "--keepaspect=yes",
             "--panscan=1.0",
             "--video-zoom=1.0",
+            "--pause=yes",
         ] {
             assert!(args.iter().any(|a| a == want), "{want} in {args:?}");
         }
-        let args = mpv_args(1, "p", ImageFit::Stretch, 1.0, false, false);
+        let args = mpv_args(1, "p", ImageFit::Stretch, 1.0, false, false, false);
         assert!(args.iter().any(|a| a == "--keepaspect=no"));
         assert!(args.iter().any(|a| a == "--loop-file=no"));
         assert!(args.iter().any(|a| a == "--video-zoom=0.0"));
@@ -220,6 +230,11 @@ mod tests {
         ));
         assert!(!mpv_answer_is_true(r#"{"data":false,"error":"success"}"#));
         assert!(!mpv_answer_is_true(r#"{"error":"property unavailable"}"#));
+        assert!(mpv_is_answer(r#"{"data":null,"error":"success"}"#));
+        assert!(!mpv_is_answer(
+            r#"{"event":"end-file","reason":"error","error":"loading failed"}"#
+        ));
+        assert!(!mpv_is_answer("not json"));
         assert_eq!(
             mpv_seek(-5.0),
             "{\"command\":[\"seek\",-5.0,\"relative\"]}\n"

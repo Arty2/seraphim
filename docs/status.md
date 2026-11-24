@@ -63,15 +63,18 @@ Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and
 | 5 Window control | Done except **windows in profiles** (not built) |
 | 6 Undo / Redo | Done (staging stack, History dividers); `history.json` unchanged |
 | 7 Show state | Done with a change of approach: the output window is the existing GDI pattern window, now drawing every layer (core `show::compose`), and masks are click-through blackout strips; **DirectComposition was not used** (couldn't be tried here), so pattern fades and media crossfades aren't built; blackout fades are (layered alpha). Audience marks, panic eye, tiles, `show.json` restore: done |
-| 8 Pattern window, clock, masks | Done (egui window inside Seraphim's, not a separate OS window) |
-| 9 Media | Recent pictures (newest plus four) and dropping a picture on a tile: done. **Not built:** video (Media Foundation / mpv), WIC images, animated GIF/WebP; images still go through the `image` crate, and "Media" shows the chosen picture |
+| 8 Pattern window, clock, masks | Done. The pattern window floats as its own OS window (docked beside the Inspector on request); keys over a tile (Ctrl+B, timer start/pause/reset/±minutes) |
+| 9 Media | Recent media (newest plus four), dropping on a tile (copied off the UI thread), SVG, % size: done. **Video:** done, played by mpv when installed, else by Windows (MFPlay) into a child of the output window; loop, mute, play/pause, seek, fits; a clock or message shown over it in a colour-keyed window; Play at the end starts over. **Not built:** releasing the decoder after a long pause, video thumbnails, WIC images, animated GIF/WebP, crossfades |
+| Extra: soundboard | Done: bell, chime, 7 slots, Ctrl+1…9, crossfade, volume (MFPlay) |
 | 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz) — untested on hardware |
 | 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
 
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, and record results here. For PR #3 in particular: Start with
+`seraphim.exe --demo`, and record results here. New and never run: video (with and
+without mpv on PATH), the clock over a video, the soundboard, Borderless, and the
+floating pattern window. For PR #3 in particular: Start with
 Windows (no admin prompt, `shell:startup`), the Audio section (volume keys with Seraphim
 in front and behind, changes from the Windows flyout showing at once, a headset plugged
 in), the canvas dot grid at 100 %, 125 % and 150 % scaling, and that the DirectX 12, power-saving

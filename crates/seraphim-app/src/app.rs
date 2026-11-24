@@ -283,6 +283,11 @@ pub struct SeraphimApp {
     pub pattern_video: Option<String>,
     /// The video is paused (on every screen that shows it).
     pub video_paused: bool,
+    /// "This video can't play" has been said for the current video.
+    video_fail_told: bool,
+    /// Pictures and videos being copied into `images\` on worker threads.
+    imports_tx: std::sync::mpsc::Sender<Imported>,
+    imports_rx: Receiver<Imported>,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
     /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
     find_mouse: Option<seraphim_win::findmouse::FindMouse>,
@@ -476,6 +481,7 @@ impl SeraphimApp {
         tracing::info!("{} profile(s)", loaded_profiles.len());
 
         let (pattern_tx, pattern_rx) = channel();
+        let (imports_tx, imports_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is.
         let control_rx = (!demo).then(|| {
             let (tx, rx) = channel::<ControlRequest>();
@@ -610,6 +616,9 @@ impl SeraphimApp {
             pattern_image_tried: false,
             pattern_video: None,
             video_paused: false,
+            video_fail_told: false,
+            imports_tx,
+            imports_rx,
             hotkeys: (!demo)
                 .then(|| {
                     crate::hotkeys::Hotkeys::new(ctx)
@@ -1571,7 +1580,8 @@ impl SeraphimApp {
                 }
             }
         }
-        if video_failed {
+        if video_failed && !self.video_fail_told {
+            self.video_fail_told = true;
             let _ = rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Warning)
                 .set_title(self.i18n.t("video-failed"))
@@ -1584,7 +1594,7 @@ impl SeraphimApp {
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
         self.pattern_image = None;
-        self.pattern_video = None;
+        let before = self.pattern_video.take();
         if name.is_empty() {
             return;
         }
@@ -1597,8 +1607,15 @@ impl SeraphimApp {
         if seraphim_core::video::is_video(&name) {
             // Played by mpv or Windows in the output windows; nothing to decode here.
             if path.is_file() {
+                if before.as_deref() != Some(name.as_str()) {
+                    // Another video: it plays, and may say once that it can't.
+                    self.video_paused = false;
+                    self.video_fail_told = false;
+                    for o in self.outputs.values() {
+                        o.win.set_video_paused(false);
+                    }
+                }
                 self.pattern_video = Some(name);
-                self.video_paused = false;
             }
             return;
         }
@@ -1644,28 +1661,79 @@ impl SeraphimApp {
         else {
             return;
         };
+        self.import_media(ctx, src, None);
+    }
+
+    /// Copies a picture or video into `images\` on a worker thread (a video can be
+    /// gigabytes), then uses it ([`Self::imported_media`]). `dropped`: it was dropped on
+    /// the canvas, over this screen's tile if any.
+    fn import_media(&mut self, ctx: &Context, src: PathBuf, dropped: Option<Option<String>>) {
         let dir = self.startup.dirs.images();
         let Some(name) = src.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             return;
         };
-        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-            if src.parent() != Some(dir.as_path()) {
-                std::fs::copy(&src, dir.join(&name))?;
-            }
-            Ok(())
-        });
-        if let Err(e) = copied {
-            tracing::error!(
-                "copying {} into {}: {e}",
-                crate::redact::path(&src),
-                crate::redact::path(&dir)
-            );
-            return;
+        let tx = self.imports_tx.clone();
+        let wake = ctx.clone();
+        let job = move || {
+            let copied = std::fs::create_dir_all(&dir).and_then(|()| {
+                if src.parent() == Some(dir.as_path()) {
+                    return Ok(());
+                }
+                // Under another name until it's whole, so nothing half-copied is shown.
+                let part = dir.join(format!(".{name}.part"));
+                let done = std::fs::copy(&src, &part)
+                    .and_then(|_| std::fs::rename(&part, dir.join(&name)));
+                if done.is_err() {
+                    let _ = std::fs::remove_file(&part);
+                }
+                done
+            });
+            let _ = tx.send(Imported {
+                name,
+                src,
+                copied,
+                dropped,
+            });
+            wake.request_repaint();
+        };
+        if let Err(e) = std::thread::Builder::new()
+            .name("media-copy".into())
+            .spawn(job)
+        {
+            tracing::error!(error = %e, "media copy not started");
         }
-        self.settings.test_pattern.remember(&name);
-        self.settings.test_pattern.image = name;
-        self.load_pattern_image(ctx);
-        self.reopen_patterns(ctx);
+    }
+
+    /// Uses media whose copy into `images\` has finished.
+    fn imported_media(&mut self, ctx: &Context) {
+        for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
+            if let Err(e) = done.copied {
+                tracing::error!(
+                    error = %e,
+                    file = %crate::redact::path(&done.src),
+                    "media not copied into the images folder"
+                );
+                continue;
+            }
+            if done.dropped.is_some() {
+                // Dropped media fills its screen (Cover), at its fitted size.
+                self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
+                self.settings.test_pattern.scale_pct = 100;
+            }
+            self.use_recent_image(ctx, &done.name);
+            if let Some(Some(g)) = done.dropped {
+                self.edit_screen(ctx, &g, |s| {
+                    s.media = Some(seraphim_core::show::Media {
+                        path: String::new(),
+                        fit: seraphim_core::settings::ImageFit::default(),
+                        looping: true,
+                        muted: true,
+                        position_secs: 0.0,
+                        paused: false,
+                    });
+                });
+            }
+        }
     }
 
     /// What the output windows play when the media is a video.
@@ -1822,24 +1890,6 @@ impl SeraphimApp {
         else {
             return;
         };
-        let dir = self.startup.dirs.images();
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-            if path.parent() != Some(dir.as_path()) {
-                std::fs::copy(&path, dir.join(&name))?;
-            }
-            Ok(())
-        });
-        if let Err(e) = copied {
-            tracing::error!(error = %e, file = %crate::redact::path(&path), "dropped media not copied");
-            return;
-        }
-        // Dropped media fills its screen (Cover), at its fitted size.
-        self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
-        self.settings.test_pattern.scale_pct = 100;
-        self.use_recent_image(ctx, &name);
         let tiles: Vec<(String, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
             .unwrap_or_default();
@@ -1857,18 +1907,7 @@ impl SeraphimApp {
                     .find(|m| &m.key == k)
                     .map(|m| m.gdi_name.clone())
             });
-        if let Some(g) = target {
-            self.edit_screen(ctx, &g, |s| {
-                s.media = Some(seraphim_core::show::Media {
-                    path: String::new(),
-                    fit: seraphim_core::settings::ImageFit::default(),
-                    looping: true,
-                    muted: true,
-                    position_secs: 0.0,
-                    paused: false,
-                });
-            });
-        }
+        self.import_media(ctx, path, Some(target));
     }
 
     /// Find My Mouse: (re)starts the hooks when the setting changes, takes their
@@ -3426,6 +3465,7 @@ impl eframe::App for SeraphimApp {
         }
         self.load_recent_thumbs(ctx);
         self.dropped_files(ctx);
+        self.imported_media(ctx);
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
@@ -4116,6 +4156,18 @@ fn decode_picture(path: &std::path::Path) -> Result<image::RgbaImage, String> {
         .flat_map(|c| c.to_srgba_unmultiplied())
         .collect();
     image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| "SVG size".to_owned())
+}
+
+/// A picture or video copied into `images\` (or not), with what to do next.
+struct Imported {
+    /// Its file name in `images\`.
+    name: String,
+    /// Where it came from, for the log. Personal: redacted there.
+    src: PathBuf,
+    copied: std::io::Result<()>,
+    /// Dropped on the canvas: shown on that screen (if one was under the pointer or
+    /// selected). `None`: chosen in the dialog.
+    dropped: Option<Option<String>>,
 }
 
 /// The decoded picture for the Image pattern.
