@@ -212,6 +212,65 @@ Tick what works; note what doesn't.
 ### New in v0.2.0 (test these first)
 What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
 where in the rest of the checklist its details are.
+- [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
+      in the widget keeps the widget on top. Black out a monitor, click another app on it:
+      the app comes above the blackout; click Seraphim: it's above the blackout again.
+      Same with a test pattern and a mask. Seraphim is never stuck behind its own overlay.
+- [ ] **Screenshots**: Win+Shift+S, Snipping Tool and Print Screen include Seraphim; the
+      tile shows a solid marker where Seraphim is (no endless mirror). Settings → Window
+      & Tray → Hide from Screen Captures leaves it out again (and the tile outlines it).
+      Blackouts, patterns and masks never appear in screenshots.
+- [ ] **Staging** (*Editing*): rotate a monitor to portrait and back without applying:
+      nothing staged, the neighbour back where it was. A smaller resolution on the left
+      monitor: the right one moves left and still touches.
+- [ ] **Undo / Redo**: each staged edit (drag, mode, rotation, Discard) undoes and redoes
+      with the buttons and Ctrl+Z / Ctrl+Y; past them, Undo stages the last applied change.
+      History shows "Not applied yet" and a dated divider per apply.
+- [ ] **Window menu** (*Interactive mode*): right-click a window on a preview: front, back,
+      Maximize / Restore, F11, Shift+F5 (try PowerPoint), Ctrl+L, Minimize, Close. The box
+      makes it the double-click action for that app; it's remembered after a restart. An
+      app run as administrator has the keystrokes greyed out. Send a window to a monitor
+      with another scale: same size on screen, comes to the front; moved within a monitor
+      it stays where it is in the stack.
+- [ ] **Windows menu**: right-click a monitor's number: Bring All Windows Here, Minimize
+      All, Restore All (restores minimized windows on that monitor), the window list.
+- [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a
+      second of silence), speaker when quiet, solid red when muted or at 0 %; unmuting at
+      0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
+      Time. Dragging the slider while muted unmutes. In `--demo`, every audio control
+      works.
+- [ ] **Pattern window**: click a swatch. Move it; select other monitors (it follows;
+      pinned, it stays). Clock: the time with a blinking colon. Countdown 2 min: orange
+      at once, red + after zero. Countdown 15 min: orange at 5:00. Until 24:00 near
+      midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
+      screen leaves bars, click through them. Patterns: click again to take one away;
+      ← → still cycle on the screen; Esc closes and clears the screen.
+- [ ] **Audience**: double-click a number: red border and a people mark; the Tabular
+      column agrees. The panic eye (top left of the canvas) blacks out only the audience
+      screens; Ctrl+Shift+B does the same from another app. Ctrl+Shift+K blacks out the
+      screen under the pointer. Settings → Safety → Ask Before Moving a Window onto an
+      Audience Screen asks when a window is dropped there.
+- [ ] **Fades**: hold an eye for a second (the ring fills): the screen fades to black over
+      the Fade Time; again to fade back.
+- [ ] **Restart**: with a countdown running, a mask and a blackout, quit and start again:
+      all back, the countdown carried on.
+- [ ] **seraphim-cli control**: with Seraphim running, `seraphim-cli blackout 2`,
+      `seraphim-cli timer audience start 5m`, `seraphim-cli pattern 1 grid`,
+      `seraphim-cli pattern 1 off`, `seraphim-cli profile load Desk`; without it running,
+      exit code 3. From another user's session it must not reach yours.
+- [ ] **Find My Mouse** (*Find My Mouse*): shake works by default; Double-Tap Ctrl
+      Left/Right/Off works together with shake; the ring is a circle with a crosshair.
+- [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
+      FPS line falls), and picks up at once when something moves.
+- [ ] **Widget**: buttons never cover previews; the FPS menu; the resize grip; Esc twice
+      switches widget ⇄ full window; the widget's own outline on its previews.
+- [ ] **Settings**: About first, with the changelog and Check for Updates; the version
+      number opens it. Large section titles with a line; the nav's top border.
+- [ ] **Identify**: nickname and model beside the number, and a border round each screen.
+- [ ] **Tray menu**: Widget Mode, Minimize, Settings….
+- [ ] **Look** (needs eyes on Windows): the pale rectangles behind toolbar icons, lines in
+      the canvas grid, the Inspector's tab shift and the Motion pattern's glitch, reported
+      before v0.2.0, are still to be checked; the grid lines should be gone.
 
 ### Changed by pull request #3
 The rest of the checklist covers everything; these are the parts changed by pull

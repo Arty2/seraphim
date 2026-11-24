@@ -47,6 +47,27 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
   ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against
   SetDisplayConfig. Next: the shared operation enum, then the MCP server.
 
+## v0.2.0 progress
+
+Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and without
+`apply`); nothing in this list has run on Windows yet. Per phase of
+[plan-v0.2.0.md](plan-v0.2.0.md):
+
+| Phase | State |
+| --- | --- |
+| 0 Housekeeping | Done (0.2.0, changelog, testing section) |
+| 1 Bugs | Pin widget-only and overlays below Seraphim; screenshots setting; staging reflow and placed positions (property-tested); duplicate width; demo windows, output and slider; grid on whole pixels. **Not reproduced here:** icon rectangles, Inspector tab shift, Motion glitch |
+| 2 Polish | Done: hand cursor, unselectable labels, dashed Apply, dropdown widths, menu widths, text halo, title/subtitle alignment, eye sizes, read-only canvas, nickname in place, Copy as Markdown, widget (outline, Pin icon, safe area, resize grip, FPS menu and readout, Esc twice), Settings (About first with changelog and update check, section titles, nav border), tray menu, Identify |
+| 3 Audio | Done (peak-meter equalizer, solid red mute, unmute to 10 %, volume ramp) |
+| 4 Find My Mouse, frame rate | Done (combinable triggers, own section, crosshair ring; 30 fps adaptive; FPS readout) |
+| 5 Window control | Done except **windows in profiles** (not built) |
+| 6 Undo / Redo | Done (staging stack, History dividers); `history.json` unchanged |
+| 7 Show state | Done with a change of approach: the output window is the existing GDI pattern window, now drawing every layer (core `show::compose`), and masks are click-through blackout strips; **DirectComposition was not used** (couldn't be tried here), so pattern fades and media crossfades aren't built; blackout fades are (layered alpha). Audience marks, panic eye, tiles, `show.json` restore: done |
+| 8 Pattern window, clock, masks | Done (egui window inside Seraphim's, not a separate OS window) |
+| 9 Media | **Not built:** video (Media Foundation / mpv), WIC images, animated GIF/WebP, recent media list, drop a file on a tile. Images still go through the `image` crate; "Media" shows the chosen picture |
+| 10 CLI control, DDC writes | CLI control done (pipe, tests); **DDC/CI writes not built** |
+| 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
+
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
