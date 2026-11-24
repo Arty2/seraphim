@@ -319,6 +319,18 @@ fn page(
                         s.preview.widget_fps = v;
                     }
                 });
+                row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
+                    let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
+                        .iter()
+                        .map(|&ms| {
+                            let secs = format!("{}", f64::from(ms) / 1000.0);
+                            (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
+                        })
+                        .collect();
+                    if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
+                        s.test_pattern.fade_ms = v;
+                    }
+                });
 
                 heading(ui, Section::Canvas, "nav-canvas");
                 toggle_row(

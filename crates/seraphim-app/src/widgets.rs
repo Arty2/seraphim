@@ -742,9 +742,62 @@ pub fn blackout_eye(
         (true, false) => app.i18n.t("blackout-off-tip"),
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
-    if resp.on_hover_text(tip).clicked() && !(paused && !on) {
+    let held = long_press(ui, &resp, rect);
+    let resp = resp.on_hover_text(tip);
+    if paused && !on {
+        return;
+    }
+    // A click is instant; held for a second, it fades.
+    if held {
+        out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+    } else if resp.clicked() {
         out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
     }
+}
+
+/// How long a press must last to count as a long press (a fade, not a click).
+pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// True once, when `resp` has been held down for [`LONG_PRESS`]; meanwhile a ring fills
+/// around `rect` to show it's coming.
+pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
+    let id = resp.id.with("long_press");
+    let now = ui.input(|i| i.time);
+    let down = resp.is_pointer_button_down_on();
+    // (when the press started, whether it already fired)
+    let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
+    if !down {
+        if state.is_some() {
+            ui.ctx().data_mut(|d| d.remove::<(f64, bool)>(id));
+        }
+        return false;
+    }
+    let (start, fired) = state.unwrap_or((now, false));
+    let held = now - start;
+    let need = LONG_PRESS.as_secs_f64();
+    if !fired {
+        let t = (held / need).min(1.0) as f32;
+        if t > 0.15 {
+            // A ring drawn round as the press goes on.
+            let c = rect.center();
+            let r = rect.width().min(rect.height()) / 2.0 - 1.0;
+            let steps = 32;
+            let points: Vec<egui::Pos2> = (0..=((steps as f32 * t) as usize))
+                .map(|k| {
+                    let a = -std::f32::consts::FRAC_PI_2
+                        + k as f32 / steps as f32 * std::f32::consts::TAU;
+                    egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+                })
+                .collect();
+            ui.painter()
+                .add(egui::Shape::line(points, Stroke::new(2.0, theme::ACCENT)));
+        }
+        ui.ctx().request_repaint();
+    }
+    let fire = !fired && held >= need;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(id, (start, fired || fire)));
+    fire
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.

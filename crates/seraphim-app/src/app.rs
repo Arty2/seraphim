@@ -99,6 +99,8 @@ pub enum Command {
     BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
+    /// The same, fading over Settings' fade time (a long press on the eye).
+    FadeBlackout(String),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
     OpenSettingsAt(seraphim_core::settings::SettingsSection),
     /// The Settings window edits a copy; this replaces the live settings.
@@ -275,6 +277,8 @@ pub struct SeraphimApp {
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
+    /// Blackouts fading out, closed once their fade is over.
+    fading_out: Vec<(std::time::Instant, seraphim_win::overlay::Blackout)>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -558,6 +562,7 @@ impl SeraphimApp {
             windows_at: None,
             demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
+            fading_out: Vec::new(),
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -676,6 +681,7 @@ impl SeraphimApp {
             Command::Minimize if self.minimize_blocked() => {}
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
+            Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
             Command::FocusWindow(hwnd) => {
                 if self.is_demo() {
                     // Bring it to the front of the made-up list.
@@ -2228,6 +2234,52 @@ impl SeraphimApp {
         self.restack(ctx);
     }
 
+    /// Fades a monitor to black, or back (a long press on its eye).
+    fn fade_blackout(&mut self, ctx: &Context, gdi: String) {
+        let ms = self.settings.test_pattern.fade_ms;
+        let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+        if let Some(b) = self.blackouts.remove(&gdi) {
+            if let Some(b) = b {
+                b.fade(0, ms);
+                self.fading_out.push((till, b));
+            }
+            tracing::info!("blackout fading off: {gdi}");
+        } else {
+            if self.task_manager {
+                return;
+            }
+            let Some(rect) = self
+                .monitors()
+                .iter()
+                .find(|m| m.gdi_name == gdi)
+                .map(|m| m.rect)
+            else {
+                return;
+            };
+            if self.is_demo() {
+                self.blackouts.insert(gdi.clone(), None);
+            } else {
+                match seraphim_win::overlay::Blackout::open_at(rect, 0) {
+                    Ok(b) => {
+                        b.fade(255, ms);
+                        tracing::info!("blackout fading on: {gdi}");
+                        self.blackouts.insert(gdi.clone(), Some(b));
+                    }
+                    Err(e) => {
+                        tracing::error!("blackout on {gdi}: {e}");
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(id) = self.screen_id(&gdi) {
+            let on = self.blackouts.contains_key(&gdi);
+            self.show.update(&id, |s| s.blackout = on);
+        }
+        self.restack(ctx);
+        ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms) + 50));
+    }
+
     /// The `show.json` id of the monitor with this display name.
     pub fn screen_id(&self, gdi: &str) -> Option<String> {
         self.monitors()
@@ -2875,6 +2927,9 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.restore_show(ctx);
+        // Blackouts that faded out close now.
+        let now = std::time::Instant::now();
+        self.fading_out.retain(|(till, _)| *till > now);
         self.tick_clocks(ctx);
         self.save_show();
         self.sync_update_check(ctx);

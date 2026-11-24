@@ -288,14 +288,39 @@ pub struct Blackout {
 
 /// Posted with `wparam` 1 to show, 0 to hide (Task Manager open).
 const WM_BLACKOUT_SHOW: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
+/// Posted to fade: `wparam` the opacity to reach (0–255), `lparam` over how many ms.
+const WM_BLACKOUT_FADE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 5;
+/// The fade's timer, and how often it steps: about a frame at 60 Hz.
+const FADE_TIMER: usize = 2;
+const FADE_STEP_MS: u32 = 16;
+
+/// A fade under way on this thread's blackout window.
+#[derive(Clone, Copy)]
+struct Fade {
+    from: u8,
+    to: u8,
+    start: std::time::Instant,
+    ms: u32,
+}
+
+thread_local! {
+    /// The window's opacity now, and its fade, if one is under way.
+    static OPACITY: std::cell::Cell<(u8, Option<Fade>)> = const { std::cell::Cell::new((255, None)) };
+}
 
 impl Blackout {
     pub fn open(rect: IRect) -> std::io::Result<Self> {
+        Self::open_at(rect, 255)
+    }
+
+    /// Opens it at `opacity` (0 to fade in from nothing).
+    pub fn open_at(rect: IRect, opacity: u8) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("blackout".into())
             .spawn(move || {
-                let hwnd = create_blackout(rect);
+                OPACITY.with(|o| o.set((opacity, None)));
+                let hwnd = create_blackout(rect, opacity);
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 if hwnd.is_some() {
                     let mut msg = MSG::default();
@@ -321,6 +346,20 @@ impl Blackout {
     /// Its window, to keep it just below Seraphim ([`crate::shell::place_below`]).
     pub fn hwnd(&self) -> crate::Hwnd {
         crate::Hwnd(self.hwnd)
+    }
+
+    /// Fades to `opacity` (0 clear, 255 black) over `ms`, smoothly, on its own thread.
+    pub fn fade(&self, opacity: u8, ms: u32) {
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+        // SAFETY: posting to our own window; harmless if it has gone.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_BLACKOUT_FADE,
+                WPARAM(usize::from(opacity)),
+                LPARAM(ms as isize),
+            )
+        };
     }
 
     /// Hides or shows it again without closing it.
@@ -356,7 +395,7 @@ impl Drop for Blackout {
     }
 }
 
-fn create_blackout(rect: IRect) -> Option<HWND> {
+fn create_blackout(rect: IRect, opacity: u8) -> Option<HWND> {
     use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
     static REGISTER: Once = Once::new();
     // SAFETY: class registration and window creation on this thread.
@@ -391,8 +430,8 @@ fn create_blackout(rect: IRect) -> Option<HWND> {
         )
         .inspect_err(|e| tracing::error!("blackout window: {e}"))
         .ok()?;
-        // Layered + transparent is what lets clicks through; fully opaque black.
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        // Layered + transparent is what lets clicks through; black at `opacity`.
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), opacity, LWA_ALPHA);
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         Some(hwnd)
@@ -410,6 +449,49 @@ extern "system" fn blackout_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             };
             // SAFETY: our own window.
             let _ = unsafe { ShowWindow(hwnd, cmd) };
+            LRESULT(0)
+        }
+        WM_BLACKOUT_FADE => {
+            let to = wparam.0.min(255) as u8;
+            let ms = lparam.0.max(0) as u32;
+            OPACITY.with(|o| {
+                let (now, _) = o.get();
+                o.set((
+                    now,
+                    Some(Fade {
+                        from: now,
+                        to,
+                        start: std::time::Instant::now(),
+                        ms: ms.max(1),
+                    }),
+                ));
+            });
+            // SAFETY: a timer on our own window, killed when the fade ends.
+            unsafe { SetTimer(Some(hwnd), FADE_TIMER, FADE_STEP_MS, None) };
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == FADE_TIMER => {
+            let (alpha, done) = OPACITY.with(|o| {
+                let (_, fade) = o.get();
+                let Some(f) = fade else {
+                    return (o.get().0, true);
+                };
+                let t = (f.start.elapsed().as_millis() as f32 / f.ms as f32).min(1.0);
+                // Smoothstep, as the volume fades: gentle at both ends.
+                let e = t * t * (3.0 - 2.0 * t);
+                let a =
+                    (f32::from(f.from) + (f32::from(f.to) - f32::from(f.from)) * e).round() as u8;
+                let done = t >= 1.0;
+                o.set((a, if done { None } else { fade }));
+                (a, done)
+            });
+            // SAFETY: our own layered window, and its timer.
+            unsafe {
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+                if done {
+                    let _ = KillTimer(Some(hwnd), FADE_TIMER);
+                }
+            }
             LRESULT(0)
         }
         WM_DESTROY => {

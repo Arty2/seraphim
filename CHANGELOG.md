@@ -15,6 +15,7 @@
 - Audience screens: double-click a monitor's number to mark it as one the audience sees (red border on its tile, a people mark on its number)
 - Audience screens in the Tabular view: a column with a people icon; Settings → Safety → Ask Before Moving a Window onto an Audience Screen (off by default); in builds with Apply, applying a change to an audience screen asks first
 - Global shortcuts (Settings → Shortcuts): black out the audience screens (Ctrl+Shift+B), black out the screen under the pointer (Ctrl+Shift+K), and, when you set them, start / pause and reset the countdown on the pattern window's monitor
+- Hold an eye for a second to fade its screen to black (a ring fills while you hold), or back; Settings → Preview → Fade Time (1 s by default) sets how long fades take, the volume menu's included
 - The panic eye, top left of the canvas: blacks out the audience screens (or every screen when none is marked) in one click, and brings them back with another
 - Tiles show what each screen shows over its desktop (clock, mask, pattern, media), which previews can't capture
 - What's on each screen (blackouts, patterns, clock and countdowns, masks) and the audience marks come back after a restart (`show.json`); a running countdown carries on as if Seraphim never stopped
