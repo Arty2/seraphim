@@ -677,7 +677,7 @@ windows, overlays, the canvas), and mention 1 in the help.
 **Wanted:** instead of going through TESTING.md by hand, a Windows script that drives
 Seraphim through `seraphim-cli` and takes screenshots of what needs a look.
 
-**Built:** `scripts\seraphim-dev-test.ps1` (see TESTING.md, "Automated run"). It:
+**Built:** `scripts\seraphim-demo-test.ps1` (see TESTING.md, "Automated run"). It:
 - runs on `seraphim.exe --demo` (made-up monitors; its own control pipe, so it never
   reaches a real Seraphim), or with `-Mode Real` on the real monitors: only screens
   showing nothing and not for the audience, asked first, and every screen it touched put

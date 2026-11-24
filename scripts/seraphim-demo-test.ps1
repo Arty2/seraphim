@@ -45,8 +45,9 @@
     Real mode: don't ask before showing anything on the monitors.
 
 .EXAMPLE
-    .\seraphim-dev-test.ps1
-    .\seraphim-dev-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
+    .\seraphim-demo-test.ps1
+    .\seraphim-demo-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
+    (seraphim-real-test.ps1 does the same as -Mode Real.)
 #>
 [CmdletBinding()]
 param(
