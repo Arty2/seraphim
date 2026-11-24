@@ -174,6 +174,7 @@ Other menu items:
 - [ ] Make **About** the first pane.
 - [ ] About: add a **Check for updates** button.
 - [ ] About: add a scrollable text area with the changelog.
+- [ ] FPS: add a **30 FPS (adaptive)** option and make it the default. Today's default already adapts, but the label doesn't say so. Plain 30 FPS stays as a separate fixed option. **[?]**
 - [ ] Debug: next to CPU and RAM, show the current FPS (this also drives the widget FPS display above).
 
 ---
