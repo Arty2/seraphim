@@ -6,7 +6,7 @@ name: CI
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
-#     (v0.2.0-test.1) publishes a pre-release, for testing.
+#     (v0.2.0-alpha.1) publishes a pre-release, for testing.
 # Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
@@ -232,7 +232,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A tag with a suffix (v0.2.0-test.1) is a pre-release: for testing, never
+          # A tag with a suffix (v0.2.0-alpha.1) is a pre-release: for testing, never
           # offered by the update check (it skips pre-releases).
           pre=""
           case "${{ github.ref_name }}" in *-*) pre="--prerelease" ;; esac
