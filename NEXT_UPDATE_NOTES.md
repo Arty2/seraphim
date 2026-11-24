@@ -10,6 +10,7 @@ Items marked **[?]** were unclear in the original dictation; please confirm the 
 - [ ] **Icon artifacts:** a pale dark or black rectangle shows behind icons on the toolbar, minimize, close, etc.
 - [ ] **Canvas background artifacts:** lines between the dots, sometimes black, red or white. They change as the window moves.
 - [ ] **Always on top:** the app currently seems to stay on top all the time. It should be on top only in widget mode.
+  - The main window should always stay above its **own overlays** (patterns, fade-to-black), but not above other windows. Otherwise you can lose access to the app behind a blackened screen. **Important.** **[?]** (dictated as "Seraphim"; read as the app/main window)
 - [ ] **Audio device:** changing the level or mute on the audio device doesn't work.
 - [ ] **Demo, window positions:** demo windows sometimes forget where they were moved, or outlines show where no window exists.
 - [ ] **Demo, overlays:** overlays don't work in the demo. They should.
