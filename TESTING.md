@@ -239,9 +239,10 @@ where in the rest of the checklist its details are.
       says "playing with Windows"); a WebM or MKV without its codec extension says it
       can't play, once. With `mpv.exe` on PATH: mpv plays both ("playing with mpv"), no
       mpv window or console appears, and the pointer stays hidden. Try each fit and the
-      % size, Loop off (stops on its last frame; with Windows, Play starts it over), Mute off, Play /
+      % size, Loop off (stops on its last frame; Play starts it over), Mute off, Play /
       Pause in the window and Space on the screen (both agree), ← → and Shift+← →, Esc.
-      Clicking the video never takes the keys away. Drop a video on a tile: it plays
+      Clicking the video never takes the keys away. A countdown with a message on the
+      same screen shows over the video, ticks each second, and isn't in screenshots. Drop a video on a tile: it plays
       there, covering. Closing Seraphim leaves no mpv.exe running.
 - [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a
       second of silence), speaker when quiet, solid red when muted or at 0 %; unmuting at

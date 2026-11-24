@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
 use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
+use seraphim_core::show::Fill;
 
 use crate::video::{Tick, Video, VideoSpec};
 use windows::Win32::Foundation::RECT;
@@ -53,6 +54,9 @@ pub type Render = Arc<dyn Fn(Option<Pattern>, u32, u32) -> Frame + Send + Sync>;
 pub struct Frame {
     pub pixels: Vec<u8>,
     pub text: Option<Text>,
+    /// The clock's shapes (already in `pixels`): drawn again over a playing video, with
+    /// the text, which would otherwise cover them.
+    pub clock: Vec<Fill>,
 }
 
 /// A line of text centred in a rectangle (screen pixels, from the window's corner).
@@ -113,6 +117,9 @@ struct State {
     height: u32,
     pixels: Vec<u8>,
     text: Option<Text>,
+    clock: Vec<Fill>,
+    /// The clock and text over a playing video ([`sync_overlay`]).
+    overlay: Option<isize>,
     /// Set by each paint: the Motion pattern then redraws in full.
     repainted: bool,
     render: Render,
@@ -163,6 +170,8 @@ impl PatternWindow {
                         height: h,
                         pixels: frame.pixels,
                         text: frame.text,
+                        clock: frame.clock,
+                        overlay: None,
                         repainted: false,
                         render,
                         events,
@@ -509,6 +518,7 @@ fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
         let frame = (st.render)(p, st.width, st.height);
         st.pixels = frame.pixels;
         st.text = frame.text;
+        st.clock = frame.clock;
         if announce && let Some(p) = p {
             let _ = st
                 .events
@@ -519,6 +529,132 @@ fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
     // SAFETY: our own window.
     let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
     sync_video(hwnd);
+    sync_overlay(hwnd);
+}
+
+/// The colour the clock overlay leaves see-through (`LWA_COLORKEY`): almost black, so
+/// anti-aliased text edges blend towards black, as an outline would.
+const OVERLAY_KEY: COLORREF = COLORREF(0x0001_0001);
+
+/// Over a playing video (which covers the window's own drawing), the clock and its
+/// message go in a click-through window of their own, owned by the output window so it
+/// stays above it, and hidden from capture like it. Opened, repainted or closed here.
+fn sync_overlay(hwnd: HWND) {
+    let Some((wants, current)) = STATE.with(|s| {
+        let s = s.borrow();
+        let st = s.as_ref()?;
+        let wants = st.video.is_some() && (!st.clock.is_empty() || st.text.is_some());
+        Some((wants, st.overlay))
+    }) else {
+        return;
+    };
+    let overlay = match (wants, current) {
+        (true, Some(o)) => {
+            // SAFETY: our own window, on this thread.
+            let _ = unsafe { InvalidateRect(Some(HWND(o as *mut std::ffi::c_void)), None, false) };
+            Some(o)
+        }
+        (true, None) => create_overlay(hwnd).map(|h| h.0 as isize),
+        (false, Some(o)) => {
+            // SAFETY: our own window, on this thread.
+            let _ = unsafe { DestroyWindow(HWND(o as *mut std::ffi::c_void)) };
+            None
+        }
+        (false, None) => None,
+    };
+    STATE.with(|s| {
+        if let Some(st) = s.borrow_mut().as_mut() {
+            st.overlay = overlay;
+        }
+    });
+}
+
+fn create_overlay(owner: HWND) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, LWA_COLORKEY, SetLayeredWindowAttributes,
+    };
+    // SAFETY: class registration and window creation on this thread; plain calls after.
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(owner, &mut r).ok()?;
+        let instance = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(overlay_proc),
+            hInstance: instance.into(),
+            lpszClassName: w!("SeraphimClockOverVideo"),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("SeraphimClockOverVideo"),
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            // The owner: always above it.
+            Some(owner),
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .inspect_err(|e| tracing::error!(error = %e, "clock over video"))
+        .ok()?;
+        let _ = SetLayeredWindowAttributes(hwnd, OVERLAY_KEY, 0, LWA_COLORKEY);
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Some(hwnd)
+    }
+}
+
+extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, HTTRANSPARENT, WM_NCHITTEST};
+    match msg {
+        WM_PAINT => {
+            // SAFETY: standard WM_PAINT; brushes are deleted after use.
+            unsafe {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut all = RECT::default();
+                let _ = GetClientRect(hwnd, &mut all);
+                let fill = |rect: &RECT, c: COLORREF| {
+                    let brush = CreateSolidBrush(c);
+                    FillRect(hdc, rect, brush);
+                    let _ = DeleteObject(brush.into());
+                };
+                fill(&all, OVERLAY_KEY);
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        for f in &st.clock {
+                            let [r, g, b] = f.rgb;
+                            let rect = RECT {
+                                left: f.rect.x,
+                                top: f.rect.y,
+                                right: f.rect.right(),
+                                bottom: f.rect.bottom(),
+                            };
+                            fill(
+                                &rect,
+                                COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16),
+                            );
+                        }
+                        if let Some(t) = &st.text {
+                            draw_text(hdc, t);
+                        }
+                    }
+                });
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        // SAFETY: default handling for our own window.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
 }
 
 /// Starts, changes or stops the video to match the pattern and what the app asked for.
@@ -631,6 +767,7 @@ fn video_messages(hwnd: HWND) {
     }
     if resync {
         sync_video(hwnd);
+        sync_overlay(hwnd);
     }
 }
 
@@ -745,13 +882,15 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 // SAFETY: our own window's timer.
                 let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
                 put_video(None, path.map(|p| (p, why)));
+                sync_overlay(hwnd);
             }
             LRESULT(0)
         }
         WM_DESTROY => {
-            // The video stops while its window still exists.
+            // The video stops while its window still exists; the clock over it goes too.
             let old = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()));
             drop(old);
+            sync_overlay(hwnd);
             STATE.with(|s| {
                 if let Some(st) = s.borrow().as_ref()
                     && !st.quiet.load(Ordering::SeqCst)

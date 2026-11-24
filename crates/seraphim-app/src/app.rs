@@ -1418,6 +1418,7 @@ impl SeraphimApp {
                         h,
                     ),
                     text: None,
+                    clock: Vec::new(),
                 };
             };
             render_screen(&st, p, w, h)
@@ -4026,7 +4027,11 @@ fn render_screen(
             Some((rgba, iw, ih)) => compose_image_scaled(rgba, *iw, *ih, w, h, st.fit, st.scale),
             None => seraphim_core::patterns::render(Pattern::Image, w, h),
         };
-        return seraphim_win::pattern::Frame { pixels, text: None };
+        return seraphim_win::pattern::Frame {
+            pixels,
+            text: None,
+            clock: Vec::new(),
+        };
     }
     let media = screen
         .media
@@ -4036,21 +4041,26 @@ fn render_screen(
     let now = seraphim_win::os::now();
     let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
-    let text = match (&screen.clock, p) {
-        (Some(c), None) if !c.message.is_empty() => {
+    let (text, clock) = match (&screen.clock, p) {
+        (Some(c), None) => {
             let area = screen
                 .mask
                 .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
-            let (_, rect) = seraphim_core::show::clock_fills(&c.face(now), area);
-            Some(seraphim_win::pattern::Text {
+            let (fills, rect) = seraphim_core::show::clock_fills(&c.face(now), area);
+            let text = (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
                 text: c.message.clone(),
                 rect,
                 rgb: [0xa8, 0xa8, 0xa8],
-            })
+            });
+            (text, fills)
         }
-        _ => None,
+        _ => (None, Vec::new()),
     };
-    seraphim_win::pattern::Frame { pixels, text }
+    seraphim_win::pattern::Frame {
+        pixels,
+        text,
+        clock,
+    }
 }
 
 /// Picture files patterns and media can show: what the `image` crate decodes, and SVG.

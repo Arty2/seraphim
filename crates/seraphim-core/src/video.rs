@@ -139,6 +139,14 @@ pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
 }
 
+/// Whether an answer from mpv's pipe says yes (`{"data":true,"error":"success"}`).
+pub fn mpv_answer_is_true(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| {
+        v.get("error").and_then(serde_json::Value::as_str) == Some("success")
+            && v.get("data") == Some(&serde_json::Value::Bool(true))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +215,11 @@ mod tests {
             mpv_set("pause", true.into()),
             "{\"command\":[\"set_property\",\"pause\",true]}\n"
         );
+        assert!(mpv_answer_is_true(
+            r#"{"data":true,"request_id":0,"error":"success"}"#
+        ));
+        assert!(!mpv_answer_is_true(r#"{"data":false,"error":"success"}"#));
+        assert!(!mpv_answer_is_true(r#"{"error":"property unavailable"}"#));
         assert_eq!(
             mpv_seek(-5.0),
             "{\"command\":[\"seek\",-5.0,\"relative\"]}\n"

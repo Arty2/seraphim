@@ -231,7 +231,9 @@ impl Video {
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
         match &mut self.player {
-            Player::Mpv(m) => m.send(core_video::mpv_set("pause", paused.into())),
+            Player::Mpv(m) if paused => m.send(core_video::mpv_set("pause", true.into())),
+            // At its end (not looping), Play starts it over.
+            Player::Mpv(m) => m.send(PLAY.to_owned()),
             Player::Windows(m) => m.set_paused(paused),
         }
     }
@@ -423,6 +425,9 @@ impl Drop for Mpv {
     }
 }
 
+/// Not a line for mpv: the pipe thread plays, from the start if it has ended.
+const PLAY: &str = "play";
+
 /// The control pipe's thread: connects once mpv has opened it, turns events off, then
 /// writes each line and reads its answer (so the pipe never fills).
 fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>) {
@@ -446,21 +451,43 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>) {
     };
     let mut reader = BufReader::new(read_half);
     let mut writer = file;
-    let first = core_video::mpv_command(&["disable_event".into(), "all".into()]);
-    for line in std::iter::once(first).chain(rx.iter()) {
-        if writer.write_all(line.as_bytes()).is_err() {
-            return;
-        }
-        // Read up to this command's answer; events sent before they were turned off
-        // are skipped.
+    // Writes a line and reads up to its answer; events sent before they were turned off
+    // are skipped. `None`: mpv has gone.
+    let mut ask = |line: &str| -> Option<String> {
+        writer.write_all(line.as_bytes()).ok()?;
         let mut answer = String::new();
         loop {
             answer.clear();
             match reader.read_line(&mut answer) {
-                Ok(0) | Err(_) => return,
-                Ok(_) if answer.contains("\"error\"") => break,
+                Ok(0) | Err(_) => return None,
+                Ok(_) if answer.contains("\"error\"") => return Some(answer),
                 Ok(_) => {}
             }
+        }
+    };
+    let first = core_video::mpv_command(&["disable_event".into(), "all".into()]);
+    for line in std::iter::once(first).chain(rx.iter()) {
+        let asked = if line == PLAY {
+            let ended = ask(&core_video::mpv_command(&[
+                "get_property".into(),
+                "eof-reached".into(),
+            ]))
+            .map(|a| core_video::mpv_answer_is_true(&a));
+            match ended {
+                Some(true) => ask(&core_video::mpv_command(&[
+                    "seek".into(),
+                    0.into(),
+                    "absolute".into(),
+                ]))
+                .and_then(|_| ask(&core_video::mpv_set("pause", false.into()))),
+                Some(false) => ask(&core_video::mpv_set("pause", false.into())),
+                None => None,
+            }
+        } else {
+            ask(&line)
+        };
+        if asked.is_none() {
+            return;
         }
     }
 }

@@ -300,8 +300,9 @@ Notes:
   the last frame on screen and remember the position. Play reopens the file and seeks
   back to that position.
 - [x] Fit modes: Fit, Cover, Stretch (Tile fits), and the % size.
-- [ ] A clock or its message over a playing video: the video covers the window's own
-  drawing for now (masks are their own windows and still show).
+- [x] A clock or its message over a playing video: drawn in a click-through window over
+  it (colour-keyed, hidden from capture), since the video covers the window's own
+  drawing. Masks are their own windows and show anyway.
 - [x] **Keys on the pattern window while a video shows:**
   - Space plays and pauses.
   - ← → seek (Shift for a bigger step) instead of cycling patterns.
@@ -630,13 +631,44 @@ Seraphim could:
    Windows itself still sees two monitors: its own maximize button and Snap stay
    per-monitor, and the taskbar stays on one. Splitting just forgets the pair. Saved in
    `show.json` (or profiles), by monitor keys.
-3. **The seam line**: a click-through overlay strip (like a mask bar), 1–2 px, dashed.
-   Real colour inversion isn't possible from an overlay (no blend modes in a layered
-   window), so it would use alternating black and white dashes, which show on any
-   picture.
+3. **The seam line**: a click-through overlay strip (like a mask bar), 1–2 px, dashed,
+   drawn the way Seraphim's own outline is drawn on the tile previews: each dash black
+   or white, whichever stands out from what's under it (`previews::light_under_self`
+   does this from the capture), with a 1 px shadow in the other colour. On the canvas
+   the seam is drawn the same way over the joined tile. (A true per-pixel inversion
+   isn't possible from an overlay window: Windows gives layered windows no blend modes.
+   The contrast-picked dash looks the same on any picture.)
+   - Off by default for projectors (the audience would see it); a toggle on the joined
+     tile's menu, and always shown on the canvas.
+4. **Overlap, for two projectors that blend.** When the blending happens in the
+   projectors (edge blending), each projector shows the same strip of picture at the
+   shared edge, so the joined screen is *narrower* than the two side by side:
+   - Set on the joined pair: **Overlap**, in pixels or as a percentage of one screen's
+     width (or height, for a stacked pair), with a field that takes numbers only, like
+     the picture's % size. 0 is a plain join. Typical blends are 10–25 %.
+   - The joined screen's rectangle is the union minus the overlap; each half's content
+     is offset so the overlapping strip shows the same pixels on both projectors. For
+     windows (option 2) that means a window spanning the pair is drawn twice in the
+     strip, which only the projectors' blend makes look right; maximize uses the joined
+     width.
+   - Patterns, pictures, videos, clocks and masks are drawn once for the joined width
+     and split into the two halves with the overlap repeated: one output window per
+     projector, each showing its slice. Video plays as two players started together
+     (mpv: two `--video-crop`/`--video-pan` instances), or later from one decoder into
+     both windows once video goes through our own texture.
+   - A **blend check pattern**: a grid, crosshair and a ramp running across the overlap,
+     so the projectionist can line up and tune the hardware blend.
+   - Seraphim does no software blending (the user's case: the projectors do it). A soft
+     edge (gamma-correct alpha ramps on each half) could come later for projectors
+     without hardware blending; it needs the composited output windows.
+   - The arrangement on Windows stays as it is (two monitors side by side, no overlap):
+     Windows has no overlapping displays. The overlap lives only in Seraphim's joined
+     screen.
+   - Saved with the join (by both monitor keys) as `overlap_px`; the percentage is shown
+     from it and the screen size. Its writer, reader and round-trip test change together.
 
-Recommendation: build 2 and 3 (a few days' work, all in Seraphim's existing pieces), and
-mention 1 in the help.
+Recommendation: build 2, 3 and 4 (a week or so, all in Seraphim's existing pieces: output
+windows, overlays, the canvas), and mention 1 in the help.
 
 ## Soundboard (built in v0.2.0; more later)
 
