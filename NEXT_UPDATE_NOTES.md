@@ -228,7 +228,7 @@ From top to bottom:
 - [ ] Outline pattern: add a circle. It's a shape check (aspect ratio and geometry), so
   draw a true circle and squares that should look round and square on a correct mode.
 - [ ] New: vertical gradient.
-- [ ] Remember the last 4 custom images (new saved list).
+- [ ] Recent files: see "Recent media" under Video patterns (images and videos share one list).
 
 ### Image section
 
@@ -239,6 +239,101 @@ From top to bottom:
   screen and ignores aspect ratio (`ImageFit` in `core/settings.rs`).
 - [ ] Centre each fit icon vertically with its label.
 - [ ] Tile from the centre of the screen outwards.
+
+---
+
+## Video patterns (new)
+
+A video plays like an image pattern: MP4 first, and other formats where the engine
+supports them.
+
+### Engine
+
+**Decision: Windows first, mpv as a fallback. Nothing is bundled.**
+
+1. **Media Foundation** (`IMFMediaEngine`, built into Windows).
+   - Hardware-decoded and rendered into the pattern window through DXGI. Reuse the D3D11
+     approach from `win/capture.rs`.
+   - Plays MP4 (H.264/AAC) everywhere. HEVC, AV1, VP9/WebM and MKV play when the Store
+     codec extensions are installed.
+2. **libmpv-2.dll** beside `seraphim.exe`, loaded at runtime with `LoadLibrary`. Not a
+   crate; it's FFI in `seraphim-win`.
+3. **mpv.exe on PATH**, embedded in the pattern window with `--wid` and controlled over its
+   JSON IPC pipe.
+
+Notes:
+- A file the first engine can't open falls through to the next. If none can play it,
+  show a clear message saying which formats need an extension or mpv.
+- Licence: mpv is GPL/LGPL, which suits the app's GPL v3. Mention it in the
+  third-party notices only if we ever ship it.
+- Today pattern windows paint with GDI (`SetDIBitsToDevice`, `win/pattern.rs`). Video
+  needs a swap chain on that window. Images and test patterns keep GDI.
+
+### Playback
+
+- [ ] Loops by default.
+- [ ] Muted by default.
+- [ ] **Long pause:** after 30 s paused, release the decoder and its GPU memory, but keep
+  the last frame on screen and remember the position. Play reopens the file and seeks
+  back to that position.
+- [ ] Fit modes: Fit, Cover, Stretch. Tile is greyed out for video.
+- [ ] **Keys on the pattern window while a video shows:**
+  - Space plays and pauses.
+  - ← → seek (Shift for a bigger step) instead of cycling patterns.
+  - Esc still closes.
+- [ ] Hide the cursor, as for images.
+
+### Controls in the pattern picker's image/video section
+
+- [ ] Thumbnail: a Play / Pause button over it, and a thin scrub bar along its bottom
+  edge (click or drag to seek).
+- [ ] **Loop** and **Mute**: icon-only toggle buttons beside the Choose and Folder
+  buttons. Greyed out unless a video is chosen. Sound plays on the Windows default output.
+
+### Recent media (images and videos together)
+
+- [ ] The most recent file shows on top, full width. The 4 before it sit below, in one row,
+  as thumbnails.
+- [ ] A video's thumbnail is a frame from it.
+- [ ] New saved list: update its writer, reader and round-trip test together. Store paths
+  only; they're personal, so keep them out of Debug.
+
+### Related
+
+- [ ] **Images through Windows (WIC)** instead of the `image` crate. Windows then decodes
+  HEIC, AVIF, JPEG XL, TIFF, GIF and camera RAW when their codecs are installed, and the
+  app drops a dependency. Same "use the system" idea as video.
+- [ ] **Animated GIF / WebP** play like short looping videos, with the same controls.
+- [ ] **Drop a file on a tile:** drag an image or video from Explorer onto a tile preview
+  to show it on that monitor.
+
+---
+
+## Hardware and shortcuts (new)
+
+- [ ] **Brightness and contrast writes (DDC/CI):** today these are read-only (planned M4).
+  Inspector sliders change the monitor live; writes go through the DDC worker, debounced
+  to ~10 Hz.
+- [ ] **Global shortcuts for blackout:**
+  - blackout the monitor under the pointer;
+  - blackout all monitors. **[?]** All of them, or all except the one Seraphim is on, so
+    there's always a way out?
+- [ ] **`seraphim-cli`:** read-only output for the new saved data (per-app preferred
+  actions, recent media), in the JSON contract.
+
+---
+
+## Testing
+
+- [ ] Add a v0.1.1 section to `TESTING.md`, to run on Windows. It covers:
+  - z-order with blackouts, patterns and Pin (widget only);
+  - moving windows across monitors with different DPI (size kept);
+  - staging rotation and resolution there and back (position kept, neighbours follow);
+  - audio: unmute from 0 % goes to 10 %, the volume ramp, the solid red muted button, and
+    demo audio;
+  - video on each engine: MP4 through Media Foundation, one format only mpv plays, loop,
+    mute, seek, long pause and resume position, and CPU/GPU use while paused;
+  - Find My Mouse with every trigger combination.
 
 ---
 
@@ -308,7 +403,6 @@ From top to bottom:
 - Global shortcut: send the active window to the next monitor.
 - Blackout at a dim level (50 / 80 / 100 %), not only black.
 - Tray menu: profiles submenu.
-- Global shortcut for the last pattern on the monitor under the mouse.
 - Identify on hover over a monitor number.
 
 ## Open
