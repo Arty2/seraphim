@@ -14,7 +14,10 @@ pub enum Pattern {
     Green,
     Blue,
     Grey50,
+    /// Black to white, left to right.
     Gradient,
+    /// Black to white, top to bottom.
+    GradientV,
     Grid,
     /// White border and diagonals on black, for geometry and overscan.
     Outline,
@@ -27,7 +30,7 @@ pub enum Pattern {
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 11] = [
+    pub const ALL: [Pattern; 12] = [
         Pattern::ColourBars,
         Pattern::White,
         Pattern::Red,
@@ -35,6 +38,7 @@ impl Pattern {
         Pattern::Blue,
         Pattern::Grey50,
         Pattern::Gradient,
+        Pattern::GradientV,
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
@@ -51,11 +55,35 @@ impl Pattern {
             Pattern::Blue => "pattern-blue",
             Pattern::Grey50 => "pattern-grey",
             Pattern::Gradient => "pattern-gradient",
+            Pattern::GradientV => "pattern-gradient-v",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
             Pattern::Image => "pattern-image",
         }
+    }
+
+    /// Its stable name, for files (`show.json`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Pattern::ColourBars => "colour_bars",
+            Pattern::White => "white",
+            Pattern::Red => "red",
+            Pattern::Green => "green",
+            Pattern::Blue => "blue",
+            Pattern::Grey50 => "grey",
+            Pattern::Gradient => "gradient",
+            Pattern::GradientV => "gradient_vertical",
+            Pattern::Grid => "grid",
+            Pattern::Outline => "outline",
+            Pattern::Motion => "motion",
+            Pattern::Image => "image",
+        }
+    }
+
+    /// The pattern with this [`Pattern::name`].
+    pub fn from_name(name: &str) -> Option<Pattern> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// Position in [`Pattern::ALL`].
@@ -114,6 +142,10 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             let v = (x * 255 / (w - 1).max(1)) as u8;
             [v, v, v]
         }),
+        Pattern::GradientV => Box::new(move |_, y| {
+            let v = (y * 255 / (h - 1).max(1)) as u8;
+            [v, v, v]
+        }),
         Pattern::Grid => {
             // Lines every 1/16 of the width (square cells), plus the edges.
             let step = (w / 16).max(8);
@@ -125,6 +157,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
+        // A shape check: the border and diagonals for overscan, and a circle that's round
+        // and squares that are square only when the mode's pixels are (no stretching).
         Pattern::Outline => Box::new(move |x, y| {
             let edge = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
             // Diagonals: distance from each line, in pixels, under 1.5.
@@ -132,7 +166,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             let len = (fw * fw + fh * fh).sqrt().max(1.0);
             let d1 = (fy * fw - fx * fh).abs() / len;
             let d2 = ((fh - fy) * fw - fx * fh).abs() / len;
-            if edge || d1 < 1.5 || d2 < 1.5 {
+            // The circle touches the shorter sides, less a margin.
+            let (cx, cy) = (fw / 2.0, fh / 2.0);
+            let r = fw.min(fh) / 2.0 - 8.0;
+            let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
+            let ring = (d - r).abs() < 1.5;
+            // Squares in the corners, a tenth of the shorter side.
+            let side = (fw.min(fh) / 10.0).round().max(4.0);
+            let square = |ox: f64, oy: f64| {
+                let (dx, dy) = (fx - ox, fy - oy);
+                (0.0..=side).contains(&dx)
+                    && (0.0..=side).contains(&dy)
+                    && (dx < 2.0 || dy < 2.0 || dx > side - 2.0 || dy > side - 2.0)
+            };
+            let m = 16.0;
+            let squares = square(m, m)
+                || square(fw - m - side, m)
+                || square(m, fh - m - side)
+                || square(fw - m - side, fh - m - side);
+            if edge || d1 < 1.5 || d2 < 1.5 || ring || squares {
                 [255, 255, 255]
             } else {
                 [0, 0, 0]
@@ -164,9 +216,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
 
 /// Places an RGBA picture (`sw`×`sh`) on a black BGRA canvas of `w`×`h`:
 ///
-/// Tile repeats it at 1:1 from the top-left, Fit shows all of it (letterboxed), Cover fills
-/// the screen (cropped). Nearest-neighbour sampling: patterns are for checking pixels.
+/// Tile repeats it at 1:1 from the middle outwards, Fit shows all of it (letterboxed),
+/// Cover fills the screen (cropped), Stretch fills it ignoring the picture's shape. Nearest-neighbour sampling: patterns are for checking pixels.
 pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit) -> Vec<u8> {
+    compose_image_scaled(src, sw, sh, w, h, fit, 1.0)
+}
+
+/// [`compose_image`], the picture then made `scale` times bigger (1.0 as fitted), round
+/// the screen's middle: Fit and Cover from their size, Tile from 1:1. Stretch fills the
+/// screen whatever the scale.
+pub fn compose_image_scaled(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    w: u32,
+    h: u32,
+    fit: ImageFit,
+    scale: f64,
+) -> Vec<u8> {
+    let scale = crate::video::clamp_scale(scale);
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
     let mut out = vec![0u8; w * h * 4];
@@ -183,9 +251,29 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     };
     match fit {
         ImageFit::Tile => {
+            // From the middle outwards: one copy centred, the rest around it.
+            let start = |len: usize, s: usize| len as f64 / 2.0 - s as f64 * scale / 2.0;
+            let (ox, oy) = (start(w, sw), start(h, sh));
+            let at = |d: usize, o: f64, s: usize| {
+                (((d as f64 - o) / scale).floor() as isize).rem_euclid(s as isize) as usize
+            };
+            for y in 0..h {
+                let sy = at(y, oy, sh);
+                for x in 0..w {
+                    copy(&mut out, x, y, at(x, ox, sw), sy);
+                }
+            }
+        }
+        ImageFit::Stretch => {
             for y in 0..h {
                 for x in 0..w {
-                    copy(&mut out, x, y, x % sw, y % sh);
+                    copy(
+                        &mut out,
+                        x,
+                        y,
+                        (x * sw / w).min(sw - 1),
+                        (y * sh / h).min(sh - 1),
+                    );
                 }
             }
         }
@@ -195,7 +283,7 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
                 sx.min(sy)
             } else {
                 sx.max(sy)
-            };
+            } * scale;
             let (dw, dh) = (sw as f64 * s, sh as f64 * s);
             let (ox, oy) = ((w as f64 - dw) / 2.0, (h as f64 - dh) / 2.0);
             for y in 0..h {
@@ -222,28 +310,34 @@ pub fn compose_image(src: &[u8], sw: u32, sh: u32, w: u32, h: u32, fit: ImageFit
     out
 }
 
-/// Find My Mouse's on-screen ring in a `size`×`size` square: a steady accent circle with
-/// a dark halo so it shows on any background. Premultiplied BGRA.
+/// Find My Mouse's on-screen ring in a `size`×`size` square: an accent circle with a
+/// crosshair in its middle, on clear. Premultiplied BGRA.
 pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     let n = size.max(1) as usize;
     let mut out = vec![0u8; n * n * 4];
     let c = (n as f32 - 1.0) / 2.0;
     let thickness = (n as f32 * 0.04).max(2.5);
-    let radius = c - thickness * 1.5;
-    let halo = thickness * 2.2;
+    let radius = c - thickness;
+    // The crosshair: thinner lines through the middle, 45 % of the radius each way.
+    let arm = radius * 0.45;
+    let line = (thickness * 0.6).max(1.5);
     for y in 0..n {
         for x in 0..n {
-            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            let band = |w: f32| (w / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
-            let ring = band(thickness);
-            let dark = band(halo) * 0.55;
-            // Accent over the dark halo, premultiplied.
-            let a = ring + dark * (1.0 - ring);
+            let (dx, dy) = (x as f32 - c, y as f32 - c);
+            let d = (dx * dx + dy * dy).sqrt();
+            let ring = (thickness / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
+            let bar = |along: f32, across: f32| {
+                let inside = (arm + 0.5 - along.abs()).clamp(0.0, 1.0);
+                inside * (line / 2.0 + 0.5 - across.abs()).clamp(0.0, 1.0)
+            };
+            let cross = bar(dx, dy).max(bar(dy, dx));
+            let a = ring.max(cross);
             if a <= 0.0 {
                 continue;
             }
             let i = (y * n + x) * 4;
-            let pm = |v: u8| (f32::from(v) * ring).round() as u8;
+            // Premultiplied.
+            let pm = |v: u8| (f32::from(v) * a).round() as u8;
             out[i..i + 4].copy_from_slice(&[
                 pm(rgb[2]),
                 pm(rgb[1]),
@@ -545,9 +639,40 @@ pub mod motion {
     }
 }
 
+/// One step of a crossfade: `out` = `from` × (1 − `t`) + `to` × `t`, byte by byte
+/// (BGRA or RGBA alike). `t` runs 0 → 1. Buffers of different sizes leave `out` as `to`.
+pub fn crossfade(from: &[u8], to: &[u8], t: f32, out: &mut Vec<u8>) {
+    out.clear();
+    if from.len() != to.len() {
+        out.extend_from_slice(to);
+        return;
+    }
+    // In 1/256ths: whole-number maths, fast enough for a 4K screen many times a second.
+    let k = (t.clamp(0.0, 1.0) * 256.0) as u32;
+    out.extend(
+        from.iter()
+            .zip(to)
+            .map(|(&a, &b)| ((u32::from(a) * (256 - k) + u32::from(b) * k) >> 8) as u8),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crossfade_runs_from_one_to_the_other() {
+        let (a, b) = ([0u8, 100, 255, 255], [200u8, 100, 55, 255]);
+        let mut out = Vec::new();
+        crossfade(&a, &b, 0.0, &mut out);
+        assert_eq!(out, a);
+        crossfade(&a, &b, 1.0, &mut out);
+        assert_eq!(out, b);
+        crossfade(&a, &b, 0.5, &mut out);
+        assert_eq!(out, [100, 100, 155, 255]);
+        crossfade(&a, &b[..2], 0.5, &mut out);
+        assert_eq!(out, b[..2]);
+    }
 
     #[test]
     fn find_mouse_ring_is_premultiplied_and_hollow() {
@@ -558,7 +683,8 @@ mod tests {
             let i = ((y * size + x) * 4) as usize;
             [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
         };
-        assert_eq!(at(60, 60)[3], 0, "the middle is clear");
+        assert!(at(60, 60)[3] > 200, "the crosshair marks the middle");
+        assert_eq!(at(85, 85)[3], 0, "between crosshair and circle is clear");
         assert_eq!(at(0, 0)[3], 0, "the corner is clear");
         // Every pixel's colour is at most its alpha (premultiplied).
         assert!(
@@ -620,10 +746,21 @@ mod tests {
         let c = compose_image(&src, 2, 1, 4, 4, ImageFit::Cover);
         assert_eq!(px(&c, 4, 1, 0), [0, 0, 255, 255]);
         assert_eq!(px(&c, 4, 2, 3), [255, 0, 0, 255]);
-        // Tile: repeats at 1:1.
+        // Tile: repeats at 1:1, one copy centred (red at x 1, blue at x 2), the others
+        // around it.
         let t = compose_image(&src, 2, 1, 4, 2, ImageFit::Tile);
-        assert_eq!(px(&t, 4, 2, 1), [0, 0, 255, 255]);
-        assert_eq!(px(&t, 4, 3, 1), [255, 0, 0, 255]);
+        assert_eq!(px(&t, 4, 1, 1), [0, 0, 255, 255]);
+        assert_eq!(px(&t, 4, 2, 1), [255, 0, 0, 255]);
+        assert_eq!(px(&t, 4, 0, 0), [255, 0, 0, 255]);
+        // Stretch: fills the screen either way.
+        let st = compose_image(&src, 2, 1, 4, 4, ImageFit::Stretch);
+        assert_eq!(px(&st, 4, 0, 3), [0, 0, 255, 255]);
+        assert_eq!(px(&st, 4, 3, 0), [255, 0, 0, 255]);
+        // Scaled: half size, Fit's band is half as wide, centred.
+        let half = compose_image_scaled(&src, 2, 1, 8, 8, ImageFit::Fit, 0.5);
+        assert_eq!(px(&half, 8, 0, 3), [0, 0, 0, 255], "letterboxed left");
+        assert_eq!(px(&half, 8, 2, 3), [0, 0, 255, 255], "red from x 2");
+        assert_eq!(px(&half, 8, 6, 3), [0, 0, 0, 255], "black again from x 6");
         // Short source: black, no panic.
         assert_eq!(
             px(&compose_image(&[1, 2], 2, 2, 2, 2, ImageFit::Fit), 2, 1, 1),

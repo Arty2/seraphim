@@ -274,28 +274,19 @@ pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64, side: f64
         .collect()
 }
 
-/// Smallest window side kept when a window is scaled onto a smaller monitor, px.
-const MIN_WINDOW: i32 = 160;
-
 /// Where a window lands when sent from monitor `from` to monitor `to`.
 ///
-/// Scaled by the monitors' size ratio (so it takes the same share of the screen), its grab point
-/// (desktop px inside the window) at `drop`, and kept wholly on `to`.
+/// Its size stays as it is (Windows rescales it for the other monitor's DPI itself), only
+/// shrunk to fit when it's bigger than `to`. Its grab point (desktop px inside the window)
+/// lands at `drop`, as a share of the window, and it's kept wholly on `to`.
 pub fn send_window(
     window: IRect,
     grab: (i32, i32),
     drop: (i32, i32),
-    from: IRect,
+    _from: IRect,
     to: IRect,
 ) -> IRect {
-    let (sx, sy) = (
-        f64::from(to.w) / f64::from(from.w.max(1)),
-        f64::from(to.h) / f64::from(from.h.max(1)),
-    );
-    let side = |v: i32, s: f64, max: i32| {
-        ((f64::from(v) * s).round() as i32).clamp(MIN_WINDOW.min(max), max.max(1))
-    };
-    let (w, h) = (side(window.w, sx, to.w), side(window.h, sy, to.h));
+    let (w, h) = (window.w.min(to.w).max(0), window.h.min(to.h).max(0));
     // The grab point keeps its place within the window, as a fraction.
     let fx = f64::from(grab.0 - window.x) / f64::from(window.w.max(1));
     let fy = f64::from(grab.1 - window.y) / f64::from(window.h.max(1));
@@ -455,6 +446,59 @@ pub fn nudge(others: &[IRect], r: IRect, dx: i32, dy: i32) -> IRect {
         || (others.iter().any(|o| touches(o, &moved))
             && !others.iter().any(|o| o.overlaps(&moved)));
     if ok { moved } else { r }
+}
+
+/// Where every monitor goes when monitor `i` changes size from `old` to `rects[i]`, its
+/// top-left corner kept (a new resolution, orientation or scale).
+///
+/// Monitors that touched its right edge move by as much as that edge moved, and so do the
+/// ones touching those in turn; the same for its bottom edge. Neighbours stay touching and
+/// the arrangement keeps its shape, as Windows Settings reflows it. Resizing back moves
+/// them back.
+pub fn reflow(rects: &[IRect], i: usize, old: IRect) -> Vec<IRect> {
+    let mut out = rects.to_vec();
+    let Some(new) = rects.get(i).copied() else {
+        return out;
+    };
+    let dx = new.right() - old.right();
+    let dy = new.bottom() - old.bottom();
+    // Before any move, so a monitor that's both right of and below the resized one moves
+    // once in each direction, never twice in one.
+    let right = chain(rects, i, old, Side::Right);
+    let below = chain(rects, i, old, Side::Below);
+    for j in right {
+        out[j].x += dx;
+    }
+    for j in below {
+        out[j].y += dy;
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Right,
+    Below,
+}
+
+/// The monitors reached from `from` (monitor `i`'s rectangle before the resize) by
+/// touching one edge after another on `side`, by index, without `i`.
+fn chain(rects: &[IRect], i: usize, from: IRect, side: Side) -> Vec<usize> {
+    let next = |a: &IRect, b: &IRect| match side {
+        Side::Right => b.x == a.right() && a.y.max(b.y) < a.bottom().min(b.bottom()),
+        Side::Below => b.y == a.bottom() && a.x.max(b.x) < a.right().min(b.right()),
+    };
+    let mut found: Vec<usize> = Vec::with_capacity(rects.len());
+    let mut frontier = vec![from];
+    while let Some(a) = frontier.pop() {
+        for (j, b) in rects.iter().enumerate() {
+            if j != i && !found.contains(&j) && next(&a, b) {
+                found.push(j);
+                frontier.push(*b);
+            }
+        }
+    }
+    found
 }
 
 /// Moves everything so the primary sits at (0, 0), as Windows requires.
@@ -711,26 +755,20 @@ mod tests {
     }
 
     #[test]
-    fn sending_a_window_scales_it_and_keeps_it_on_screen() {
+    fn sending_a_window_keeps_its_size_and_stays_on_screen() {
         let big = IRect::new(0, 0, 3840, 2160);
         let small = IRect::new(3840, 0, 1920, 1080);
-        // Half the big screen, grabbed at its middle, dropped in the small one's middle.
-        let w = IRect::new(960, 540, 1920, 1080);
-        let r = send_window(w, (1920, 1080), (4800, 540), big, small);
-        assert_eq!((r.w, r.h), (960, 540), "same share of the screen");
-        assert_eq!((r.x, r.y), (4320, 270), "grab point at the drop point");
+        // Grabbed at its middle, dropped in the small one's middle: same size.
+        let w = IRect::new(960, 540, 800, 600);
+        let r = send_window(w, (1360, 840), (4800, 540), big, small);
+        assert_eq!((r.w, r.h), (800, 600), "same size");
+        assert_eq!((r.x, r.y), (4400, 240), "grab point at the drop point");
         // Dropped at the far corner: pulled back onto the screen.
-        let r = send_window(w, (1920, 1080), (5759, 1079), big, small);
+        let r = send_window(w, (1360, 840), (5759, 1079), big, small);
         assert!(r.right() <= small.right() && r.bottom() <= small.bottom());
-        // Bigger than the target: no bigger than it.
+        // Bigger than the target: shrunk to it.
         let huge = IRect::new(0, 0, 3840, 2160);
-        let r = send_window(
-            huge,
-            (10, 10),
-            (3900, 10),
-            IRect::new(0, 0, 1920, 1080),
-            small,
-        );
+        let r = send_window(huge, (10, 10), (3900, 10), big, small);
         assert_eq!((r.w, r.h), (1920, 1080));
         assert_eq!((r.x, r.y), (small.x, small.y));
     }
@@ -739,8 +777,8 @@ mod tests {
     fn bringing_a_window_keeps_its_relative_place() {
         let from = IRect::new(0, 0, 2000, 1000);
         let to = IRect::new(-1000, 0, 1000, 500);
-        let r = bring_window(IRect::new(500, 250, 1000, 500), from, to);
-        assert_eq!(r, IRect::new(-750, 125, 500, 250));
+        let r = bring_window(IRect::new(500, 250, 400, 200), from, to);
+        assert_eq!(r, IRect::new(-750, 125, 400, 200));
     }
 
     #[test]
@@ -826,6 +864,55 @@ mod tests {
         normalize(&mut rs, 0);
         assert_eq!((rs[0].x, rs[0].y), (0, 0));
         assert_eq!((rs[1].x, rs[1].y), (1920, -100));
+    }
+
+    proptest! {
+        /// Resizing any monitor in a row of them (side by side, any heights, tops
+        /// staggered) keeps neighbours touching and none overlapping, and resizing it back
+        /// puts everything back.
+        #[test]
+        // Tops within ±200 px and at least 480 px tall: neighbours always share an edge
+        // segment, never just a corner.
+        fn reflow_keeps_a_row_touching(specs in prop::collection::vec((640..4000i32, 480..2500i32, -200..200i32), 2..5), pick in 0..5usize, w in 640..4000i32, h in 480..2500i32) {
+            let mut rects = Vec::new();
+            let mut x = 0;
+            for (rw, rh, y) in specs {
+                rects.push(IRect::new(x, y, rw, rh));
+                x += rw;
+            }
+            let i = pick % rects.len();
+            let old = rects[i];
+            let mut resized = rects.clone();
+            resized[i] = IRect::new(old.x, old.y, w, h);
+            let out = reflow(&resized, i, old);
+            for k in 0..out.len() - 1 {
+                prop_assert_eq!(out[k].right(), out[k + 1].x, "{:?}", out);
+            }
+            for a in 0..out.len() {
+                for b in a + 1..out.len() {
+                    prop_assert!(!out[a].overlaps(&out[b]), "{:?}", out);
+                }
+            }
+            let mut back = out.clone();
+            back[i] = old;
+            prop_assert_eq!(reflow(&back, i, out[i]), rects);
+        }
+    }
+
+    #[test]
+    fn reflow_moves_the_monitor_below_too() {
+        // A over B, C right of A.
+        let rects = vec![
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 1080, 1920, 1080),
+            IRect::new(1920, 0, 1920, 1080),
+        ];
+        let old = rects[0];
+        let mut resized = rects.clone();
+        resized[0] = IRect::new(0, 0, 1080, 1920);
+        let out = reflow(&resized, 0, old);
+        assert_eq!(out[1], IRect::new(0, 1920, 1920, 1080));
+        assert_eq!(out[2], IRect::new(1080, 0, 1920, 1080));
     }
 
     proptest! {

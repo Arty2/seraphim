@@ -95,8 +95,10 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let widths = column_widths(ui, app, &staged, &fields);
 
     let headers = [
-        // Blackout first, then the previews column (the toolbar's Preview icon).
+        // Blackout first, then the audience marks (a people icon), then the previews
+        // column (the toolbar's Preview icon).
         Head::Blank,
+        Head::Icon(Icon::Events, app.i18n.t("col-audience")),
         Head::Icon(Icon::Image, app.i18n.t("preview")),
         Head::Text(app.i18n.t("col-id")),
         Head::Blank,
@@ -122,10 +124,11 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::exact(34.0))
+        .column(Column::exact(34.0))
         .column(Column::exact(THUMB_COL))
         .column(Column::exact(32.0))
         .column(Column::exact(30.0));
-    for _ in 4..headers.len() - 1 {
+    for _ in 5..headers.len() - 1 {
         builder = builder.column(Column::auto().at_least(36.0).clip(true));
     }
     builder = builder.column(Column::remainder().at_least(56.0));
@@ -341,6 +344,35 @@ fn cells(
             egui::Id::unique(("table_eye", &m.key)),
             out,
         );
+    });
+    // The audience mark: red when the audience sees this screen; click to change.
+    row.col(|ui| {
+        let (r, resp) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::click());
+        let on = app.is_audience(&m.key);
+        let color = if on {
+            theme::DANGER
+        } else if resp.hovered() {
+            theme::TEXT2
+        } else {
+            theme::LINE2
+        };
+        Icon::Events.paint(
+            ui,
+            Rect::from_center_size(r.center(), vec2(16.0, 16.0)),
+            color,
+        );
+        let tip = if on {
+            app.i18n.t("audience-on-tip")
+        } else {
+            app.i18n.t("audience-tip")
+        };
+        if resp
+            .on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
     });
     row.col(|ui| thumbnail(ui, app, m));
     row.col(|ui| {

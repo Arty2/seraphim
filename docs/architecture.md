@@ -6,7 +6,8 @@ decisions are in [`PLAN.md`](../PLAN.md); what's done is in [`status.md`](status
 ## Crates
 
 ```
-seraphim-cli  (binary "seraphim-cli": JSON for scripts and agents; reads, never changes)
+seraphim-cli  (binary "seraphim-cli": JSON for scripts and agents; reads; control
+               commands ask the running app to act, over its local pipe)
    ├──▶ seraphim-win (Windows only)  └──▶ seraphim-core
 
 seraphim-app  (binary "seraphim": egui UI, AppState, startup)
@@ -19,7 +20,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | --- | --- | --- |
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
-| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system | Change displays or write files. Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
+| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`) | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app.rs`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
 `unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`
@@ -39,7 +40,12 @@ crates/
 │  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
 │  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
-│  ├─ shortcut.rs   global-shortcut strings   ddc.rs  MCCS capabilities parser
+│  ├─ shortcut.rs   global-shortcut and keystroke strings   ddc.rs  MCCS capabilities parser
+│  ├─ show.rs       each screen's layers (clock/countdown, mask, media, pattern, blackout),
+│  │                audience marks, composition to pixels, show.json
+│  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
+│  ├─ winactions.rs window menu keystrokes and per-app preferred action
+│  ├─ rate.rs       adaptive preview frame rate
 │  ├─ audio.rs      audio state, output↔monitor matching
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ update.rs     release JSON parsing, version comparison
@@ -53,8 +59,14 @@ crates/
 │  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
 │  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
 │  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
-│  ├─ overlay.rs    Identify and blackout windows   pattern.rs  test patterns, on-screen ring
-│  ├─ winlist.rs    window enumeration, focus, move, maximize (interactive mode)
+│  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
+│  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
+│  │                text), on-screen ring
+│  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
+│  │                installed, else MFPlay; nothing decoded by Seraphim
+│  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades)
+│  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
+│  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread
 │  ├─ findmouse.rs  low-level keyboard (+ mouse, only when needed) hooks for Find My Mouse
@@ -65,8 +77,9 @@ crates/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
    ├─ app.rs        AppState: owns everything below, update loop, persistence
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
-   │                find_mouse (the ring), usage (the readout)
-   ├─ dialogs/      settings, profiles, keep (keep-or-revert)
+   │                pattern_window, layers (screen layers on tiles), find_mouse (the
+   │                ring), usage (the readout)
+   ├─ dialogs/      settings, profiles, keep (keep-or-revert), exit, confirm (audience)
    ├─ specs.rs      spec sections shared by the inspector and Copy
    ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
    ├─ theme.rs, widgets.rs, icons.rs, fonts.rs, chrome.rs (title bar, toolbar)
@@ -93,6 +106,8 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
    │              starts the on-screen ring (pattern.rs ScreenRing, own thread) when hidden
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
+   ├─ control-pipe  one request at a time from seraphim-cli; hands it to the UI thread
+   │              and waits up to 2 s for its answer
    └─ single-instance  message-only window; a second launch posts "come forward"
 ```
 
@@ -113,6 +128,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 | `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML or not UTF-8 → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
 | `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
 | `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
+| `show.json` | `core/show.rs` | JSON `{schema_version, screens, audience}` | Invalid or newer → renamed `.bad`; an empty show |
 
 All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). Copies kept
 aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …). Fixes from

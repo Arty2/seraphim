@@ -1,6 +1,6 @@
 [package]
 name = "seraphim-app"
-description = "Seraphim: see, arrange and tune every connected monitor"
+description = "Seraphim: a show-control app for Windows that embraces the desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,12 +23,15 @@ seraphim-core.workspace = true
 seraphim-win.workspace = true
 tracing.workspace = true
 anyhow = "1"
+serde_json.workspace = true
 # Hands preview frames to egui without copying them (egui already enables its bytemuck
 # support, so this adds no crate).
 bytemuck = { version = "1.25", features = ["extern_crate_alloc"] }
 egui = "0.37"
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
 egui_extras = { version = "0.37", features = ["svg"] }
+# Pictures for patterns and media can be SVG (rasterised with the resvg egui_extras uses).
+resvg = { version = "0.45", default-features = false }
 fluent-bundle = "0.16"
 unic-langid = "0.9"
 directories = "6"

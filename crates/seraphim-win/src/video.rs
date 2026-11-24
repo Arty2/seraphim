@@ -1,0 +1,877 @@
+//! Video in an output window: played by mpv when it's installed, else by the player
+//! built into Windows (Media Foundation's `MFPlay`). Seraphim decodes nothing itself.
+//!
+//! The video draws into a child window of the output window ([`crate::pattern`]), on that
+//! window's thread, which pumps the messages `MFPlay` needs. The child is disabled, so
+//! clicks never take the keyboard from the output window (Space and ← → stay ours).
+//!
+//! - **mpv** (`mpv.exe` beside `seraphim.exe` or on PATH) is started with `--wid` to draw
+//!   into the child, and steered over its JSON control pipe; it fits, covers and loops
+//!   by itself. A file mpv gives up on in its first seconds is tried with Windows.
+//! - **Windows** plays MP4 (H.264/AAC) everywhere, and HEVC, VP9, AV1 and more when the
+//!   Store's codec extensions are installed. It stretches the video to the child window,
+//!   which is sized and placed for the fit (`seraphim_core::video::video_rect`); looping
+//!   is done here, by starting over when it stops.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
+
+use seraphim_core::settings::ImageFit;
+use seraphim_core::video as core_video;
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
+use windows::Win32::Media::MediaFoundation::{
+    IMFPMediaPlayer, IMFPMediaPlayerCallback, MF_VERSION, MFP_MEDIAPLAYER_STATE_PAUSED,
+    MFP_MEDIAPLAYER_STATE_PLAYING, MFP_MEDIAPLAYER_STATE_STOPPED, MFP_POSITIONTYPE_100NS,
+    MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup, MFVideoARMode_None,
+    MFVideoARMode_PreservePicture,
+};
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Variant::VT_I8;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, MoveWindow, RegisterClassExW, SetCursor,
+    WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_VISIBLE,
+};
+use windows::core::{HSTRING, w};
+
+/// How long a video may take to start before it's given up (a file the player can't read).
+const START_LIMIT: Duration = Duration::from_secs(5);
+/// How long mpv may take to open its control pipe.
+const PIPE_WAIT: Duration = Duration::from_secs(5);
+/// Between tries at mpv's control pipe.
+const PIPE_RETRY: Duration = Duration::from_millis(50);
+/// How often the pipe thread asks mpv whether it stands at the end, when idle.
+const END_POLL: Duration = Duration::from_millis(500);
+/// How long mpv gets to quit when asked before it's stopped.
+const QUIT_WAIT: Duration = Duration::from_millis(500);
+/// Media Foundation's time unit: 100 ns.
+const TICKS_PER_SEC: f64 = 10_000_000.0;
+/// No console window for mpv (`CREATE_NO_WINDOW`).
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// What to play and how.
+#[derive(Clone, PartialEq)]
+pub struct VideoSpec {
+    /// Full path. Personal: never in Debug or logs.
+    pub path: PathBuf,
+    /// Fitted, covering or stretched (Tile fits).
+    pub fit: ImageFit,
+    /// 1.0 as fitted.
+    pub scale: f64,
+    /// Starts over at its end.
+    pub looping: bool,
+    /// Plays without sound.
+    pub muted: bool,
+}
+
+impl std::fmt::Debug for VideoSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VideoSpec")
+            .field("fit", &self.fit)
+            .field("scale", &self.scale)
+            .field("looping", &self.looping)
+            .field("muted", &self.muted)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Which player plays a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// `mpv.exe`, steered over its control pipe.
+    Mpv,
+    /// Windows' own player (`MFPlay`).
+    Windows,
+}
+
+/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
+/// Seraphim, in an `mpv…` folder there or one level up, then on PATH.
+pub fn find_mpv() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    let siblings: Vec<String> = exe_dir
+        .as_deref()
+        .and_then(Path::parent)
+        .and_then(|p| std::fs::read_dir(p).ok())
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    core_video::mpv_candidates(exe_dir.as_deref(), &siblings, &path)
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// Why a video didn't play.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum VideoError {
+    /// The child window for the video couldn't be made.
+    #[error("no window for the video")]
+    NoWindow,
+    /// mpv couldn't be started (the system's message).
+    #[error("mpv didn't start: {0}")]
+    MpvStart(String),
+    /// Windows' player refused the file (its message).
+    #[error("Windows can't open it: {0}")]
+    Windows(String),
+    /// Windows' player never started it: usually a codec extension is missing.
+    #[error("Windows can't play it (a codec extension may be missing; mpv plays it)")]
+    Unsupported,
+}
+
+/// What [`Video::tick`] noticed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tick {
+    /// Nothing to tell.
+    Fine,
+    /// It reached its end without looping, and now counts as paused (Play starts it over).
+    Ended,
+    /// Neither player could play it.
+    Failed(VideoError),
+}
+
+/// A video playing in an output window. Lives on that window's thread; dropping it stops
+/// the player and removes its child window.
+pub struct Video {
+    host: HWND,
+    /// The output window's size.
+    screen: (u32, u32),
+    spec: VideoSpec,
+    paused: bool,
+    /// Where it was asked to start, seconds (for the Windows player if mpv gives up).
+    start: f64,
+    player: Player,
+}
+
+enum Player {
+    Mpv(Mpv),
+    Windows(Mf),
+}
+
+impl std::fmt::Debug for Video {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Video")
+            .field("engine", &self.engine())
+            .field("paused", &self.paused)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Video {
+    /// Starts `spec` in a new child of `parent`, a `w`×`h` window, `start` seconds in.
+    /// Tries mpv first when it's installed.
+    ///
+    /// # Errors
+    ///
+    /// When neither player can start; the message says why.
+    pub fn open(
+        parent: isize,
+        w: u32,
+        h: u32,
+        spec: VideoSpec,
+        paused: bool,
+        start: f64,
+    ) -> Result<Self, VideoError> {
+        let parent = HWND(parent as *mut std::ffi::c_void);
+        let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
+        let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
+            Some(Ok(m)) => Player::Mpv(m),
+            other => {
+                if let Some(Err(e)) = other {
+                    tracing::warn!(error = %e, "video: mpv didn't start; trying Windows");
+                }
+                match Mf::start(host, &spec, paused, start) {
+                    Ok(m) => Player::Windows(m),
+                    Err(e) => {
+                        // SAFETY: our own child window, on this thread.
+                        let _ = unsafe { DestroyWindow(host) };
+                        return Err(e);
+                    }
+                }
+            }
+        };
+        // Each player was started paused or playing already.
+        Ok(Self {
+            host,
+            screen: (w, h),
+            spec,
+            paused,
+            start,
+            player,
+        })
+    }
+
+    /// The player in use.
+    pub fn engine(&self) -> Engine {
+        match self.player {
+            Player::Mpv(_) => Engine::Mpv,
+            Player::Windows(_) => Engine::Windows,
+        }
+    }
+
+    /// The file it plays.
+    pub fn path(&self) -> &Path {
+        &self.spec.path
+    }
+
+    /// Where it plays, seconds (mpv's is up to half a second old).
+    pub fn position(&self) -> Option<f64> {
+        match &self.player {
+            Player::Mpv(m) => {
+                let p = f64::from_bits(m.shared.position.load(Ordering::Relaxed));
+                (p >= 0.0).then_some(p)
+            }
+            Player::Windows(m) => m.position(),
+        }
+    }
+
+    /// Paused, or ended without looping.
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// It stands at its end (not looping): Play would start it over.
+    pub fn at_end(&self) -> bool {
+        match &self.player {
+            Player::Mpv(m) => m.shared.at_end.load(Ordering::Relaxed),
+            Player::Windows(m) => m.ended,
+        }
+    }
+
+    /// Takes a new fit, scale, loop or mute for the same file.
+    pub fn update(&mut self, spec: &VideoSpec) {
+        if self.spec == *spec {
+            // The same as before (the app sends it with every refresh).
+            return;
+        }
+        let old = std::mem::replace(&mut self.spec, spec.clone());
+        match &mut self.player {
+            Player::Mpv(m) => {
+                if old.looping != spec.looping {
+                    m.send(core_video::mpv_set(
+                        "loop-file",
+                        if spec.looping { "inf" } else { "no" }.into(),
+                    ));
+                }
+                if old.muted != spec.muted {
+                    m.send(core_video::mpv_set("mute", spec.muted.into()));
+                }
+                if old.fit != spec.fit || old.scale != spec.scale {
+                    for (name, value) in core_video::mpv_fit(spec.fit, spec.scale) {
+                        m.send(core_video::mpv_set(name, value));
+                    }
+                }
+            }
+            Player::Windows(m) => {
+                if old.muted != spec.muted {
+                    // SAFETY: plain COM call on this thread's player.
+                    let _ = unsafe { m.player.SetMute(spec.muted) };
+                }
+                m.place(self.host, self.screen, spec);
+            }
+        }
+    }
+
+    /// Pauses or plays.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        match &mut self.player {
+            Player::Mpv(m) if paused => m.send(core_video::mpv_set("pause", true.into())),
+            // At its end (not looping), Play starts it over.
+            Player::Mpv(m) => m.send(PLAY.to_owned()),
+            Player::Windows(m) => m.set_paused(paused),
+        }
+    }
+
+    /// Seeks `delta` seconds, within the video.
+    pub fn seek(&mut self, delta: f64) {
+        match &mut self.player {
+            Player::Mpv(m) => m.send(core_video::mpv_seek(delta)),
+            Player::Windows(m) => m.seek(delta),
+        }
+    }
+
+    /// Called a few times a second: Windows' player is placed once the video's size is
+    /// known and started over at the end when it loops; a player that never started is
+    /// replaced (mpv by Windows) or given up.
+    pub fn tick(&mut self) -> Tick {
+        let tick = self.tick_player();
+        if tick == Tick::Ended {
+            self.paused = true;
+        }
+        tick
+    }
+
+    fn tick_player(&mut self) -> Tick {
+        match &mut self.player {
+            Player::Mpv(m) => {
+                let Some(status) = m.exited() else {
+                    // mpv keeps its last frame at the end (`--keep-open`): told once.
+                    let ended = m.shared.at_end.load(Ordering::Relaxed);
+                    let told = std::mem::replace(&mut m.told_end, ended);
+                    return if ended && !told && !self.paused {
+                        Tick::Ended
+                    } else {
+                        Tick::Fine
+                    };
+                };
+                if m.started.elapsed() > START_LIMIT {
+                    // It played, then quit (closed from outside, or crashed): leave black.
+                    return Tick::Fine;
+                }
+                tracing::warn!(%status, "video: mpv couldn't play it; trying Windows");
+                match Mf::start(self.host, &self.spec, self.paused, self.start) {
+                    Ok(mf) => {
+                        self.player = Player::Windows(mf);
+                        Tick::Fine
+                    }
+                    Err(e) => Tick::Failed(e),
+                }
+            }
+            Player::Windows(m) => m.tick(self.host, self.screen, &self.spec, self.paused),
+        }
+    }
+}
+
+impl Drop for Video {
+    fn drop(&mut self) {
+        // The player first (mpv draws into the child), then its window.
+        let host = self.host;
+        drop(std::mem::replace(
+            &mut self.player,
+            Player::Mpv(Mpv::none()),
+        ));
+        // SAFETY: our own child window, on the thread that made it.
+        let _ = unsafe { DestroyWindow(host) };
+    }
+}
+
+/// The child window a video draws into: black, disabled (clicks never take the focus),
+/// no pointer.
+fn create_host(parent: HWND, w: u32, h: u32) -> Option<HWND> {
+    // SAFETY: class registration and window creation on this thread.
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(host_proc),
+            hInstance: instance.into(),
+            hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
+            lpszClassName: w!("SeraphimVideo"),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        CreateWindowExW(
+            Default::default(),
+            w!("SeraphimVideo"),
+            w!(""),
+            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPCHILDREN,
+            0,
+            0,
+            w as i32,
+            h as i32,
+            Some(parent),
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .inspect_err(|e| tracing::error!(error = %e, "video window"))
+        .ok()
+    }
+}
+
+extern "system" fn host_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_SETCURSOR {
+        // No pointer over a video, as over a pattern.
+        // SAFETY: plain Win32 call.
+        unsafe { SetCursor(None) };
+        return LRESULT(1);
+    }
+    // SAFETY: default handling for our own window.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// mpv, drawing into the child window, and the thread that talks to its control pipe.
+struct Mpv {
+    process: Option<Child>,
+    /// Lines for the control pipe.
+    tx: Option<Sender<String>>,
+    started: Instant,
+    /// What the pipe thread learns from mpv.
+    shared: Arc<MpvShared>,
+    /// The end has been reported ([`Tick::Ended`]).
+    told_end: bool,
+}
+
+/// What the pipe thread learns from mpv, asked every [`END_POLL`].
+#[derive(Debug)]
+struct MpvShared {
+    /// It stands at the video's end.
+    at_end: AtomicBool,
+    /// Where it plays, seconds, as `f64` bits (negative: not known yet).
+    position: AtomicU64,
+}
+
+impl Default for MpvShared {
+    fn default() -> Self {
+        Self {
+            at_end: AtomicBool::new(false),
+            position: AtomicU64::new((-1.0f64).to_bits()),
+        }
+    }
+}
+
+/// Each mpv's control pipe has its own name.
+static PIPES: AtomicU32 = AtomicU32::new(0);
+
+impl Mpv {
+    /// Nothing running (what's left once one is dropped).
+    fn none() -> Self {
+        Self {
+            process: None,
+            tx: None,
+            started: Instant::now(),
+            shared: Arc::default(),
+            told_end: false,
+        }
+    }
+
+    fn start(
+        exe: &Path,
+        host: HWND,
+        spec: &VideoSpec,
+        paused: bool,
+        start: f64,
+    ) -> Result<Self, VideoError> {
+        use std::os::windows::process::CommandExt;
+        let pipe = format!(
+            r"\\.\pipe\seraphim-mpv-{}-{}",
+            std::process::id(),
+            PIPES.fetch_add(1, Ordering::Relaxed)
+        );
+        let args = core_video::mpv_args(
+            host.0 as isize,
+            &pipe,
+            spec.fit,
+            spec.scale,
+            spec.looping,
+            spec.muted,
+            paused,
+        );
+        let mut process = Command::new(exe)
+            .args(args)
+            .arg(format!("--start={start:.3}"))
+            .arg("--")
+            .arg(&spec.path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| VideoError::MpvStart(e.to_string()))?;
+        let (tx, rx) = channel::<String>();
+        let shared = Arc::new(MpvShared::default());
+        let theirs = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name("mpv-pipe".into())
+            .spawn(move || talk(&pipe, &rx, &theirs));
+        if let Err(e) = thread {
+            // Not left playing into the window the Windows player is about to use.
+            let _ = process.kill();
+            let _ = process.wait();
+            return Err(VideoError::MpvStart(e.to_string()));
+        }
+        tracing::info!("video: playing with mpv");
+        Ok(Self {
+            process: Some(process),
+            tx: Some(tx),
+            started: Instant::now(),
+            shared,
+            told_end: false,
+        })
+    }
+
+    fn send(&self, line: String) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(line);
+        }
+    }
+
+    /// Its exit status, once it has quit.
+    fn exited(&mut self) -> Option<std::process::ExitStatus> {
+        self.process.as_mut()?.try_wait().ok().flatten()
+    }
+}
+
+impl Drop for Mpv {
+    fn drop(&mut self) {
+        self.send(core_video::mpv_command(&["quit".into()]));
+        // Closing the channel ends the pipe thread.
+        self.tx = None;
+        let Some(mut p) = self.process.take() else {
+            return;
+        };
+        // Waited for elsewhere: the output window's thread is joined by the UI thread,
+        // which never waits on mpv.
+        let reap = move || {
+            let until = Instant::now() + QUIT_WAIT;
+            while Instant::now() < until {
+                if p.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(PIPE_RETRY);
+            }
+            let _ = p.kill();
+            let _ = p.wait();
+        };
+        if let Err(e) = std::thread::Builder::new()
+            .name("mpv-quit".into())
+            .spawn(reap)
+        {
+            tracing::warn!(error = %e, "video: mpv left to quit by itself");
+        }
+    }
+}
+
+/// Not a line for mpv: the pipe thread plays, from the start if it has ended.
+const PLAY: &str = "play";
+
+/// The control pipe's thread: connects once mpv has opened it, turns events off, then
+/// writes each line and reads its answer (so the pipe never fills).
+fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) {
+    let at_end = &shared.at_end;
+    use std::sync::mpsc::RecvTimeoutError;
+    let start = Instant::now();
+    let file = loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe)
+        {
+            Ok(f) => break f,
+            Err(_) if start.elapsed() < PIPE_WAIT => std::thread::sleep(PIPE_RETRY),
+            Err(e) => {
+                tracing::warn!(error = %e, "video: mpv's control pipe didn't open");
+                return;
+            }
+        }
+    };
+    let Ok(read_half) = file.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(read_half);
+    let mut writer = file;
+    // Writes a line and reads up to its answer, skipping events (some may come before
+    // they're turned off). `None`: mpv has gone.
+    let mut ask = |line: &str| -> Option<String> {
+        writer.write_all(line.as_bytes()).ok()?;
+        let mut answer = String::new();
+        loop {
+            answer.clear();
+            match reader.read_line(&mut answer) {
+                Ok(0) | Err(_) => return None,
+                Ok(_) if core_video::mpv_is_answer(&answer) => return Some(answer),
+                Ok(_) => {}
+            }
+        }
+    };
+    let eof = core_video::mpv_command(&["get_property".into(), "eof-reached".into()]);
+    let time_pos = core_video::mpv_command(&["get_property".into(), "time-pos".into()]);
+    ask(&core_video::mpv_command(&[
+        "disable_event".into(),
+        "all".into(),
+    ]));
+    loop {
+        let line = match rx.recv_timeout(END_POLL) {
+            Ok(l) => l,
+            Err(RecvTimeoutError::Timeout) => {
+                let Some(a) = ask(&eof) else { return };
+                at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
+                let Some(a) = ask(&time_pos) else { return };
+                if let Some(p) = core_video::mpv_answer_number(&a) {
+                    shared.position.store(p.to_bits(), Ordering::Relaxed);
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let asked = if line == PLAY {
+            match ask(&eof).map(|a| core_video::mpv_answer_is_true(&a)) {
+                Some(true) => ask(&core_video::mpv_command(&[
+                    "seek".into(),
+                    0.into(),
+                    "absolute".into(),
+                ]))
+                .and_then(|_| ask(&core_video::mpv_set("pause", false.into()))),
+                Some(false) => ask(&core_video::mpv_set("pause", false.into())),
+                None => None,
+            }
+        } else {
+            ask(&line)
+        };
+        if asked.is_none() {
+            return;
+        }
+        if line == PLAY {
+            at_end.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Windows' own player, drawing into the child window.
+struct Mf {
+    /// Released in Drop before Media Foundation and COM are shut down.
+    player: std::mem::ManuallyDrop<IMFPMediaPlayer>,
+    started: Instant,
+    /// It has opened the file (playing, paused, or its size known).
+    began: bool,
+    /// It has reported playing since it was last told to play.
+    running: bool,
+    /// Where to start, applied once the file has opened (it can't seek before).
+    pending_seek: Option<f64>,
+    /// The child window has been placed for the video's size.
+    placed: bool,
+    /// It ended and isn't looping (Play starts it over).
+    ended: bool,
+    /// Media Foundation and COM were started for it on this thread.
+    mf_started: bool,
+    com_started: bool,
+}
+
+impl Mf {
+    /// Opens `spec` into `host`, playing at once unless `paused`, `start` seconds in.
+    fn start(host: HWND, spec: &VideoSpec, paused: bool, start: f64) -> Result<Self, VideoError> {
+        // SAFETY: COM and Media Foundation for this thread, matched in Drop; both count.
+        let com_started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+        // SAFETY: as above.
+        let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok() };
+        let url = HSTRING::from(spec.path.as_os_str());
+        let mut player: Option<IMFPMediaPlayer> = None;
+        // SAFETY: plain call; the out-pointer is valid for it.
+        let made = unsafe {
+            MFPCreateMediaPlayer(
+                &url,
+                !paused,
+                Default::default(),
+                None::<&IMFPMediaPlayerCallback>,
+                Some(host),
+                Some(&mut player),
+            )
+        };
+        let mf = Self {
+            player: match (made, player) {
+                (Ok(()), Some(p)) => std::mem::ManuallyDrop::new(p),
+                (Err(e), _) => {
+                    Self::release(com_started, mf_started);
+                    return Err(VideoError::Windows(e.to_string()));
+                }
+                (Ok(()), None) => {
+                    Self::release(com_started, mf_started);
+                    return Err(VideoError::Windows("no player".into()));
+                }
+            },
+            started: Instant::now(),
+            began: false,
+            running: false,
+            pending_seek: (start > 0.0).then_some(start),
+            placed: false,
+            ended: false,
+            mf_started,
+            com_started,
+        };
+        // SAFETY: plain COM calls on this thread's player.
+        unsafe {
+            let _ = mf.player.SetMute(spec.muted);
+            let _ = mf.player.SetBorderColor(COLORREF(0));
+            // Letterboxed until its size is known and the window is placed.
+            let _ = mf
+                .player
+                .SetAspectRatioMode(MFVideoARMode_PreservePicture.0 as u32);
+        }
+        tracing::info!("video: playing with Windows");
+        Ok(mf)
+    }
+
+    fn release(com: bool, mf: bool) {
+        // SAFETY: matches the startups in `start`.
+        unsafe {
+            if mf {
+                let _ = MFShutdown();
+            }
+            if com {
+                CoUninitialize();
+            }
+        }
+    }
+
+    /// The video's display size, once it's known.
+    fn size(&self) -> Option<(u32, u32)> {
+        let (mut video, mut ratio) = (SIZE::default(), SIZE::default());
+        // SAFETY: plain COM call; the out-pointers are valid for it.
+        unsafe {
+            self.player
+                .GetNativeVideoSize(Some(&mut video), Some(&mut ratio))
+        }
+        .ok()?;
+        if video.cx <= 0 || video.cy <= 0 {
+            return None;
+        }
+        // Non-square pixels: the width as shown.
+        let w = if ratio.cx > 0 && ratio.cy > 0 {
+            (i64::from(video.cy) * i64::from(ratio.cx) / i64::from(ratio.cy)) as u32
+        } else {
+            video.cx as u32
+        };
+        Some((w, video.cy as u32))
+    }
+
+    /// Sizes and places the child window for the fit, and stretches the video to it.
+    fn place(&mut self, host: HWND, screen: (u32, u32), spec: &VideoSpec) {
+        let Some((vw, vh)) = self.size() else {
+            return;
+        };
+        let r = core_video::video_rect(vw, vh, screen.0, screen.1, spec.fit, spec.scale);
+        // SAFETY: our own child window and this thread's player.
+        unsafe {
+            let _ = MoveWindow(host, r.x, r.y, r.w, r.h, true);
+            let _ = self.player.SetAspectRatioMode(MFVideoARMode_None.0 as u32);
+            let _ = self.player.UpdateVideo();
+        }
+        self.placed = true;
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        // SAFETY: plain COM calls on this thread's player.
+        unsafe {
+            if paused {
+                let _ = self.player.Pause();
+            } else {
+                if self.ended {
+                    self.ended = false;
+                    self.set_position(0.0);
+                }
+                self.running = false;
+                if !self.began {
+                    self.started = Instant::now();
+                }
+                let _ = self.player.Play();
+            }
+        }
+    }
+
+    fn position(&self) -> Option<f64> {
+        // SAFETY: plain COM call; a VT_I8 answer is read as such.
+        unsafe {
+            let v = self.player.GetPosition(&MFP_POSITIONTYPE_100NS).ok()?;
+            read_i64(&v).map(|t| t as f64 / TICKS_PER_SEC)
+        }
+    }
+
+    fn duration(&self) -> Option<f64> {
+        // SAFETY: as in `position`.
+        unsafe {
+            let v = self.player.GetDuration(&MFP_POSITIONTYPE_100NS).ok()?;
+            read_i64(&v).map(|t| t as f64 / TICKS_PER_SEC)
+        }
+    }
+
+    fn set_position(&self, secs: f64) {
+        let mut v = PROPVARIANT::default();
+        // SAFETY: a VT_I8 PROPVARIANT, written field by field; nothing to free.
+        unsafe {
+            let inner = &mut *v.Anonymous.Anonymous;
+            inner.vt = VT_I8;
+            inner.Anonymous.hVal = (secs * TICKS_PER_SEC) as i64;
+            let _ = self.player.SetPosition(&MFP_POSITIONTYPE_100NS, &v);
+        }
+    }
+
+    fn seek(&mut self, delta: f64) {
+        let Some(pos) = self.position() else {
+            return;
+        };
+        self.ended = false;
+        self.set_position(core_video::seek_target(pos, delta, self.duration()));
+    }
+
+    fn tick(&mut self, host: HWND, screen: (u32, u32), spec: &VideoSpec, paused: bool) -> Tick {
+        if !self.placed {
+            self.place(host, screen, spec);
+        }
+        // SAFETY: plain COM call on this thread's player.
+        let state = unsafe { self.player.GetState() }.ok();
+        let playing = state == Some(MFP_MEDIAPLAYER_STATE_PLAYING);
+        // Opened: playing, paused, or (started paused) its size known.
+        self.began |=
+            playing || state == Some(MFP_MEDIAPLAYER_STATE_PAUSED) || self.size().is_some();
+        self.running |= playing;
+        if self.began
+            && let Some(at) = self.pending_seek.take()
+        {
+            self.set_position(at);
+        }
+        if !self.began {
+            // Opened paused, it may not say it has opened until it's played: the limit
+            // counts from Play.
+            return if !paused && self.started.elapsed() > START_LIMIT {
+                Tick::Failed(VideoError::Unsupported)
+            } else {
+                Tick::Fine
+            };
+        }
+        // Stopped after playing (not before a Play has taken effect): the end.
+        if state == Some(MFP_MEDIAPLAYER_STATE_STOPPED) && self.running && !paused && !self.ended {
+            self.running = false;
+            if spec.looping {
+                self.set_position(0.0);
+                // SAFETY: plain COM call on this thread's player.
+                let _ = unsafe { self.player.Play() };
+            } else {
+                self.ended = true;
+                return Tick::Ended;
+            }
+        }
+        Tick::Fine
+    }
+}
+
+/// A PROPVARIANT's 64-bit integer, when it holds one.
+///
+/// # Safety
+///
+/// `v` must be an initialised PROPVARIANT.
+unsafe fn read_i64(v: &PROPVARIANT) -> Option<i64> {
+    // SAFETY: the type tag says which union member is live.
+    unsafe {
+        let inner = &*v.Anonymous.Anonymous;
+        (inner.vt == VT_I8).then_some(inner.Anonymous.hVal)
+    }
+}
+
+impl Drop for Mf {
+    fn drop(&mut self) {
+        // SAFETY: plain COM calls on this thread's player.
+        unsafe {
+            let _ = self.player.Stop();
+            let _ = self.player.Shutdown();
+            // SAFETY: never used again; released while COM is still up.
+            std::mem::ManuallyDrop::drop(&mut self.player)
+        };
+        Self::release(self.com_started, self.mf_started);
+    }
+}

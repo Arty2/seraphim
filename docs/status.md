@@ -3,7 +3,7 @@
 Current handoff: what works, how it was checked, and what's next. Keep it current; history
 lives in Git and `CHANGELOG.md`.
 
-**Milestone:** v0.1.0 (M8), testing on Windows. Changing displays is still off.
+**Milestone:** v0.2.0, in progress ([plan](plan-v0.2.0.md), [notes](../NEXT_UPDATE_NOTES.md)); v0.1.0 (M8) is what testers have. Changing displays is still off.
 **Checkpoint:** PR #3 on `main` after PR #2: Start with Windows as a Startup folder shortcut, performance work, audio callbacks and volume keys.
 
 ## Working
@@ -45,12 +45,37 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
   JSON or `--format table`, exit codes
   2 usage / 3 not found / 4 failed / 5 refused; `--demo` tested on Linux, 10 tests) is in and
   ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against
-  SetDisplayConfig. Next: the shared operation enum, then the MCP server.
+  SetDisplayConfig. Next: one shared operation enum, then CLI parity with the app. No
+  MCP server (dropped; PLAN.md, M9).
+
+## v0.2.0 progress
+
+Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and without
+`apply`); nothing in this list has run on Windows yet. Per phase of
+[plan-v0.2.0.md](plan-v0.2.0.md):
+
+| Phase | State |
+| --- | --- |
+| 0 Housekeeping | Done (0.2.0, changelog, testing section) |
+| 1 Bugs | Pin widget-only and overlays below Seraphim; screenshots setting; staging reflow and placed positions (property-tested); duplicate width; demo windows, output and slider; grid on whole pixels. **Not reproduced here:** icon rectangles, Inspector tab shift, Motion glitch |
+| 2 Polish | Done: hand cursor, unselectable labels, dashed Apply, dropdown widths, menu widths, text halo, title/subtitle alignment, eye sizes, read-only canvas, nickname in place, Copy as Markdown, widget (outline, Pin icon, safe area, resize grip, FPS menu and readout, Esc twice), Settings (About first with changelog and update check, section titles, nav border), tray menu, Identify |
+| 3 Audio | Done (peak-meter equalizer, solid red mute, unmute to 10 %, volume ramp) |
+| 4 Find My Mouse, frame rate | Done (combinable triggers, own section, crosshair ring; 30 fps adaptive; FPS readout) |
+| 5 Window control | Done except **windows in profiles** (not built) |
+| 6 Undo / Redo | Done (staging stack, History dividers); `history.json` unchanged |
+| 7 Show state | Done with a change of approach: the output window is the existing GDI pattern window, now drawing every layer (core `show::compose`), and masks are click-through blackout strips; **DirectComposition was not used** (couldn't be tried here), so pattern fades and media crossfades aren't built; blackout fades are (layered alpha). Audience marks, panic eye, tiles, `show.json` restore: done |
+| 8 Pattern window, clock, masks | Done. The pattern window floats as its own OS window (docked beside the Inspector on request); keys over a tile (Ctrl+B, timer start/pause/reset/±minutes) |
+| 9 Media | Done: recent media with previews (video frames too), dropping on a tile, SVG, % size; pictures through WIC (HEIC, AVIF, JPEG XL, TIFF, RAW with their codecs), animated GIF/WebP/APNG; crossfades between patterns and pictures (CPU blend in the output window); video by mpv (found beside Seraphim, one folder up, or PATH) or Windows, with loop, mute, play/pause, seek, fits, the clock over it, and its player let go after 30 s paused. **Not built:** crossfades into or out of video, fade-in over the desktop |
+| Extra: soundboard | Done: bell, chime, 7 slots, Ctrl+1…9, crossfade, volume (MFPlay) |
+| 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz) — untested on hardware |
+| 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
 
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, and record results here. For PR #3 in particular: Start with
+`seraphim.exe --demo`, and record results here. New and never run: video (with and
+without mpv), WIC pictures and animations, crossfades, typed countdowns, the clock over a
+video, the long-pause still, the soundboard, Borderless, and the floating pattern window. For PR #3 in particular: Start with
 Windows (no admin prompt, `shell:startup`), the Audio section (volume keys with Seraphim
 in front and behind, changes from the Windows flyout showing at once, a headset plugged
 in), the canvas dot grid at 100 %, 125 % and 150 % scaling, and that the DirectX 12, power-saving

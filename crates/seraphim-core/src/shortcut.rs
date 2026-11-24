@@ -59,44 +59,62 @@ impl Shortcut {
     }
 }
 
+impl Shortcut {
+    /// A keystroke to send to another app (the window menu's F11, Shift+F5, ...): like a
+    /// shortcut, but a bare key or Shift+key is fine, since it's only sent, never taken
+    /// from every app.
+    ///
+    /// # Errors
+    ///
+    /// As [`FromStr`], except that no modifier is needed.
+    pub fn keystroke(s: &str) -> Result<Self, ShortcutError> {
+        parse(s, false)
+    }
+}
+
 impl FromStr for Shortcut {
     type Err = ShortcutError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts: Vec<&str> = s.split('+').map(str::trim).collect();
-        let Some((last, mods)) = parts.split_last() else {
-            return Err(ShortcutError::Empty);
-        };
-        if last.is_empty() {
-            return Err(ShortcutError::Empty);
-        }
-        let (mut ctrl, mut shift, mut alt, mut win) = (false, false, false, false);
-        for m in mods {
-            let flag = match m.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" => &mut ctrl,
-                "shift" => &mut shift,
-                "alt" => &mut alt,
-                "win" | "super" | "meta" => &mut win,
-                _ => return Err(ShortcutError::Unknown((*m).to_owned())),
-            };
-            if *flag {
-                return Err(ShortcutError::Repeated((*m).to_owned()));
-            }
-            *flag = true;
-        }
-        // Shift alone is not enough: Shift+letter is just typing a capital.
-        if !(ctrl || alt || win) {
-            return Err(ShortcutError::NoModifier);
-        }
-        let key = last.parse()?;
-        Ok(Self {
-            ctrl,
-            shift,
-            alt,
-            win,
-            key,
-        })
+        parse(s, true)
     }
+}
+
+/// `s` as modifiers and a key; `needs_modifier`: Ctrl, Alt or Win must be among them.
+fn parse(s: &str, needs_modifier: bool) -> Result<Shortcut, ShortcutError> {
+    let parts: Vec<&str> = s.split('+').map(str::trim).collect();
+    let Some((last, mods)) = parts.split_last() else {
+        return Err(ShortcutError::Empty);
+    };
+    if last.is_empty() {
+        return Err(ShortcutError::Empty);
+    }
+    let (mut ctrl, mut shift, mut alt, mut win) = (false, false, false, false);
+    for m in mods {
+        let flag = match m.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => &mut ctrl,
+            "shift" => &mut shift,
+            "alt" => &mut alt,
+            "win" | "super" | "meta" => &mut win,
+            _ => return Err(ShortcutError::Unknown((*m).to_owned())),
+        };
+        if *flag {
+            return Err(ShortcutError::Repeated((*m).to_owned()));
+        }
+        *flag = true;
+    }
+    // Shift alone is not enough: Shift+letter is just typing a capital.
+    if needs_modifier && !(ctrl || alt || win) {
+        return Err(ShortcutError::NoModifier);
+    }
+    let key = last.parse()?;
+    Ok(Shortcut {
+        ctrl,
+        shift,
+        alt,
+        win,
+        key,
+    })
 }
 
 impl FromStr for Key {
@@ -180,6 +198,16 @@ mod tests {
         assert_eq!(s.to_string(), "Ctrl+Shift+W");
         assert_eq!("Alt+F4".parse::<Shortcut>().unwrap().to_string(), "Alt+F4");
         assert_eq!("Ctrl+Enter".parse::<Shortcut>().unwrap().key, Key::Enter);
+    }
+
+    #[test]
+    fn keystrokes_need_no_modifier() {
+        assert_eq!(Shortcut::keystroke("F11").unwrap().to_string(), "F11");
+        assert_eq!(
+            Shortcut::keystroke("shift+f5").unwrap().to_string(),
+            "Shift+F5"
+        );
+        assert_eq!(Shortcut::keystroke(""), Err(ShortcutError::Empty));
     }
 
     #[test]

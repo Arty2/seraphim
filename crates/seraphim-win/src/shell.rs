@@ -10,6 +10,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE,
 };
 use windows::core::{HSTRING, w};
 
@@ -42,6 +43,40 @@ pub fn exclude_from_capture(h: Hwnd) {
     // SAFETY: plain Win32 call on a window handle owned by this process.
     if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd(h), WDA_EXCLUDEFROMCAPTURE) } {
         tracing::warn!("SetWindowDisplayAffinity failed: {e}");
+    }
+}
+
+/// Lets screenshots and screen recorders see the window, or hides it from all capture
+/// (Settings → Window & Tray → Hide from screen captures).
+pub fn set_capture_excluded(h: Hwnd, excluded: bool) {
+    let affinity = if excluded {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
+    // SAFETY: plain Win32 call on a window handle owned by this process.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd(h), affinity) } {
+        tracing::warn!("SetWindowDisplayAffinity({excluded}) failed: {e}");
+    }
+}
+
+/// Puts window `h` directly below window `above` in the z-order, without activating it:
+/// Seraphim's overlays sit just under Seraphim, and never above other apps on their own.
+pub fn place_below(h: Hwnd, above: Hwnd) {
+    // SAFETY: plain Win32 call; NOMOVE | NOSIZE ignores the coordinates.
+    let r = unsafe {
+        SetWindowPos(
+            hwnd(h),
+            Some(hwnd(above)),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+    if let Err(e) = r {
+        tracing::warn!("SetWindowPos(below) failed: {e}");
     }
 }
 

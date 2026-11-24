@@ -3356,7 +3356,7 @@ checksum = "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73"
 
 [[package]]
 name = "seraphim-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3368,9 +3368,11 @@ dependencies = [
  "global-hotkey",
  "image",
  "raw-window-handle",
+ "resvg",
  "rfd",
  "seraphim-core",
  "seraphim-win",
+ "serde_json",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -3381,7 +3383,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "seraphim-core",
  "seraphim-win",
@@ -3391,7 +3393,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3402,7 +3404,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-win"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "seraphim-core",
  "thiserror 2.0.21",

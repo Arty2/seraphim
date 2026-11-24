@@ -1,22 +1,20 @@
-//! The test-pattern swatch in the inspector header and its picker (mockups 06i, 06j).
+//! The test-pattern swatch in the inspector header, and the pattern miniatures the
+//! pattern window and the tiles draw (mockups 06i, 06j).
 //!
 //! The swatch is a sharp-cornered square: crossed by both diagonals when no pattern is
-//! shown on that monitor, a miniature of the pattern (blue outline) while one is. The
-//! picker lists None and the patterns; Image has Choose…, Folder, and Tile / Fit / Cover.
+//! shown on that monitor, a miniature of the pattern (blue outline) while one is. A click
+//! opens the pattern window for that monitor.
 
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
-    Align, Color32, CornerRadius, Layout, Rect, RectAlign, Sense, Shape, Stroke, StrokeKind,
-    TextureHandle, Ui, pos2, vec2,
+    Color32, CornerRadius, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2,
 };
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::{BARS, Pattern};
-use seraphim_core::settings::ImageFit;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, popup_frame};
 
 pub const SWATCH: f32 = 28.0;
 
@@ -54,126 +52,17 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         ),
         None => app.i18n.t("pattern-tip"),
     };
-    let resp = resp.on_hover_text(tip);
-    egui::Popup::menu(&resp)
-        .frame(popup_frame())
-        .align(RectAlign::BOTTOM_END)
-        .gap(6.0)
-        .show(|ui| {
-            picker(ui, app, m, active, out);
-        });
-}
-
-fn picker(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    m: &Monitor,
-    active: Option<Pattern>,
-    out: &mut Vec<Command>,
-) {
-    let t = |id: &str| app.i18n.t(id);
-    ui.set_width(4.0 * 76.0);
-    let image = app.pattern_image.as_ref();
-    let choices: Vec<Option<Pattern>> = std::iter::once(None)
-        .chain(
-            Pattern::ALL
-                .iter()
-                .copied()
-                .filter(|p| *p != Pattern::Image)
-                .map(Some),
-        )
-        .collect();
-    egui::Grid::new("pattern_grid")
-        .num_columns(4)
-        .spacing(vec2(8.0, 8.0))
-        .show(ui, |ui| {
-            for (i, choice) in choices.iter().enumerate() {
-                let label = choice.map_or_else(|| t("pattern-none"), |p| t(p.text_id()));
-                if tile(
-                    ui,
-                    *choice,
-                    &label,
-                    *choice == active,
-                    image.map(|i| &i.texture),
-                )
-                .clicked()
-                {
-                    out.push(Command::ShowPattern {
-                        gdi_name: m.gdi_name.clone(),
-                        pattern: *choice,
-                    });
-                    ui.close();
-                }
-                if i % 4 == 3 {
-                    ui.end_row();
-                }
-            }
-        });
-    ui.add_space(6.0);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter()
-        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
-    ui.add_space(6.0);
-
-    // Image: preview + name and size, then Choose… / Folder and the fit.
-    ui.horizontal(|ui| {
-        let resp = tile(
-            ui,
-            Some(Pattern::Image),
-            &t("pattern-image"),
-            active == Some(Pattern::Image),
-            image.map(|i| &i.texture),
-        );
-        if resp.clicked() && image.is_some() {
-            out.push(Command::ShowPattern {
-                gdi_name: m.gdi_name.clone(),
-                pattern: Some(Pattern::Image),
-            });
-            ui.close();
-        }
-        ui.vertical(|ui| {
-            let info = image.map_or_else(
-                || t("pattern-no-image"),
-                |i| format!("{} · {} × {}", i.name, i.width, i.height),
-            );
-            ui.label(
-                egui::RichText::new(info)
-                    .font(theme::small())
-                    .color(theme::TEXT2),
-            );
-            ui.horizontal(|ui| {
-                if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::ChoosePatternImage);
-                }
-                if Btn::icon(Icon::FolderMoveTo)
-                    .tip(&t("pattern-folder"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::OpenImagesFolder);
-                }
-            });
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let fit = app.settings.test_pattern.fit;
-                for (f, icon, id) in [
-                    (ImageFit::Tile, Icon::Grid, "fit-tile"),
-                    (ImageFit::Fit, Icon::FitToScreen, "fit-fit"),
-                    (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
-                ] {
-                    if Btn::new(icon, &t(id)).on(fit == f).show(ui).clicked() && fit != f {
-                        out.push(Command::SetImageFit(f));
-                    }
-                }
-            });
-        });
-    });
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // The pattern window, for this monitor.
+    if resp.clicked() {
+        out.push(Command::OpenPatternWindow(Some(m.key.clone())));
+    }
 }
 
 /// A picker tile: preview above, name below.
-fn tile(
+pub(crate) fn tile(
     ui: &mut Ui,
     p: Option<Pattern>,
     label: &str,
@@ -255,6 +144,22 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
             painter.add(Shape::mesh(mesh));
         }
+        Some(Pattern::GradientV) => {
+            let mut mesh = Mesh::default();
+            let v = |pos, c| Vertex {
+                pos,
+                uv: WHITE_UV,
+                color: c,
+            };
+            mesh.vertices.extend([
+                v(r.left_top(), Color32::BLACK),
+                v(r.right_top(), Color32::BLACK),
+                v(r.right_bottom(), Color32::WHITE),
+                v(r.left_bottom(), Color32::WHITE),
+            ]);
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(Shape::mesh(mesh));
+        }
         Some(Pattern::Grid) => {
             solid(Color32::BLACK);
             let step = (r.width() / 8.0).max(3.0);
@@ -276,6 +181,7 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             painter.rect_stroke(r, CornerRadius::ZERO, s, StrokeKind::Inside);
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
+            painter.circle_stroke(r.center(), r.width().min(r.height()) / 2.0 - 2.0, s);
         }
         Some(Pattern::Motion) => {
             // The swatch: a ticker row with one cell lit, and the bar.

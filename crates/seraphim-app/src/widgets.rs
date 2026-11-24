@@ -37,8 +37,8 @@ pub struct Btn<'a> {
     tip: Option<&'a str>,
     min_width: f32,
     muted_label: bool,
-    /// Outline and icon in this colour instead (a warning).
-    tint: Option<Color32>,
+    /// Not available in this build: a dashed outline instead of a greyed-out button.
+    unavailable: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -67,13 +67,16 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             muted_label: false,
-            tint: None,
+            unavailable: false,
         }
     }
 
-    /// Draws the outline and icon in `color` (a warning on the button).
-    pub fn tint(mut self, color: Color32) -> Self {
-        self.tint = Some(color);
+    /// Something this build doesn't do (Apply without the `apply` feature): not
+    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
+    /// a button that's only waiting for something.
+    pub fn unavailable(mut self) -> Self {
+        self.unavailable = true;
+        self.enabled = false;
         self
     }
 
@@ -187,6 +190,9 @@ impl<'a> Btn<'a> {
         if let Some(tip) = self.tip {
             response = response.on_hover_text(tip);
         }
+        if self.enabled {
+            response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
         response
     }
 
@@ -217,9 +223,6 @@ impl<'a> Btn<'a> {
                 }
             }
         };
-        if let Some(c) = self.tint {
-            (stroke, fg) = (c, c);
-        }
         if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
@@ -228,7 +231,10 @@ impl<'a> Btn<'a> {
         }
         let mut chevron_color = theme::TEXT3;
         let mut label_color = if self.muted_label { theme::TEXT3 } else { fg };
-        if !self.enabled {
+        if self.unavailable {
+            (fill, stroke, fg) = (Color32::TRANSPARENT, theme::TEXT3, theme::TEXT2);
+            label_color = theme::TEXT2;
+        } else if !self.enabled {
             let a = theme::DISABLED_ALPHA;
             (fill, stroke, fg) = (
                 fill.gamma_multiply(a),
@@ -242,10 +248,27 @@ impl<'a> Btn<'a> {
         let p = ui.painter();
         let radius = CornerRadius::same(theme::BUTTON_RADIUS);
         p.rect_filled(rect, radius, fill);
-        if stroke != Color32::TRANSPARENT {
+        if self.unavailable {
+            let r = rect.shrink(0.5);
+            let corners = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            p.extend(egui::Shape::dashed_line(
+                &corners,
+                Stroke::new(1.0, stroke),
+                4.0,
+                3.0,
+            ));
+        } else if stroke != Color32::TRANSPARENT {
             p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
         }
-        if response.has_focus() {
+        // No focus ring on dropdowns: they keep focus after their menu closes, and the
+        // ring reads as a stray outline.
+        if response.has_focus() && !self.chevron {
             p.rect_stroke(
                 rect.expand(2.0),
                 radius,
@@ -343,6 +366,163 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     resp
 }
 
+/// Right-click menus are as wide as their widest row needs, at least this: never a sliver.
+pub const MENU_MIN_W: f32 = 140.0;
+/// …and at most this: a long window title doesn't stretch one across the canvas (it's
+/// shortened with …).
+pub const MENU_MAX_W: f32 = 320.0;
+/// Slack on a row's measured width, so the widest label isn't cut by the menu's
+/// rounding to whole pixels.
+const MENU_SLACK: f32 = 2.0;
+/// A menu row's insides: the icon column before the label, the gap before a hint, and
+/// the padding at the right end.
+const MENU_LABEL_X: f32 = 38.0;
+const MENU_HINT_GAP: f32 = 24.0;
+const MENU_END_PAD: f32 = 12.0;
+
+/// Starts a right-click menu at the width its rows asked for last time it was drawn
+/// (menus are drawn every frame, and egui lays a new one out unseen first, so the width
+/// is right by the time it shows).
+pub fn menu_begin(ui: &mut Ui) {
+    let key = ui.scope_id().with("menu width");
+    let w = ui
+        .ctx()
+        .data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<f32>(key), 0.0));
+    let w = if w > 0.0 { w } else { MENU_MIN_W };
+    ui.set_width(w.clamp(MENU_MIN_W, MENU_MAX_W));
+}
+
+/// A row asks for `need` wide; the menu takes the widest next time ([`menu_begin`]).
+fn menu_need(ui: &Ui, need: f32) {
+    let key = ui.scope_id().with("menu width");
+    ui.ctx().data_mut(|d| {
+        let w = d.get_temp_mut_or_default::<f32>(key);
+        *w = w.max(need);
+    });
+}
+
+/// A thin line between groups in a menu.
+pub fn menu_separator(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+    ui.painter()
+        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
+}
+
+/// A menu row with an icon in the check column, the label, and a grey hint at the right
+/// (a key such as "Alt+F4"). Greyed out and not clickable when `enabled` is false.
+pub fn menu_row(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    label: &str,
+    hint: Option<&str>,
+    enabled: bool,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let text_w = |text: &str, font: egui::FontId| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(text.to_owned(), font, theme::TEXT)
+                .size()
+                .x
+        })
+    };
+    let hint_w = hint.map_or(0.0, |h| MENU_HINT_GAP + text_w(h, theme::small()));
+    menu_need(
+        ui,
+        MENU_LABEL_X + text_w(label, theme::body()) + hint_w + MENU_END_PAD + MENU_SLACK,
+    );
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), sense);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    if enabled && resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), theme::LINE);
+    }
+    if let Some(icon) = icon {
+        let r = Rect::from_center_size(
+            pos2(rect.left() + 19.0, rect.center().y),
+            Vec2::splat(theme::ICON_SMALL),
+        );
+        icon.paint(ui, r, theme::TEXT2.gamma_multiply(a));
+    }
+    // Shortened with … when the menu is at its widest and the label still doesn't fit.
+    let room = (rect.width() - MENU_LABEL_X - hint_w - MENU_END_PAD).max(0.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label.to_owned(),
+        theme::body(),
+        theme::TEXT.gamma_multiply(a),
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let at = pos2(
+        rect.left() + MENU_LABEL_X,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter()
+        .galley(at, galley, theme::TEXT.gamma_multiply(a));
+    if let Some(h) = hint {
+        ui.painter().text(
+            pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            h,
+            theme::small(),
+            theme::TEXT3.gamma_multiply(a),
+        );
+    }
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// A menu row with a check box in front: the box picks this row (`checked`), the rest of
+/// the row runs it. Returns (box clicked, row clicked).
+pub fn menu_check_row(
+    ui: &mut Ui,
+    checked: bool,
+    label: &str,
+    check_tip: &str,
+    enabled: bool,
+) -> (bool, bool) {
+    let row = menu_row(ui, None, label, None, enabled);
+    let rect = row.rect;
+    let check =
+        Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(16.0));
+    let check_resp = ui
+        .interact(
+            check.expand(4.0),
+            row.id.with("check"),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        )
+        .on_hover_text(check_tip);
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let p = ui.painter();
+    if checked {
+        p.rect_filled(
+            check,
+            CornerRadius::same(3),
+            theme::ACCENT.gamma_multiply(a),
+        );
+        Icon::Checkmark.paint(ui, check.shrink(2.0), Color32::WHITE.gamma_multiply(a));
+    } else {
+        p.rect_stroke(
+            check,
+            CornerRadius::same(3),
+            Stroke::new(1.0, theme::TEXT3.gamma_multiply(a)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let boxed = check_resp.clicked();
+    (boxed, row.clicked() && !boxed && !check_resp.hovered())
+}
+
 pub fn popup_frame() -> Frame {
     Frame::new()
         .fill(theme::POPUP)
@@ -376,6 +556,33 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
             }
         });
     picked
+}
+
+/// Text with a halo: drawn first in `halo` a pixel out all round, then in `color`, so it
+/// stays readable over whatever is behind it (a preview) while looking like plain text
+/// on the canvas it matches.
+pub fn halo_galley(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    galley: Arc<Galley>,
+    color: Color32,
+    halo: Color32,
+) {
+    let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
+    let d = px.max(1.0);
+    for (dx, dy) in [
+        (-d, 0.0),
+        (d, 0.0),
+        (0.0, -d),
+        (0.0, d),
+        (-d, -d),
+        (d, -d),
+        (-d, d),
+        (d, d),
+    ] {
+        painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+    }
+    painter.galley(pos, galley, color);
 }
 
 /// One line of text cut off with "…" to fit `max_width`.
@@ -586,9 +793,62 @@ pub fn blackout_eye(
         (true, false) => app.i18n.t("blackout-off-tip"),
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
-    if resp.on_hover_text(tip).clicked() && !(paused && !on) {
+    let held = long_press(ui, &resp, rect);
+    let resp = resp.on_hover_text(tip);
+    if paused && !on {
+        return;
+    }
+    // A click is instant; held for a second, it fades.
+    if held {
+        out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+    } else if resp.clicked() {
         out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
     }
+}
+
+/// How long a press must last to count as a long press (a fade, not a click).
+pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// True once, when `resp` has been held down for [`LONG_PRESS`]; meanwhile a ring fills
+/// around `rect` to show it's coming.
+pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
+    let id = resp.id.with("long_press");
+    let now = ui.input(|i| i.time);
+    let down = resp.is_pointer_button_down_on();
+    // (when the press started, whether it already fired)
+    let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
+    if !down {
+        if state.is_some() {
+            ui.ctx().data_mut(|d| d.remove::<(f64, bool)>(id));
+        }
+        return false;
+    }
+    let (start, fired) = state.unwrap_or((now, false));
+    let held = now - start;
+    let need = LONG_PRESS.as_secs_f64();
+    if !fired {
+        let t = (held / need).min(1.0) as f32;
+        if t > 0.15 {
+            // A ring drawn round as the press goes on.
+            let c = rect.center();
+            let r = rect.width().min(rect.height()) / 2.0 - 1.0;
+            let steps = 32;
+            let points: Vec<egui::Pos2> = (0..=((steps as f32 * t) as usize))
+                .map(|k| {
+                    let a = -std::f32::consts::FRAC_PI_2
+                        + k as f32 / steps as f32 * std::f32::consts::TAU;
+                    egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+                })
+                .collect();
+            ui.painter()
+                .add(egui::Shape::line(points, Stroke::new(2.0, theme::ACCENT)));
+        }
+        ui.ctx().request_repaint();
+    }
+    let fire = !fired && held >= need;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(id, (start, fired || fire)));
+    fire
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.

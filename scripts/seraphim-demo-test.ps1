@@ -1,0 +1,551 @@
+<#
+.SYNOPSIS
+    Seraphim's automated test on Windows: drives the app through seraphim-cli, checks
+    its answers, saves screenshots of what needs a look, and writes a report.
+
+.DESCRIPTION
+    Two modes:
+
+    -Mode Demo (default)
+        Starts `seraphim.exe --demo` (made-up monitors; nothing on the real screens
+        changes), runs every check against it, saves the app's own view screenshots
+        (`--screenshots`), and closes it.
+
+    -Mode Real
+        Uses the real Seraphim on this PC's monitors (starting it if it isn't running).
+        It only touches screens that show nothing and aren't marked for the audience,
+        shows patterns, blackouts and a countdown on them for a few seconds each, and puts
+        every screen it touched back as it was at the end, even when a check fails or the
+        run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
+
+    Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
+    the current folder) and, at the end, one zip of it beside it. In the folder:
+      results.md      the report: every check, passed or failed, and what to look at
+      cli-log.txt     every seraphim-cli call and its answer
+      state-*.json    what every screen showed before and after
+      screen-*.png    the screens as Seraphim drew them
+      app-*.png       Seraphim's own window; views\ its views (demo)
+      app-logs\       Seraphim's own log files from this run
+    The zip is named seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip (the version tested
+    and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
+    a fade looks, sound, video, a projector: things only a person can judge).
+
+    Exit code: 0 when every check passed, 1 when any failed, 2 when the run couldn't start.
+
+.PARAMETER Mode
+    Demo or Real.
+
+.PARAMETER Bin
+    The folder with seraphim.exe and seraphim-cli.exe. Default: this script's folder if
+    they're there (the download), else ..\target\release, else ..\target\debug.
+
+.PARAMETER Out
+    Where the report goes. Default: .\seraphim-test-<mode>-<date-time>.
+
+.PARAMETER Yes
+    Real mode: don't ask before showing anything on the monitors.
+
+.EXAMPLE
+    .\seraphim-demo-test.ps1
+    .\seraphim-demo-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
+    (seraphim-real-test.ps1 does the same as -Mode Real.)
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Demo', 'Real')]
+    [string]$Mode = 'Demo',
+    [string]$Bin,
+    [string]$Out,
+    [switch]$Yes
+)
+
+Set-StrictMode -Version 3
+$ErrorActionPreference = 'Stop'
+
+# How long the app may take to start answering, and between a timer's two readings.
+$StartTimeoutSec = 30
+$TickWaitSec = 2
+
+# --- Where things are -------------------------------------------------------------------
+
+function Find-Bin {
+    $candidates = @(
+        $PSScriptRoot,
+        (Join-Path $PSScriptRoot '..\target\release'),
+        (Join-Path $PSScriptRoot '..\target\debug')
+    )
+    if ($Bin) { $candidates = @($Bin) }
+    foreach ($c in $candidates) {
+        if ((Test-Path (Join-Path $c 'seraphim.exe')) -and (Test-Path (Join-Path $c 'seraphim-cli.exe'))) {
+            return (Resolve-Path $c).Path
+        }
+    }
+    return $null
+}
+
+$BinDir = Find-Bin
+if (-not $BinDir) {
+    Write-Error "seraphim.exe and seraphim-cli.exe not found; pass -Bin <folder>."
+    exit 2
+}
+$App = Join-Path $BinDir 'seraphim.exe'
+$Cli = Join-Path $BinDir 'seraphim-cli.exe'
+if (-not $Out) {
+    $Out = Join-Path (Get-Location) ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
+}
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$Log = Join-Path $Out 'cli-log.txt'
+$Demo = $Mode -eq 'Demo'
+$RunStart = Get-Date
+# The demo apps this run started: their logs are in their own temporary folders.
+$DemoPids = New-Object System.Collections.Generic.List[int]
+
+# --- Running the CLI --------------------------------------------------------------------
+
+# Runs seraphim-cli with these words (plus --demo in demo mode). Returns the exit code,
+# the JSON reply (or $null) and the error text.
+function Invoke-Cli {
+    param([string[]]$Words)
+    $all = @()
+    if ($Demo) { $all += '--demo' }
+    $all += $Words
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Cli
+    $psi.Arguments = ($all | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $stdout = $p.StandardOutput.ReadToEnd()
+    $stderr = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    $json = $null
+    if ($stdout.Trim()) {
+        try { $json = $stdout | ConvertFrom-Json } catch { $json = $null }
+    }
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim())
+    return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim() }
+}
+
+# The app's `state`, or $null when it doesn't answer.
+function Get-State {
+    $r = Invoke-Cli @('state')
+    if ($r.Code -ne 0 -or -not $r.Json) { return $null }
+    return $r.Json.data
+}
+
+function Get-Screen {
+    param($State, [int]$Number)
+    return $State.screens | Where-Object { $_.number -eq $Number } | Select-Object -First 1
+}
+
+# --- Checks and the report --------------------------------------------------------------
+
+$Results = New-Object System.Collections.Generic.List[object]
+
+# Runs one check: $Test returns $true (passed) or a string saying what was wrong. A
+# check that throws fails with the error.
+function Check {
+    param([string]$Name, [scriptblock]$Test, [string]$Shot)
+    $ok = $false
+    $why = ''
+    try {
+        $r = & $Test
+        if ($r -is [bool] -and $r) { $ok = $true } elseif ($r -is [string]) { $why = $r } else { $why = 'not as expected' }
+    } catch {
+        $why = $_.Exception.Message
+    }
+    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Why = $why; Shot = $Shot })
+    $mark = if ($ok) { 'PASS' } else { 'FAIL' }
+    Write-Host ("[{0}] {1}{2}" -f $mark, $Name, $(if ($why) { " - $why" } else { '' }))
+}
+
+# A screen saved through the CLI, as Seraphim draws it.
+# A failure is a failed check, not the end of the run: $null comes back.
+function Save-ScreenShot {
+    param([int]$Number, [string]$Name)
+    $file = Join-Path $Out ("screen-{0}-{1}.png" -f $Number, $Name)
+    if (Test-Path $file) { Remove-Item $file }
+    $r = Invoke-Cli @('screenshot', "$Number", $file)
+    if ($r.Code -ne 0) {
+        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
+        Write-Host "[FAIL] screenshot of screen $Number ($Name) - exit $($r.Code)"
+        return $null
+    }
+    return $file
+}
+
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SeraphimTestWin32 {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    // Pixels brighter than near-black, every `step`th one across and down (all of the
+    // picture, so a 1 px grid line or a clock's digits are found).
+    public static long CountLit(string file, int step) {
+        using (var bmp = new System.Drawing.Bitmap(file)) {
+            var rect = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try {
+                long lit = 0;
+                var row = new byte[data.Stride];
+                for (int y = 0; y < bmp.Height; y += step) {
+                    Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, data.Stride);
+                    for (int x = 0; x < bmp.Width; x += step) {
+                        int i = x * 4;
+                        if (row[i] > 8 || row[i + 1] > 8 || row[i + 2] > 8) lit++;
+                    }
+                }
+                return lit;
+            } finally { bmp.UnlockBits(data); }
+        }
+    }
+}
+'@ -ReferencedAssemblies (@(
+    [System.Drawing.Bitmap].Assembly.Location,
+    [System.Drawing.Rectangle].Assembly.Location
+) | Select-Object -Unique)
+
+# Whether a PNG is all black: every pixel looked at, in steps of one (a grid line is 1 px).
+function Test-AllBlack {
+    param([string]$File)
+    return [SeraphimTestWin32]::CountLit($File, 1) -eq 0
+}
+
+# Seraphim's own window as it looks now (Windows' screenshot of it).
+function Save-AppShot {
+    param([System.Diagnostics.Process]$Process, [string]$Name)
+    $Process.Refresh()
+    $h = $Process.MainWindowHandle
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    [SeraphimTestWin32]::SetForegroundWindow($h) | Out-Null
+    Start-Sleep -Milliseconds 400
+    $r = New-Object SeraphimTestWin32+RECT
+    [SeraphimTestWin32]::GetWindowRect($h, [ref]$r) | Out-Null
+    $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
+    if ($w -le 0 -or $hgt -le 0) { return $null }
+    $bmp = New-Object System.Drawing.Bitmap $w, $hgt
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    $file = Join-Path $Out ("app-{0}.png" -f $Name)
+    $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    return $file
+}
+
+# --- Starting and stopping the app ------------------------------------------------------
+
+$Started = $null
+function Wait-ForApp {
+    $until = (Get-Date).AddSeconds($StartTimeoutSec)
+    while ((Get-Date) -lt $until) {
+        if (Get-State) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+if ($Demo) {
+    $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
+    $DemoPids.Add($Started.Id)
+} elseif (-not (Get-State)) {
+    $Started = Start-Process -FilePath $App -PassThru
+}
+if (-not (Wait-ForApp)) {
+    Write-Error "Seraphim didn't answer within $StartTimeoutSec s."
+    if ($Started) { Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue }
+    exit 2
+}
+$AppProcess = if ($Started) { $Started } else { Get-Process -Name 'seraphim' | Select-Object -First 1 }
+
+$Before = Get-State
+$Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.json')
+
+# The screens the checks use. Demo: any. Real: only ones showing nothing, not for the
+# audience, so nothing on stage changes.
+$Free = @($Before.screens | Where-Object {
+    $Demo -or (-not $_.audience -and -not $_.blackout -and -not $_.pattern -and -not $_.media -and -not $_.clock -and -not $_.mask)
+})
+if ($Free.Count -eq 0) {
+    Write-Error 'No screen is free to test on (every one shows something or is for the audience).'
+    exit 2
+}
+$A = [int]$Free[0].number
+$B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
+
+if (-not $Demo -and -not $Yes) {
+    $answer = Read-Host ("Real mode shows patterns, blackouts and a countdown on monitor(s) {0} for a few seconds each, then puts them back. Continue? [y/N]" -f (($A, $B | Select-Object -Unique) -join ', '))
+    if ($answer -notmatch '^[yY]') { Write-Host 'Stopped; nothing was changed.'; exit 2 }
+}
+
+# Puts every screen the checks touched back as it was.
+function Restore-Screens {
+    foreach ($n in ($A, $B | Select-Object -Unique)) {
+        $was = Get-Screen $Before $n
+        Invoke-Cli @('blackout', "$n", $(if ($was.blackout) { 'on' } else { 'off' })) | Out-Null
+        Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'off' })) | Out-Null
+        Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
+        if (-not $was.clock) { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
+    }
+}
+
+# --- The checks -------------------------------------------------------------------------
+
+try {
+    Check 'CLI answers with its version' {
+        $r = Invoke-Cli @('version')
+        if ($r.Code -eq 0 -and $r.Json.seraphim) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'monitors lists every screen state knows' {
+        $r = Invoke-Cli @('monitors')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+        if (@($r.Json.monitors).Count -ge @($Before.screens).Count) { $true } else { 'fewer monitors than screens' }
+    }
+    Check 'state says which mode it is' {
+        if ([bool]$Before.demo -eq $Demo) { $true } else { "demo is $($Before.demo)" }
+    }
+    if ($Demo) { $null = Save-AppShot $AppProcess '01-start' }
+
+    # Blackout.
+    Check "blackout $A on" {
+        $r = Invoke-Cli @('blackout', "$A", 'on')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        if ((Get-Screen (Get-State) $A).blackout) { $true } else { 'state says not blacked out' }
+    }
+    $shot = Save-ScreenShot $A 'blackout'
+    Check "screen $A is black while blacked out" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+    Check "blackout $A off" {
+        Invoke-Cli @('blackout', "$A", 'off') | Out-Null
+        if (-not (Get-Screen (Get-State) $A).blackout) { $true } else { 'still blacked out' }
+    }
+
+    # Patterns.
+    foreach ($p in 'grid', 'colour_bars', 'outline') {
+        Check "pattern $p on $A" {
+            $r = Invoke-Cli @('pattern', "$A", $p)
+            if ($r.Code -ne 0) { return "exit $($r.Code)" }
+            $now = (Get-Screen (Get-State) $A).pattern
+            if ($now -eq $p) { $true } else { "state says $now" }
+        }
+        $shot = Save-ScreenShot $A "pattern-$p"
+        Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+    }
+    Check 'an unknown pattern is refused (exit 3)' {
+        $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check "pattern off on $A" {
+        Invoke-Cli @('pattern', "$A", 'off') | Out-Null
+        if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
+    }
+
+    # Audience marks (demo only: on real screens that's someone's show setup).
+    if ($Demo) {
+        Check "audience $B on, then toggled off" {
+            Invoke-Cli @('audience', "$B", 'on') | Out-Null
+            if (-not (Get-Screen (Get-State) $B).audience) { return 'not marked' }
+            Invoke-Cli @('audience', "$B", 'toggle') | Out-Null
+            if ((Get-Screen (Get-State) $B).audience) { return 'still marked' }
+            $true
+        }
+    }
+
+    # Timers.
+    Check "countdown of 15 minutes on $A runs" {
+        $r = Invoke-Cli @('timer', "$A", 'start', '15m')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $c = (Get-Screen (Get-State) $A).clock
+        if (-not $c) { return 'no clock' }
+        if ($c.mode.kind -ne 'minutes' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
+        $first = $c.digits
+        Start-Sleep -Seconds $TickWaitSec
+        $later = (Get-Screen (Get-State) $A).clock.digits
+        if ($later -ne $first) { $true } else { "still $first after $TickWaitSec s" }
+    }
+    $shot = Save-ScreenShot $A 'countdown'
+    Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+    Check 'pause stops it, reset puts it back to 15:00' {
+        Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+        if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
+        Invoke-Cli @('timer', "$A", 'reset') | Out-Null
+        $c = (Get-Screen (Get-State) $A).clock
+        if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }
+    }
+    Check 'a message shows with it' {
+        Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
+        $m = (Get-Screen (Get-State) $A).clock.message
+        if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
+    }
+    $null = Save-ScreenShot $A 'countdown-message'
+    Check 'a countdown to 18:30, then the clock' {
+        Invoke-Cli @('timer', "$A", 'to', '18:30') | Out-Null
+        if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'until') { return 'not until' }
+        Invoke-Cli @('timer', "$A", 'clock') | Out-Null
+        if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
+    }
+    $null = Save-ScreenShot $A 'clock'
+    Check "timer off on $A" {
+        Invoke-Cli @('timer', "$A", 'off') | Out-Null
+        if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+    }
+    if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
+
+    # Refusals.
+    Check 'an unknown monitor is not found (exit 3)' {
+        $r = Invoke-Cli @('blackout', '99', 'on')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'an unknown profile is not found (exit 3)' {
+        $r = Invoke-Cli @('profile', 'load', 'no such profile here')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'an unknown command is a usage error (exit 2)' {
+        $r = Invoke-Cli @('dance')
+        if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'a screenshot never replaces a file (exit 4)' {
+        $file = Join-Path $Out 'already-here.png'
+        Set-Content -Path $file -Value 'x'
+        $r = Invoke-Cli @('screenshot', "$A", $file)
+        $kept = (Get-Content $file -Raw).Trim() -eq 'x'
+        if ($r.Code -eq 4 -and $kept) { $true } else { "exit $($r.Code), kept $kept" }
+    }
+} finally {
+    Restore-Screens
+    $After = Get-State
+    if ($After) { $After | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-after.json') }
+}
+
+# Everything touched is back as it was (real mode: the whole point).
+Check 'every screen touched is back as it was' {
+    if (-not $After) { return 'no state after' }
+    foreach ($n in ($A, $B | Select-Object -Unique)) {
+        $was = Get-Screen $Before $n
+        $now = Get-Screen $After $n
+        foreach ($f in 'blackout', 'pattern', 'audience', 'media', 'mask') {
+            if ("$($was.$f)" -ne "$($now.$f)") { return "screen $n $f was '$($was.$f)', is '$($now.$f)'" }
+        }
+        if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
+    }
+    $true
+}
+
+# Demo: close it, then let the app save its own views (it walks them and quits).
+if ($Demo -and $Started) {
+    Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
+    $views = Join-Path $Out 'views'
+    $walk = Start-Process -FilePath $App -ArgumentList '--screenshots', "`"$views`"" -PassThru -Wait
+    $DemoPids.Add($walk.Id)
+    Check 'the app saves a screenshot of each view' {
+        $pngs = @(Get-ChildItem -Path $views -Filter '*.png' -ErrorAction SilentlyContinue)
+        if ($walk.ExitCode -eq 0 -and $pngs.Count -gt 0) { $true } else { "exit $($walk.ExitCode), $($pngs.Count) PNGs" }
+    }
+}
+
+# Real: a Seraphim this run started is stopped again (its close button may only send it
+# to the widget); one that was already running is left alone.
+if (-not $Demo -and $Started) {
+    Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
+}
+
+# --- Seraphim's own logs ----------------------------------------------------------------
+
+# Copies the app's log files from this run into app-logs\. Demo: each demo app's
+# temporary folder. Real: the portable data folder or %LOCALAPPDATA%\Seraphim\logs, only
+# files written since the run started (personal data is kept out of them by the app).
+$AppLogs = Join-Path $Out 'app-logs'
+New-Item -ItemType Directory -Force -Path $AppLogs | Out-Null
+$logSources = @()
+if ($Demo) {
+    foreach ($id in $DemoPids) {
+        $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $env:TEMP "seraphim-demo-$id\logs"); All = $true }
+    }
+} else {
+    $dir = if (Test-Path (Join-Path $BinDir 'portable')) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
+    $logSources += [pscustomobject]@{ Name = 'seraphim'; Dir = $dir; All = $false }
+}
+$copiedLogs = 0
+foreach ($src in $logSources) {
+    if (-not (Test-Path $src.Dir)) { continue }
+    $dest = Join-Path $AppLogs $src.Name
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Get-ChildItem -Path $src.Dir -File | Where-Object { $src.All -or $_.LastWriteTime -ge $RunStart.AddMinutes(-1) } | ForEach-Object {
+        Copy-Item $_.FullName $dest
+        $copiedLogs++
+    }
+}
+
+# --- The report -------------------------------------------------------------------------
+
+$failed = @($Results | Where-Object { -not $_.Ok })
+$md = New-Object System.Text.StringBuilder
+[void]$md.AppendLine("# Seraphim test ($Mode)")
+[void]$md.AppendLine('')
+[void]$md.AppendLine(("{0} · {1} · {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
+[void]$md.AppendLine('')
+[void]$md.AppendLine('| | Check | Note | Screenshot |')
+[void]$md.AppendLine('| --- | --- | --- | --- |')
+foreach ($r in $Results) {
+    $mark = if ($r.Ok) { 'pass' } else { '**FAIL**' }
+    $shot = if ($r.Shot) { "[$(Split-Path $r.Shot -Leaf)]($(Split-Path $r.Shot -Leaf))" } else { '' }
+    [void]$md.AppendLine("| $mark | $($r.Name) | $($r.Why -replace '\|', '/') | $shot |")
+}
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Look at these')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Screenshots of the screens (`screen-*.png`): the grid lines are 1 px and even, the colour bars are in order, the countdown and its message are centred and readable. Seraphim''s own window (`app-*.png`, and `views\` in demo mode): nothing cut off or overlapping.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Checks by eye (not automated)')
+[void]$md.AppendLine('')
+foreach ($item in @(
+    'Crossfades between patterns and pictures look smooth over the Fade Time.',
+    'Video plays (mpv and Windows), loops, pauses with Space; a clock shows over it.',
+    'The soundboard: each sound plays once, crossfades, at the chosen volume.',
+    'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
+    'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
+    'Find My Mouse, the volume keys, and global shortcuts while another app is in front.'
+)) { [void]$md.AppendLine("- [ ] $item") }
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## For review')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Send the zip next to this folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
+Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
+
+# Everything in one file to send, named for the version tested and when:
+# seraphim_v0.2.0_2026-11-24_14-05.zip, beside the run's folder.
+$version = (Invoke-Cli @('version')).Json
+$version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
+$Zip = Join-Path (Split-Path $Out -Parent) ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
+try {
+    Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
+} catch {
+    $Zip = $null
+}
+
+Write-Host ''
+Write-Host ("{0} of {1} checks passed." -f ($Results.Count - $failed.Count), $Results.Count)
+Write-Host ''
+Write-Host "Everything from this run is in: $Out"
+Write-Host '  results.md      the report (start here)'
+Write-Host '  cli-log.txt     every seraphim-cli call and its answer'
+Write-Host '  state-*.json    what every screen showed before and after'
+Write-Host '  screen-*.png    the screens as Seraphim drew them'
+Write-Host '  app-*.png       Seraphim''s own window (views\ too, in demo mode)'
+Write-Host ("  app-logs\       Seraphim's log files from this run ({0} copied)" -f $copiedLogs)
+Write-Host ''
+Write-Host 'To collect for review:'
+if ($Zip) {
+    Write-Host "  1. This one file: $Zip"
+} else {
+    Write-Host "  1. The whole folder above (zipping it didn't work here)"
+}
+Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
+if ($failed.Count -gt 0) { exit 1 } else { exit 0 }

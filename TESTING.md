@@ -209,7 +209,113 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### New in this build (test these first)
+### Automated run (first)
+`scripts\seraphim-demo-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
+saves screenshots of what needs a look, and writes `results.md`:
+- `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
+  changes) and also saves each of the app's views.
+- `.\seraphim-real-test.ps1` (or `.\seraphim-demo-test.ps1 -Mode Real`) runs it on the real
+  Seraphim and monitors. It only
+  uses screens that show nothing and aren't for the audience, asks first, and puts every
+  screen it touched back as it was at the end (even after a failure or Ctrl+C).
+Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` where you ran it, or
+`-Out <folder>`): the report, a log of every CLI call, the state before and after, the
+screenshots, and Seraphim's own log files from the run (`app-logs\`). At the end it zips
+the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` beside it and prints what
+to collect:
+- **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
+  looked wrong).
+Then go through the sections below for what it can't reach.
+
+### New in v0.2.0 (test these first)
+What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
+where in the rest of the checklist its details are.
+- [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
+      in the widget keeps the widget on top. Black out a monitor, click another app on it:
+      the app comes above the blackout; click Seraphim: it's above the blackout again.
+      Same with a test pattern and a mask. Seraphim is never stuck behind its own overlay.
+- [ ] **Screenshots**: Win+Shift+S, Snipping Tool and Print Screen include Seraphim; the
+      tile shows a solid marker where Seraphim is (no endless mirror). Settings → Window
+      & Tray → Hide from Screen Captures leaves it out again (and the tile outlines it).
+      Blackouts, patterns and masks never appear in screenshots.
+- [ ] **Staging** (*Editing*): rotate a monitor to portrait and back without applying:
+      nothing staged, the neighbour back where it was. A smaller resolution on the left
+      monitor: the right one moves left and still touches.
+- [ ] **Undo / Redo**: each staged edit (drag, mode, rotation, Discard) undoes and redoes
+      with the buttons and Ctrl+Z / Ctrl+Y; past them, Undo stages the last applied change.
+      History shows "Not applied yet" and a dated divider per apply.
+- [ ] **Window menu** (*Interactive mode*): right-click a window on a preview: front, back,
+      Maximize / Restore, F11, Shift+F5 (try PowerPoint), Ctrl+L, Minimize, Close. The box
+      makes it the double-click action for that app; it's remembered after a restart. An
+      app run as administrator has the keystrokes greyed out. Send a window to a monitor
+      with another scale: same size on screen, comes to the front; moved within a monitor
+      it stays where it is in the stack.
+- [ ] **Windows menu**: right-click a monitor's number, title or subtitle: Bring All Windows Here, Minimize
+      All, Restore All (restores minimized windows on that monitor), the window list.
+- [ ] **Video**: choose an MP4 in the pattern window's Media section and click its tile:
+      it plays on the screen, looping and muted. Without mpv: Windows plays it (the log
+      says "playing with Windows"); a WebM or MKV without its codec extension says it
+      can't play, once. With `mpv.exe` on PATH: mpv plays both ("playing with mpv"), no
+      mpv window or console appears, and the pointer stays hidden. Try each fit and the
+      % size, Loop off (stops on its last frame; Play starts it over), Mute off, Play /
+      Pause in the window and Space on the screen (both agree), ← → and Shift+← →, Esc.
+      Clicking the video never takes the keys away. A countdown with a message on the
+      same screen shows over the video, ticks each second, and isn't in screenshots. Drop a video on a tile: it plays
+      there, covering. Closing Seraphim leaves no mpv.exe running.
+- [ ] **Pictures and animation**: choose a HEIC or AVIF (with the HEIF/AV1 extension
+      installed), a TIFF and a big camera RAW: each shows, the window never stalls while
+      it loads. An animated GIF, WebP and APNG loop at their own speed on two screens,
+      in step. A PNG with see-through parts shows black there.
+- [ ] **Crossfades**: switch pattern to pattern and picture to picture on a screen: each
+      crossfades over the Fade Time (Settings); the clock ticking and a mask changing
+      don't fade. Switching quickly mid-fade carries on from what shows. Motion cuts.
+- [ ] **Typed countdowns**: pointer over a tile, type 15 (a hint follows the pointer),
+      Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
+      refused; Backspace and Esc work; moving off the tiles drops what was typed. Same
+      in the Clock section's field, which also takes 9:30.
+- [ ] **mpv found**: mpv.exe beside Seraphim, then in a folder `mpv-x86_64-…` next to
+      Seraphim's folder: the log says "playing with mpv" each time.
+- [ ] **Long pause**: pause a video 30 s: the frame stays, memory drops (Task Manager:
+      mpv.exe gone). Play (button or Space) carries on from the same spot.
+- [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a
+      second of silence), speaker when quiet, solid red when muted or at 0 %; unmuting at
+      0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
+      Time. Dragging the slider while muted unmutes. In `--demo`, every audio control
+      works.
+- [ ] **Pattern window**: click a swatch. Move it; select other monitors (it follows;
+      pinned, it stays). Clock: the time with a blinking colon. Countdown 2 min: orange
+      at once, red + after zero. Countdown 15 min: orange at 5:00. Until 24:00 near
+      midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
+      screen leaves bars, click through them. Patterns: click again to take one away;
+      ← → still cycle on the screen; Esc closes and clears the screen.
+- [ ] **Audience**: double-click a number: red border and a people mark; the Tabular
+      column agrees. The panic eye (top left of the canvas) blacks out only the audience
+      screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
+      screen under the pointer. Settings → Safety → Ask Before Moving a Window onto an
+      Audience Screen asks when a window is dropped there.
+- [ ] **Fades**: hold an eye for a second (the ring fills): the screen fades to black over
+      the Fade Time; again to fade back.
+- [ ] **Restart**: with a countdown running, a mask and a blackout, quit and start again:
+      all back, the countdown carried on.
+- [ ] **seraphim-cli control**: with Seraphim running, `seraphim-cli blackout 2`,
+      `seraphim-cli timer audience start 5m`, `seraphim-cli pattern 1 grid`,
+      `seraphim-cli pattern 1 off`, `seraphim-cli profile load Desk`; without it running,
+      exit code 3. From another user's session it must not reach yours.
+- [ ] **Find My Mouse** (*Find My Mouse*): shake works by default; Double-Tap Ctrl
+      Left/Right/Off works together with shake; the ring is a circle with a crosshair.
+- [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
+      FPS line falls), and picks up at once when something moves.
+- [ ] **Widget**: buttons never cover previews; the FPS menu; the resize grip; Esc twice
+      switches widget ⇄ full window; the widget's own outline on its previews.
+- [ ] **Settings**: About first, with the changelog and Check for Updates; the version
+      number opens it. Large section titles with a line; the nav's top border.
+- [ ] **Identify**: nickname and model beside the number, and a border round each screen.
+- [ ] **Tray menu**: Widget Mode, Minimize, Settings….
+- [ ] **Look** (needs eyes on Windows): the pale rectangles behind toolbar icons, lines in
+      the canvas grid, the Inspector's tab shift and the Motion pattern's glitch, reported
+      before v0.2.0, are still to be checked; the grid lines should be gone.
+
+### Changed by pull request #3
 The rest of the checklist covers everything; these are the parts changed by pull
 request #3, in rough order of risk.
 - [ ] **Previews** (*Previews*): live and clean while typing, during a video, dragging

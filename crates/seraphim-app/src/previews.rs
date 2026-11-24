@@ -10,6 +10,11 @@ use seraphim_core::model::{IRect, Monitor};
 use seraphim_core::pixels::Region;
 use seraphim_win::capture::{Capture, Target};
 
+/// Above this mean luminance (0–1) what's under Seraphim's window counts as light, and
+/// its marker is drawn dark: a little past the middle, as mid-grey text on mid-grey reads
+/// better light.
+pub const LIGHT_UNDER_SELF: f32 = 0.55;
+
 /// Egui memory key where the canvas leaves each tile's width in physical pixels.
 pub const TILE_PX_KEY: &str = "preview_tile_px";
 /// Thumbnail width in the Tabular view, physical px.
@@ -23,6 +28,11 @@ pub struct Previews {
     /// Where Seraphim's window was when `light_under_self` was last sampled.
     sampled_at: Option<IRect>,
     sent: Option<Vec<Target>>,
+    /// When each preview last changed, for the adaptive frame rate.
+    changed_at: HashMap<String, std::time::Instant>,
+    /// When frames arrived over the last second, all previews together, for the FPS
+    /// readout.
+    frames: std::collections::VecDeque<std::time::Instant>,
 }
 
 impl Previews {
@@ -37,6 +47,8 @@ impl Previews {
             light_under_self: HashMap::new(),
             sampled_at: None,
             sent: None,
+            changed_at: HashMap::new(),
+            frames: std::collections::VecDeque::new(),
         }
     }
 
@@ -48,7 +60,23 @@ impl Previews {
             light_under_self: HashMap::new(),
             sampled_at: None,
             sent: None,
+            changed_at: HashMap::new(),
+            frames: std::collections::VecDeque::new(),
         }
+    }
+
+    /// How long since `gdi_name`'s preview last changed (zero before its first frame).
+    pub fn still_for(&self, gdi_name: &str) -> std::time::Duration {
+        self.changed_at
+            .get(gdi_name)
+            .map_or(std::time::Duration::ZERO, std::time::Instant::elapsed)
+    }
+
+    /// Preview frames received over the last second, all monitors together: what the
+    /// FPS readout shows.
+    pub fn fps(&self) -> usize {
+        let second = std::time::Duration::from_secs(1);
+        self.frames.iter().filter(|t| t.elapsed() <= second).count()
     }
 
     pub fn set_still(&mut self, gdi_name: &str, texture: TextureHandle) {
@@ -112,12 +140,23 @@ impl Previews {
                 if let Some(lum) =
                     capture.mean_luminance(&m.gdi_name, x0, y0, x1.max(x0 + 1), y1.max(y0 + 1))
                 {
-                    self.light_under_self.insert(m.gdi_name.clone(), lum > 0.55);
+                    self.light_under_self
+                        .insert(m.gdi_name.clone(), lum > LIGHT_UNDER_SELF);
                 }
             }
             let Some(update) = update else {
                 continue;
             };
+            let now = std::time::Instant::now();
+            self.changed_at.insert(m.gdi_name.clone(), now);
+            self.frames.push_back(now);
+            while self
+                .frames
+                .front()
+                .is_some_and(|t| now.duration_since(*t) > std::time::Duration::from_secs(1))
+            {
+                self.frames.pop_front();
+            }
             let whole = Region::full(update.width, update.height);
             for patch in update.patches {
                 let r = patch.region;
@@ -143,6 +182,11 @@ impl Previews {
 
     pub fn texture(&self, gdi_name: &str) -> Option<&TextureHandle> {
         self.textures.get(gdi_name)
+    }
+
+    /// Demo mode: what's under Seraphim's made-up window on a drawn desktop.
+    pub fn set_light_under_self(&mut self, gdi_name: &str, light: bool) {
+        self.light_under_self.insert(gdi_name.to_owned(), light);
     }
 
     pub fn light_under_self(&self, gdi_name: &str) -> bool {

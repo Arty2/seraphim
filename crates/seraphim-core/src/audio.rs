@@ -32,6 +32,9 @@ pub struct AudioOutput {
     pub container_id: Option<u128>,
 }
 
+/// The volume unmuting sets when it was at 0 %: quiet, but audible.
+pub const UNMUTE_VOLUME: f32 = 0.10;
+
 /// The sound outputs and the default one's volume and mute.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AudioState {
@@ -50,6 +53,22 @@ impl AudioState {
     pub fn default_output(&self) -> Option<&AudioOutput> {
         let id = self.default_id.as_ref()?;
         self.outputs.iter().find(|o| &o.id == id)
+    }
+
+    /// Muted, or at 0 %, which sounds the same: both show as muted.
+    pub fn is_silenced(&self) -> bool {
+        self.muted || self.percent() == 0
+    }
+
+    /// What the mute button does: unmute (and from 0 %, up to [`UNMUTE_VOLUME`], so it's
+    /// never unmuted but silent), or mute. As (volume to set, mute to set).
+    pub fn toggle_mute(&self) -> (Option<f32>, bool) {
+        if self.is_silenced() {
+            let volume = (self.percent() == 0).then_some(UNMUTE_VOLUME);
+            (volume, false)
+        } else {
+            (None, true)
+        }
     }
 
     /// Volume as a whole percentage.
@@ -194,13 +213,41 @@ impl Requested {
 /// The volume and mute after `key`, from `volume` and `muted`.
 ///
 /// Up and Down move in [`step`]s and unmute, as Windows' own handling of the keys does;
-/// Mute toggles.
+/// Mute toggles like the mute button ([`AudioState::toggle_mute`]: unmuting at 0 % goes
+/// to [`UNMUTE_VOLUME`]).
 pub fn press(volume: f32, muted: bool, key: VolumeKey) -> (f32, bool) {
     match key {
         VolumeKey::Up { big } => (step(volume, true, big), false),
         VolumeKey::Down { big } => (step(volume, false, big), false),
-        VolumeKey::Mute => (volume, !muted),
+        VolumeKey::Mute => {
+            let now = AudioState {
+                volume,
+                muted,
+                ..AudioState::default()
+            };
+            let (v, m) = now.toggle_mute();
+            (v.unwrap_or(volume), m)
+        }
     }
+}
+
+/// The volume levels of a fade from `from` to `to`, one per `step_ms` over `over_ms`.
+///
+/// Eased in and out (smoothstep), so it starts and ends gently. Ends on `to` exactly;
+/// empty when there's nothing to fade.
+pub fn ramp(from: f32, to: f32, over_ms: u32, step_ms: u32) -> Vec<f32> {
+    let (from, to) = (from.clamp(0.0, 1.0), to.clamp(0.0, 1.0));
+    if (from - to).abs() < f32::EPSILON {
+        return Vec::new();
+    }
+    let n = (over_ms / step_ms.max(1)).max(1);
+    (1..=n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            let eased = t * t * (3.0 - 2.0 * t);
+            from + (to - from) * eased
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -208,6 +255,42 @@ mod tests {
     use super::*;
     use crate::edid::{self, test_edid::Builder};
     use crate::model::{IRect, Mode, MonitorKey, OutputTech, Rotation, TargetRef};
+
+    #[test]
+    fn unmuting_from_zero_turns_it_up() {
+        let mut s = AudioState {
+            volume: 0.0,
+            ..Default::default()
+        };
+        assert!(s.is_silenced(), "0 % counts as muted");
+        assert_eq!(s.toggle_mute(), (Some(UNMUTE_VOLUME), false));
+        s.muted = true;
+        assert_eq!(s.toggle_mute(), (Some(UNMUTE_VOLUME), false));
+        s.volume = 0.4;
+        assert_eq!(s.toggle_mute(), (None, false), "keeps a volume it had");
+        s.muted = false;
+        assert_eq!(s.toggle_mute(), (None, true));
+    }
+
+    #[test]
+    fn ramp_eases_and_lands_on_the_target() {
+        let up = ramp(0.2, 0.8, 1000, 20);
+        assert_eq!(up.len(), 50);
+        assert!(up.windows(2).all(|w| w[1] >= w[0]), "only rises");
+        assert!((up[up.len() - 1] - 0.8).abs() < 1e-6);
+        // Gentle at both ends: the first and last steps are the smallest.
+        let steps: Vec<f32> = std::iter::once(0.2)
+            .chain(up.iter().copied())
+            .collect::<Vec<_>>()
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .collect();
+        let mid = steps[steps.len() / 2];
+        assert!(steps[0] < mid && steps[steps.len() - 1] < mid);
+        let down = ramp(0.8, 0.0, 400, 20);
+        assert!((down[down.len() - 1]).abs() < 1e-6);
+        assert!(ramp(0.5, 0.5, 1000, 20).is_empty());
+    }
 
     fn monitor(container: Option<u128>) -> Monitor {
         let raw = Builder::dell().build();
@@ -325,6 +408,7 @@ mod tests {
     fn mute_key_toggles_and_keeps_the_volume() {
         assert_eq!(press(0.3, false, VolumeKey::Mute), (0.3, true));
         assert_eq!(press(0.3, true, VolumeKey::Mute), (0.3, false));
+        assert_eq!(press(0.0, true, VolumeKey::Mute), (UNMUTE_VOLUME, false));
     }
 
     #[test]

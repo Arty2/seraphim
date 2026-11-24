@@ -5,7 +5,9 @@
 //! capabilities), so nothing here runs on the UI thread. Values are re-read every few
 //! seconds, since they can change from the monitor's own buttons.
 //!
-//! Read-only: nothing here calls `SetVCPFeature`. Writing comes with M4.
+//! Brightness and contrast can also be set ([`Ddc::set`]): writes are collected and sent
+//! at most ten times a second per value, so dragging a slider doesn't flood the monitor.
+//! The app only sets them in builds with its `apply` feature.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,13 +19,26 @@ use seraphim_core::published::{Published, Revision};
 use windows::Win32::Devices::Display::{
     CapabilitiesRequestAndCapabilitiesReply, DestroyPhysicalMonitors, GetCapabilitiesStringLength,
     GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
-    GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR,
+    GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR, SetVCPFeature,
 };
 use windows::Win32::Foundation::{HANDLE, POINT};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 
 /// How often values are re-read.
 const POLL: Duration = Duration::from_secs(8);
+/// Writes go out at most this often: about ten a second, what monitors keep up with.
+const WRITE_EVERY: Duration = Duration::from_millis(100);
+
+/// The worker's messages.
+enum Msg {
+    Targets(Vec<DdcTarget>),
+    /// Set VCP `code` of monitor `id` to `value` (raw, 0–its maximum).
+    Set {
+        id: String,
+        code: u8,
+        value: u32,
+    },
+}
 
 /// One monitor to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +53,7 @@ pub struct DdcTarget {
 }
 
 pub struct Ddc {
-    targets: Sender<Vec<DdcTarget>>,
+    targets: Sender<Msg>,
     state: Arc<Published<HashMap<String, DdcState>>>,
 }
 
@@ -56,7 +71,17 @@ impl Ddc {
 
     /// The monitors to read (after each display change). Reads them at once.
     pub fn watch(&self, targets: Vec<DdcTarget>) {
-        let _ = self.targets.send(targets);
+        let _ = self.targets.send(Msg::Targets(targets));
+    }
+
+    /// Sets VCP `code` (0x10 brightness, 0x12 contrast) of monitor `id` to `value`, raw
+    /// (0 to the maximum the monitor reported). Sent soon, at most ten times a second.
+    pub fn set(&self, id: &str, code: u8, value: u32) {
+        let _ = self.targets.send(Msg::Set {
+            id: id.to_owned(),
+            code,
+            value,
+        });
     }
 
     /// The latest values, by monitor id, if they changed since `seen` (which it updates).
@@ -95,27 +120,73 @@ pub fn read_now(targets: &[DdcTarget]) -> HashMap<String, DdcState> {
         .collect()
 }
 
-fn run(
-    rx: &Receiver<Vec<DdcTarget>>,
-    state: &Published<HashMap<String, DdcState>>,
-    wake: &dyn Fn(),
-) {
+fn run(rx: &Receiver<Msg>, state: &Published<HashMap<String, DdcState>>, wake: &dyn Fn()) {
+    use std::time::Instant;
     let mut targets: Vec<DdcTarget> = Vec::new();
     // Capabilities don't change while connected; read them once per monitor.
     let mut caps: HashMap<String, seraphim_core::ddc::Capabilities> = HashMap::new();
+    // Writes waiting to go out: the newest value per monitor and code.
+    let mut pending: HashMap<(String, u8), u32> = HashMap::new();
+    let mut last_write: Option<Instant> = None;
+    // When values were last read; the first pass reads at once.
+    let mut last_read: Option<Instant> = None;
+    // Read again once writes settle, so the shown values follow the monitor.
+    let mut read_after_writes = false;
     loop {
-        match rx.recv_timeout(POLL) {
-            Ok(mut t) => {
-                // Only the newest list matters.
-                while let Ok(newer) = rx.try_recv() {
-                    t = newer;
-                }
-                caps.retain(|id, _| t.iter().any(|x| &x.id == id));
-                targets = t;
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+        let now = Instant::now();
+        let next_write = (!pending.is_empty()).then(|| last_write.map_or(now, |t| t + WRITE_EVERY));
+        let mut next_read = last_read.map_or(now, |t| t + POLL);
+        if read_after_writes && let Some(t) = last_write {
+            next_read = next_read.min(t + 5 * WRITE_EVERY);
         }
+        let next = next_write.map_or(next_read, |w| w.min(next_read));
+        let wait = next.saturating_duration_since(now);
+        let first = match rx.recv_timeout(wait) {
+            Ok(m) => Some(m),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let mut new_targets = None;
+        for m in first
+            .into_iter()
+            .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+        {
+            match m {
+                Msg::Targets(t) => new_targets = Some(t),
+                Msg::Set { id, code, value } => {
+                    pending.insert((id, code), value);
+                }
+            }
+        }
+        if let Some(t) = new_targets {
+            // Only the newest list matters; read it at once.
+            caps.retain(|id, _| t.iter().any(|x| &x.id == id));
+            targets = t;
+            last_read = None;
+        }
+        // Writes go out at most every WRITE_EVERY, the newest value of each.
+        let now = Instant::now();
+        if !pending.is_empty() && last_write.is_none_or(|t| now >= t + WRITE_EVERY) {
+            for ((id, code), value) in pending.drain() {
+                if let Some(t) = targets.iter().find(|t| t.id == id) {
+                    write(t, code, value);
+                }
+            }
+            last_write = Some(now);
+            read_after_writes = true;
+            continue;
+        }
+        // Reads: on schedule, or once a burst of writes is over (not between writes:
+        // reading every monitor is slow, and a value read mid-drag would jump back).
+        let settled = read_after_writes
+            && pending.is_empty()
+            && last_write.is_some_and(|t| now >= t + 5 * WRITE_EVERY);
+        let due = last_read.is_none_or(|t| now >= t + POLL) || settled;
+        if !due || !pending.is_empty() {
+            continue;
+        }
+        read_after_writes = false;
+        last_read = Some(now);
         let mut fresh = HashMap::new();
         for t in &targets {
             if let Some(s) = read(t, &mut caps) {
@@ -179,6 +250,40 @@ fn read(
     // SAFETY: the handles came from GetPhysicalMonitorsFromHMONITOR.
     let _ = unsafe { DestroyPhysicalMonitors(&list) };
     Some(s)
+}
+
+/// Sets one VCP value on a monitor.
+fn write(t: &DdcTarget, code: u8, value: u32) {
+    let hmon = {
+        let p = POINT {
+            x: t.point.0,
+            y: t.point.1,
+        };
+        // SAFETY: plain Win32 call.
+        unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }
+    };
+    if hmon.is_invalid() {
+        return;
+    }
+    let mut n = 0u32;
+    // SAFETY: out-pointer to a u32.
+    if unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut n) }.is_err()
+        || t.index >= n as usize
+    {
+        return;
+    }
+    let mut list = vec![PHYSICAL_MONITOR::default(); n as usize];
+    // SAFETY: the slice holds `n` entries, as reported.
+    if unsafe { GetPhysicalMonitorsFromHMONITOR(hmon, &mut list) }.is_err() {
+        return;
+    }
+    // SAFETY: a live physical monitor handle; destroyed right after.
+    unsafe {
+        if SetVCPFeature(list[t.index].hPhysicalMonitor, code, value) == 0 {
+            tracing::warn!(code, "DDC/CI: the monitor didn't take a new value");
+        }
+        let _ = DestroyPhysicalMonitors(&list);
+    }
 }
 
 fn vcp(handle: HANDLE, code: u8) -> Option<Vcp> {

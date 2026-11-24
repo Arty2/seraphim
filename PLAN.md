@@ -1,9 +1,10 @@
 # Seraphim — technical plan
 
-Seraphim is a small, floating Rust app for Windows 11. It shows live previews of every
-connected monitor, shows what each monitor reports about itself, and lets you arrange,
-tune, black out and save display setups. Through the previews you can also focus, move
-and maximize windows.
+Seraphim is a show-control app for Windows 11, in Rust, that embraces the desktop. It
+shows live previews of every connected monitor and what each reports about itself, and
+lets you arrange, tune, black out and save display setups; put clocks, countdowns,
+masks, pictures and test patterns on screens; drive other apps' windows through the
+previews; and play cues from a soundboard.
 
 The UI is specified by the mockups in [`design/mockups/`](design/mockups/README.md).
 This document covers how to build it.
@@ -112,7 +113,7 @@ This document covers how to build it.
 - **App info:** Settings window, changelog popover and About page.
 
 ### Not in v1
-- Automation: a CLI and an MCP server for agents (planned as M9, §8).
+- Automation: a CLI that can do what the app does (M9, §8). No MCP server.
 - Typing or clicking *inside* other apps through the preview (remote control).
 - Mirroring/clone topologies beyond what CCD (Windows' display-configuration API) gives
   for free, colour calibration and ICC profiles.
@@ -180,12 +181,12 @@ Seraphim writes, implementation notes, and where to start for common changes.
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
 | Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
 | Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
-| Hide Seraphim from its own previews (always on) | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on the main window, widget, overlays and dialogs. The tile draws an outline + ꙮ at the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`). |
+| Seraphim in its own previews and in screenshots | Overlays (blackout, masks, patterns, clock, Identify, Find My Mouse's ring) are always `WDA_EXCLUDEFROMCAPTURE`. The main window and widget are capturable by default, so screenshots and recordings include them; Settings → Window & Tray → Hide from Screen Captures sets `WDA_EXCLUDEFROMCAPTURE` on them (v0.2.0). The tile covers the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`) with a solid marker + ꙮ when it's capturable, or outlines it when it isn't. |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
-| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, `HWND_TOPMOST`, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Seraphim re-asserts its own topmost position above the overlays after each change. Overlays are cleared on exit and are not saved in profiles. |
+| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, not topmost, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Overlays are placed directly below Seraphim (`SetWindowPos(overlay, seraphim)`) when they open and whenever Seraphim is brought forward, so Seraphim is always above them but they never sit above other apps on their own (v0.2.0). Blackouts, patterns, clocks and masks are saved in `show.json` and restored at start; they're not in profiles. |
 | Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
 | Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Seraphim received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target monitor). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
-| Pin on top | `SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)` |
+| Pin on top | Widget mode only (v0.2.0): `SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)`. The full window is never topmost. |
 | Widget mode | Resize to widget layout. Remove the taskbar button with `ITaskbarList::DeleteTab` (or toggle `WS_EX_TOOLWINDOW` with a hide/show). Restore on exit. |
 | Tray | `tray-icon`, always visible. Left-click restores or focuses the full window. |
 | Custom chrome | eframe `ViewportBuilder::with_decorations(false)`. The title strip uses `ViewportCommand::StartDrag` and the edges `BeginResize`. Rounded corners via `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)`. Double-click on the strip maximizes. |
@@ -296,38 +297,34 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
-| M9 | **Automation (after v1)** | A headless `seraphim-cli` and an opt-in local MCP server over the same core operations (see below) |
+| M9 | **Automation** | `seraphim-cli`, with parity with the app, over the same core operations (see below) |
 
 M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
 can be tested on its own.
 
-### M9: automation and MCP (later)
+### M9: automation (the CLI)
 
-Goal: let scripts and AI agents inspect and drive Seraphim through the same validated
-operations the UI uses, and let development sessions test the app without clicking.
+Goal: let scripts (a Stream Deck button, a show's cue script, a test run) inspect and
+drive Seraphim through the same validated operations the UI uses, and let development
+sessions test the app without clicking. **The CLI is the whole of it: there is no MCP
+server** (decided in v0.2.0; agents can call the CLI like any script).
 
-1. **Headless first (started).** A small `seraphim-cli` binary (or `seraphim.exe --cli …`):
-   `monitors` (JSON: stable keys, modes, rects, colour, DDC), `profiles`, `stage <profile>`
-   → the diff as JSON, `validate` (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON
-   output are the contract. No new behaviour: it calls `seraphim-core` and `seraphim-win`.
-2. **Operations in one place.** Before an MCP layer, gather what the UI does to staging,
-   profiles and blackouts into a typed operation enum in `seraphim-core`
-   (`Stage(Change)`, `LoadProfile`, `Blackout{key,on}`, …) with enablement + reason, so the
-   UI, CLI and MCP share one definition and tool schemas can be generated from it.
-3. **MCP server, opt-in.** Off by default; Settings → Advanced turns it on. A stdio MCP
-   server (`seraphim.exe --mcp`) for local agents, or a named pipe to the running app so it
-   sees live state. Tools: read monitors/profiles/staged changes/history, stage and discard
-   changes, load profiles, identify, blackout, test patterns, screenshot of the window
-   (demo data for CI). Applying stays behind the same keep-or-revert countdown, and the
-   user confirms in the UI; no tool applies silently.
-4. **Limits.** Local only (no TCP listener; a pipe with an owner-only ACL), bounded request
-   size, no file access except export/import paths the user picked, no shell or arbitrary
-   window input, every write logged in Settings → Debug. Versioned tool contract; invalid,
-   stale (revision mismatch) and duplicate requests are tested. `cargo deny` still bans
-   network crates.
-
-Reference: the PhotoCraft control protocol (authenticated local inspection, constrained
-file access) — the ideas, not its method names.
+1. **Headless (done).** `seraphim-cli`: `monitors` (JSON: stable keys, modes, rects,
+   colour, DDC), `profiles`, `stage <profile>` → the diff as JSON, `validate`
+   (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON output are the contract.
+2. **Asking the running app (done for the first commands).** Blackout, patterns, audience
+   marks, timers, profile load, over the local control pipe.
+3. **Operations in one place.** What the UI does to staging, profiles, screens, media,
+   windows and the soundboard, as one typed operation enum in `seraphim-core`
+   (`Stage(Change)`, `LoadProfile`, `Blackout{key,on}`, `Media{…}`, …) with enablement and
+   a reason, so the UI and the CLI share one definition and can't drift apart.
+4. **Parity with the app.** Every operation reachable from the CLI, plus `state` (what each
+   screen shows) and `screenshot <monitor> <file>` (a screen as composed), which the
+   automated Windows test (NEXT_UPDATE_NOTES.md) uses.
+5. **Limits.** Local only (a pipe that refuses remote clients), bounded request size, no
+   file access except paths the user gave, applying display changes stays behind the
+   keep-or-revert countdown in the UI, every write logged in Settings → Debug. Versioned
+   contract; invalid, stale and duplicate requests are tested.
 
 ---
 

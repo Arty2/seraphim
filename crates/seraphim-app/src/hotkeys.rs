@@ -1,5 +1,6 @@
 //! Global shortcuts (Settings → Shortcuts → Global): they work while another app has
-//! focus: widget mode, Identify and Find My Mouse.
+//! focus: widget mode, Identify, Find My Mouse, the panic eye, a blackout of the monitor
+//! under the pointer, and the countdown's start / pause and reset.
 //!
 //! Key presses arrive on another thread; they're queued here and the UI is woken.
 
@@ -17,6 +18,10 @@ pub enum HotkeyAction {
     FindMouse,
     Identify,
     ToggleWidget,
+    Panic,
+    BlackoutHere,
+    ClockStart,
+    ClockReset,
 }
 
 pub struct Hotkeys {
@@ -66,11 +71,18 @@ impl Hotkeys {
         let _ = self.manager.unregister_all(&self.registered);
         self.registered.clear();
         let mut ids = Vec::new();
-        for (shortcut, action) in [
-            (s.find_mouse, HotkeyAction::FindMouse),
-            (s.identify, HotkeyAction::Identify),
-            (s.toggle_widget, HotkeyAction::ToggleWidget),
-        ] {
+        // The countdown's are unset until chosen (and need Ctrl, Alt or Win, as all do).
+        let optional = |text: &str| text.trim().parse::<Shortcut>().ok();
+        let all = [
+            Some((s.find_mouse, HotkeyAction::FindMouse)),
+            Some((s.identify, HotkeyAction::Identify)),
+            Some((s.toggle_widget, HotkeyAction::ToggleWidget)),
+            Some((s.panic, HotkeyAction::Panic)),
+            Some((s.blackout_here, HotkeyAction::BlackoutHere)),
+            optional(&s.clock_start).map(|k| (k, HotkeyAction::ClockStart)),
+            optional(&s.clock_reset).map(|k| (k, HotkeyAction::ClockReset)),
+        ];
+        for (shortcut, action) in all.into_iter().flatten() {
             let Some(hk) = to_hotkey(shortcut) else {
                 tracing::warn!("global shortcut {shortcut} can't be registered");
                 continue;

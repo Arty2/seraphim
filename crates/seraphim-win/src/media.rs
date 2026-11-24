@@ -1,0 +1,459 @@
+//! Pictures and video frames decoded by Windows, so the media takes whatever it reads.
+//!
+//! WIC for pictures (PNG, JPEG, BMP, GIF, TIFF, ICO, and HEIC, AVIF, JPEG XL,
+//! WebP and camera RAW when their codecs are installed), and Media Foundation's source
+//! reader for one frame of a video (thumbnails, and the still a long-paused video leaves).
+//!
+//! A GIF's frames come as patches; `seraphim_core::animation` puts them together.
+
+use std::path::Path;
+
+use seraphim_core::animation::{Disposal, Patch};
+use seraphim_core::model::IRect;
+use windows::Win32::Foundation::GENERIC_READ;
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_ContainerFormatGif, GUID_WICPixelFormat32bppRGBA,
+    IWICBitmapDecoder, IWICBitmapSource, IWICImagingFactory, IWICMetadataQueryReader,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICDecodeMetadataCacheOnDemand,
+};
+use windows::Win32::Media::MediaFoundation::{
+    IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_PD_DURATION, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes,
+    MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown,
+    MFStartup, MFVideoFormat_RGB32,
+};
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize,
+};
+use windows::Win32::System::Variant::{VT_I8, VT_UI1, VT_UI2, VT_UI8};
+use windows::core::{GUID, HSTRING, PCWSTR, w};
+
+/// The longest side a picture is decoded at: an 8K screen's width. Bigger pictures
+/// (50-megapixel camera RAW) are scaled down as they're read.
+pub const MAX_SIDE: u32 = 7680;
+/// Media Foundation's time unit: 100 ns.
+const TICKS_PER_SEC: f64 = 10_000_000.0;
+/// Frames read past a seek, at most, to reach the asked-for time (seeks land on the
+/// key frame before it): about 10 s at 30 fps.
+const MAX_FRAMES_PAST_SEEK: u32 = 300;
+/// How far into a video its preview frame is taken: past titles and fades from black,
+/// which the first frames often are.
+const THUMB_AT: f64 = 0.1;
+/// A GIF's delays are in hundredths of a second.
+const GIF_DELAY_UNIT_MS: u32 = 10;
+/// GIF89a's Graphic Control Extension disposal methods (section 23): 2 restores the
+/// area to the background (see-through here), 3 restores what was there before; 0 and 1
+/// leave the frame as drawn.
+const GIF_DISPOSE_BACKGROUND: u8 = 2;
+const GIF_DISPOSE_PREVIOUS: u8 = 3;
+
+/// Why a file couldn't be decoded.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MediaError {
+    /// Windows has no codec for it, or it's damaged (Windows' message).
+    #[error("Windows can't read it: {0}")]
+    Unreadable(String),
+    /// A video with no picture in it.
+    #[error("no video in it")]
+    NoVideo,
+    /// It claims a size too big to hold in memory.
+    #[error("too big: {0}×{1}")]
+    TooBig(u32, u32),
+}
+
+impl From<windows::core::Error> for MediaError {
+    fn from(e: windows::core::Error) -> Self {
+        Self::Unreadable(e.message())
+    }
+}
+
+/// A decoded picture: RGBA, straight alpha.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Picture")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a picture file holds.
+#[derive(Debug)]
+pub enum Decoded {
+    /// One picture.
+    Still(Picture),
+    /// A GIF with more than one frame: its patches, to be put together, on a picture
+    /// `width`×`height`.
+    Gif {
+        width: u32,
+        height: u32,
+        patches: Vec<Patch>,
+    },
+}
+
+/// COM for this thread while it lives (uninitialised only if this started it).
+struct Com(bool);
+
+impl Com {
+    fn start() -> Self {
+        // SAFETY: plain call; a thread already in COM (any model) just keeps it.
+        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: matches the successful CoInitializeEx above.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Decodes a picture file through Windows (WIC).
+///
+/// A GIF with several frames comes back as its patches (unless `first_only`, for a preview); anything else as one picture, at
+/// most [`MAX_SIDE`] on its longer side.
+///
+/// # Errors
+///
+/// When Windows has no codec for the file or can't read it.
+pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, MediaError> {
+    let _com = Com::start();
+    // SAFETY: plain COM calls on interfaces this function owns.
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let decoder = factory.CreateDecoderFromFilename(
+            &HSTRING::from(path.as_os_str()),
+            None,
+            GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+        )?;
+        let frames = decoder.GetFrameCount()?;
+        if !first_only && frames > 1 && decoder.GetContainerFormat()? == GUID_ContainerFormatGif {
+            return gif(&factory, &decoder, frames);
+        }
+        let frame = decoder.GetFrame(0)?;
+        let source: IWICBitmapSource = frame.into();
+        Ok(Decoded::Still(pixels(&factory, &source, MAX_SIDE)?))
+    }
+}
+
+/// A bitmap source as RGBA, scaled down to `max_side` if it's bigger.
+///
+/// # Safety
+///
+/// COM must be running on this thread.
+unsafe fn pixels(
+    factory: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+    max_side: u32,
+) -> Result<Picture, MediaError> {
+    // SAFETY: plain COM calls; the buffer is the size CopyPixels is told.
+    unsafe {
+        let (mut w, mut h) = (0u32, 0u32);
+        source.GetSize(&mut w, &mut h)?;
+        let mut source = source.clone();
+        let k = f64::from(max_side) / f64::from(w.max(h).max(1));
+        if k < 1.0 {
+            let (sw, sh) = (
+                ((f64::from(w) * k).round() as u32).max(1),
+                ((f64::from(h) * k).round() as u32).max(1),
+            );
+            let scaler = factory.CreateBitmapScaler()?;
+            scaler.Initialize(&source, sw, sh, WICBitmapInterpolationModeFant)?;
+            source = scaler.into();
+            (w, h) = (sw, sh);
+        }
+        let converter = factory.CreateFormatConverter()?;
+        converter.Initialize(
+            &source,
+            &GUID_WICPixelFormat32bppRGBA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )?;
+        let bytes = seraphim_core::animation::frame_bytes(w, h).ok_or(MediaError::TooBig(w, h))?;
+        let mut rgba = vec![0u8; bytes];
+        converter.CopyPixels(std::ptr::null(), w * 4, &mut rgba)?;
+        Ok(Picture {
+            width: w,
+            height: h,
+            rgba,
+        })
+    }
+}
+
+/// A GIF's frames, as patches with their place, delay and disposal.
+///
+/// # Safety
+///
+/// COM must be running on this thread.
+unsafe fn gif(
+    factory: &IWICImagingFactory,
+    decoder: &IWICBitmapDecoder,
+    frames: u32,
+) -> Result<Decoded, MediaError> {
+    // SAFETY: plain COM calls on interfaces this function owns.
+    unsafe {
+        let meta = decoder.GetMetadataQueryReader()?;
+        let width = u32::from(read_u16(&meta, w!("/logscrdesc/Width")).unwrap_or(0));
+        let height = u32::from(read_u16(&meta, w!("/logscrdesc/Height")).unwrap_or(0));
+        let mut patches = Vec::new();
+        let mut bytes = 0usize;
+        for i in 0..frames {
+            let frame = decoder.GetFrame(i)?;
+            let m = frame.GetMetadataQueryReader()?;
+            let at = |name| read_u16(&m, name).map_or(0, i32::from);
+            let source: IWICBitmapSource = frame.into();
+            // Patches are never scaled: they must line up with each other.
+            let p = pixels(factory, &source, u32::MAX)?;
+            bytes += p.rgba.len();
+            if bytes > seraphim_core::animation::MAX_BYTES {
+                break;
+            }
+            let disposal = match read_u8(&m, w!("/grctlext/Disposal")) {
+                Some(GIF_DISPOSE_BACKGROUND) => Disposal::Background,
+                Some(GIF_DISPOSE_PREVIOUS) => Disposal::Previous,
+                _ => Disposal::Keep,
+            };
+            patches.push(Patch {
+                rect: IRect::new(
+                    at(w!("/imgdesc/Left")),
+                    at(w!("/imgdesc/Top")),
+                    p.width as i32,
+                    p.height as i32,
+                ),
+                rgba: p.rgba,
+                delay_ms: read_u16(&m, w!("/grctlext/Delay")).map_or(0, u32::from)
+                    * GIF_DELAY_UNIT_MS,
+                disposal,
+            });
+        }
+        let (width, height) = if width == 0 || height == 0 {
+            // No screen size stored: the first frame's.
+            patches
+                .first()
+                .map_or((1, 1), |p| (p.rect.w as u32, p.rect.h as u32))
+        } else {
+            (width, height)
+        };
+        Ok(Decoded::Gif {
+            width,
+            height,
+            patches,
+        })
+    }
+}
+
+/// A metadata value that's a 16-bit number.
+///
+/// # Safety
+///
+/// COM must be running on this thread.
+unsafe fn read_u16(m: &IWICMetadataQueryReader, name: PCWSTR) -> Option<u16> {
+    let mut v = PROPVARIANT::default();
+    // SAFETY: plain COM call; the tag says which union member is live.
+    unsafe {
+        m.GetMetadataByName(name, &mut v).ok()?;
+        let inner = &*v.Anonymous.Anonymous;
+        (inner.vt == VT_UI2).then_some(inner.Anonymous.uiVal)
+    }
+}
+
+/// A metadata value that's an 8-bit number.
+///
+/// # Safety
+///
+/// COM must be running on this thread.
+unsafe fn read_u8(m: &IWICMetadataQueryReader, name: PCWSTR) -> Option<u8> {
+    let mut v = PROPVARIANT::default();
+    // SAFETY: as in `read_u16`.
+    unsafe {
+        m.GetMetadataByName(name, &mut v).ok()?;
+        let inner = &*v.Anonymous.Anonymous;
+        (inner.vt == VT_UI1).then_some(inner.Anonymous.bVal)
+    }
+}
+
+/// Media Foundation for this call while it lives.
+struct Mf(bool);
+
+impl Mf {
+    fn start() -> Self {
+        // SAFETY: plain call, matched in Drop; it counts.
+        Self(unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.is_ok())
+    }
+}
+
+impl Drop for Mf {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: matches the startup above.
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+}
+
+/// One frame of a video, decoded by Windows, at most `max_side` on its longer side:
+/// the one at `at` seconds, or (`None`) a tenth of the way in, as a thumbnail.
+///
+/// # Errors
+///
+/// When Windows can't read the video (a codec extension missing, say) or it has no
+/// picture.
+pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Picture, MediaError> {
+    let _com = Com::start();
+    let _mf = Mf::start();
+    // SAFETY: plain COM calls on interfaces this function owns; the locked buffer is
+    // read within its length and unlocked.
+    unsafe {
+        let mut attrs = None;
+        MFCreateAttributes(&mut attrs, 1)?;
+        let attrs = attrs.ok_or(MediaError::NoVideo)?;
+        // Colour conversion to RGB by Windows.
+        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+        let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), &attrs)?;
+        let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        let want = MFCreateMediaType()?;
+        want.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        want.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+        reader
+            .SetCurrentMediaType(stream, None, &want)
+            .map_err(|_no_video_stream| MediaError::NoVideo)?;
+        let secs = match at {
+            Some(s) => s.max(0.0),
+            None => duration(&reader).map_or(0.0, |d| d * THUMB_AT),
+        };
+        let target = (secs * TICKS_PER_SEC) as i64;
+        if target > 0 {
+            let mut pos = PROPVARIANT::default();
+            let inner = &mut *pos.Anonymous.Anonymous;
+            inner.vt = VT_I8;
+            inner.Anonymous.hVal = target;
+            let _ = reader.SetCurrentPosition(&GUID::zeroed(), &pos);
+        }
+        let mut last = None;
+        for _ in 0..MAX_FRAMES_PAST_SEEK {
+            let (mut flags, mut ts) = (0u32, 0i64);
+            let mut sample = None;
+            reader.ReadSample(
+                stream,
+                0,
+                None,
+                Some(&mut flags),
+                Some(&mut ts),
+                Some(&mut sample),
+            )?;
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+            let Some(sample) = sample else {
+                continue;
+            };
+            last = Some(sample);
+            if ts >= target {
+                break;
+            }
+        }
+        let sample = last.ok_or(MediaError::NoVideo)?;
+        // The format as it is now: a decoder may change size or stride after it starts
+        // (1080 becoming 1088, say).
+        let ty = reader.GetCurrentMediaType(stream)?;
+        let size = ty.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
+        if w == 0 || h == 0 {
+            return Err(MediaError::NoVideo);
+        }
+        let stride = ty
+            .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+            .map_or((w * 4) as i32, |s| s as i32);
+        let buffer = sample.ConvertToContiguousBuffer()?;
+        let mut data = std::ptr::null_mut();
+        let mut len = 0u32;
+        buffer.Lock(&mut data, None, Some(&mut len))?;
+        let bytes = std::slice::from_raw_parts(data, len as usize);
+        let picture = bgrx_to_rgba(bytes, w, h, stride);
+        let _ = buffer.Unlock();
+        let picture = picture.ok_or(MediaError::NoVideo)?;
+        Ok(shrink(picture, max_side))
+    }
+}
+
+/// A video's length, seconds.
+///
+/// # Safety
+///
+/// COM and Media Foundation must be running on this thread.
+unsafe fn duration(reader: &IMFSourceReader) -> Option<f64> {
+    // SAFETY: plain COM call; the tag says which union member is live.
+    unsafe {
+        let v = reader
+            .GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
+            .ok()?;
+        let inner = &*v.Anonymous.Anonymous;
+        (inner.vt == VT_UI8).then(|| inner.Anonymous.uhVal as f64 / TICKS_PER_SEC)
+    }
+}
+
+/// Media Foundation's RGB32 (blue, green, red, unused; rows `stride` apart, bottom-up
+/// when it's negative) as RGBA.
+fn bgrx_to_rgba(bytes: &[u8], w: u32, h: u32, stride: i32) -> Option<Picture> {
+    let row = stride.unsigned_abs() as usize;
+    if row < (w * 4) as usize || bytes.len() < row * h as usize {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h as usize {
+        let src_y = if stride < 0 { h as usize - 1 - y } else { y };
+        let line = &bytes[src_y * row..src_y * row + (w * 4) as usize];
+        for px in line.chunks_exact(4) {
+            rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+        }
+    }
+    Some(Picture {
+        width: w,
+        height: h,
+        rgba,
+    })
+}
+
+/// Scales a picture down (nearest neighbour; it's a thumbnail or a still) to at most
+/// `max_side`.
+fn shrink(p: Picture, max_side: u32) -> Picture {
+    let k = f64::from(max_side) / f64::from(p.width.max(p.height).max(1));
+    if k >= 1.0 {
+        return p;
+    }
+    let (w, h) = (
+        ((f64::from(p.width) * k) as u32).max(1),
+        ((f64::from(p.height) * k) as u32).max(1),
+    );
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let sy = (y * p.height / h).min(p.height - 1);
+        for x in 0..w {
+            let sx = (x * p.width / w).min(p.width - 1);
+            let i = ((sy * p.width + sx) * 4) as usize;
+            rgba.extend_from_slice(&p.rgba[i..i + 4]);
+        }
+    }
+    Picture {
+        width: w,
+        height: h,
+        rgba,
+    }
+}

@@ -71,7 +71,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                             ui.add_space(8.0);
                         }
                         if app.settings.ui.inspector_tab == InspectorTab::Settings {
-                            monitor_hardware(ui, app, m);
+                            monitor_hardware(ui, app, m, out);
                         }
                         if app.settings.ui.inspector_tab == InspectorTab::Specs {
                             raw_edid(ui, app, m, out);
@@ -118,9 +118,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     );
     crate::views::patterns::swatch(ui, app, m, swatch, out);
     // Blackout eye, left of the swatch (mockup 06j).
+    // As big as the swatch beside it.
+    let side = crate::views::patterns::SWATCH;
     let eye = Rect::from_center_size(
-        pos2(swatch.left() - 18.0, swatch.center().y),
-        vec2(26.0, 26.0),
+        pos2(swatch.left() - 6.0 - side / 2.0, swatch.center().y),
+        vec2(side, side),
     );
     crate::widgets::blackout_eye(
         ui,
@@ -147,24 +149,32 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let title_left = marker.right() + 6.0;
     let edit_id = egui::Id::unique(("nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
-    let title_bottom;
+    // The title's capitals start level with the badge's top, as on the canvas.
+    let probe = ui
+        .painter()
+        .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
+    let title_top = badge.top()
+        - (crate::widgets::baseline(&probe) - title_font.size * crate::widgets::CAP_HEIGHT);
+    let line_h = probe.size().y;
     if let Some(mut buf) = editing {
-        // Inline nickname editor: Enter saves (empty goes back to the model), Esc cancels.
-        let r = Rect::from_min_size(
-            pos2(title_left, badge.top() - 3.0),
-            vec2(width - 30.0, 22.0),
-        );
+        // Edited in place: the same font, at the title's place, with no box around it.
+        // Enter saves (empty goes back to the model), Esc cancels.
+        let r = Rect::from_min_size(pos2(title_left, title_top), vec2(width - 30.0, line_h));
         let resp = ui.put(
             r,
             egui::TextEdit::singleline(&mut buf)
                 .font(title_font)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO)
                 .hint_text(app.i18n.t("nickname-hint"))
                 .char_limit(seraphim_core::settings::NICKNAME_MAX),
         );
+        // An underline shows it's being edited.
+        ui.painter()
+            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::ACCENT));
         if !resp.has_focus() && !resp.lost_focus() {
             resp.request_focus();
         }
-        title_bottom = r.bottom();
         let (enter, esc) = ui.input(|i| {
             (
                 i.key_pressed(egui::Key::Enter),
@@ -181,8 +191,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         }
     } else {
         let tg = truncated(ui, &title, title_font, theme::TEXT, width - 40.0);
-        title_bottom = badge.top() + tg.size().y;
-        let title_rect = Rect::from_min_size(pos2(title_left, badge.top() - 1.0), tg.size());
+        let title_rect = Rect::from_min_size(pos2(title_left, title_top), tg.size());
         ui.painter().galley(title_rect.min, tg, theme::TEXT);
         // Nickname button (Carbon text--wrap) right after the title.
         let nb = Rect::from_min_size(
@@ -223,7 +232,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         theme::TEXT3,
         width - 20.0,
     );
-    let sub_rect = Rect::from_min_size(pos2(left, title_bottom + 1.0), sg.size());
+    // Ends level with the badge's bottom, never below it.
+    let sub_rect = Rect::from_min_size(pos2(left, badge.bottom() - sg.size().y), sg.size());
     // The icon's bottom sits on the subtitle's baseline.
     let baseline = sg
         .rows
@@ -306,6 +316,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
         );
+        // Copies as Markdown in one click: a quiet button, no menu of formats.
         let resp = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -313,22 +324,21 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    Btn::new(Icon::Copy, &copy).tip(&tip).show(ui)
+                    Btn::new(Icon::Copy, &copy)
+                        .kind(crate::widgets::Kind::Quiet)
+                        .tip(&tip)
+                        .show(ui)
                 },
             )
             .inner;
-        if let Some(markdown) = crate::widgets::copy_format_menu(
-            &resp,
-            &app.i18n.t("copy-as-text"),
-            &app.i18n.t("copy-as-markdown"),
-        ) {
+        if resp.clicked() {
             let text = if settings {
                 // Overlaid with every monitor, so a duplicate finds its source.
                 let staged = app.staging.overlay(app.monitors());
                 let shown = staged.iter().find(|s| s.key == m.key).unwrap_or(m);
-                specs::settings_export(&app.i18n, shown, markdown)
+                specs::settings_export(&app.i18n, shown, true)
             } else {
-                specs::export(&app.i18n, m, markdown)
+                specs::export(&app.i18n, m, true)
             };
             out.push(Command::CopyText(text));
         }
@@ -604,8 +614,9 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
     });
 }
 
-/// Monitor section: brightness, contrast and input read over DDC/CI (read-only until M4).
-fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
+/// Monitor section: brightness, contrast and input over DDC/CI. Brightness and contrast
+/// can be dragged in builds with Apply; elsewhere they're read-only.
+fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     caps_heading(ui, &i18n.t("sec-monitor-hw"));
     let Some(d) = app.ddc_of(m) else {
@@ -613,11 +624,26 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         ui.add_space(8.0);
         return;
     };
-    let tip = i18n.t("ddc-readonly-tip");
-    for (key, v) in [("k-brightness", d.brightness), ("k-contrast", d.contrast)] {
+    let writable = cfg!(feature = "apply");
+    let tip = if writable {
+        i18n.t("ddc-write-tip")
+    } else {
+        i18n.t("ddc-readonly-tip")
+    };
+    for (key, code, v) in [
+        ("k-brightness", 0x10u8, d.brightness),
+        ("k-contrast", 0x12u8, d.contrast),
+    ] {
         let label = i18n.t(key);
         match v {
-            Some(v) => meter_row(ui, &label, v.percent(), &tip),
+            Some(v) => {
+                if let Some(pct) = meter_row(ui, &label, v.percent(), &tip, writable) {
+                    #[cfg(feature = "apply")]
+                    out.push(Command::SetDdc(m.key.clone(), code, pct));
+                    #[cfg(not(feature = "apply"))]
+                    let _ = (code, pct, &out);
+                }
+            }
             None => {
                 kv_row(ui, &label, "—");
             }
@@ -642,9 +668,15 @@ pub fn input_label(i18n: &crate::i18n::I18n, v: u16) -> String {
     }
 }
 
-/// A read-only level: label, a thin bar and the percentage.
-fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+/// A level: label, a thin bar and the percentage. `writable`: dragging or clicking the
+/// bar sets it, returning the new percentage.
+fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Option<u8> {
+    let sense = if writable {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), sense);
     let p = ui.painter();
     p.text(
         pos2(rect.left(), rect.center().y),
@@ -670,7 +702,21 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str) {
             bar.min,
             vec2(bar.width() * f32::from(pct) / 100.0, bar.height()),
         );
-        p.rect_filled(fill, CornerRadius::same(2), theme::TEXT3);
+        let color = if writable {
+            theme::ACCENT
+        } else {
+            theme::TEXT3
+        };
+        p.rect_filled(fill, CornerRadius::same(2), color);
     }
-    resp.on_hover_text(tip);
+    let resp = resp.on_hover_text(tip);
+    if !writable || bar.width() <= 10.0 {
+        return None;
+    }
+    let pos = resp
+        .interact_pointer_pos()
+        .filter(|_| resp.dragged() || resp.clicked())?;
+    let v = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
+    let new = (v * 100.0).round() as u8;
+    (new != pct).then_some(new)
 }

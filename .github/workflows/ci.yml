@@ -5,7 +5,8 @@ name: CI
 #   - Actions → CI → "Run workflow" on a branch,
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
-#     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only).
+#     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
+#     (v0.2.0-alpha.1) publishes a pre-release, for testing.
 # Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
@@ -124,6 +125,8 @@ jobs:
           Copy-Item LICENSE "$dir/licenses/LICENSE.txt"
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item TESTING.md $dir
+          # The automated tests, beside the exes they look for.
+          Copy-Item scripts/seraphim-demo-test.ps1, scripts/seraphim-real-test.ps1 $dir
           # README.txt with the release details filled in, CRLF for Notepad.
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
           $when = if ("${{ github.ref_type }}" -eq "tag") { "released" } else { "built" }
@@ -229,6 +232,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A tag with a suffix (v0.2.0-alpha.1) is a pre-release: for testing, never
+          # offered by the update check (it skips pre-releases).
+          pre=""
+          case "${{ github.ref_name }}" in *-*) pre="--prerelease" ;; esac
           gh release create "${{ github.ref_name }}" dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS.txt \
             --repo "${{ github.repository }}" --title "Seraphim ${{ github.ref_name }}" \
-            --notes-file dist/notes.md --generate-notes --verify-tag
+            --notes-file dist/notes.md --generate-notes --verify-tag $pre

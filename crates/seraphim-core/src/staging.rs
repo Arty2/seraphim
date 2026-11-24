@@ -111,7 +111,26 @@ pub struct Staging {
     /// Each monitor's mode, scale and offered scales now, to tell which scales a staged
     /// mode offers.
     now: Vec<NowScale>,
+    /// Where each monitor was last put on purpose (dragged, nudged, moved along with a
+    /// neighbour), as opposed to where overlap pushed it: a resize that frees that spot
+    /// again puts it back.
+    placed: Vec<(MonitorKey, (i32, i32))>,
+    /// Earlier states, newest last, for Undo (only edits made through [`Staging::edit`]).
+    undo: Vec<Snapshot>,
+    /// States Undo went back from, newest last, for Redo; a new edit clears them.
+    redo: Vec<Snapshot>,
 }
+
+/// One state of the staged setup, for Undo and Redo.
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    target: Vec<MonitorSetup>,
+    placed: Vec<(MonitorKey, (i32, i32))>,
+}
+
+/// How many steps Undo keeps: far more than anyone clicks back through, and a few
+/// hundred kilobytes at most.
+const UNDO_STEPS: usize = 200;
 
 /// A connected monitor's mode and scales, as Windows reports them now.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +150,107 @@ impl Staging {
                 .map(|m| MonitorSetup::from_monitor(m, current))
                 .collect(),
             now: Self::now_scales(current),
+            placed: current
+                .iter()
+                .map(|m| (m.key.clone(), (m.rect.x, m.rect.y)))
+                .collect(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            target: self.target.clone(),
+            placed: self.placed.clone(),
+        }
+    }
+
+    fn restore(&mut self, s: Snapshot) {
+        self.target = s.target;
+        self.placed = s.placed;
+    }
+
+    /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
+    /// changes the staged setup, the setup from before goes on the Undo list and Redo is
+    /// cleared.
+    pub fn edit<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.snapshot();
+        let r = f(self);
+        if self.target != before.target {
+            self.undo.push(before);
+            if self.undo.len() > UNDO_STEPS {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+        r
+    }
+
+    /// Undoes the last edit. Returns false when there's none.
+    pub fn undo(&mut self) -> bool {
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.redo.push(now);
+        self.restore(prev);
+        true
+    }
+
+    /// Does again what Undo undid. Returns false when there's nothing to redo.
+    pub fn redo(&mut self) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.undo.push(now);
+        self.restore(next);
+        true
+    }
+
+    /// Whether there's a staged edit to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Whether there's an undone edit to redo.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Drops every Undo and Redo step: after an Apply, the steps were applied, and the
+    /// History list takes over.
+    pub fn forget_steps(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+
+    /// Drops every staged edit, back to what's connected (Discard). As an edit, it can be
+    /// undone.
+    pub fn discard(&mut self, current: &[Monitor]) {
+        self.edit(|s| {
+            let fresh = Staging::new(current);
+            s.target = fresh.target;
+            s.now = fresh.now;
+            s.placed = fresh.placed;
+        });
+    }
+
+    /// Takes every target's position as placed on purpose, after targets were replaced
+    /// wholesale (a display change, Undo, a profile).
+    fn sync_placed(&mut self) {
+        self.placed = self
+            .target
+            .iter()
+            .map(|t| (t.key.clone(), (t.rect.x, t.rect.y)))
+            .collect();
+    }
+
+    fn remember_placed(&mut self, key: &MonitorKey, at: (i32, i32)) {
+        match self.placed.iter_mut().find(|p| &p.0 == key) {
+            Some(p) => p.1 = at,
+            None => self.placed.push((key.clone(), at)),
         }
     }
 
@@ -217,6 +337,10 @@ impl Staging {
         }
         self.flatten_mirrors();
         self.now = Self::now_scales(current);
+        self.sync_placed();
+        // Earlier states may name monitors that left or sit where Windows no longer has
+        // them: start the steps over.
+        self.forget_steps();
         dropped
     }
 
@@ -354,6 +478,12 @@ impl Staging {
 
     /// Moves a monitor (already snapped by the canvas); its mirrors go with it.
     pub fn set_position(&mut self, key: &MonitorKey, x: i32, y: i32) {
+        self.remember_placed(key, (x, y));
+        self.move_to(key, x, y);
+    }
+
+    /// Moves a monitor and its mirrors without taking it as placed on purpose.
+    fn move_to(&mut self, key: &MonitorKey, x: i32, y: i32) {
         for t in &mut self.target {
             if &t.key == key || t.mirror_of.as_ref() == Some(key) {
                 t.rect.x = x;
@@ -401,6 +531,12 @@ impl Staging {
     /// A new resolution / refresh rate, in desktop orientation. A staged scale the new
     /// resolution doesn't offer is dropped (back to the scale now).
     pub fn set_mode(&mut self, key: &MonitorKey, mode: Mode) {
+        self.change_mode(key, mode, true);
+    }
+
+    /// [`Self::set_mode`], with or without moving the neighbours along.
+    fn change_mode(&mut self, key: &MonitorKey, mode: Mode, reflow: bool) {
+        let old = self.target(key).map(|t| t.rect);
         if let Some(t) = self.target_mut(key) {
             t.mode = mode;
             t.rect.w = mode.width as i32;
@@ -415,7 +551,7 @@ impl Staging {
             // The scale now when the new resolution offers it, else its largest step.
             t.scale_pct = now.filter(|s| choices.contains(s)).or(Some(largest));
         }
-        self.resolve(key);
+        self.reshaped(key, old, reflow);
     }
 
     /// The scales `key` offers at its staged resolution (see
@@ -429,6 +565,12 @@ impl Staging {
 
     /// A new orientation; the tile (and mode) swap sides when portrait-ness changes.
     pub fn set_rotation(&mut self, key: &MonitorKey, rotation: Rotation) {
+        self.change_rotation(key, rotation, true);
+    }
+
+    /// [`Self::set_rotation`], with or without moving the neighbours along.
+    fn change_rotation(&mut self, key: &MonitorKey, rotation: Rotation, reflow: bool) {
+        let old = self.target(key).map(|t| t.rect);
         if let Some(t) = self.target_mut(key) {
             if t.rotation.is_portrait() != rotation.is_portrait() {
                 t.mode = Mode {
@@ -440,6 +582,39 @@ impl Staging {
                 t.rect.h = t.mode.height as i32;
             }
             t.rotation = rotation;
+        }
+        self.reshaped(key, old, reflow);
+    }
+
+    /// After `key`'s tile changed size from `old`: the monitors beside and below it move
+    /// along (`reflow`), then it's put clear of the rest.
+    fn reshaped(&mut self, key: &MonitorKey, old: Option<IRect>, reflow: bool) {
+        let Some(old) = old else {
+            return;
+        };
+        let is_free = |t: &MonitorSetup| t.mirror_of.is_none();
+        let Some(i) = self
+            .target
+            .iter()
+            .filter(|t| is_free(t))
+            .position(|t| &t.key == key)
+        else {
+            return;
+        };
+        if reflow {
+            let free: Vec<(MonitorKey, IRect)> = self
+                .target
+                .iter()
+                .filter(|t| is_free(t))
+                .map(|t| (t.key.clone(), t.rect))
+                .collect();
+            let rects: Vec<IRect> = free.iter().map(|f| f.1).collect();
+            let moved = crate::layout::reflow(&rects, i, old);
+            for ((k, before), after) in free.iter().zip(moved) {
+                if (before.x, before.y) != (after.x, after.y) {
+                    self.set_position(k, after.x, after.y);
+                }
+            }
         }
         self.resolve(key);
     }
@@ -577,6 +752,7 @@ impl Staging {
         for k in &keys {
             self.resolve(k);
         }
+        self.sync_placed();
         missing
     }
 
@@ -634,8 +810,9 @@ impl Staging {
                     t.mirror_of = of;
                 }
             }
+            // With the layout stored, positions come from the profile: nothing reflows.
             if s.orientation {
-                self.set_rotation(&key, d.rotation);
+                self.change_rotation(&key, d.rotation, !s.layout);
             }
             if s.mode {
                 let rotated_ok = d.rotation.is_portrait()
@@ -649,7 +826,7 @@ impl Staging {
                         ..d.mode
                     }
                 };
-                self.set_mode(&key, mode);
+                self.change_mode(&key, mode, !s.layout);
             }
             // Only a scale Windows offers this display at the staged resolution: Apply
             // can't set any other, so it would sit in the Staged list and never happen.
@@ -710,6 +887,7 @@ impl Staging {
                     self.resolve(&key);
                 }
             }
+            self.sync_placed();
         }
         m.missing.len()
     }
@@ -742,15 +920,28 @@ impl Staging {
             .filter(|(j, t)| *j != i && t.mirror_of.is_none())
             .map(|(_, t)| t.rect)
             .collect();
+        let fits = |r: &IRect| {
+            others.is_empty()
+                || (!others.iter().any(|o| o.overlaps(r))
+                    && others.iter().any(|o| crate::layout::touches(o, r)))
+        };
         let me = self.target[i].rect;
-        let fine = others.is_empty()
-            || (!others.iter().any(|o| o.overlaps(&me))
-                && others.iter().any(|o| crate::layout::touches(o, &me)));
-        if !fine {
-            let r = snap_drop(&others, me, 0).0;
-            // Through set_position, so its mirrors move with it.
-            let key = self.target[i].key.clone();
-            self.set_position(&key, r.x, r.y);
+        let key = self.target[i].key.clone();
+        // Where it was put on purpose, if that's free again (a rotation undone).
+        let placed = self
+            .placed
+            .iter()
+            .find(|p| p.0 == key)
+            .map(|p| IRect::new(p.1.0, p.1.1, me.w, me.h))
+            .filter(|r| (r.x, r.y) != (me.x, me.y) && fits(r));
+        let to = match placed {
+            Some(r) => Some(r),
+            None if fits(&me) => None,
+            None => Some(snap_drop(&others, me, 0).0),
+        };
+        // Through move_to, so its mirrors move with it.
+        if let Some(r) = to {
+            self.move_to(&key, r.x, r.y);
         }
     }
 }
@@ -881,6 +1072,92 @@ mod tests {
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert!(changes[0].reshapes());
         assert!(crate::layout::touches(&cur[0].rect, &t.rect));
+    }
+
+    #[test]
+    fn undo_redo_step_through_edits() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let start = s.targets().to_vec();
+        s.edit(|s| s.set_rotation(&cur[1].key, Rotation::Portrait));
+        let rotated = s.targets().to_vec();
+        s.edit(|s| s.set_primary(&cur[1].key));
+        // An edit that changes nothing is no step.
+        s.edit(|s| s.set_primary(&cur[1].key));
+        assert!(s.undo());
+        assert_eq!(s.targets(), &*rotated);
+        assert!(s.undo());
+        assert_eq!(s.targets(), &*start);
+        assert!(!s.undo(), "nothing more to undo");
+        assert!(s.redo());
+        assert_eq!(s.targets(), &*rotated);
+        // A new edit drops what's left to redo.
+        s.edit(|s| s.set_hdr(&cur[0].key, true));
+        assert!(!s.can_redo());
+        // Discard is a step too.
+        s.discard(&cur);
+        assert!(s.is_empty(&cur));
+        assert!(s.undo());
+        assert!(!s.is_empty(&cur));
+    }
+
+    proptest::proptest! {
+        /// Any run of edits, undone all the way, gives back the start; redone all the
+        /// way, gives back the end.
+        #[test]
+        fn undo_all_then_redo_all(ops in proptest::collection::vec((0..2usize, 0..4u8, -500..500i32), 1..12)) {
+            let cur = setup();
+            let mut s = Staging::new(&cur);
+            let start = s.targets().to_vec();
+            for (i, op, v) in ops {
+                let key = cur[i].key.clone();
+                s.edit(|s| match op {
+                    0 => s.set_rotation(&key, if v > 0 { Rotation::Portrait } else { Rotation::Landscape }),
+                    1 => s.set_primary(&key),
+                    2 => s.set_position(&key, v * 4, v),
+                    _ => s.nudge(&key, v.signum(), 0),
+                });
+            }
+            let end = s.targets().to_vec();
+            while s.undo() {}
+            proptest::prop_assert_eq!(s.targets(), &*start);
+            while s.redo() {}
+            proptest::prop_assert_eq!(s.targets(), &*end);
+        }
+    }
+
+    #[test]
+    fn rotating_there_and_back_puts_everything_back() {
+        // The left monitor turns: its neighbour follows, and comes back with it.
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let before = s.targets().to_vec();
+        let k = cur[0].key.clone();
+        s.set_rotation(&k, Rotation::Portrait);
+        let a = s.target(&k).unwrap().rect;
+        let b = s.target(&cur[1].key).unwrap().rect;
+        assert!(crate::layout::touches(&a, &b), "{a:?} {b:?}");
+        s.set_rotation(&k, Rotation::Landscape);
+        assert_eq!(s.targets(), &*before);
+        assert!(s.is_empty(&cur), "{:?}", s.changes(&cur));
+    }
+
+    #[test]
+    fn smaller_mode_keeps_the_neighbour_touching() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        let k = cur[0].key.clone();
+        s.set_mode(
+            &k,
+            Mode {
+                width: 1280,
+                height: 720,
+                refresh_mhz: 60_000,
+            },
+        );
+        let a = s.target(&k).unwrap().rect;
+        let b = s.target(&cur[1].key).unwrap().rect;
+        assert_eq!(a.right(), b.x, "{a:?} {b:?}");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Find My Mouse: the ring on a monitor's preview where the pointer is. Drawn by the
 //! canvas tiles, the widget and the Tabular thumbnails.
 
-use egui::{Color32, Rect, Stroke, Ui, pos2};
+use egui::{Rect, Stroke, Ui, pos2};
 use seraphim_core::model::Monitor;
 
 use crate::app::SeraphimApp;
@@ -28,17 +28,11 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let base = (r.width().min(r.height()) * 0.12).clamp(7.0, 22.0);
     let radius = base * ring.scale(now);
     let p = ui.painter().with_clip_rect(r);
-    // A dark halo under the accent keeps the ring visible on any picture.
-    p.circle_filled(c, radius, theme::ACCENT.gamma_multiply(0.18 * alpha));
-    p.circle_stroke(
-        c,
-        radius,
-        Stroke::new(5.0, Color32::from_black_alpha((140.0 * alpha) as u8)),
-    );
-    p.circle_stroke(
-        c,
-        radius,
-        Stroke::new(2.5, theme::ACCENT.gamma_multiply(alpha)),
-    );
-    p.circle_filled(c, 2.0, theme::ACCENT.gamma_multiply(alpha));
+    // Just the locating circle, and a crosshair on the pointer's spot.
+    let stroke = Stroke::new(2.5, theme::ACCENT.gamma_multiply(alpha));
+    p.circle_stroke(c, radius, stroke);
+    let arm = (radius * 0.45).max(4.0);
+    let thin = Stroke::new(1.5, theme::ACCENT.gamma_multiply(alpha));
+    p.line_segment([pos2(c.x - arm, c.y), pos2(c.x + arm, c.y)], thin);
+    p.line_segment([pos2(c.x, c.y - arm), pos2(c.x, c.y + arm)], thin);
 }

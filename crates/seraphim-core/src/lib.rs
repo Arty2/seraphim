@@ -3,7 +3,9 @@
 //! Nothing in this crate calls Windows APIs; that all lives in `seraphim-win`.
 //! See `docs/architecture.md` for how the modules fit together.
 
+pub mod animation;
 pub mod audio;
+pub mod control;
 pub mod crash;
 pub mod ddc;
 pub mod demo;
@@ -19,12 +21,17 @@ pub mod patterns;
 pub mod pixels;
 pub mod profiles;
 pub mod published;
+pub mod rate;
 pub mod settings;
 pub mod shortcut;
+pub mod show;
+pub mod sounds;
 pub mod staging;
 pub mod update;
 pub mod usage;
 pub mod vendors;
+pub mod video;
+pub mod winactions;
 
 /// The app's version, shown in the toolbar and on the About page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -4,9 +4,11 @@
 https://heracl.es/seraphim
 Version {{VERSION}} · {{WHEN}} {{DATE}} · build {{BUILD}}
 
-Seraphim is a small program for Windows 11. It shows every screen connected to the
-computer, with a live picture of each one and the details each screen reports about
-itself. It can also arrange screens and save setups.
+Seraphim is a show-control app for Windows 11 that embraces the desktop.
+It shows every screen connected to the computer, live, with what each one reports about
+itself, and puts what's on them in your hands: arrange screens and save setups, black
+screens out, put up clocks, countdowns, masks, pictures and test patterns, move and
+shape other apps' windows, and play cues from a soundboard.
 
 This is a test version. Changing display settings is turned off.
 
@@ -19,6 +21,21 @@ seraphim.exe --demo). It uses made-up monitors and changes nothing.
 
 seraphim-cli.exe prints the monitors and profiles as JSON for scripts; run
 seraphim-cli help in a terminal.
+
+TESTING
+-------
+TESTING.md is the checklist. Two scripts run the automatic part of it, in PowerShell
+from this folder:
+
+    .\seraphim-demo-test.ps1     on made-up monitors; nothing on your screens changes
+    .\seraphim-real-test.ps1     on your monitors; asks first, puts everything back
+
+Each ends by saying what to send: a seraphim_v<version>_<date>_<time>.zip next to its
+report folder. If Windows refuses to run them (downloaded scripts are blocked), first
+run, in the same PowerShell window:
+
+    Get-ChildItem *.ps1 | Unblock-File
+    Set-ExecutionPolicy -Scope Process Bypass
 
 Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
 versions (Settings > Window & Tray can turn this off).

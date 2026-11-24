@@ -11,7 +11,7 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseScreen, FindMouseTrigger, MatchBy, MouseEdges,
+    BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
     NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
@@ -32,14 +32,18 @@ const CONTROL_W: f32 = 168.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
-const SECTIONS: [(Section, Icon, &str); 8] = [
+/// In the order the page shows them: the app itself, then what's on the canvas, what's
+/// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
+const SECTIONS: [(Section, Icon, &str); 10] = [
+    (Section::About, Icon::Information, "nav-about"),
+    (Section::Window, Icon::Application, "nav-window"),
     (Section::Preview, Icon::Image, "nav-preview"),
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
+    (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
-    (Section::Window, Icon::Application, "nav-window"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
-    (Section::About, Icon::Information, "nav-about"),
+    (Section::FindMouse, Icon::Cursor1, "nav-find-mouse"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -99,6 +103,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
 
             dialog_header(ui, app, header, out);
+            // The nav pane's fill first, then the lines over it: its top border shows as
+            // its bottom one does.
+            ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
             ui.painter().hline(
                 rect.x_range(),
                 header.bottom(),
@@ -106,7 +113,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             );
             ui.painter()
                 .hline(rect.x_range(), footer.top(), Stroke::new(1.0, theme::LINE));
-            ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
             ui.painter()
                 .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
 
@@ -244,12 +250,21 @@ fn page(
             })
             .show(ui, |ui| {
                 let origin = ui.min_rect().top();
+                // Each section starts with a large title over a full-width line, so the
+                // sections stand apart in the one long page.
                 let mut heading = |ui: &mut Ui, section: Section, id: &str| {
-                    ui.add_space(14.0);
+                    ui.add_space(26.0);
                     let resp = ui.label(
                         RichText::new(app.i18n.t(id))
-                            .font(egui::FontId::new(15.0, theme::semibold()))
+                            .font(egui::FontId::new(20.0, theme::semibold()))
                             .color(theme::TEXT),
+                    );
+                    let (line, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.center().y,
+                        Stroke::new(1.0, theme::LINE2),
                     );
                     tops.push((section, resp.rect.top() - origin));
                     if jump == Some(section) {
@@ -261,6 +276,44 @@ fn page(
                     ui.add_space(2.0);
                 };
                 let t = |id: &str| app.i18n.t(id);
+
+                heading(ui, Section::About, "nav-about");
+                about(ui, app, out);
+
+                heading(ui, Section::Window, "nav-window");
+                toggle_row(
+                    ui,
+                    &t("set-autostart"),
+                    None,
+                    &mut s.window.start_with_windows,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-check-updates"),
+                    Some(&t("set-check-updates-sub")),
+                    &mut s.window.check_updates,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-remember-geometry"),
+                    None,
+                    &mut s.window.remember_geometry,
+                );
+                toggle_row(
+                    ui,
+                    &t("set-hide-capture"),
+                    Some(&t("set-hide-capture-sub")),
+                    &mut s.window.hide_from_capture,
+                );
+                row(ui, &t("set-close-button"), None, |ui| {
+                    let opts = [
+                        (CloseButton::WidgetMode, t("close-widget")),
+                        (CloseButton::Quit, t("close-quit")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
+                        s.window.close_button = v;
+                    }
+                });
 
                 heading(ui, Section::Preview, "nav-preview");
                 row(
@@ -304,7 +357,6 @@ fn page(
                         s.preview.widget_fps = v;
                     }
                 });
-
                 heading(ui, Section::Canvas, "nav-canvas");
                 toggle_row(
                     ui,
@@ -323,6 +375,67 @@ fn page(
                     }
                 });
 
+                caps_heading(ui, &t("show-windows-heading"));
+                let bad = s.window_actions.bad_custom();
+                let keys_sub = if bad.is_empty() {
+                    t("window-keys-sub")
+                } else {
+                    app.i18n
+                        .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
+                };
+                row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut s.window_actions.custom)
+                            .hint_text("F9, Ctrl+Alt+P")
+                            .desired_width(CONTROL_W),
+                    );
+                });
+                toggle_row(
+                    ui,
+                    &t("window-run-on-send"),
+                    Some(&t("window-run-on-send-sub")),
+                    &mut s.window_actions.run_on_send,
+                );
+                heading(ui, Section::Show, "nav-show");
+                row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
+                    let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
+                        .iter()
+                        .map(|&ms| {
+                            let secs = format!("{}", f64::from(ms) / 1000.0);
+                            (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
+                        })
+                        .collect();
+                    if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
+                        s.test_pattern.fade_ms = v;
+                    }
+                });
+
+                toggle_row(
+                    ui,
+                    &t("set-warn-audience"),
+                    Some(&t("set-warn-audience-sub")),
+                    &mut s.safety.warn_audience_drop,
+                );
+
+                // The countdown's: typed, unset by default.
+                for (id, slot) in [
+                    ("sc-clock-start", &mut s.shortcuts.clock_start),
+                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
+                ] {
+                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
+                    let sub = if bad {
+                        t("sc-not-a-shortcut")
+                    } else {
+                        t("sc-clock-sub")
+                    };
+                    row(ui, &t(id), Some(&sub), |ui| {
+                        ui.add(
+                            TextEdit::singleline(slot)
+                                .hint_text("Ctrl+Alt+S")
+                                .desired_width(CONTROL_W),
+                        );
+                    });
+                }
                 heading(ui, Section::Safety, "nav-safety");
                 row(
                     ui,
@@ -370,36 +483,6 @@ fn page(
                     None,
                     &mut s.safety.clear_history_on_exit,
                 );
-
-                heading(ui, Section::Window, "nav-window");
-                toggle_row(
-                    ui,
-                    &t("set-autostart"),
-                    None,
-                    &mut s.window.start_with_windows,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-check-updates"),
-                    Some(&t("set-check-updates-sub")),
-                    &mut s.window.check_updates,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-remember-geometry"),
-                    None,
-                    &mut s.window.remember_geometry,
-                );
-                row(ui, &t("set-close-button"), None, |ui| {
-                    let opts = [
-                        (CloseButton::WidgetMode, t("close-widget")),
-                        (CloseButton::Quit, t("close-quit")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
-                        s.window.close_button = v;
-                    }
-                });
-
                 heading(ui, Section::Profiles, "nav-profiles");
                 let folder = app.startup.dirs.root.display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
@@ -475,10 +558,18 @@ fn page(
                     ("sc-toggle-widget", 0usize),
                     ("sc-identify", 1),
                     ("sc-find-mouse", 2),
+                    ("sc-panic", 3),
+                    ("sc-blackout-here", 4),
                 ];
                 for (id, i) in globals {
                     let k = &mut s.shortcuts;
-                    let all = [k.toggle_widget, k.identify, k.find_mouse];
+                    let all = [
+                        k.toggle_widget,
+                        k.identify,
+                        k.find_mouse,
+                        k.panic,
+                        k.blackout_here,
+                    ];
                     let others: Vec<Shortcut> = all
                         .iter()
                         .enumerate()
@@ -489,15 +580,24 @@ fn page(
                         defaults.toggle_widget,
                         defaults.identify,
                         defaults.find_mouse,
+                        defaults.panic,
+                        defaults.blackout_here,
                     ][i];
                     let slot = match i {
                         0 => &mut k.toggle_widget,
                         1 => &mut k.identify,
-                        _ => &mut k.find_mouse,
+                        2 => &mut k.find_mouse,
+                        3 => &mut k.panic,
+                        _ => &mut k.blackout_here,
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }
-                caps_heading(ui, &t("find-mouse"));
+                caps_heading(ui, &t("shortcuts-app"));
+                for (id, keys) in APP_SHORTCUTS {
+                    key_row(ui, &t(id), keys);
+                }
+
+                heading(ui, Section::FindMouse, "nav-find-mouse");
                 toggle_row(
                     ui,
                     &t("find-mouse"),
@@ -505,32 +605,13 @@ fn page(
                     &mut s.find_mouse.enabled,
                 );
                 if s.find_mouse.enabled {
-                    row(ui, &t("find-mouse-trigger"), None, |ui| {
-                        let opts = [
-                            (FindMouseTrigger::LeftCtrl, t("find-mouse-left-ctrl")),
-                            (FindMouseTrigger::RightCtrl, t("find-mouse-right-ctrl")),
-                            (FindMouseTrigger::Shake, t("find-mouse-shake")),
-                        ];
-                        if let Some(v) = dropdown(ui, s.find_mouse.trigger, &opts, CONTROL_W) {
-                            s.find_mouse.trigger = v;
-                        }
-                    });
-                    row(
+                    toggle_row(
                         ui,
-                        &t("find-mouse-screen"),
-                        Some(&t("find-mouse-screen-sub")),
-                        |ui| {
-                            let opts = [
-                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
-                                (FindMouseScreen::Never, t("find-mouse-never")),
-                            ];
-                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
-                            {
-                                s.find_mouse.on_screen = v;
-                            }
-                        },
+                        &t("find-mouse-shake"),
+                        Some(&t("find-mouse-shake-sub")),
+                        &mut s.find_mouse.shake,
                     );
-                    if s.find_mouse.trigger == FindMouseTrigger::Shake {
+                    if s.find_mouse.shake {
                         row(
                             ui,
                             &t("find-mouse-distance"),
@@ -550,7 +631,33 @@ fn page(
                             },
                         );
                     }
+                    row(ui, &t("find-mouse-ctrl"), None, |ui| {
+                        let opts = [
+                            (FindMouseCtrl::Off, t("find-mouse-ctrl-off")),
+                            (FindMouseCtrl::Left, t("find-mouse-left-ctrl")),
+                            (FindMouseCtrl::Right, t("find-mouse-right-ctrl")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.find_mouse.double_ctrl, &opts, CONTROL_W) {
+                            s.find_mouse.double_ctrl = v;
+                        }
+                    });
+                    row(
+                        ui,
+                        &t("find-mouse-screen"),
+                        Some(&t("find-mouse-screen-sub")),
+                        |ui| {
+                            let opts = [
+                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
+                                (FindMouseScreen::Never, t("find-mouse-never")),
+                            ];
+                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
+                            {
+                                s.find_mouse.on_screen = v;
+                            }
+                        },
+                    );
                 }
+
                 caps_heading(ui, &t("mouse-edges"));
                 row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
                     let opts = [
@@ -562,14 +669,6 @@ fn page(
                         s.mouse_edges = v;
                     }
                 });
-                caps_heading(ui, &t("shortcuts-app"));
-                for (id, keys) in APP_SHORTCUTS {
-                    key_row(ui, &t(id), keys);
-                }
-
-                heading(ui, Section::About, "nav-about");
-                about(ui, app, out);
-
                 heading(ui, Section::Debug, "nav-debug");
                 toggle_row(
                     ui,
@@ -666,10 +765,15 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-view", "Ctrl+T"),
     ("sc-preview", "Ctrl+P"),
     ("sc-interactive", "Ctrl+I"),
-    ("sc-inspector", "Ctrl+B"),
-    ("sc-pin", "Ctrl+Shift+P"),
+    ("sc-inspector", "Ctrl+J"),
+    ("sc-blackout-tile", "Ctrl+B"),
+    ("sc-timer-start", "Space / Enter"),
+    ("sc-timer-reset", "Ctrl+Enter"),
+    ("sc-timer-adjust", "↑ ↓ → ←"),
+    ("sc-widget-esc", "Esc Esc"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
+    ("sc-redo", "Ctrl+Y"),
 ];
 
 /// A global shortcut: click the key cap, then press the new keys (Esc cancels). Needs
@@ -903,13 +1007,6 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     {
         out.push(Command::Open("https://heracl.es/seraphim".into()));
     }
-    if link(ui, Icon::Document, &t("about-changelog"), theme::TEXT2)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
-        out.push(Command::OpenSettings(false));
-        out.push(Command::ToggleChangelog(true));
-    }
     link(ui, Icon::Information, &t("about-licences"), theme::TEXT2);
     link(ui, Icon::Security, &t("about-offline"), theme::TEXT3);
     ui.add_space(14.0);
@@ -923,6 +1020,51 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .font(egui::FontId::proportional(12.0))
             .color(theme::TEXT3),
     );
+    ui.add_space(12.0);
+    // Updates: ask now, and what the last check found.
+    ui.horizontal(|ui| {
+        let can = app.settings.window.check_updates;
+        let tip = if can {
+            t("check-updates-tip")
+        } else {
+            t("check-updates-off-tip")
+        };
+        if Btn::new(Icon::Renew, &t("check-updates"))
+            .enabled(can)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::CheckUpdates);
+        }
+        let status = match (&app.update, app.update_status.as_str()) {
+            (Some(u), _) => app
+                .i18n
+                .t_args("update-available", &[("tag", u.tag.clone().into())]),
+            (None, "checking") => t("update-checking"),
+            (None, s) if s.contains("up to date") => t("update-current"),
+            _ => String::new(),
+        };
+        ui.label(RichText::new(status).color(theme::TEXT3));
+    });
+    if let Some(u) = &app.update {
+        ui.add_space(8.0);
+        crate::chrome::update_notice(ui, app, u, out);
+    }
+    ui.add_space(12.0);
+    caps_heading(ui, &t("about-changelog"));
+    Frame::new()
+        .fill(theme::BG2)
+        .stroke(Stroke::new(1.0, theme::LINE))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt("about_changelog")
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show(ui, crate::chrome::render_changelog);
+        });
 }
 
 /// Read-only debug report with a Copy button at the field's top right.

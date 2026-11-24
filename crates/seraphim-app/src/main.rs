@@ -15,6 +15,7 @@ mod freeze;
 mod hotkeys;
 mod i18n;
 mod icons;
+mod media;
 mod messages;
 mod previews;
 mod redact;
@@ -217,7 +218,8 @@ fn run(
         .with_decorations(false)
         .with_min_inner_size(MIN_SIZE)
         .with_inner_size(DEFAULT_SIZE)
-        .with_window_level(app::window_level(settings.ui.pinned));
+        // The full window is never on top; only the pinned widget is.
+        .with_window_level(app::window_level(false));
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),

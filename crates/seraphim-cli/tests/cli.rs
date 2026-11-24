@@ -371,3 +371,90 @@ fn the_binary_streams_watch_and_prints_tables() {
     assert_eq!(out.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: "));
 }
+
+/// Stands in for the running app: answers control requests as the app would.
+struct FakeApp {
+    /// The reply line to give, or none for "not running".
+    reply: Option<&'static str>,
+    sent: std::cell::RefCell<Vec<String>>,
+}
+
+impl Source for FakeApp {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Ok(seraphim_core::demo::monitors())
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Ok(())
+    }
+
+    fn control(&self, line: &str) -> Option<String> {
+        self.sent.borrow_mut().push(line.to_owned());
+        self.reply.map(str::to_owned)
+    }
+}
+
+#[test]
+fn control_commands_reach_the_app_and_map_its_answers() {
+    let a = args(&["timer", "2", "start", "15m"]).unwrap();
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let v = run(&a.command, &app, None).unwrap();
+    assert_eq!(v["ok"], true);
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
+    assert_eq!(sent["command"], "timer");
+    assert_eq!(sent["version"], 1);
+
+    let missing = FakeApp {
+        reply: Some(r#"{"version":1,"ok":false,"error":["not_found","no monitor 9"]}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let e = run(&args(&["blackout", "9"]).unwrap().command, &missing, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+
+    // Not running: not found, exit 3.
+    let e = run(&args(&["blackout", "all"]).unwrap().command, &Demo, None).unwrap_err();
+    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
+
+    // Bad words: usage, exit 2.
+    assert_eq!(
+        args(&["timer", "1", "start", "soon"])
+            .unwrap_err()
+            .exit_code(),
+        2
+    );
+    assert!(matches!(
+        args(&["profile", "load", "Desk"]).unwrap().command,
+        Command::Control(_)
+    ));
+}
+
+/// `state` passes the app's data through; `screenshot` sends a whole path, so the app
+/// saves where the person running the CLI meant.
+#[test]
+fn state_and_screenshot() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true,"data":{"screens":[{"number":1}]}}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let v = run(&args(&["state"]).unwrap().command, &app, None).unwrap();
+    assert_eq!(v["data"]["screens"][0]["number"], 1);
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
+    assert_eq!(sent["command"], "state");
+
+    let a = args(&["screenshot", "2", "shot.png"]).unwrap();
+    let Command::Control(seraphim_core::control::Request::Screenshot { path, .. }) = &a.command
+    else {
+        panic!("not a screenshot request: {:?}", a.command);
+    };
+    let path = Path::new(path);
+    assert!(path.is_absolute(), "{path:?} made whole");
+    assert!(path.ends_with("shot.png"));
+
+    // Without a running app: not found, exit 3; a missing file name: usage, exit 2.
+    let e = run(&args(&["state"]).unwrap().command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    assert_eq!(args(&["screenshot", "2"]).unwrap_err().exit_code(), 2);
+}

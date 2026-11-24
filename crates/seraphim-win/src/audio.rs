@@ -29,7 +29,9 @@ use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_DeviceInterface_FriendlyName,
 };
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
+use windows::Win32::Media::Audio::Endpoints::{
+    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioMeterInformation,
+};
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionManager2,
     IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
@@ -53,9 +55,21 @@ const POLL: Duration = Duration::from_millis(200);
 /// and costs more than the volume).
 const LIST_EVERY: Duration = Duration::from_secs(2);
 
+/// Peak level below which the output counts as silent (about −60 dBFS): dither and
+/// faint noise don't light the equalizer.
+const SILENCE: f32 = 0.001;
+/// How long the equalizer stays after sound stops: bridges the gaps between words or
+/// notes, so it doesn't flicker, and no longer.
+const HOLD: Duration = Duration::from_millis(400);
+
+/// How often a volume fade takes a step: smooth to the ear, few calls.
+const RAMP_STEP: Duration = Duration::from_millis(20);
+
 /// A change the app asks for.
 enum Action {
     Volume(f32),
+    /// Fade the volume to the level over this many milliseconds.
+    Ramp(f32, u32),
     Mute(bool),
     Default(String),
 }
@@ -108,6 +122,12 @@ impl Audio {
         self.send(Cmd::Set(Action::Volume(v.clamp(0.0, 1.0))));
     }
 
+    /// Fades the master volume of the default output to `v` over `over_ms`, a step every
+    /// 20 ms. Any later volume change stops the fade where it is.
+    pub fn ramp_volume(&self, v: f32, over_ms: u32) {
+        self.send(Cmd::Set(Action::Ramp(v.clamp(0.0, 1.0), over_ms)));
+    }
+
     pub fn set_mute(&self, muted: bool) {
         self.send(Cmd::Set(Action::Mute(muted)));
     }
@@ -146,6 +166,9 @@ struct Bound {
     id: String,
     volume: IAudioEndpointVolume,
     sessions: Option<IAudioSessionManager2>,
+    /// The output's peak level: sound now, unlike a session's state, which Windows keeps
+    /// active for seconds after sound stops.
+    meter: Option<IAudioMeterInformation>,
     /// Registered with `volume`; unregistered on drop.
     notify: Option<IAudioEndpointVolumeCallback>,
 }
@@ -315,6 +338,12 @@ fn worker(
     // Everything is read on the first pass.
     let mut devices_changed = true;
     let mut listed: Option<Instant> = None;
+    // When sound was last heard, for the equalizer's short hold.
+    let mut last_sound: Option<Instant> = None;
+    // A fade under way: the levels still to set, in order, and when the next one is due
+    // (paced by the clock: each step's own volume notification wakes the loop early).
+    let mut fading: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
+    let mut next_step = Instant::now();
 
     loop {
         // Polled only when there's something Windows won't report. Windows reports every
@@ -328,6 +357,12 @@ fn worker(
         let first = if devices_changed {
             // Due a re-read (always on the first pass): don't wait.
             rx.try_recv().ok()
+        } else if !fading.is_empty() {
+            match rx.recv_timeout(next_step.saturating_duration_since(Instant::now())) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
         } else if watch_activity || !notified {
             match rx.recv_timeout(POLL) {
                 Ok(cmd) => Some(cmd),
@@ -352,8 +387,30 @@ fn worker(
                 Cmd::WatchActivity(on) => watch_activity = on,
                 Cmd::VolumeChanged => {}
                 Cmd::DevicesChanged => devices_changed = true,
-                Cmd::Set(action) => apply(action, bound.as_ref()),
+                Cmd::Set(Action::Ramp(to, over_ms)) => {
+                    let from = bound
+                        .as_ref()
+                        // SAFETY: plain COM call on an interface owned by this thread.
+                        .and_then(|b| unsafe { b.volume.GetMasterVolumeLevelScalar() }.ok())
+                        .unwrap_or(to);
+                    let steps = (RAMP_STEP.as_millis() as u32).max(1);
+                    fading = seraphim_core::audio::ramp(from, to, over_ms, steps).into();
+                    next_step = Instant::now();
+                }
+                Cmd::Set(action) => {
+                    // Setting the volume directly stops a fade.
+                    if matches!(action, Action::Volume(_)) {
+                        fading.clear();
+                    }
+                    apply(action, bound.as_ref());
+                }
             }
+        }
+        if !fading.is_empty() && Instant::now() >= next_step {
+            if let Some(v) = fading.pop_front() {
+                apply(Action::Volume(v), bound.as_ref());
+            }
+            next_step += RAMP_STEP;
         }
         if stop {
             break;
@@ -393,7 +450,16 @@ fn worker(
                 state.volume = b.volume.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 state.muted = b.volume.GetMute().map(|m| m.as_bool()).unwrap_or(false)
             };
-            state.playing = watch_activity && b.sessions.as_ref().is_some_and(any_session_active);
+            let sounding = watch_activity
+                && match &b.meter {
+                    // SAFETY: plain COM call on an interface owned by this thread.
+                    Some(m) => unsafe { m.GetPeakValue() }.is_ok_and(|peak| peak > SILENCE),
+                    None => b.sessions.as_ref().is_some_and(any_session_active),
+                };
+            if sounding {
+                last_sound = Some(Instant::now());
+            }
+            state.playing = watch_activity && last_sound.is_some_and(|t| t.elapsed() < HOLD);
         }
         if published.as_ref() != Some(&state) {
             shared.publish(Some(state.clone()));
@@ -430,6 +496,8 @@ fn apply(action: Action, bound: Option<&Bound>) {
             }
         }
         Action::Default(id) => set_default_endpoint(&id),
+        // Handled by the worker, which spreads it over time.
+        Action::Ramp(..) => {}
     }
 }
 
@@ -446,6 +514,7 @@ fn bind(enumerator: &IMMDeviceEnumerator, id: &str, events: &Sender<Cmd>) -> Opt
         let device = enumerator.GetDevice(&HSTRING::from(id)).ok()?;
         let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
         let sessions: Option<IAudioSessionManager2> = device.Activate(CLSCTX_ALL, None).ok();
+        let meter: Option<IAudioMeterInformation> = device.Activate(CLSCTX_ALL, None).ok();
         let notify: IAudioEndpointVolumeCallback = VolumeEvents(events.clone()).into();
         let notify = match volume.RegisterControlChangeNotify(&notify) {
             Ok(()) => Some(notify),
@@ -460,6 +529,7 @@ fn bind(enumerator: &IMMDeviceEnumerator, id: &str, events: &Sender<Cmd>) -> Opt
             id: id.to_owned(),
             volume,
             sessions,
+            meter,
             notify,
         })
     }

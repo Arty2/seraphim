@@ -57,6 +57,19 @@ macro_rules! choice {
         impl Default for $name {
             fn default() -> Self { Self::$default }
         }
+        // As their stored names, in other files too (`show.json`).
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                let name = Self::ALL.iter().find(|(v, _)| v == self).map_or("", |(_, n)| *n);
+                s.serialize_str(name)
+            }
+        }
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let n = String::deserialize(d)?;
+                Ok(Self::ALL.iter().find(|(_, s)| *s == n).map(|(v, _)| *v).unwrap_or_default())
+            }
+        }
     };
 }
 
@@ -104,23 +117,26 @@ choice!(
         Fit = "fit",
         /// Cropped to fill.
         Cover = "cover",
+        /// Fills the screen, ignoring the picture's shape.
+        Stretch = "stretch",
     }
-    default Fit
+    default Cover
 );
 choice!(
-    /// Settings → Shortcuts → Find My Mouse: what shows the ring.
-    FindMouseTrigger {
+    /// Settings → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
+    /// ring.
+    FindMouseCtrl {
+        /// Not by Ctrl.
+        Off = "off",
         /// Left Ctrl pressed twice: fast, and unlikely by accident.
-        LeftCtrl = "double_left_ctrl",
+        Left = "left",
         /// Right Ctrl pressed twice: for heavy Left Ctrl shortcut users.
-        RightCtrl = "double_right_ctrl",
-        /// Shaking the mouse, past `shake_distance_px` of back-and-forth.
-        Shake = "shake",
+        Right = "right",
     }
-    default LeftCtrl
+    default Left
 );
 choice!(
-    /// Settings → Shortcuts → Find My Mouse → On the Screen.
+    /// Settings → Mouse → Find My Mouse → On the Screen.
     FindMouseScreen {
         /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
         WhenHidden = "when_hidden",
@@ -130,7 +146,7 @@ choice!(
     default WhenHidden
 );
 choice!(
-    /// Settings → Shortcuts → Mouse Between Screens.
+    /// Settings → Mouse → Mouse Between Screens.
     MouseEdges {
         /// Windows' own behaviour: the pointer stops where monitors' edges don't meet.
         Off = "off",
@@ -144,13 +160,15 @@ choice!(
 choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
+        About = "about",
         Preview = "preview",
         Canvas = "canvas",
+        Show = "show",
         Safety = "safety",
         Window = "window",
         Profiles = "profiles",
         Shortcuts = "shortcuts",
-        About = "about",
+        FindMouse = "find_mouse",
         Debug = "debug",
     }
     default Preview
@@ -164,6 +182,8 @@ choice!(
 pub const PREVIEW_FPS: &[u32] = &[1, 5, 10, 15, 30, 60];
 /// Frame rates offered for widget mode.
 pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
+/// Fade times offered (ms): 1 s by default, matching the long press that starts one.
+pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
@@ -198,14 +218,84 @@ pub struct Settings {
     pub test_pattern: TestPatternSettings,
     /// Per-monitor preferences, keyed by [`crate::model::MonitorKey::id`].
     pub monitors: BTreeMap<String, MonitorPrefs>,
+    /// The window menu's keystrokes and each app's preferred action.
+    pub window_actions: crate::winactions::WindowActions,
+    /// The soundboard's own sounds and its volume.
+    pub sounds: SoundSettings,
 }
 
-/// Test patterns' Image choice (app-wide, not in profiles).
-#[derive(Debug, Clone, PartialEq, Default)]
+/// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundSettings {
+    /// The user's slots' file names in the sounds folder, joined by `|` (empty: none).
+    pub custom: String,
+    /// The buttons' volume, percent of the output's.
+    pub volume_pct: u32,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        Self {
+            custom: String::new(),
+            volume_pct: 80,
+        }
+    }
+}
+
+/// Test patterns' Image choice and fades (app-wide, not in profiles).
+#[derive(Debug, Clone, PartialEq)]
 pub struct TestPatternSettings {
     /// File name of the chosen image inside the `images\` folder; empty when none.
     pub image: String,
     pub fit: ImageFit,
+    /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
+    /// long press, and the volume menu's steps. One of [`FADE_MS`].
+    pub fade_ms: u32,
+    /// The pictures chosen before, newest first, as file names in `images\`, joined by
+    /// `|` (which file names can't hold). Personal: never in Debug.
+    pub recent: String,
+    /// The picture's size, percent of its fit (100: as fitted).
+    pub scale_pct: u32,
+    /// A video plays again from the start when it ends.
+    pub video_loop: bool,
+    /// A video plays without sound.
+    pub video_muted: bool,
+}
+
+/// The picture's scale, percent: from a tenth to ten times its fitted size.
+pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
+
+/// How many pictures the recent list keeps: the newest shown wide, four more under it.
+pub const RECENT_IMAGES: usize = 5;
+
+impl TestPatternSettings {
+    /// The recent pictures, newest first.
+    pub fn recent(&self) -> Vec<&str> {
+        self.recent.split('|').filter(|s| !s.is_empty()).collect()
+    }
+
+    /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
+    pub fn remember(&mut self, name: &str) {
+        let mut list: Vec<&str> = std::iter::once(name)
+            .chain(self.recent().into_iter().filter(|n| *n != name))
+            .collect();
+        list.truncate(RECENT_IMAGES);
+        self.recent = list.join("|");
+    }
+}
+
+impl Default for TestPatternSettings {
+    fn default() -> Self {
+        Self {
+            image: String::new(),
+            fit: ImageFit::default(),
+            fade_ms: 1000,
+            recent: String::new(),
+            scale_pct: 100,
+            video_loop: true,
+            video_muted: true,
+        }
+    }
 }
 
 /// Nickname and physical size override for one monitor.
@@ -276,6 +366,8 @@ pub struct SafetySettings {
     pub confirm_disable: bool,
     pub history_size: u32,
     pub clear_history_on_exit: bool,
+    /// Ask before a window dropped on a preview lands on an audience screen.
+    pub warn_audience_drop: bool,
 }
 
 /// Settings → Window & Tray.
@@ -287,6 +379,9 @@ pub struct WindowSettings {
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     pub geometry: Option<WindowGeometry>,
+    /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
+    /// its own previews.
+    pub hide_from_capture: bool,
 }
 
 /// The main window's last position and size, in logical pixels.
@@ -314,13 +409,24 @@ pub struct ShortcutSettings {
     pub identify: Shortcut,
     /// Another Find My Mouse trigger.
     pub find_mouse: Shortcut,
+    /// The panic eye: black out the audience screens (or all), or bring them back.
+    pub panic: Shortcut,
+    /// Black out the monitor under the pointer, or bring it back.
+    pub blackout_here: Shortcut,
+    /// Start or pause the countdown on the pattern window's monitor; empty for none.
+    pub clock_start: String,
+    /// Reset that countdown; empty for none.
+    pub clock_reset: String,
 }
 
 /// Find My Mouse: a ring on the tile previews where the pointer is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindMouseSettings {
     pub enabled: bool,
-    pub trigger: FindMouseTrigger,
+    /// Tapping this Ctrl twice shows the ring (or not at all).
+    pub double_ctrl: FindMouseCtrl,
+    /// Shaking the mouse, past `shake_distance_px` of back-and-forth, shows the ring.
+    pub shake: bool,
     pub shake_distance_px: u32,
     pub on_screen: FindMouseScreen,
 }
@@ -329,7 +435,8 @@ impl Default for FindMouseSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger: FindMouseTrigger::default(),
+            double_ctrl: FindMouseCtrl::default(),
+            shake: true,
             shake_distance_px: 1200,
             on_screen: FindMouseScreen::default(),
         }
@@ -348,7 +455,13 @@ pub struct UiState {
     pub settings_section: SettingsSection,
     /// Name of the profile picked in the bottom bar; empty when none.
     pub profile: String,
+    /// Pin, in widget mode: the widget stays on top. The full window never does.
     pub pinned: bool,
+    /// "Adaptive": previews of screens where nothing changes drop towards 4 fps, and
+    /// come back to `fps` at the first change.
+    pub fps_adaptive: bool,
+    /// The pattern window docked beside the Inspector (otherwise floating, the default).
+    pub patterns_docked: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -374,6 +487,7 @@ impl Default for Settings {
                 confirm_disable: true,
                 history_size: 50,
                 clear_history_on_exit: false,
+                warn_audience_drop: false,
             },
             window: WindowSettings {
                 start_with_windows: false,
@@ -381,6 +495,7 @@ impl Default for Settings {
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 geometry: None,
+                hide_from_capture: false,
             },
             profiles: ProfileSettings {
                 store_ddc: true,
@@ -401,11 +516,15 @@ impl Default for Settings {
                 settings_section: SettingsSection::default(),
                 profile: String::new(),
                 pinned: false,
+                fps_adaptive: true,
+                patterns_docked: false,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
             test_pattern: TestPatternSettings::default(),
             monitors: BTreeMap::new(),
+            window_actions: crate::winactions::WindowActions::default(),
+            sounds: SoundSettings::default(),
         }
     }
 }
@@ -416,6 +535,24 @@ impl Default for ShortcutSettings {
             toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
             find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
+            // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
+            // bar, Ctrl+Shift+K a browser console), so pressing them on stage is no risk.
+            panic: Shortcut {
+                ctrl: true,
+                shift: true,
+                alt: true,
+                win: false,
+                key: Key::Letter('B'),
+            },
+            blackout_here: Shortcut {
+                ctrl: true,
+                shift: true,
+                alt: true,
+                win: false,
+                key: Key::Letter('K'),
+            },
+            clock_start: String::new(),
+            clock_reset: String::new(),
         }
     }
 }
@@ -455,6 +592,7 @@ impl Settings {
         );
         v.bool("safety", "confirm_scale", &mut s.confirm_scale);
         v.bool("safety", "confirm_disable", &mut s.confirm_disable);
+        v.bool("safety", "warn_audience_drop", &mut s.warn_audience_drop);
         v.range("safety", "history_size", &mut s.history_size, HISTORY_SIZE);
         v.bool(
             "safety",
@@ -468,6 +606,7 @@ impl Settings {
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.geometry("window", "geometry", &mut w.geometry);
+        v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
         let pr = &mut self.profiles;
         v.bool("profiles", "store_ddc", &mut pr.store_ddc);
@@ -478,10 +617,15 @@ impl Settings {
         v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
         v.shortcut("shortcuts", "identify", &mut k.identify);
         v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
+        v.shortcut("shortcuts", "panic", &mut k.panic);
+        v.shortcut("shortcuts", "blackout_here", &mut k.blackout_here);
+        v.string("shortcuts", "clock_start", &mut k.clock_start);
+        v.string("shortcuts", "clock_reset", &mut k.clock_reset);
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
-        v.choice("find_mouse", "trigger", &mut f.trigger);
+        v.choice("find_mouse", "double_ctrl", &mut f.double_ctrl);
+        v.bool("find_mouse", "shake", &mut f.shake);
         v.one_of(
             "find_mouse",
             "shake_distance_px",
@@ -499,6 +643,8 @@ impl Settings {
         v.bool("ui", "preview", &mut u.preview);
         v.bool("ui", "interactive", &mut u.interactive);
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
+        v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
+        v.bool("ui", "patterns_docked", &mut u.patterns_docked);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -510,6 +656,37 @@ impl Settings {
 
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
+        v.string("window_actions", "custom", &mut self.window_actions.custom);
+        v.string("sounds", "custom", &mut self.sounds.custom);
+        v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
+        v.bool(
+            "window_actions",
+            "run_on_send",
+            &mut self.window_actions.run_on_send,
+        );
+        v.one_of(
+            "test_pattern",
+            "fade_ms",
+            &mut self.test_pattern.fade_ms,
+            FADE_MS,
+        );
+        v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.range(
+            "test_pattern",
+            "scale_pct",
+            &mut self.test_pattern.scale_pct,
+            IMAGE_SCALE,
+        );
+        v.bool(
+            "test_pattern",
+            "video_loop",
+            &mut self.test_pattern.video_loop,
+        );
+        v.bool(
+            "test_pattern",
+            "video_muted",
+            &mut self.test_pattern.video_muted,
+        );
     }
 
     /// Checks rules that span several values. Called after reading.
@@ -554,12 +731,16 @@ impl Settings {
 
         let mut settings = Settings::default();
         settings.visit(&mut reader);
+        read_old_find_mouse(&table, &mut settings, &mut reader.seen);
         let mut fixes = reader.fixes;
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
+        if let Some(v) = table.get("window_apps") {
+            settings.window_actions.apps = read_window_apps(v, &mut fixes);
+        }
         for (section, value) in &table {
-            if section == "schema_version" || section == "monitors" {
+            if section == "schema_version" || section == "monitors" || section == "window_apps" {
                 continue;
             }
             match value {
@@ -588,6 +769,17 @@ impl Settings {
             .insert("schema_version".into(), Value::Integer(SCHEMA_VERSION));
         // `visit` takes `&mut self` so the reader can fill it in; the writer only reads.
         self.clone().visit(&mut writer);
+        if !self.window_actions.apps.is_empty() {
+            let apps: Table = self
+                .window_actions
+                .apps
+                .iter()
+                .map(|(exe, p)| (exe.clone(), Value::String(p.to_string())))
+                .collect();
+            writer
+                .table
+                .insert("window_apps".into(), Value::Table(apps));
+        }
         let monitors = write_monitors(&self.monitors);
         if !monitors.is_empty() {
             writer
@@ -666,6 +858,52 @@ pub fn redacted_id(id: &str) -> String {
         }
         _ => "<id>".to_owned(),
     }
+}
+
+/// v0.1.0's `find_mouse.trigger` (one of Left Ctrl twice, Right Ctrl twice, Shake),
+/// as v0.2.0's separate Double-Tap Ctrl and Shake, when the file has no newer keys.
+fn read_old_find_mouse(
+    table: &Table,
+    settings: &mut Settings,
+    seen: &mut BTreeSet<(&'static str, &'static str)>,
+) {
+    let Some(section) = table.get("find_mouse").and_then(Value::as_table) else {
+        return;
+    };
+    let Some(old) = section.get("trigger").and_then(Value::as_str) else {
+        return;
+    };
+    seen.insert(("find_mouse", "trigger"));
+    if section.contains_key("double_ctrl") || section.contains_key("shake") {
+        return;
+    }
+    let f = &mut settings.find_mouse;
+    (f.double_ctrl, f.shake) = match old {
+        "double_right_ctrl" => (FindMouseCtrl::Right, false),
+        "shake" => (FindMouseCtrl::Off, true),
+        _ => (FindMouseCtrl::Left, false),
+    };
+}
+
+/// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
+fn read_window_apps(
+    v: &Value,
+    fixes: &mut Vec<Fix>,
+) -> BTreeMap<String, crate::winactions::Preferred> {
+    let Value::Table(t) = v else {
+        fixes.push(Fix::new("window_apps", "expected a table; ignored"));
+        return BTreeMap::new();
+    };
+    t.iter()
+        .filter_map(|(exe, v)| match v.as_str().map(str::parse) {
+            Some(Ok(p)) => Some((exe.to_ascii_lowercase(), p)),
+            _ => {
+                // An app name is personal enough to leave out of Debug's list of fixes.
+                fixes.push(Fix::new("window_apps", "an entry isn't an action; ignored"));
+                None
+            }
+        })
+        .collect()
 }
 
 /// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
@@ -1173,12 +1411,48 @@ mod tests {
     }
 
     #[test]
+    fn find_mouse_trigger_from_v0_1_0_is_kept() {
+        for (old, ctrl, shake) in [
+            ("double_left_ctrl", FindMouseCtrl::Left, false),
+            ("double_right_ctrl", FindMouseCtrl::Right, false),
+            ("shake", FindMouseCtrl::Off, true),
+        ] {
+            let text = format!("schema_version = 1\n[find_mouse]\ntrigger = \"{old}\"\n");
+            let (s, fixes) = Settings::from_toml(&text).unwrap();
+            assert_eq!(
+                (s.find_mouse.double_ctrl, s.find_mouse.shake),
+                (ctrl, shake)
+            );
+            assert!(fixes.is_empty(), "{fixes:?}");
+        }
+    }
+
+    #[test]
+    fn recent_pictures_newest_first_once_each() {
+        let mut t = TestPatternSettings::default();
+        for n in [
+            "a.png", "b.png", "a.png", "c.png", "d.png", "e.png", "f.png",
+        ] {
+            t.remember(n);
+        }
+        assert_eq!(t.recent(), ["f.png", "e.png", "d.png", "c.png", "a.png"]);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
+        s.ui.fps_adaptive = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
+        s.window.hide_from_capture = true;
+        s.window_actions.custom = "F9, Ctrl+Alt+P".into();
+        s.window_actions.run_on_send = true;
+        s.sounds.custom = "|applause.mp3".into();
+        s.sounds.volume_pct = 40;
+        s.window_actions
+            .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
             x: -1200,
             y: 40,
@@ -1189,7 +1463,8 @@ mod tests {
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
         s.find_mouse = FindMouseSettings {
             enabled: false,
-            trigger: FindMouseTrigger::Shake,
+            double_ctrl: FindMouseCtrl::Right,
+            shake: false,
             shake_distance_px: 600,
             on_screen: FindMouseScreen::Never,
         };
@@ -1199,6 +1474,11 @@ mod tests {
         s.test_pattern = TestPatternSettings {
             image: "sunset.png".into(),
             fit: ImageFit::Cover,
+            fade_ms: 2000,
+            recent: "a.png|b.jpg".into(),
+            scale_pct: 150,
+            video_loop: false,
+            video_muted: false,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

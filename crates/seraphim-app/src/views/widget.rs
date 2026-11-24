@@ -23,6 +23,8 @@ use crate::{previews, theme};
 
 const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const BADGE: f32 = 20.0;
+/// The band at the top kept for the buttons; previews start below it.
+pub const CONTROLS_H: f32 = 44.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
@@ -72,11 +74,12 @@ fn tiles(
     out: &mut Vec<Command>,
 ) {
     let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
+    // Below the buttons' band, so they never cover a preview.
     let area = RectF::new(
         f64::from(rect.left()),
-        f64::from(rect.top()),
+        f64::from(rect.top() + CONTROLS_H),
         f64::from(rect.width()),
-        f64::from(rect.height()),
+        f64::from((rect.height() - CONTROLS_H).max(1.0)),
     );
     let bands = Bands {
         header: f64::from(BADGE + 4.0),
@@ -110,6 +113,10 @@ fn tiles(
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
+        // What the screen shows over its desktop, then the widget itself, outlined where
+        // it sits, as the canvas shows the full window.
+        super::layers::paint(ui, app, m, r);
+        super::canvas::self_marker(ui, app, m, r);
         super::find_mouse::paint(ui, app, m, r);
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
@@ -165,10 +172,11 @@ fn tiles(
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
 }
 
-/// Hover controls over a dark gradient: Interactive (left), Pin and exit (right).
+/// Hover controls over a dark gradient: Interactive and the frame rate (left), the FPS
+/// readout, Pin and exit (right), and the resize grip in the bottom-right corner.
 fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let band = Rect::from_min_size(rect.min, vec2(rect.width(), 44.0));
+    let band = Rect::from_min_size(rect.min, vec2(rect.width(), CONTROLS_H));
     let mut mesh = egui::Mesh::default();
     let top = Color32::from_black_alpha(230);
     let clear = Color32::TRANSPARENT;
@@ -198,12 +206,49 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             out.push(Command::ToggleInteractive);
         }
     });
+    // The widget's own frame rate (Settings → Preview → Widget Frame Rate).
+    let fps = app.settings.preview.widget_fps;
+    let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
+    ui.scope_builder(
+        egui::UiBuilder::new().max_rect(Rect::from_min_size(
+            rect.min + vec2(12.0 + s, 6.0),
+            vec2(90.0, s),
+        )),
+        |ui| {
+            let r = Btn::text(&fps_label)
+                .chevron()
+                .tip(&t("widget-fps-tip"))
+                .show(ui);
+            egui::Popup::menu(&r)
+                .frame(crate::widgets::popup_frame())
+                .align(egui::RectAlign::BOTTOM_START)
+                .gap(4.0)
+                .width(r.rect.width())
+                .show(|ui| {
+                    ui.set_width(r.rect.width());
+                    for &f in seraphim_core::settings::WIDGET_FPS {
+                        let label = app.i18n.t_args("fps-value", &[("fps", f.into())]);
+                        if crate::widgets::menu_item(ui, &label, f == fps).clicked() {
+                            out.push(Command::SetWidgetFps(f));
+                            ui.close();
+                        }
+                    }
+                });
+        },
+    );
+    // Debug's readout, as on the canvas, left of Pin.
+    super::usage::readout(
+        ui,
+        app,
+        pos2(rect.right() - 2.0 * s - 20.0, rect.top() + 6.0 + s / 2.0),
+        Align2::RIGHT_CENTER,
+    );
     let pin_tip = t("sc-pin");
     place(
         ui,
         pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
         &mut |ui| {
-            if Btn::icon(Icon::PinFilled)
+            if Btn::icon(Icon::Pin)
                 .on(app.settings.ui.pinned)
                 .tip(&pin_tip)
                 .show(ui)
@@ -228,4 +273,31 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
+    resize_grip(ui, rect, out);
+}
+
+/// The corner grip: drag it to resize the widget (down to its minimum, which keeps room
+/// for the buttons).
+fn resize_grip(ui: &mut Ui, rect: Rect, out: &mut Vec<Command>) {
+    const SIZE: f32 = 16.0;
+    let grip = Rect::from_min_max(rect.max - vec2(SIZE, SIZE), rect.max);
+    let resp = ui
+        .interact(grip, Id::unique("widget_resize"), Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+    if resp.drag_started() {
+        out.push(Command::BeginResize(egui::ResizeDirection::SouthEast));
+    }
+    // Three short diagonal strokes, as on Windows' own size grips.
+    let p = ui.painter();
+    let stroke = Stroke::new(1.0, theme::TEXT3);
+    for k in 1..=3 {
+        let d = k as f32 * 4.0;
+        p.line_segment(
+            [
+                pos2(grip.right() - d, grip.bottom() - 2.0),
+                pos2(grip.right() - 2.0, grip.bottom() - d),
+            ],
+            stroke,
+        );
+    }
 }

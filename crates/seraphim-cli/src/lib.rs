@@ -27,7 +27,8 @@ pub mod table;
 pub const VERSION: u32 = 1;
 
 pub const USAGE: &str = "\
-seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing.
+seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
+control commands ask the running Seraphim to act.
 
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
@@ -40,6 +41,15 @@ Commands:
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
   help               This text
+
+Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
+  blackout <monitor> [on|off|toggle]
+  pattern <monitor> <name|off>        colour_bars, grid, outline, gradient, ...
+  audience <monitor> [on|off|toggle]
+  timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
+  profile load <name>
+  state                               What every screen shows (layers, clock, media)
+  screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
@@ -120,6 +130,13 @@ pub trait Source {
     fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
         report(self.monitors());
     }
+
+    /// Sends one request line to the running Seraphim and returns its reply line; `None`
+    /// when it isn't running. None by default (demo and other systems).
+    fn control(&self, line: &str) -> Option<String> {
+        let _ = line;
+        None
+    }
 }
 
 /// `--demo`: the app's made-up monitors; `validate` always agrees.
@@ -173,6 +190,9 @@ pub enum Command {
     Stage(String),
     Validate(String),
     Edid(String),
+    /// Ask the running app to act (`blackout`, `pattern`, `audience`, `timer`,
+    /// `profile load`).
+    Control(seraphim_core::control::Request),
 }
 
 impl Args {
@@ -225,6 +245,16 @@ impl Args {
             Some("stage") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
+            Some(
+                "blackout" | "pattern" | "audience" | "timer" | "profile" | "state" | "screenshot",
+            ) => {
+                let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
+                // The app saves where it's told: a path from here, made whole.
+                if let seraphim_core::control::Request::Screenshot { path, .. } = &mut request {
+                    *path = absolute(path)?;
+                }
+                Command::Control(request)
+            }
             Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
             }
@@ -240,6 +270,40 @@ impl Args {
             format,
             command,
         })
+    }
+}
+
+/// `path` from the current folder, if it isn't whole already.
+fn absolute(path: &str) -> Result<String, CliError> {
+    std::path::absolute(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| CliError::Usage(format!("{path}: {e}")))
+}
+
+/// Sends a request to the running app and turns its answer into a reply or an error.
+fn control(
+    source: &dyn Source,
+    request: &seraphim_core::control::Request,
+) -> Result<Value, CliError> {
+    use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
+    let line = serde_json::to_string(&Envelope {
+        version: WIRE,
+        request: request.clone(),
+    })
+    .map_err(|e| CliError::Failed(e.to_string()))?;
+    let answer = source
+        .control(&line)
+        .ok_or_else(|| CliError::NotFound("Seraphim isn't running".into()))?;
+    let reply: Reply = serde_json::from_str(&answer)
+        .map_err(|e| CliError::Failed(format!("unexpected answer: {e}")))?;
+    match reply.error {
+        None if reply.ok => Ok(match reply.data {
+            Some(data) => json!({ "version": VERSION, "ok": true, "data": data }),
+            None => json!({ "version": VERSION, "ok": true }),
+        }),
+        Some((code, why)) if code == "not_found" => Err(CliError::NotFound(why)),
+        Some((_, why)) => Err(CliError::Failed(why)),
+        None => Err(CliError::Failed("refused".into())),
     }
 }
 
@@ -322,6 +386,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                 "valid": true,
             }))
         }
+        Command::Control(request) => control(source, request),
         Command::Edid(which) => {
             let monitors = monitors(source, &settings)?;
             let m = monitors

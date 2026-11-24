@@ -1,5 +1,6 @@
 //! The tray icon (PLAN.md §1 "Close button and tray"): always visible; left-click opens
-//! Seraphim; the right-click menu has Open Seraphim and Exit.
+//! Seraphim; the right-click menu has Open Seraphim, Toggle Widget, Minimize,
+//! Settings… and Exit.
 //!
 //! Tray events arrive on another thread; they're queued here and the UI is woken so
 //! [`Tray::poll`] sees them even while the window is hidden.
@@ -7,6 +8,10 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     Open,
+    /// Into widget mode, or back to the full window.
+    Widget,
+    Minimize,
+    Settings,
     Exit,
 }
 
@@ -23,6 +28,9 @@ mod imp {
     use crate::i18n::I18n;
 
     const OPEN: &str = "open";
+    const WIDGET: &str = "widget";
+    const MINIMIZE: &str = "minimize";
+    const SETTINGS: &str = "settings";
     const EXIT: &str = "exit";
 
     pub struct Tray {
@@ -35,6 +43,10 @@ mod imp {
             let menu = Menu::new();
             menu.append_items(&[
                 &MenuItem::with_id(OPEN, i18n.t("tray-open"), true, None),
+                &MenuItem::with_id(WIDGET, i18n.t("tray-widget"), true, None),
+                &MenuItem::with_id(MINIMIZE, i18n.t("tray-minimize"), true, None),
+                &PredefinedMenuItem::separator(),
+                &MenuItem::with_id(SETTINGS, i18n.t("tray-settings"), true, None),
                 &PredefinedMenuItem::separator(),
                 &MenuItem::with_id(EXIT, i18n.t("tray-exit"), true, None),
             ])
@@ -78,6 +90,9 @@ mod imp {
             MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
                 let action = match e.id().0.as_str() {
                     OPEN => TrayAction::Open,
+                    WIDGET => TrayAction::Widget,
+                    MINIMIZE => TrayAction::Minimize,
+                    SETTINGS => TrayAction::Settings,
                     EXIT => TrayAction::Exit,
                     _ => return,
                 };

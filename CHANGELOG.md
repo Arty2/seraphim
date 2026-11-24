@@ -1,6 +1,81 @@
 # Changelog
 
-## v0.1.0 · unreleased
+## v0.2.0 · unreleased
+
+### Added
+- Settings → Window & Tray → Hide from Screen Captures (off by default): screenshots, Snipping Tool and screen recorders now see Seraphim; switch it on to leave Seraphim out of them as before. Seraphim's own previews cover its place either way
+- Choosing a level from the volume menu fades to it instead of jumping
+- Find My Mouse has its own Settings section, and its triggers combine: Shake to Locate (on by default, with its distance) and Double-Tap Ctrl (Left, Right or Off), as well as the shortcut
+- Frame rate "30 fps adaptive", the new default: a screen where nothing changes drops towards 4 fps, and comes back to 30 at the first change. The fixed rates are still there
+- Settings → Debug's readout has a third line, the previews' frames per second (in the widget too, left of Pin)
+- Clock and countdown on any screen (the pattern window's Clock / Timer): a 24-hour clock with a blinking colon, a countdown from minutes, or a countdown to a time (24:00 is midnight). Large fixed-width digits centred on the screen, the colon centred on them; orange from 2 minutes left (countdowns of 10 minutes or less) or 5 minutes left (longer), then a red + counting up. Start / Pause and Reset, and a message line under the numbers that doesn't move them
+- Masks: 16:9, 4:3, 2.39:1 or 1:1 bars over a screen (click-through), with the clock centred in what's left
+- The pattern window: click a monitor's pattern swatch for a window you can move around, titled with its monitor, in four sections (Clock / Timer, Media, Masks, Patterns). It follows the selected monitor unless pinned, and closes with × or Esc. Click a pattern to show it over everything, again to take it away
+- Vertical gradient pattern; the Outline pattern has a circle and corner squares that are round and square only when nothing stretches the picture; images can Stretch, and Tile starts from the screen's middle; long file names lose their middle, not their extension
+- Audience screens: double-click a monitor's number to mark it as one the audience sees (red border on its tile, a people mark on its number)
+- The pattern window remembers the last pictures: the newest shown with its preview, four more under it to pick again with a click
+- The pattern window floats in a window of its own (by default) or docks beside the Inspector, with a dock button next to the pin; it can't be dragged about over the canvas any more
+- The window menu's Borderless hides a window's title bar and frame, leaving just its content (a picture in a viewer, say); Show Title Bar and Frame puts them back. Apps that draw their own title bar (browsers, Store apps) may not change
+- Pictures are decoded by Windows, so the media also takes HEIC, AVIF, JPEG XL, TIFF and camera RAW when their codecs are installed; animated GIF, WebP and APNG loop on the screens; decoding never holds up the window
+- A new pattern or picture on a screen crossfades from the old one over the Fade Time
+- Demo mode looks like Windows 11: a solid wallpaper per monitor, a taskbar with Start, search and separate app icons in the middle and the tray at the right, caption buttons at each window's top right, and windows that look like their apps (a browser with tabs, a code editor, Excel, a media player showing a pixel-art green valley, Notepad, File Explorer); desktop icons down the primary monitor's left; Seraphim's own window marked in the middle of the primary monitor's tile, its outline and ꙮ black or white against what's under it, as on a live preview; the tray is three small marks and a block for the clock
+- `seraphim-cli state` prints what every screen shows; `seraphim-cli screenshot <monitor> <file.png>` saves a screen as Seraphim draws it. With `--demo`, control commands go to `seraphim.exe --demo` (its own pipe), never to the real one
+- `scripts\seraphim-demo-test.ps1` and `scripts\seraphim-real-test.ps1`: an automated test through the CLI, on the demo or (auto-restoring) on the real monitors, with screenshots, the app's logs, and a zip to send for review
+- Settings regrouped: Window & Tray comes first after About; a new Show section holds the Fade Time, the question before moving a window onto an audience screen, and the countdown's keys; the window menu's keystrokes moved to Canvas (Other Apps' Windows); Find My Mouse and Mouse Between Screens are together under Mouse
+- Right-click menus are only as wide as their longest entry (a very long window title is shortened with …)
+- Right-clicking a monitor's title or subtitle opens the same Windows menu as its number (Bring All Windows Here, Minimize All, Restore All)
+- Typed countdowns: over a monitor's tile, type 15 then Enter for a 15-minute countdown, or 1830 then Enter to count down to 18:30; the same in the pattern window's Clock section
+- Videos as media: choose or drop a video (MP4, MOV, MKV, WebM, AVI, WMV …) like a picture. It plays with mpv when `mpv.exe` is beside `seraphim.exe` or on PATH (mpv plays nearly everything), else with Windows' own player (MP4/H.264 everywhere; HEVC, VP9 and AV1 with their Store extensions). Loops and is muted by default (Loop and Mute in the pattern window, with Play / Pause); fits, covers, stretches and scales like a picture. On its screen, Space plays and pauses, ← → seek 5 s (Shift: 30 s). A clock or countdown on the same screen shows over the video. mpv is found beside Seraphim, in an `mpv` folder there or one level up, or on PATH. A video paused for 30 s lets its player go, leaving its last frame; Play carries on from there. Recent videos show a frame as their preview. A file neither player can play says so once
+- Pictures can be SVG; a % field sets a picture's size on top of its fit; Cover is the default fit
+- Soundboard: a bar down the window's right side with square buttons: a bell, a three-tone announcement chime, and seven slots for your own sounds (drop a WAV, MP3, WMA, AAC or FLAC file on one). Each plays once with a click or Ctrl+1 … Ctrl+9 (in the window or the widget); the playing one shows an equalizer and an outline; pressing another fades the first out and the new one in. Its volume menu is at the bottom of the bar. Windows' own Media Foundation plays them
+- Keys over a monitor's tile: Ctrl+B blacks out that screen; over one with a clock or countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and ↑ adds 10 minutes, ↓ takes 5 off, → adds 1, ← takes 1 off. The Inspector moves to Ctrl+J
+- While a picture is dragged over the canvas, every tile shows it's a place to drop it, the one under the pointer highlighted
+- Drag a picture from Explorer onto a monitor's tile: it's copied into Seraphim's pictures and shown on that screen, filling it (Cover)
+- Audience screens in the Tabular view: a column with a people icon; Settings → Safety → Ask Before Moving a Window onto an Audience Screen (off by default); in builds with Apply, applying a change to an audience screen asks first
+- Brightness and contrast over DDC/CI can be dragged in the Inspector, in builds with Apply (writes are sent at most ten times a second); other builds still show them read-only
+- `seraphim-cli` can ask the running Seraphim to act, for a Stream Deck or a script: `blackout`, `pattern`, `audience`, `timer` (start 15m, to 18:30, clock, pause, reset, message, off) and `profile load`, on a monitor by number or id, `all` or `audience`. It goes over a local pipe that refuses remote connections; nothing goes over the network. Exit code 3 when Seraphim isn't running or there's no such monitor
+- Global shortcuts (Settings → Shortcuts): black out the audience screens (Ctrl+Alt+Shift+B), black out the screen under the pointer (Ctrl+Alt+Shift+K) — chosen not to clash with browsers' and Office's own, and, when you set them, start / pause and reset the countdown on the pattern window's monitor
+- Hold an eye for a second to fade its screen to black (a ring fills while you hold), or back; Settings → Preview → Fade Time (1 s by default) sets how long fades take, the volume menu's included
+- The panic eye, top left of the canvas: blacks out the audience screens (or every screen when none is marked) in one click, and brings them back with another
+- Tiles show what each screen shows over its desktop (clock, mask, pattern, media), which previews can't capture
+- What's on each screen (blackouts, patterns, clock and countdowns, masks) and the audience marks come back after a restart (`show.json`); a running countdown carries on as if Seraphim never stopped
+- Undo and Redo buttons left of History (Ctrl+Z, Ctrl+Y): every staged change is a step, Discard included, and past the staged ones Undo stages the newest applied change back, as History's Undo does. History lists what's staged but not applied yet, and each applied change under a divider with when it was applied
+- Right-click a window on a preview for its menu: Bring to Front, Send to Back; Maximize / Restore and keystrokes that put apps full screen (F11, Shift+F5, Ctrl+L, and your own from Settings → Shortcuts → Window Menu); then Restore, Maximize, Minimize and Close (Alt+F4), greyed out when they don't apply. The box beside Maximize / Restore or a keystroke makes it what a double-click does for that app, remembered per app (PowerPoint → Shift+F5, say). Optionally, it also runs when the window is sent to another monitor
+- Right-click a monitor's number for its Windows menu: Bring All Windows Here, Minimize All, Restore All, and the windows on that monitor to jump to
+- Widget: its own frame-rate menu, a resize grip in the bottom-right corner, its outline on its own previews, and Esc twice (with nothing else open) switches between the widget and the full window
+
+### Changed
+- Find My Mouse's ring is just the circle with a crosshair in the middle (no dark halo or fill)
+- The widget's previews sit below its buttons, never under them; the widget's smallest size keeps room for both. Pin is an outline
+- Settings opens with About first
+- The version number opens Settings → About, which has the whole changelog (scrollable, bullets hanging in the margin), a Check for Updates button, and the update with its Download button when there is one; the changelog popover is gone. The version number has no background on hover
+- Settings: each section starts with a large title over a line; the section list has its top border
+- The tray icon's menu also has Widget Mode, Minimize and Settings…
+- Every button shows the hand pointer; text in the window (warnings, values) can't be selected by accident
+- With the Inspector closed, the canvas is read-only: monitors can't be picked or moved and the staging buttons are hidden, while windows on the previews still work, as in the widget
+- Identify also shows each monitor's nickname and model beside its number, and outlines the whole screen's edge
+- The Inspector's Copy copies as Markdown in one click, and has no outline
+- Titles, subtitles and specs on the canvas have a halo in the canvas colour, so they stay readable over previews; on the canvas and in the Inspector, the title's capitals start level with the number box's top and the subtitle ends level with its bottom
+- The nickname is edited in place, in the title's own font, with no box around it
+- The eye buttons are as big as the number box (on the canvas, kept clear of the header's end) and the pattern swatch (in the Inspector)
+- Apply, in builds without it, has a dashed outline instead of looking merely disabled
+- Windows sent to another monitor keep their size (Windows rescales them for that monitor's scale), and are only made smaller when they wouldn't fit; they're brought to the front there. Moved within a monitor, a window stays where it is in the stack
+- Bring All Windows Here is on the monitor number's menu rather than anywhere on the tile
+- Pin is for the widget only: the full window is never on top of other apps. Blackouts and test patterns no longer stay above everything: they sit just below Seraphim (which comes back above them whenever it's brought forward), so Seraphim is always reachable and other apps can be brought above them
+- The mute button shows the sound: an equalizer while something plays, the speaker when quiet, and solid red with the muted speaker when muted. 0 % counts as muted; unmuting from 0 % (button or the keyboard's Mute key) turns it up to 10 %
+- Dragging the volume slider while muted unmutes, as Windows' own slider does
+- The equalizer stops as soon as the sound does (it follows the output's level, not whether an app holds the audio open)
+- Sound going to another device (headphones, speakers) has no badge or cable on the canvas any more; the cable from a monitor that plays the sound has no glow
+- The volume and output buttons keep one width, and their menus, the profile menu and the frame-rate menu are as wide as their button; dropdowns no longer keep a focus outline
+- In demo mode, the made-up desktops show their windows where they've been moved, and the sound output can be switched
+- A changed resolution or orientation moves the monitors beside and below it along, so they keep touching, the way Windows Settings does
+
+### Fixed
+- Rotating a monitor and rotating it back (without applying) put it somewhere else instead of where it was
+- A duplicate monitor's box on the canvas could be wider than the tile it duplicates
+- Lines could flicker between the canvas's grid dots as the window moved
+
+## v0.1.0
 
 ### Added
 - Crash reports: if Seraphim crashes (a bug in Seraphim, or a driver failing inside it), it writes what went wrong, where and a backtrace to `crash-<date>-<time>.txt` in its logs folder; the next start shows it under the warning sign, and Settings → Debug's copy includes it. Freezes too: when the window doesn't respond for 5 s, a report says what Seraphim was doing and where it was stuck, and notes how long it took if it recovers. Crashes it can't report itself (a stack overflow, a fail-fast abort, a hang Windows closed) are read from Windows' own crash record at the next start; a run that ended with no record at all (shut down, ended from Task Manager, power loss) is noted as such. Each build's symbols (`seraphim.pdb`) are kept as a separate CI download, for function names in the backtrace
