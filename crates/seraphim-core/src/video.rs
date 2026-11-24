@@ -195,6 +195,15 @@ pub fn mpv_is_answer(line: &str) -> bool {
         .is_ok_and(|v| v.get("event").is_none() && v.get("error").is_some())
 }
 
+/// The number in an answer from mpv's pipe (`{"data":12.5,"error":"success"}`).
+pub fn mpv_answer_number(line: &str) -> Option<f64> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v.get("error").and_then(serde_json::Value::as_str) != Some("success") {
+        return None;
+    }
+    v.get("data").and_then(serde_json::Value::as_f64)
+}
+
 /// Whether an answer from mpv's pipe says yes (`{"data":true,"error":"success"}`).
 pub fn mpv_answer_is_true(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| {
@@ -308,6 +317,14 @@ mod tests {
         assert!(!mpv_answer_is_true(r#"{"data":false,"error":"success"}"#));
         assert!(!mpv_answer_is_true(r#"{"error":"property unavailable"}"#));
         assert!(mpv_is_answer(r#"{"data":null,"error":"success"}"#));
+        assert_eq!(
+            mpv_answer_number(r#"{"data":12.5,"error":"success"}"#),
+            Some(12.5)
+        );
+        assert_eq!(
+            mpv_answer_number(r#"{"error":"property unavailable"}"#),
+            None
+        );
         assert!(!mpv_is_answer(
             r#"{"event":"end-file","reason":"error","error":"loading failed"}"#
         ));

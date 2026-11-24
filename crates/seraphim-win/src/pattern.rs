@@ -27,7 +27,8 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, GetDC,
-    InvalidateRect, PAINTSTRUCT, ReleaseDC, SelectObject, SetDIBitsToDevice,
+    InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetDIBitsToDevice,
+    StretchDIBits,
 };
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -150,6 +151,10 @@ struct State {
     video_failed: Option<std::path::PathBuf>,
     /// Taken out while it's worked on, so its calls never meet a borrowed state.
     video: Option<Video>,
+    /// Since when the video has been paused.
+    paused_since: Option<Instant>,
+    /// A long-paused video, its player let go: its last frame, and where to go on.
+    still: Option<Still>,
 }
 
 thread_local! {
@@ -201,6 +206,8 @@ impl PatternWindow {
                         video_paused: false,
                         video_failed: None,
                         video: None,
+                        paused_since: None,
+                        still: None,
                     });
                 });
                 let hwnd = create_pattern_window(rect);
@@ -575,7 +582,8 @@ fn sync_overlay(hwnd: HWND) {
     let Some((wants, current)) = STATE.with(|s| {
         let s = s.borrow();
         let st = s.as_ref()?;
-        let wants = st.video.is_some() && (!st.clock.is_empty() || st.text.is_some());
+        let wants = (st.video.is_some() || st.still.is_some())
+            && (!st.clock.is_empty() || st.text.is_some());
         Some((wants, st.overlay))
     }) else {
         return;
@@ -689,9 +697,88 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
     }
 }
 
+/// After this long paused, a video's player is let go (its decoder and memory), leaving
+/// its last frame; Play opens it again where it was.
+const RELEASE_AFTER: Duration = Duration::from_secs(30);
+
+/// A long-paused video's last frame, shown in its player's place.
+struct Still {
+    path: std::path::PathBuf,
+    /// Where it was, seconds.
+    at: f64,
+    /// Where it's drawn, from the window's corner (as the video was placed).
+    rect: IRect,
+    width: u32,
+    height: u32,
+    /// Top-down BGRA.
+    bgra: Vec<u8>,
+}
+
+/// Lets a long-paused video's player go, keeping its frame as a still, once the frame
+/// can be had (Windows decodes it; a file only mpv reads keeps its player).
+fn release_video(hwnd: HWND) {
+    let Some(v) = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take())) else {
+        return;
+    };
+    let (w, h, fit, scale) = STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map_or((1, 1, Default::default(), 1.0), |st| {
+                let spec = st.video_spec.as_ref();
+                (
+                    st.width,
+                    st.height,
+                    spec.map(|v| v.fit).unwrap_or_default(),
+                    spec.map_or(1.0, |v| v.scale),
+                )
+            })
+    });
+    let at = v.position().unwrap_or(0.0);
+    let path = v.path().to_path_buf();
+    match crate::media::video_frame(&path, Some(at), w.max(h)) {
+        Ok(p) => {
+            drop(v);
+            let mut bgra = p.rgba;
+            for px in bgra.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+            let rect = seraphim_core::video::video_rect(p.width, p.height, w, h, fit, scale);
+            tracing::info!("video: paused long, player let go");
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.still = Some(Still {
+                        path,
+                        at,
+                        rect,
+                        width: p.width,
+                        height: p.height,
+                        bgra,
+                    });
+                    st.paused_since = None;
+                }
+            });
+            // SAFETY: our own window and its timer.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), VIDEO_TIMER);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }
+        Err(e) => {
+            tracing::info!(error = %e, "video: no still for it; its player stays");
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.video = Some(v);
+                    // Not tried again until it's paused anew.
+                    st.paused_since = None;
+                }
+            });
+        }
+    }
+}
+
 /// Starts, changes or stops the video to match the pattern and what the app asked for.
 fn sync_video(hwnd: HWND) {
-    let Some((wants, current, paused, w, h)) = STATE.with(|s| {
+    let Some((wants, current, paused, w, h, start)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
         let shown =
@@ -700,10 +787,35 @@ fn sync_video(hwnd: HWND) {
             .video_spec
             .clone()
             .filter(|v| shown && st.video_failed.as_ref() != Some(&v.path));
-        Some((wants, st.video.take(), st.video_paused, st.width, st.height))
+        // A still stays while its video is wanted and paused; otherwise it goes, and the
+        // video starts again where it was.
+        let still_path = st.still.as_ref().map(|k| k.path.clone());
+        let keep_still = st.video_paused && wants.as_ref().map(|v| &v.path) == still_path.as_ref();
+        if keep_still {
+            return Some((None, None, true, st.width, st.height, None));
+        }
+        let start = st
+            .still
+            .take()
+            .filter(|k| wants.as_ref().map(|v| &v.path) == Some(&k.path))
+            .map(|k| k.at);
+        Some((
+            wants,
+            st.video.take(),
+            st.video_paused,
+            st.width,
+            st.height,
+            Some(start.unwrap_or(0.0)),
+        ))
     }) else {
         return;
     };
+    // Keeping a still: nothing else changes.
+    let Some(start) = start else {
+        return;
+    };
+    // SAFETY: our own window (the still may have gone).
+    let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
     let mut failed = None;
     let video = match (wants, current) {
         (None, _) => None,
@@ -715,7 +827,7 @@ fn sync_video(hwnd: HWND) {
             // The old one stops before the new one starts.
             drop(old);
             let path = spec.path.clone();
-            Video::open(hwnd.0 as isize, w, h, spec, paused)
+            Video::open(hwnd.0 as isize, w, h, spec, paused, start)
                 .inspect_err(|e| failed = Some((path, e.clone())))
                 .ok()
         }
@@ -791,6 +903,8 @@ fn video_messages(hwnd: HWND) {
                     }
                 });
                 with_video(|v| v.set_paused(p));
+                // A still opens its video again.
+                resync = true;
             }
         }
     }
@@ -830,6 +944,24 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                             &info,
                             DIB_RGB_COLORS,
                         );
+                        if let Some(k) = &st.still {
+                            let info = bitmap_info(k.width, k.height);
+                            StretchDIBits(
+                                hdc,
+                                k.rect.x,
+                                k.rect.y,
+                                k.rect.w,
+                                k.rect.h,
+                                0,
+                                0,
+                                k.width as i32,
+                                k.height as i32,
+                                Some(k.bgra.as_ptr().cast()),
+                                &info,
+                                DIB_RGB_COLORS,
+                                SRCCOPY,
+                            );
+                        }
                         if let Some(t) = &st.text {
                             draw_text(hdc, t);
                         }
@@ -851,7 +983,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             let (has_video, as_media) = STATE.with(|s| {
                 s.borrow().as_ref().map_or((false, false), |st| {
                     (
-                        st.video.is_some(),
+                        st.video.is_some() || st.still.is_some(),
                         st.video.is_some() && st.pattern.is_none(),
                     )
                 })
@@ -860,12 +992,13 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
             } else if has_video && key == VK_SPACE.0 {
-                // Space plays and pauses the video.
+                // Space plays and pauses the video (a long-paused one's still: plays).
                 let paused = with_video(|v| {
                     let p = !v.paused();
                     v.set_paused(p);
                     p
-                });
+                })
+                .or(Some(false));
                 if let Some(p) = paused {
                     STATE.with(|s| {
                         if let Some(st) = s.borrow_mut().as_mut() {
@@ -876,6 +1009,8 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                             (st.wake)();
                         }
                     });
+                    sync_video(hwnd);
+                    sync_overlay(hwnd);
                 }
             } else if as_media && (key == VK_LEFT.0 || key == VK_RIGHT.0) {
                 // ← → seek the video in the media layer (Shift: further); with the Image
@@ -975,6 +1110,21 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == VIDEO_TIMER => {
+            // Paused long: the player is let go.
+            let paused = with_video(|v| v.paused()).unwrap_or(false);
+            let release = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                let st = s.as_mut()?;
+                if !paused {
+                    st.paused_since = None;
+                    return Some(false);
+                }
+                Some(st.paused_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_AFTER)
+            });
+            if release == Some(true) {
+                release_video(hwnd);
+                return LRESULT(0);
+            }
             match with_video(Video::tick) {
                 Some(Tick::Failed(why)) => {
                     let old =

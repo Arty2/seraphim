@@ -17,7 +17,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -168,8 +168,8 @@ impl std::fmt::Debug for Video {
 }
 
 impl Video {
-    /// Starts `spec` in a new child of `parent`, a `w`×`h` window. Tries mpv first when
-    /// it's installed.
+    /// Starts `spec` in a new child of `parent`, a `w`×`h` window, `start` seconds in.
+    /// Tries mpv first when it's installed.
     ///
     /// # Errors
     ///
@@ -180,16 +180,17 @@ impl Video {
         h: u32,
         spec: VideoSpec,
         paused: bool,
+        start: f64,
     ) -> Result<Self, VideoError> {
         let parent = HWND(parent as *mut std::ffi::c_void);
         let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
-        let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused)) {
+        let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
             other => {
                 if let Some(Err(e)) = other {
                     tracing::warn!(error = %e, "video: mpv didn't start; trying Windows");
                 }
-                match Mf::start(host, &spec, paused) {
+                match Mf::start(host, &spec, paused, start) {
                     Ok(m) => Player::Windows(m),
                     Err(e) => {
                         // SAFETY: our own child window, on this thread.
@@ -223,6 +224,17 @@ impl Video {
     }
 
     /// Paused, or ended without looping.
+    /// Where it plays, seconds (mpv's is up to half a second old).
+    pub fn position(&self) -> Option<f64> {
+        match &self.player {
+            Player::Mpv(m) => {
+                let p = f64::from_bits(m.shared.position.load(Ordering::Relaxed));
+                (p >= 0.0).then_some(p)
+            }
+            Player::Windows(m) => m.position(),
+        }
+    }
+
     pub fn paused(&self) -> bool {
         self.paused
     }
@@ -296,7 +308,7 @@ impl Video {
             Player::Mpv(m) => {
                 let Some(status) = m.exited() else {
                     // mpv keeps its last frame at the end (`--keep-open`): told once.
-                    let ended = m.at_end.load(Ordering::Relaxed);
+                    let ended = m.shared.at_end.load(Ordering::Relaxed);
                     let told = std::mem::replace(&mut m.told_end, ended);
                     return if ended && !told && !self.paused {
                         Tick::Ended
@@ -309,7 +321,7 @@ impl Video {
                     return Tick::Fine;
                 }
                 tracing::warn!(%status, "video: mpv couldn't play it; trying Windows");
-                match Mf::start(self.host, &self.spec, self.paused) {
+                match Mf::start(self.host, &self.spec, self.paused, 0.0) {
                     Ok(mf) => {
                         self.player = Player::Windows(mf);
                         Tick::Fine
@@ -387,9 +399,28 @@ struct Mpv {
     tx: Option<Sender<String>>,
     started: Instant,
     /// Set by the pipe thread while mpv stands at the video's end.
-    at_end: Arc<AtomicBool>,
+    /// What the pipe thread learns from mpv.
+    shared: Arc<MpvShared>,
     /// The end has been reported ([`Tick::Ended`]).
     told_end: bool,
+}
+
+/// What the pipe thread learns from mpv, asked every [`END_POLL`].
+#[derive(Debug)]
+struct MpvShared {
+    /// It stands at the video's end.
+    at_end: AtomicBool,
+    /// Where it plays, seconds, as `f64` bits (negative: not known yet).
+    position: AtomicU64,
+}
+
+impl Default for MpvShared {
+    fn default() -> Self {
+        Self {
+            at_end: AtomicBool::new(false),
+            position: AtomicU64::new((-1.0f64).to_bits()),
+        }
+    }
 }
 
 /// Each mpv's control pipe has its own name.
@@ -402,12 +433,18 @@ impl Mpv {
             process: None,
             tx: None,
             started: Instant::now(),
-            at_end: Arc::default(),
+            shared: Arc::default(),
             told_end: false,
         }
     }
 
-    fn start(exe: &Path, host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, VideoError> {
+    fn start(
+        exe: &Path,
+        host: HWND,
+        spec: &VideoSpec,
+        paused: bool,
+        start: f64,
+    ) -> Result<Self, VideoError> {
         use std::os::windows::process::CommandExt;
         let pipe = format!(
             r"\\.\pipe\seraphim-mpv-{}-{}",
@@ -425,6 +462,7 @@ impl Mpv {
         );
         let mut process = Command::new(exe)
             .args(args)
+            .arg(format!("--start={start:.3}"))
             .arg("--")
             .arg(&spec.path)
             .stdin(Stdio::null())
@@ -434,11 +472,11 @@ impl Mpv {
             .spawn()
             .map_err(|e| VideoError::MpvStart(e.to_string()))?;
         let (tx, rx) = channel::<String>();
-        let at_end = Arc::new(AtomicBool::new(false));
-        let end_flag = Arc::clone(&at_end);
+        let shared = Arc::new(MpvShared::default());
+        let theirs = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("mpv-pipe".into())
-            .spawn(move || talk(&pipe, &rx, &end_flag));
+            .spawn(move || talk(&pipe, &rx, &theirs));
         if let Err(e) = thread {
             // Not left playing into the window the Windows player is about to use.
             let _ = process.kill();
@@ -450,7 +488,7 @@ impl Mpv {
             process: Some(process),
             tx: Some(tx),
             started: Instant::now(),
-            at_end,
+            shared,
             told_end: false,
         })
     }
@@ -502,7 +540,8 @@ const PLAY: &str = "play";
 
 /// The control pipe's thread: connects once mpv has opened it, turns events off, then
 /// writes each line and reads its answer (so the pipe never fills).
-fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, at_end: &AtomicBool) {
+fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) {
+    let at_end = &shared.at_end;
     use std::sync::mpsc::RecvTimeoutError;
     let start = Instant::now();
     let file = loop {
@@ -539,6 +578,7 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, at_end: &AtomicBool)
         }
     };
     let eof = core_video::mpv_command(&["get_property".into(), "eof-reached".into()]);
+    let time_pos = core_video::mpv_command(&["get_property".into(), "time-pos".into()]);
     ask(&core_video::mpv_command(&[
         "disable_event".into(),
         "all".into(),
@@ -549,6 +589,10 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, at_end: &AtomicBool)
             Err(RecvTimeoutError::Timeout) => {
                 let Some(a) = ask(&eof) else { return };
                 at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
+                let Some(a) = ask(&time_pos) else { return };
+                if let Some(p) = core_video::mpv_answer_number(&a) {
+                    shared.position.store(p.to_bits(), Ordering::Relaxed);
+                }
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return,
@@ -585,6 +629,8 @@ struct Mf {
     began: bool,
     /// It has reported playing since it was last told to play.
     running: bool,
+    /// Where to start, applied once the file has opened (it can't seek before).
+    pending_seek: Option<f64>,
     /// The child window has been placed for the video's size.
     placed: bool,
     /// It ended and isn't looping (Play starts it over).
@@ -595,8 +641,8 @@ struct Mf {
 }
 
 impl Mf {
-    /// Opens `spec` into `host`, playing at once unless `paused`.
-    fn start(host: HWND, spec: &VideoSpec, paused: bool) -> Result<Self, VideoError> {
+    /// Opens `spec` into `host`, playing at once unless `paused`, `start` seconds in.
+    fn start(host: HWND, spec: &VideoSpec, paused: bool, start: f64) -> Result<Self, VideoError> {
         // SAFETY: COM and Media Foundation for this thread, matched in Drop; both count.
         let com_started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         // SAFETY: as above.
@@ -629,6 +675,7 @@ impl Mf {
             started: Instant::now(),
             began: false,
             running: false,
+            pending_seek: (start > 0.0).then_some(start),
             placed: false,
             ended: false,
             mf_started,
@@ -760,6 +807,11 @@ impl Mf {
         self.began |=
             playing || state == Some(MFP_MEDIAPLAYER_STATE_PAUSED) || self.size().is_some();
         self.running |= playing;
+        if self.began
+            && let Some(at) = self.pending_seek.take()
+        {
+            self.set_position(at);
+        }
         if !self.began {
             // Opened paused, it may not say it has opened until it's played: the limit
             // counts from Play.
