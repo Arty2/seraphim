@@ -325,6 +325,73 @@ Notes:
 
 ---
 
+## Show features (new; borrowed from show-control apps, kept simple)
+
+Seraphim sits between dragging windows by hand and Resolume or TouchDesigner. Each
+feature here is one button or one menu item.
+
+### Audience screens
+
+- [ ] **Marking a monitor as Audience** (the screens the audience sees, e.g. a
+  projector):
+  - Graphical view: double-click its monitor number on the canvas.
+  - Tabular view: a new column with a people icon as its header (no text), toggled per
+    row.
+- [ ] Saved per monitor, by monitor key, and in profiles.
+- [ ] An audience monitor's preview gets a red tally border, and its number box a people
+  badge.
+- [ ] **Warn before dropping a window onto an audience screen.** It's a setting (Settings →
+  Window & Tray, or Safety), **off by default**.
+- [ ] **Safety net on Apply:** when a staged change would flash or move an audience screen
+  (mode, rotation, position, primary, duplicate), Apply asks for a second confirmation.
+  This applies in Apply builds.
+
+### Panic button
+
+- [ ] An **eye button at the top left of the canvas** blacks out (fades) every monitor
+  at once, or only the audience screens when any are marked. Press it again to bring
+  them back.
+  - The tooltip says which: "Black out all screens" or "Black out audience screens".
+  - Long press fades, as with each monitor's own eye.
+  - Seraphim stays above its own overlays (see "Always on top"), so it can always be
+    reached.
+- [ ] This answers the open "blackout all monitors" shortcut: the global shortcut does the
+  same as the panic button.
+
+### Masks / letterbox
+
+- [ ] A **Masks** part of the overlay patterns popup: black bars or a crop rectangle
+  over a screen. Examples: a 16:9 area on a 16:10 projector, or hiding a strip under a
+  bezel.
+  - Presets: 16:9, 4:3, 2.39:1, then custom. Drag the edges on the tile to adjust.
+  - The mask is a click-through overlay, excluded from capture like the blackout. It can
+    sit together with a pattern or video.
+  - Saved per monitor and in profiles.
+
+### Crossfade media
+
+- [ ] Switching the pattern, image or video on a screen crossfades over a short time (e.g.
+  0.5 s, with a setting) instead of cutting.
+- [ ] The same fade is used to bring patterns in and out, and for fade-to-black, so all
+  transitions look alike.
+
+### Control from outside (no network)
+
+- [ ] **`seraphim-cli` acts on the running app** through the existing single-instance
+  window (`win/instance.rs`, a message-only window). No sockets, so the
+  network rule holds. Commands:
+  - `blackout <monitor|all|audience> [on|off|toggle]`;
+  - `pattern <monitor> <name|file> [--fit …]` and `pattern <monitor> off`;
+  - `profile load <name>`;
+  - `audience <monitor> [on|off]`.
+- [ ] Exit codes as today. If Seraphim isn't running: exit 3, "not found".
+- [ ] This lets a Stream Deck, AutoHotkey or any launcher drive it.
+- [ ] Today the CLI never changes anything (architecture.md). Update that contract:
+  - it still never changes displays or writes files;
+  - it only asks the running app to act, and the app applies its usual rules.
+
+---
+
 ## Hardware and shortcuts (new)
 
 - [ ] **Brightness and contrast writes (DDC/CI):** today these are read-only (planned M4).
@@ -332,8 +399,7 @@ Notes:
   to ~10 Hz.
 - [ ] **Global shortcuts for blackout:**
   - blackout the monitor under the pointer;
-  - blackout all monitors. **[?]** All of them, or all except the one Seraphim is on, so
-    there's always a way out?
+  - blackout all monitors (or only the audience screens): the panic button's action.
 - [ ] **`seraphim-cli`:** read-only output for the new saved data (per-app preferred
   actions, recent media), in the JSON contract.
 
@@ -421,6 +487,14 @@ Notes:
 - Blackout at a dim level (50 / 80 / 100 %), not only black.
 - Tray menu: profiles submenu.
 - Identify on hover over a monitor number.
+
+- Scenes (a profile plus what each screen shows, recalled with keys 1–9).
+- Freeze frame (hold a screen's picture while changing things behind it).
+- Clock / countdown pattern for a confidence monitor.
+- Show a live copy of screen A (or one window) on screen B.
+- Media playlist per screen.
+- MIDI controller mapping.
+- Show lock (only show controls usable).
 
 ## Open
 
