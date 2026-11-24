@@ -181,6 +181,7 @@ Other menu items:
 
 ## Changelog
 
+- [ ] Version number: no background on hover.
 - [ ] Make the changelog modal scrollable.
 - [ ] The changelog entry point should be a shortcut to Settings → About, where the changelog lives.
 - [ ] Bullets: hanging indent. Bullets sit in the padding so wrapped text lines up with the first line instead of being pushed in.
