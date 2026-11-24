@@ -43,48 +43,78 @@ pub enum Done {
     },
 }
 
-/// Decoding runs here, one thread a job; results come back through [`Workers::done`].
+/// A preview to make: name, path, size.
+type ThumbJob = (String, PathBuf, u32, u32);
+
+/// Decoding runs here, off the UI thread: the chosen picture on a thread of its own,
+/// previews one after another on a single thread. Results come back through
+/// [`Workers::done`]. A decoder that panics gives an error, not a missing answer.
 #[derive(Debug)]
 pub struct Workers {
     tx: Sender<Done>,
     rx: Receiver<Done>,
+    /// The preview thread's queue, once it's started.
+    thumbs: std::sync::Mutex<Option<Sender<ThumbJob>>>,
 }
 
 impl Default for Workers {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Self { tx, rx }
+        Self {
+            tx,
+            rx,
+            thumbs: std::sync::Mutex::new(None),
+        }
     }
 }
 
 impl Workers {
     /// Decodes the picture `name` at `path`.
     pub fn picture(&self, ctx: &egui::Context, name: String, path: PathBuf) {
-        self.run(ctx, move || Done::Picture {
-            decoded: decode(&path),
-            name,
-        });
-    }
-
-    /// Makes a `w`×`h` preview of the picture or video `name` at `path`.
-    pub fn thumb(&self, ctx: &egui::Context, name: String, path: PathBuf, w: u32, h: u32) {
-        self.run(ctx, move || Done::Thumb {
-            image: thumb(&path, w, h),
-            name,
-        });
-    }
-
-    fn run(&self, ctx: &egui::Context, job: impl FnOnce() -> Done + Send + 'static) {
         let tx = self.tx.clone();
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("media-decode".into())
             .spawn(move || {
-                let _ = tx.send(job());
+                let decoded = std::panic::catch_unwind(|| decode(&path, false))
+                    .unwrap_or_else(|_panic| Err("the decoder failed".into()));
+                let _ = tx.send(Done::Picture { name, decoded });
                 wake.request_repaint();
             });
         if let Err(e) = spawned {
             tracing::error!(error = %e, "media decoding not started");
+        }
+    }
+
+    /// Makes a `w`×`h` preview of the picture or video `name` at `path` (its first
+    /// frame), queued behind the others.
+    pub fn thumb(&self, ctx: &egui::Context, name: String, path: PathBuf, w: u32, h: u32) {
+        let Ok(mut q) = self.thumbs.lock() else {
+            return;
+        };
+        if q.is_none() {
+            let (jobs, rx) = channel::<ThumbJob>();
+            let tx = self.tx.clone();
+            let wake = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("media-thumbs".into())
+                .spawn(move || {
+                    for (name, path, w, h) in rx {
+                        let image = std::panic::catch_unwind(|| thumb(&path, w, h)).unwrap_or(None);
+                        let _ = tx.send(Done::Thumb { name, image });
+                        wake.request_repaint();
+                    }
+                });
+            match spawned {
+                Ok(_) => *q = Some(jobs),
+                Err(e) => {
+                    tracing::error!(error = %e, "previews not started");
+                    return;
+                }
+            }
+        }
+        if let Some(jobs) = q.as_ref() {
+            let _ = jobs.send((name, path, w, h));
         }
     }
 
@@ -99,7 +129,7 @@ impl Workers {
 /// # Errors
 ///
 /// When nothing can read it; the message is for the log.
-pub fn decode(path: &Path) -> Result<Decoded, String> {
+pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, String> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -112,12 +142,13 @@ pub fn decode(path: &Path) -> Result<Decoded, String> {
         });
     }
     // WIC shows animated WebP and PNG as their first frame: those come from `image`.
-    if matches!(ext.as_str(), "webp" | "png" | "apng")
+    if !first_only
+        && matches!(ext.as_str(), "webp" | "png" | "apng")
         && let Some(a) = animated(path)
     {
         return Ok(a);
     }
-    match seraphim_win::media::decode(path) {
+    match seraphim_win::media::decode(path, first_only) {
         Ok(seraphim_win::media::Decoded::Still(p)) => {
             let still = image::RgbaImage::from_raw(p.width, p.height, flatten(p.rgba))
                 .ok_or("picture size")?;
@@ -168,7 +199,7 @@ fn from_animation(a: Animation) -> Result<Decoded, String> {
 fn animated(path: &Path) -> Option<Decoded> {
     use image::AnimationDecoder;
     let file = || std::fs::File::open(path).ok().map(std::io::BufReader::new);
-    let frames: Vec<image::Frame> = match path
+    let frames: image::Frames<'static> = match path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
@@ -180,34 +211,35 @@ fn animated(path: &Path) -> Option<Decoded> {
                 return None;
             }
             d.into_frames()
-                .take_while(Result::is_ok)
-                .flatten()
-                .collect()
         }
         _ => {
             let d = image::codecs::png::PngDecoder::new(file()?).ok()?;
             if !d.is_apng().ok()? {
                 return None;
             }
-            d.apng()
-                .ok()?
-                .into_frames()
-                .take_while(Result::is_ok)
-                .flatten()
-                .collect()
+            d.apng().ok()?.into_frames()
         }
     };
-    let first = frames.first()?;
-    let (w, h) = first.buffer().dimensions();
-    let size = (w * h * 4) as usize;
-    let keep = (seraphim_core::animation::MAX_BYTES / size.max(1)).max(1);
     let mut a = Animation {
-        width: w,
-        height: h,
+        width: 0,
+        height: 0,
         frames: Vec::new(),
         delays_ms: Vec::new(),
     };
-    for f in frames.into_iter().take(keep) {
+    // Decoded one at a time, up to the memory cap: frames past it are never decoded.
+    let mut bytes = 0usize;
+    for f in frames {
+        let Ok(f) = f else { break };
+        let (w, h) = f.buffer().dimensions();
+        let size = seraphim_core::animation::frame_bytes(w, h)?;
+        if a.frames.is_empty() {
+            (a.width, a.height) = (w, h);
+        } else if bytes + size > seraphim_core::animation::MAX_BYTES
+            || (w, h) != (a.width, a.height)
+        {
+            break;
+        }
+        bytes += size;
         let (n, d) = f.delay().numer_denom_ms();
         a.delays_ms
             .push(seraphim_core::animation::played_delay(n / d.max(1)));
@@ -258,7 +290,7 @@ fn thumb(path: &Path, w: u32, h: u32) -> Option<egui::ColorImage> {
         let p = seraphim_win::media::video_frame(path, None, w.max(h)).ok()?;
         image::RgbaImage::from_raw(p.width, p.height, p.rgba)?
     } else {
-        decode(path).ok()?.still
+        decode(path, true).ok()?.still
     };
     let t = image::imageops::thumbnail(&img, w, h);
     Some(egui::ColorImage::from_rgba_unmultiplied(

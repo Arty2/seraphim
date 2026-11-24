@@ -42,6 +42,11 @@ const TICKS_PER_SEC: f64 = 10_000_000.0;
 const MAX_FRAMES_PAST_SEEK: u32 = 300;
 /// A GIF's delays are in hundredths of a second.
 const GIF_DELAY_UNIT_MS: u32 = 10;
+/// GIF89a's Graphic Control Extension disposal methods (section 23): 2 restores the
+/// area to the background (see-through here), 3 restores what was there before; 0 and 1
+/// leave the frame as drawn.
+const GIF_DISPOSE_BACKGROUND: u8 = 2;
+const GIF_DISPOSE_PREVIOUS: u8 = 3;
 
 /// Why a file couldn't be decoded.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -52,6 +57,9 @@ pub enum MediaError {
     /// A video with no picture in it.
     #[error("no video in it")]
     NoVideo,
+    /// It claims a size too big to hold in memory.
+    #[error("too big: {0}×{1}")]
+    TooBig(u32, u32),
 }
 
 impl From<windows::core::Error> for MediaError {
@@ -110,13 +118,15 @@ impl Drop for Com {
     }
 }
 
-/// Decodes a picture file through Windows (WIC). A GIF with several frames comes back
-/// as its patches; anything else as one picture, at most [`MAX_SIDE`] on its longer side.
+/// Decodes a picture file through Windows (WIC).
+///
+/// A GIF with several frames comes back as its patches (unless `first_only`, for a preview); anything else as one picture, at
+/// most [`MAX_SIDE`] on its longer side.
 ///
 /// # Errors
 ///
 /// When Windows has no codec for the file or can't read it.
-pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
+pub fn decode(path: &Path, first_only: bool) -> Result<Decoded, MediaError> {
     let _com = Com::start();
     // SAFETY: plain COM calls on interfaces this function owns.
     unsafe {
@@ -129,7 +139,7 @@ pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
             WICDecodeMetadataCacheOnDemand,
         )?;
         let frames = decoder.GetFrameCount()?;
-        if frames > 1 && decoder.GetContainerFormat()? == GUID_ContainerFormatGif {
+        if !first_only && frames > 1 && decoder.GetContainerFormat()? == GUID_ContainerFormatGif {
             return gif(&factory, &decoder, frames);
         }
         let frame = decoder.GetFrame(0)?;
@@ -173,7 +183,8 @@ unsafe fn pixels(
             0.0,
             WICBitmapPaletteTypeCustom,
         )?;
-        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let bytes = seraphim_core::animation::frame_bytes(w, h).ok_or(MediaError::TooBig(w, h))?;
+        let mut rgba = vec![0u8; bytes];
         converter.CopyPixels(std::ptr::null(), w * 4, &mut rgba)?;
         Ok(Picture {
             width: w,
@@ -212,8 +223,8 @@ unsafe fn gif(
                 break;
             }
             let disposal = match read_u8(&m, w!("/grctlext/Disposal")) {
-                Some(2) => Disposal::Background,
-                Some(3) => Disposal::Previous,
+                Some(GIF_DISPOSE_BACKGROUND) => Disposal::Background,
+                Some(GIF_DISPOSE_PREVIOUS) => Disposal::Previous,
                 _ => Disposal::Keep,
             };
             patches.push(Patch {

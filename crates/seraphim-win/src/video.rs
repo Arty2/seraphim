@@ -150,6 +150,8 @@ pub struct Video {
     screen: (u32, u32),
     spec: VideoSpec,
     paused: bool,
+    /// Where it was asked to start, seconds (for the Windows player if mpv gives up).
+    start: f64,
     player: Player,
 }
 
@@ -206,6 +208,7 @@ impl Video {
             screen: (w, h),
             spec,
             paused,
+            start,
             player,
         })
     }
@@ -223,7 +226,6 @@ impl Video {
         &self.spec.path
     }
 
-    /// Paused, or ended without looping.
     /// Where it plays, seconds (mpv's is up to half a second old).
     pub fn position(&self) -> Option<f64> {
         match &self.player {
@@ -235,8 +237,17 @@ impl Video {
         }
     }
 
+    /// Paused, or ended without looping.
     pub fn paused(&self) -> bool {
         self.paused
+    }
+
+    /// It stands at its end (not looping): Play would start it over.
+    pub fn at_end(&self) -> bool {
+        match &self.player {
+            Player::Mpv(m) => m.shared.at_end.load(Ordering::Relaxed),
+            Player::Windows(m) => m.ended,
+        }
     }
 
     /// Takes a new fit, scale, loop or mute for the same file.
@@ -321,7 +332,7 @@ impl Video {
                     return Tick::Fine;
                 }
                 tracing::warn!(%status, "video: mpv couldn't play it; trying Windows");
-                match Mf::start(self.host, &self.spec, self.paused, 0.0) {
+                match Mf::start(self.host, &self.spec, self.paused, self.start) {
                     Ok(mf) => {
                         self.player = Player::Windows(mf);
                         Tick::Fine
@@ -398,7 +409,6 @@ struct Mpv {
     /// Lines for the control pipe.
     tx: Option<Sender<String>>,
     started: Instant,
-    /// Set by the pipe thread while mpv stands at the video's end.
     /// What the pipe thread learns from mpv.
     shared: Arc<MpvShared>,
     /// The end has been reported ([`Tick::Ended`]).

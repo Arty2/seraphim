@@ -36,10 +36,12 @@ pub fn mpv_candidates(
             .iter()
             .filter(|n| n.to_ascii_lowercase().starts_with("mpv"))
             .collect();
-        // A plain `mpv` first, then the newest-looking (names with dates sort last).
+        // A plain `mpv` first; builds for newer processors only (`x86_64-v3`, which crash
+        // on older ones) last; otherwise the newest-looking (dates sort last).
         named.sort_by_key(|n| {
             (
                 !n.eq_ignore_ascii_case("mpv"),
+                n.to_ascii_lowercase().contains("-v3"),
                 std::cmp::Reverse((*n).clone()),
             )
         });
@@ -225,6 +227,7 @@ mod tests {
             &[
                 "seraphim".into(),
                 "mpv-x86_64-20250101-git".into(),
+                "mpv-x86_64-v3-20250201-git".into(),
                 "MPV".into(),
                 "tools".into(),
             ],
@@ -238,6 +241,8 @@ mod tests {
             "/apps/MPV/bin/mpv.exe",
             "/apps/mpv-x86_64-20250101-git/mpv.exe",
             "/apps/mpv-x86_64-20250101-git/bin/mpv.exe",
+            "/apps/mpv-x86_64-v3-20250201-git/mpv.exe",
+            "/apps/mpv-x86_64-v3-20250201-git/bin/mpv.exe",
             "/bin/mpv.exe",
         ]
         .iter()

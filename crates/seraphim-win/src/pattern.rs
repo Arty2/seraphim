@@ -103,6 +103,8 @@ const WM_VIDEO: u32 = WM_APP + 5;
 const VIDEO_TIMER: usize = 1;
 /// How often, in ms.
 const VIDEO_TICK_MS: u32 = 100;
+/// Posted when a video's still has been decoded.
+const WM_STILL: u32 = WM_APP + 6;
 /// The timer for a moving picture's next frame.
 const ANIM_TIMER: usize = 2;
 /// The timer that steps a crossfade.
@@ -155,6 +157,11 @@ struct State {
     paused_since: Option<Instant>,
     /// A long-paused video, its player let go: its last frame, and where to go on.
     still: Option<Still>,
+    /// This pause has asked for a still already (asked once, not every 30 s).
+    release_tried: bool,
+    /// Stills decoded on workers.
+    still_tx: Sender<StillDone>,
+    still_rx: Receiver<StillDone>,
 }
 
 thread_local! {
@@ -175,6 +182,7 @@ impl PatternWindow {
     ) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let (video, video_rx) = std::sync::mpsc::channel();
+        let (still_tx, still_rx) = std::sync::mpsc::channel();
         let quiet = Arc::new(AtomicBool::new(false));
         let quiet_here = Arc::clone(&quiet);
         let thread = std::thread::Builder::new()
@@ -208,6 +216,9 @@ impl PatternWindow {
                         video: None,
                         paused_since: None,
                         still: None,
+                        release_tried: false,
+                        still_tx,
+                        still_rx,
                     });
                 });
                 let hwnd = create_pattern_window(rect);
@@ -714,64 +725,117 @@ struct Still {
     bgra: Vec<u8>,
 }
 
-/// Lets a long-paused video's player go, keeping its frame as a still, once the frame
-/// can be had (Windows decodes it; a file only mpv reads keeps its player).
+/// A still decoded on a worker: which file, where, and the frame (or why not).
+type StillDone = (
+    std::path::PathBuf,
+    f64,
+    Result<crate::media::Picture, crate::media::MediaError>,
+);
+
+/// Asks a worker for a long-paused video's frame (Windows decodes it, which can take a
+/// moment); [`WM_STILL`] brings it back to [`take_still`]. Tried once a pause.
 fn release_video(hwnd: HWND) {
-    let Some(v) = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take())) else {
+    let Some((path, at, side, tx)) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let st = s.as_mut()?;
+        st.release_tried = true;
+        let v = st.video.as_ref()?;
+        // Stopped at its end, Play starts it over: so does the reopened one.
+        let at = if v.at_end() {
+            0.0
+        } else {
+            v.position().unwrap_or(0.0)
+        };
+        Some((
+            v.path().to_path_buf(),
+            at,
+            st.width.max(st.height),
+            st.still_tx.clone(),
+        ))
+    }) else {
         return;
     };
-    let (w, h, fit, scale) = STATE.with(|s| {
+    let target = hwnd.0 as isize;
+    let job = move || {
+        let frame = crate::media::video_frame(&path, Some(at), side);
+        if tx.send((path, at, frame)).is_ok() {
+            // SAFETY: posting to our window; harmless if it has closed.
+            let _ = unsafe {
+                PostMessageW(
+                    Some(HWND(target as *mut std::ffi::c_void)),
+                    WM_STILL,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            };
+        }
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("video-still".into())
+        .spawn(job)
+    {
+        tracing::warn!(error = %e, "video: no still worker; its player stays");
+    }
+}
+
+/// Takes a finished still: if the same video is still there and paused, its player goes
+/// and the frame shows in its place; otherwise it's dropped.
+fn take_still(hwnd: HWND) {
+    let done: Vec<StillDone> = STATE.with(|s| {
         s.borrow()
             .as_ref()
-            .map_or((1, 1, Default::default(), 1.0), |st| {
-                let spec = st.video_spec.as_ref();
-                (
-                    st.width,
-                    st.height,
-                    spec.map(|v| v.fit).unwrap_or_default(),
-                    spec.map_or(1.0, |v| v.scale),
-                )
-            })
+            .map(|st| st.still_rx.try_iter().collect())
+            .unwrap_or_default()
     });
-    let at = v.position().unwrap_or(0.0);
-    let path = v.path().to_path_buf();
-    match crate::media::video_frame(&path, Some(at), w.max(h)) {
-        Ok(p) => {
-            drop(v);
+    for (path, at, frame) in done {
+        let p = match frame {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::info!(error = %e, "video: no still for it; its player stays");
+                continue;
+            }
+        };
+        let old = STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            let st = s.as_mut()?;
+            let same = st
+                .video
+                .as_ref()
+                .is_some_and(|v| v.paused() && v.path() == path);
+            if !same {
+                return None;
+            }
+            let (fit, scale) = st
+                .video_spec
+                .as_ref()
+                .map_or((Default::default(), 1.0), |v| (v.fit, v.scale));
+            let rect = seraphim_core::video::video_rect(
+                p.width, p.height, st.width, st.height, fit, scale,
+            );
             let mut bgra = p.rgba;
             for px in bgra.chunks_exact_mut(4) {
                 px.swap(0, 2);
             }
-            let rect = seraphim_core::video::video_rect(p.width, p.height, w, h, fit, scale);
-            tracing::info!("video: paused long, player let go");
-            STATE.with(|s| {
-                if let Some(st) = s.borrow_mut().as_mut() {
-                    st.still = Some(Still {
-                        path,
-                        at,
-                        rect,
-                        width: p.width,
-                        height: p.height,
-                        bgra,
-                    });
-                    st.paused_since = None;
-                }
+            st.still = Some(Still {
+                path,
+                at,
+                rect,
+                width: p.width,
+                height: p.height,
+                bgra,
             });
+            st.paused_since = None;
+            st.video.take()
+        });
+        if let Some(v) = old {
+            drop(v);
+            tracing::info!("video: paused long, player let go");
             // SAFETY: our own window and its timer.
             unsafe {
                 let _ = KillTimer(Some(hwnd), VIDEO_TIMER);
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
-        }
-        Err(e) => {
-            tracing::info!(error = %e, "video: no still for it; its player stays");
-            STATE.with(|s| {
-                if let Some(st) = s.borrow_mut().as_mut() {
-                    st.video = Some(v);
-                    // Not tried again until it's paused anew.
-                    st.paused_since = None;
-                }
-            });
+            sync_overlay(hwnd);
         }
     }
 }
@@ -1109,6 +1173,10 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             video_messages(hwnd);
             LRESULT(0)
         }
+        WM_STILL => {
+            take_still(hwnd);
+            LRESULT(0)
+        }
         WM_TIMER if wparam.0 == VIDEO_TIMER => {
             // Paused long: the player is let go.
             let paused = with_video(|v| v.paused()).unwrap_or(false);
@@ -1117,13 +1185,15 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 let st = s.as_mut()?;
                 if !paused {
                     st.paused_since = None;
+                    st.release_tried = false;
                     return Some(false);
                 }
-                Some(st.paused_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_AFTER)
+                let long =
+                    st.paused_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_AFTER;
+                Some(long && !st.release_tried)
             });
             if release == Some(true) {
                 release_video(hwnd);
-                return LRESULT(0);
             }
             match with_video(Video::tick) {
                 Some(Tick::Failed(why)) => {

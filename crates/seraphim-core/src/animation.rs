@@ -60,10 +60,27 @@ pub fn played_delay(ms: u32) -> u32 {
     }
 }
 
-/// Puts a GIF's patches together into whole `w`×`h` frames.
+/// The bytes a `w`×`h` RGBA frame takes, if it's within [`MAX_BYTES`] (a file can
+/// claim any size; nothing that big is allocated).
+pub fn frame_bytes(w: u32, h: u32) -> Option<usize> {
+    (w as usize)
+        .checked_mul(h as usize)?
+        .checked_mul(4)
+        .filter(|b| *b <= MAX_BYTES)
+}
+
+/// Puts a GIF's patches together into whole `w`×`h` frames. A picture claiming more
+/// than [`MAX_BYTES`] for one frame gives none.
 pub fn compose(w: u32, h: u32, patches: &[Patch]) -> Animation {
     let (w, h) = (w.max(1), h.max(1));
-    let size = (w * h * 4) as usize;
+    let Some(size) = frame_bytes(w, h) else {
+        return Animation {
+            width: w,
+            height: h,
+            frames: Vec::new(),
+            delays_ms: Vec::new(),
+        };
+    };
     let mut canvas = vec![0u8; size];
     let mut frames = Vec::new();
     let mut delays = Vec::new();
@@ -103,14 +120,17 @@ fn clip(r: IRect, w: u32, h: u32) -> (std::ops::Range<i32>, std::ops::Range<i32>
 /// Draws a patch over the canvas: opaque pixels replace, part-transparent ones blend,
 /// see-through ones leave what's there.
 fn draw(canvas: &mut [u8], w: u32, h: u32, p: &Patch) {
-    if p.rgba.len() < (p.rect.w.max(0) * p.rect.h.max(0) * 4) as usize {
+    let need = (p.rect.w.max(0) as usize)
+        .checked_mul(p.rect.h.max(0) as usize)
+        .and_then(|n| n.checked_mul(4));
+    if need.is_none_or(|n| p.rgba.len() < n) {
         return;
     }
     let (xs, ys) = clip(p.rect, w, h);
     for y in ys {
         for x in xs.clone() {
-            let s = (((y - p.rect.y) * p.rect.w + (x - p.rect.x)) * 4) as usize;
-            let d = ((y as u32 * w + x as u32) * 4) as usize;
+            let s = ((y - p.rect.y) as usize * p.rect.w as usize + (x - p.rect.x) as usize) * 4;
+            let d = (y as usize * w as usize + x as usize) * 4;
             let a = u32::from(p.rgba[s + 3]);
             if a == 0 {
                 continue;
@@ -129,7 +149,7 @@ fn clear(canvas: &mut [u8], w: u32, h: u32, r: IRect) {
     let (xs, ys) = clip(r, w, h);
     for y in ys {
         for x in xs.clone() {
-            let d = ((y as u32 * w + x as u32) * 4) as usize;
+            let d = (y as usize * w as usize + x as usize) * 4;
             canvas[d..d + 4].fill(0);
         }
     }
@@ -213,6 +233,19 @@ mod tests {
         assert_eq!(frame_at(&d, 349), (2, 1));
         assert_eq!(frame_at(&d, 350), (0, 100), "loops");
         assert_eq!(frame_at(&[], 5), (0, SLOW_DELAY_MS));
+    }
+
+    #[test]
+    fn huge_claimed_sizes_give_nothing() {
+        assert_eq!(frame_bytes(65535, 65535), None);
+        assert_eq!(frame_bytes(u32::MAX, u32::MAX), None);
+        assert_eq!(frame_bytes(2, 2), Some(16));
+        let a = compose(
+            65535,
+            65535,
+            &[patch(0, 0, 1, 1, [1, 1, 1, 255], Disposal::Keep)],
+        );
+        assert!(a.frames.is_empty());
     }
 
     #[test]
