@@ -91,19 +91,27 @@ pub enum Engine {
     Windows,
 }
 
-/// `mpv.exe` beside `seraphim.exe`, else on PATH.
+/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
+/// Seraphim, in an `mpv…` folder there or one level up (root or `bin`), then on PATH.
 pub fn find_mpv() -> Option<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join("mpv.exe")));
-    let on_path: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .map(|d| d.join("mpv.exe"))
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let siblings: Vec<String> = exe_dir
+        .parent()
+        .and_then(|p| std::fs::read_dir(p).ok())
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
                 .collect()
         })
         .unwrap_or_default();
-    beside.into_iter().chain(on_path).find(|p| p.is_file())
+    let path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    core_video::mpv_candidates(&exe_dir, &siblings, &path)
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 /// Why a video didn't play.

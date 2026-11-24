@@ -14,6 +14,43 @@ pub const VIDEO_TYPES: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "ts", "m2ts", "ogv",
 ];
 
+/// Where Seraphim looks for `mpv.exe`, in order (it installs nothing).
+///
+/// Beside `seraphim.exe`; in an `mpv` folder beside it; in any folder named `mpv…` next to
+/// Seraphim's own folder (portable downloads unpacked side by side, such as
+/// `mpv-x86_64-20251018-git`); each at its root, where mpv's portable builds put it, or in
+/// a `bin` subfolder, where some packages do; then every folder on PATH.
+///
+/// `exe_dir` is Seraphim's folder, `siblings` the folder names next to it (in its parent),
+/// `path` the PATH entries.
+pub fn mpv_candidates(
+    exe_dir: &std::path::Path,
+    siblings: &[String],
+    path: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
+    let at = |dir: std::path::PathBuf| [dir.join("mpv.exe"), dir.join("bin").join("mpv.exe")];
+    let mut out = vec![exe_dir.join("mpv.exe")];
+    out.extend(at(exe_dir.join("mpv")));
+    if let Some(parent) = exe_dir.parent() {
+        let mut named: Vec<&String> = siblings
+            .iter()
+            .filter(|n| n.to_ascii_lowercase().starts_with("mpv"))
+            .collect();
+        // A plain `mpv` first, then the newest-looking (names with dates sort last).
+        named.sort_by_key(|n| {
+            (
+                !n.eq_ignore_ascii_case("mpv"),
+                std::cmp::Reverse((*n).clone()),
+            )
+        });
+        for n in named {
+            out.extend(at(parent.join(n)));
+        }
+    }
+    out.extend(path.iter().map(|d| d.join("mpv.exe")));
+    out
+}
+
 /// A seek from the pattern window's ← →, seconds.
 pub const SEEK_STEP: f64 = 5.0;
 /// With Shift held, seconds.
@@ -169,6 +206,36 @@ pub fn mpv_answer_is_true(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mpv_is_looked_for_beside_and_one_up() {
+        use std::path::PathBuf;
+        let exe = PathBuf::from("/apps/seraphim");
+        let c = mpv_candidates(
+            &exe,
+            &[
+                "seraphim".into(),
+                "mpv-x86_64-20250101-git".into(),
+                "MPV".into(),
+                "tools".into(),
+            ],
+            &[PathBuf::from("/bin")],
+        );
+        let want: Vec<PathBuf> = [
+            "/apps/seraphim/mpv.exe",
+            "/apps/seraphim/mpv/mpv.exe",
+            "/apps/seraphim/mpv/bin/mpv.exe",
+            "/apps/MPV/mpv.exe",
+            "/apps/MPV/bin/mpv.exe",
+            "/apps/mpv-x86_64-20250101-git/mpv.exe",
+            "/apps/mpv-x86_64-20250101-git/bin/mpv.exe",
+            "/bin/mpv.exe",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(c, want);
+    }
 
     #[test]
     fn videos_by_extension() {
