@@ -410,6 +410,8 @@ const AUDIO_ROW_LEFT: f32 = 200.0;
 const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
+/// Space between the eye button and the header's right end.
+const EYE_MARGIN: f32 = 6.0;
 
 /// Width of labels placed beside a tile (no room above or below), and their gap from it.
 const SIDE_W: f32 = 200.0;
@@ -723,7 +725,7 @@ fn tile(
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, width);
         let pos = pos2(at.specs.x, at.specs.y + i as f32 * SPEC_LINE_H);
-        painter.galley(pos, g, spec_color);
+        crate::widgets::halo_galley(&painter, pos, g, spec_color, theme::CANVAS);
     }
     resp
 }
@@ -757,10 +759,12 @@ fn header(
         link.is_indirect(),
     );
 
-    // Blackout eye at the right, centred on the badge (kept in the compact header too).
+    // Blackout eye at the right, centred on the badge (kept in the compact header too):
+    // as big as the badge, so its hover shows the whole button, and kept in from the
+    // edge so it doesn't touch a neighbour's header.
     let eye = Rect::from_center_size(
-        pos2(rect.right() - 12.0, badge.center().y),
-        vec2(24.0, 24.0),
+        pos2(rect.right() - EYE_MARGIN - BADGE / 2.0, badge.center().y),
+        vec2(BADGE, BADGE),
     );
     crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
 
@@ -784,17 +788,15 @@ fn header(
 
     let text_left = badge.right() + 9.0;
     let text_w = eye.left() - 6.0 - text_left;
-    // The title row starts level with the badge's top; the subtitle's baseline sits on
-    // the badge's bottom edge.
-    let title_top = badge.top() - 1.0;
+    // The title's capitals start level with the badge's top; the subtitle ends level with
+    // its bottom.
+    let probe = ui
+        .painter()
+        .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
+    let cap = theme::title().size * crate::widgets::CAP_HEIGHT;
+    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
     // The ☐ / ★ centred on the title's capitals.
-    let title_mid = {
-        let probe = ui
-            .painter()
-            .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
-        title_top + crate::widgets::baseline(&probe)
-            - theme::title().size * crate::widgets::CAP_HEIGHT / 2.0
-    };
+    let title_mid = badge.top() + cap / 2.0;
     let marker = Rect::from_center_size(
         pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
@@ -850,7 +852,7 @@ fn header(
     );
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, title_top), tg.size());
     let t_elided = tg.elided;
-    ui.painter().galley(t_rect.min, tg, theme::TEXT);
+    crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, theme::CANVAS);
     if let Some(g) = mirror_label {
         let p = ui.painter().with_clip_rect(Rect::from_min_max(
             pos2(t_rect.right(), rect.top()),
@@ -885,10 +887,11 @@ fn header(
         theme::TEXT3,
         text_w,
     );
-    let s_top = badge.bottom() - crate::widgets::baseline(&sg);
+    // The subtitle ends level with the badge's bottom (descenders included), never below.
+    let s_top = badge.bottom() - sg.size().y;
     let s_rect = Rect::from_min_size(pos2(text_left, s_top), sg.size());
     let s_elided = sg.elided;
-    ui.painter().galley(s_rect.min, sg, theme::TEXT3);
+    crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, theme::CANVAS);
     if t_elided {
         ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::hover())
             .on_hover_text(&title);

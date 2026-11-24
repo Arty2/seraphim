@@ -24,6 +24,9 @@
 - With the Inspector closed, the canvas is read-only: monitors can't be picked or moved and the staging buttons are hidden, while windows on the previews still work, as in the widget
 - Identify also shows each monitor's nickname and model beside its number, and outlines the whole screen's edge
 - The Inspector's Copy copies as Markdown in one click, and has no outline
+- Titles, subtitles and specs on the canvas have a halo in the canvas colour, so they stay readable over previews; on the canvas and in the Inspector, the title's capitals start level with the number box's top and the subtitle ends level with its bottom
+- The nickname is edited in place, in the title's own font, with no box around it
+- The eye buttons are as big as the number box (on the canvas, kept clear of the header's end) and the pattern swatch (in the Inspector)
 - Apply, in builds without it, has a dashed outline instead of looking merely disabled
 - Windows sent to another monitor keep their size (Windows rescales them for that monitor's scale), and are only made smaller when they wouldn't fit; they're brought to the front there. Moved within a monitor, a window stays where it is in the stack
 - Bring All Windows Here is on the monitor number's menu rather than anywhere on the tile
