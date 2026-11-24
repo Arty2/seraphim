@@ -995,13 +995,16 @@ fn header(
     let s_rect = Rect::from_min_size(pos2(text_left, s_top), sg.size());
     let s_elided = sg.elided;
     crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, theme::CANVAS);
+    // Right-click the title or subtitle: the same Windows menu as the number.
+    let t_resp = ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::click());
+    t_resp.context_menu(|ui| windows_menu(ui, app, m, out));
     if t_elided {
-        ui.interact(t_rect, Id::unique(("title", &m.key)), Sense::hover())
-            .on_hover_text(&title);
+        t_resp.on_hover_text(&title);
     }
+    let s_resp = ui.interact(s_rect, Id::unique(("subtitle", &m.key)), Sense::click());
+    s_resp.context_menu(|ui| windows_menu(ui, app, m, out));
     if s_elided {
-        ui.interact(s_rect, Id::unique(("subtitle", &m.key)), Sense::hover())
-            .on_hover_text(&subtitle);
+        s_resp.on_hover_text(&subtitle);
     }
 }
 

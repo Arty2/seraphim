@@ -232,7 +232,7 @@ where in the rest of the checklist its details are.
       app run as administrator has the keystrokes greyed out. Send a window to a monitor
       with another scale: same size on screen, comes to the front; moved within a monitor
       it stays where it is in the stack.
-- [ ] **Windows menu**: right-click a monitor's number: Bring All Windows Here, Minimize
+- [ ] **Windows menu**: right-click a monitor's number, title or subtitle: Bring All Windows Here, Minimize
       All, Restore All (restores minimized windows on that monitor), the window list.
 - [ ] **Video**: choose an MP4 in the pattern window's Media section and click its tile:
       it plays on the screen, looping and muted. Without mpv: Windows plays it (the log

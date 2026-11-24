@@ -43,6 +43,75 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     tracing::info!("demo mode");
 }
 
+/// The kinds of made-up windows, each drawn as that sort of app would look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Browser,
+    CodeEditor,
+    Spreadsheet,
+    Notepad,
+    MediaPlayer,
+    Seraphim,
+    Explorer,
+}
+
+impl Kind {
+    /// The order windows are handed out in, two to a monitor, so neighbours differ.
+    const ALL: [Kind; 7] = [
+        Kind::Browser,
+        Kind::CodeEditor,
+        Kind::Spreadsheet,
+        Kind::MediaPlayer,
+        Kind::Seraphim,
+        Kind::Notepad,
+        Kind::Explorer,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Kind::Browser => "Rehearsal schedule - Browser",
+            Kind::CodeEditor => "show.json - Code",
+            Kind::Spreadsheet => "Cue list.xlsx - Excel",
+            Kind::Notepad => "Notes.txt - Notepad",
+            Kind::MediaPlayer => "Opening.mp4 - Media Player",
+            Kind::Seraphim => "Seraphim",
+            Kind::Explorer => "Show files - File Explorer",
+        }
+    }
+
+    fn exe(self) -> &'static str {
+        match self {
+            Kind::Browser => "msedge.exe",
+            Kind::CodeEditor => "code.exe",
+            Kind::Spreadsheet => "excel.exe",
+            Kind::Notepad => "notepad.exe",
+            Kind::MediaPlayer => "microsoft.media.player.exe",
+            Kind::Seraphim => "seraphim.exe",
+            Kind::Explorer => "explorer.exe",
+        }
+    }
+
+    /// Its taskbar icon's colour.
+    fn colour(self) -> [u8; 3] {
+        match self {
+            Kind::Browser => [0x1b, 0x9d, 0xe2],
+            Kind::CodeEditor => [0x23, 0x7c, 0xc4],
+            Kind::Spreadsheet => [0x1d, 0x6f, 0x42],
+            Kind::Notepad => [0x5b, 0xa3, 0xd8],
+            Kind::MediaPlayer => [0xf2, 0x6b, 0x3a],
+            Kind::Seraphim => [0x2b, 0x2b, 0x2b],
+            Kind::Explorer => [0xf6, 0xc3, 0x43],
+        }
+    }
+
+    fn from_hwnd(hwnd: isize) -> Kind {
+        Kind::ALL[(hwnd as usize / WINDOW_STRIDE) % Kind::ALL.len()]
+    }
+}
+
+/// Made-up window handles carry their kind: handle / this, round the kinds.
+const WINDOW_STRIDE: usize = 100;
+
 /// The drawn desktops' windows, as Interactive mode sees them (front ones first).
 fn window_fractions(portrait: bool) -> [(f32, f32, f32, f32); 2] {
     if portrait {
@@ -53,22 +122,22 @@ fn window_fractions(portrait: bool) -> [(f32, f32, f32, f32); 2] {
 }
 
 fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
-    const TITLES: [[&str; 2]; 4] = [
-        ["Notes", "Terminal"],
-        ["Mail", "Music"],
-        ["Documents", "Calendar"],
-        ["Browser", "Chat"],
-    ];
     let mut out = Vec::new();
+    let mut next = 0usize;
     for m in monitors.iter().filter(|m| m.mirror_of.is_none()) {
         let fr = window_fractions(m.rect.h > m.rect.w);
+        let kinds = [next, next + 1];
+        next += 2;
         // The second window is drawn on top.
         for i in [1usize, 0] {
             let (x0, y0, x1, y1) = fr[i];
             let r = &m.rect;
+            let k = kinds[i] % Kind::ALL.len();
+            let kind = Kind::ALL[k];
             out.push(seraphim_win::winlist::TopWindow {
-                hwnd: (m.number as isize) * 10 + i as isize,
-                title: TITLES[(m.number as usize - 1) % 4][i].to_owned(),
+                // Unique, and its kind recoverable ([`Kind::from_hwnd`]).
+                hwnd: (kinds[i] * WINDOW_STRIDE + m.number as usize) as isize,
+                title: kind.title().to_owned(),
                 rect: seraphim_core::model::IRect::new(
                     r.x + (x0 * r.w as f32) as i32,
                     r.y + (y0 * r.h as f32) as i32,
@@ -77,35 +146,12 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
                 ),
                 maximized: false,
                 elevated: false,
-                exe: format!(
-                    "{}.exe",
-                    TITLES[(m.number as usize - 1) % 4][i].to_lowercase()
-                ),
+                exe: kind.exe().to_owned(),
                 borderless: false,
             });
         }
     }
     out
-}
-
-/// Colours from the Tango palette (tango.freedesktop.org), which the made-up desktops
-/// are drawn in: flat fills, 1 px dark outlines, no glossy gradients.
-mod tango {
-    pub const SKY_BLUE: [[u8; 3]; 3] = [[0x72, 0x9f, 0xcf], [0x34, 0x65, 0xa4], [0x20, 0x4a, 0x87]];
-    pub const CHAMELEON: [[u8; 3]; 3] =
-        [[0x8a, 0xe2, 0x34], [0x73, 0xd2, 0x16], [0x4e, 0x9a, 0x06]];
-    pub const PLUM: [[u8; 3]; 3] = [[0xad, 0x7f, 0xa8], [0x75, 0x50, 0x7b], [0x5c, 0x35, 0x66]];
-    pub const CHOCOLATE: [[u8; 3]; 3] =
-        [[0xe9, 0xb9, 0x6e], [0xc1, 0x7d, 0x11], [0x8f, 0x59, 0x02]];
-    /// Aluminium, light to dark: eeeeec, d3d7cf, babdb6, 888a85, 555753, 2e3436.
-    pub const ALUMINIUM: [[u8; 3]; 6] = [
-        [0xee, 0xee, 0xec],
-        [0xd3, 0xd7, 0xcf],
-        [0xba, 0xbd, 0xb6],
-        [0x88, 0x8a, 0x85],
-        [0x55, 0x57, 0x53],
-        [0x2e, 0x34, 0x36],
-    ];
 }
 
 /// Draws every made-up desktop again with its windows where they are now, after one was
@@ -128,93 +174,529 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
     }
 }
 
-/// A made-up desktop in the Tango style: a quiet wallpaper, its windows (`windows` is
-/// front first, in desktop pixels) and a panel.
-fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
-    use tango::{ALUMINIUM, CHAMELEON, CHOCOLATE, PLUM, SKY_BLUE};
-    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
-    let w = 640usize;
-    let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
-        .round()
-        .max(1.0) as usize;
-    // Each monitor its own colour: dark at the top to mid at the bottom.
-    let (top, bottom) = match m.number % 4 {
-        1 => (SKY_BLUE[2], SKY_BLUE[1]),
-        2 => (CHAMELEON[2], [0x3e, 0x7a, 0x05]),
-        3 => (CHOCOLATE[2], CHOCOLATE[1]),
-        _ => (PLUM[2], PLUM[1]),
-    };
-    let mut px = vec![Color32::BLACK; w * h];
-    for y in 0..h {
-        let t = y as f32 / h as f32;
-        let c =
-            |i: usize| (f32::from(top[i]) + (f32::from(bottom[i]) - f32::from(top[i])) * t) as u8;
-        let row = Color32::from_rgb(c(0), c(1), c(2));
-        px[y * w..(y + 1) * w].fill(row);
-    }
-    let mut fill = |x0: usize, y0: usize, x1: usize, y1: usize, color: Color32| {
-        for y in y0..y1.min(h) {
-            for x in x0..x1.min(w) {
-                px[y * w + x] = color;
+/// Colours of the made-up desktops, after Windows 11's light theme.
+mod win11 {
+    /// Solid wallpapers, one per monitor so they're told apart.
+    pub const WALLPAPERS: [[u8; 3]; 4] = [
+        [0x1f, 0x4e, 0x79],
+        [0x2d, 0x5f, 0x5d],
+        [0x4a, 0x3f, 0x6b],
+        [0x6b, 0x4a, 0x3a],
+    ];
+    /// The taskbar (Mica, light) and its top line.
+    pub const TASKBAR: [u8; 3] = [0xee, 0xf1, 0xf6];
+    pub const TASKBAR_LINE: [u8; 3] = [0xd4, 0xd8, 0xde];
+    /// A window's frame, title bar (front and behind) and page.
+    pub const FRAME: [u8; 3] = [0xa8, 0xad, 0xb4];
+    pub const TITLE_FRONT: [u8; 3] = [0xf3, 0xf3, 0xf3];
+    pub const TITLE_BACK: [u8; 3] = [0xe6, 0xe6, 0xe6];
+    pub const PAGE: [u8; 3] = [0xff, 0xff, 0xff];
+    /// Glyphs (caption buttons, text lines) and quieter ones.
+    pub const INK: [u8; 3] = [0x1f, 0x1f, 0x1f];
+    pub const INK_SOFT: [u8; 3] = [0x9a, 0x9a, 0x9a];
+    /// Windows' accent blue.
+    pub const ACCENT: [u8; 3] = [0x00, 0x67, 0xc0];
+}
+
+/// A made-up desktop's pixels, drawn in rectangles; everything outside is cut off.
+struct Canvas {
+    w: i32,
+    h: i32,
+    px: Vec<Color32>,
+}
+
+impl Canvas {
+    fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: [u8; 3]) {
+        let colour = Color32::from_rgb(c[0], c[1], c[2]);
+        for y in y0.max(0)..y1.min(self.h) {
+            for x in x0.max(0)..x1.min(self.w) {
+                self.px[(y * self.w + x) as usize] = colour;
             }
         }
+    }
+
+    /// A 1 px outline.
+    fn frame(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: [u8; 3]) {
+        self.fill(x0, y0, x1, y0 + 1, c);
+        self.fill(x0, y1 - 1, x1, y1, c);
+        self.fill(x0, y0, x0 + 1, y1, c);
+        self.fill(x1 - 1, y0, x1, y1, c);
+    }
+
+    /// A white glyph (an SVG icon drawn at `side`), tinted `c`, centred at (`cx`, `cy`).
+    fn glyph(&mut self, svg: &str, cx: i32, cy: i32, side: u32, c: [u8; 3]) {
+        let Ok(img) = egui_extras::image::load_svg_bytes_with_size(
+            svg.as_bytes(),
+            egui::SizeHint::Size {
+                width: side,
+                height: side,
+                maintain_aspect_ratio: true,
+            },
+            &resvg::usvg::Options::default(),
+        ) else {
+            return;
+        };
+        let [gw, gh] = img.size;
+        let (ox, oy) = (cx - gw as i32 / 2, cy - gh as i32 / 2);
+        for (i, p) in img.pixels.iter().enumerate() {
+            let (x, y) = (ox + (i % gw) as i32, oy + (i / gw) as i32);
+            if x < 0 || y < 0 || x >= self.w || y >= self.h {
+                continue;
+            }
+            let a = u16::from(p.a());
+            if a == 0 {
+                continue;
+            }
+            let d = &mut self.px[(y * self.w + x) as usize];
+            let mix = |under: u8, over: u8| {
+                ((u16::from(under) * (255 - a) + u16::from(over) * a) / 255) as u8
+            };
+            *d = Color32::from_rgb(mix(d.r(), c[0]), mix(d.g(), c[1]), mix(d.b(), c[2]));
+        }
+    }
+}
+
+/// A made-up desktop after Windows 11: a solid wallpaper, its windows (`windows` is
+/// front first, in desktop pixels), each drawn as its kind of app, and the taskbar.
+fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
+    let w = 640i32;
+    let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
+        .round()
+        .max(1.0) as i32;
+    let mut c = Canvas {
+        w,
+        h,
+        px: vec![Color32::BLACK; (w * h) as usize],
     };
-    // Windows, back one first: outline, title bar (blue for the front one), page. A window
-    // across two monitors is drawn on both, cut at the edge.
+    let wall = win11::WALLPAPERS[(m.number as usize).saturating_sub(1) % 4];
+    c.fill(0, 0, w, h, wall);
+    // Windows, back one first. A window across two monitors is drawn on both, cut at
+    // the edge.
     let r = m.rect;
-    let on_this: Vec<(f32, f32, f32, f32)> = windows
+    let to_px = |v: i32, o: i32, len: i32, size: i32| {
+        ((v - o) as f32 / len.max(1) as f32 * size as f32).round() as i32
+    };
+    let here: Vec<(&seraphim_win::winlist::TopWindow, [i32; 4])> = windows
         .iter()
         .filter(|win| win.rect.overlaps(&r))
         .map(|win| {
-            let f = |v: i32, o: i32, len: i32| (v - o) as f32 / len.max(1) as f32;
             (
-                f(win.rect.x, r.x, r.w),
-                f(win.rect.y, r.y, r.h),
-                f(win.rect.right(), r.x, r.w),
-                f(win.rect.bottom(), r.y, r.h),
+                win,
+                [
+                    to_px(win.rect.x, r.x, r.w, w),
+                    to_px(win.rect.y, r.y, r.h, h),
+                    to_px(win.rect.right(), r.x, r.w, w),
+                    to_px(win.rect.bottom(), r.y, r.h, h),
+                ],
             )
         })
         .collect();
-    let to_px = |x: f32, y: f32| {
-        (
-            (x.clamp(0.0, 1.0) * w as f32) as usize,
-            (y.clamp(0.0, 1.0) * h as f32) as usize,
-        )
-    };
-    // Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it
-    // at a few hundred pixels: details smaller than this vanish).
-    let title_h = 14;
-    for (i, &(fx0, fy0, fx1, fy1)) in on_this.iter().enumerate().rev() {
-        let front = i == 0;
-        let (x0, y0) = to_px(fx0, fy0);
-        let (x1, y1) = to_px(fx1, fy1);
-        if x1 < x0 + 3 || y1 < y0 + title_h + 2 {
+    for (i, (win, [x0, y0, x1, y1])) in here.iter().enumerate().rev() {
+        if *x1 < x0 + 40 || *y1 < y0 + 30 {
             continue;
         }
-        let title = if front {
-            SKY_BLUE
-        } else {
-            [ALUMINIUM[2], ALUMINIUM[3], ALUMINIUM[4]]
-        };
-        // Just a frame, a plain title bar and a blank page.
-        fill(x0, y0, x1, y1, rgb(ALUMINIUM[5]));
-        fill(x0 + 1, y0 + 1, x1 - 1, y0 + title_h, rgb(title[1]));
-        fill(x0 + 1, y0 + title_h, x1 - 1, y1 - 1, rgb(ALUMINIUM[0]));
+        draw_window(
+            &mut c,
+            Kind::from_hwnd(win.hwnd),
+            [*x0, *y0, *x1, *y1],
+            i == 0,
+        );
     }
-    // The panel: light, with a highlight on top and the active task in blue.
-    let panel = 20;
-    let py = h.saturating_sub(panel);
-    fill(0, py, w, h, rgb(ALUMINIUM[1]));
-    fill(0, py, w, py + 1, rgb(ALUMINIUM[3]));
-    fill(0, py + 1, w, py + 2, rgb(ALUMINIUM[0]));
-    let (bx0, _) = to_px(0.02, 0.0);
-    let (bx1, _) = to_px(0.18, 0.0);
-    fill(bx0, py + 3, bx1, h.saturating_sub(2), rgb(SKY_BLUE[1]));
-    fill(bx0 + 1, py + 4, bx1 - 1, py + 5, rgb(SKY_BLUE[0]));
-    let (cx0, _) = to_px(0.20, 0.0);
-    let (cx1, _) = to_px(0.36, 0.0);
-    fill(cx0, py + 3, cx1, h.saturating_sub(2), rgb(ALUMINIUM[2]));
-    ColorImage::new([w, h], px)
+    let kinds_here: Vec<Kind> = here.iter().map(|(w, _)| Kind::from_hwnd(w.hwnd)).collect();
+    taskbar(&mut c, &kinds_here);
+    ColorImage::new([w as usize, h as usize], c.px)
+}
+
+/// Fixed sizes on the 640 px drawing, whatever the monitor's shape (previews show it at a
+/// few hundred pixels: details smaller than these vanish).
+const TITLE_H: i32 = 12;
+const TASKBAR_H: i32 = 18;
+
+/// One window: frame, title bar with its caption buttons at the top right (minimize,
+/// maximize, close), and the app's page.
+fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bool) {
+    use win11::{FRAME, INK, INK_SOFT, PAGE, TITLE_BACK, TITLE_FRONT};
+    c.fill(x0, y0, x1, y1, PAGE);
+    let bar = if front { TITLE_FRONT } else { TITLE_BACK };
+    let ink = if front { INK } else { INK_SOFT };
+    c.fill(x0, y0, x1, y0 + TITLE_H, bar);
+    // Caption buttons: — □ ×, each 10 px wide.
+    let by = y0 + TITLE_H / 2;
+    let close_x = x1 - 8;
+    for d in -2..=2 {
+        c.fill(close_x + d, by + d, close_x + d + 1, by + d + 1, ink);
+        c.fill(close_x + d, by - d, close_x + d + 1, by - d + 1, ink);
+    }
+    let max_x = x1 - 18;
+    c.frame(max_x - 2, by - 2, max_x + 3, by + 3, ink);
+    let min_x = x1 - 28;
+    c.fill(min_x - 2, by, min_x + 3, by + 1, ink);
+    let page = [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1];
+    match kind {
+        Kind::Browser => browser(c, page, [x0, y0, x1]),
+        Kind::CodeEditor => code_editor(c, page),
+        Kind::Spreadsheet => spreadsheet(c, page),
+        Kind::Notepad => notepad(c, page),
+        Kind::MediaPlayer => media_player(c, page),
+        Kind::Seraphim => seraphim(c, page),
+        Kind::Explorer => explorer(c, page),
+    }
+    // The app's icon at the title's left (the browser's tabs take that place).
+    if kind != Kind::Browser {
+        c.fill(x0 + 4, y0 + 3, x0 + 10, y0 + 9, kind.colour());
+        // Its title, as a line.
+        c.fill(x0 + 14, by, x0 + 14 + ((x1 - x0) / 3).min(46), by + 1, ink);
+    }
+    c.frame(x0, y0, x1, y1, FRAME);
+}
+
+/// Lines of "text": short bars of `colour`, `gap` px apart, lengths from `pattern`.
+fn text_lines(c: &mut Canvas, x: i32, y0: i32, y1: i32, max_w: i32, gap: i32, colour: [u8; 3]) {
+    const PATTERN: [i32; 9] = [90, 72, 85, 40, 0, 80, 66, 92, 30];
+    let mut y = y0;
+    let mut k = 0;
+    while y + 1 < y1 {
+        let len = PATTERN[k % PATTERN.len()] * max_w / 100;
+        c.fill(x, y, x + len, y + 1, colour);
+        y += gap;
+        k += 1;
+    }
+}
+
+/// Tabs in the title bar, an address bar, and a page with a banner, a picture and text.
+fn browser(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4], [wx0, wy0, wx1]: [i32; 3]) {
+    use win11::{ACCENT, INK_SOFT, PAGE, TITLE_BACK};
+    // Tabs: the first one open (page-coloured, joined to the toolbar), two behind.
+    let tab_w = ((wx1 - wx0 - 40) / 4).clamp(16, 60);
+    for t in 0..3 {
+        let tx = wx0 + 4 + t * (tab_w + 2);
+        let colour = if t == 0 { PAGE } else { TITLE_BACK };
+        c.fill(tx, wy0 + 3, tx + tab_w, wy0 + TITLE_H, colour);
+        c.fill(tx + 3, wy0 + 6, tx + 7, wy0 + 10, Kind::Browser.colour());
+        c.fill(tx + 9, wy0 + 7, tx + tab_w - 4, wy0 + 8, INK_SOFT);
+    }
+    // Toolbar with the address bar.
+    c.fill(x0, y0, x1, y0 + 10, PAGE);
+    c.fill(x0 + 20, y0 + 2, x1 - 20, y0 + 8, [0xf0, 0xf0, 0xf0]);
+    c.fill(x0 + 24, y0 + 4, x0 + 24 + (x1 - x0) / 4, y0 + 5, INK_SOFT);
+    c.fill(x0, y0 + 10, x1, y0 + 11, [0xe0, 0xe0, 0xe0]);
+    // The page: banner, then a picture beside text.
+    let top = y0 + 11;
+    c.fill(x0, top, x1, top + 14, ACCENT);
+    c.fill(x0 + 8, top + 5, x0 + 8 + (x1 - x0) / 3, top + 8, PAGE);
+    let pic_w = (x1 - x0) / 3;
+    c.fill(
+        x0 + 8,
+        top + 22,
+        x0 + 8 + pic_w,
+        (top + 22 + pic_w * 2 / 3).min(y1 - 4),
+        [0x9c, 0xc4, 0xe4],
+    );
+    text_lines(
+        c,
+        x0 + 16 + pic_w,
+        top + 24,
+        y1 - 4,
+        (x1 - x0) - pic_w - 30,
+        5,
+        INK_SOFT,
+    );
+}
+
+/// A dark code editor: activity bar, file list, coloured lines of code, blue status bar.
+fn code_editor(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    c.fill(x0, y0, x1, y1, [0x1e, 0x1e, 0x1e]);
+    c.fill(x0, y0, x0 + 10, y1, [0x33, 0x33, 0x33]);
+    let side = x0 + 10 + (x1 - x0) / 5;
+    c.fill(x0 + 10, y0, side, y1, [0x25, 0x25, 0x26]);
+    text_lines(
+        c,
+        x0 + 14,
+        y0 + 6,
+        y1 - 10,
+        side - x0 - 18,
+        6,
+        [0x9d, 0x9d, 0x9d],
+    );
+    const COLOURS: [[u8; 3]; 5] = [
+        [0x56, 0x9c, 0xd6],
+        [0xce, 0x91, 0x78],
+        [0x9c, 0xdc, 0xfe],
+        [0xd4, 0xd4, 0xd4],
+        [0x6a, 0x99, 0x55],
+    ];
+    const INDENT: [i32; 8] = [0, 6, 12, 12, 6, 12, 18, 0];
+    let mut y = y0 + 6;
+    let mut k = 0usize;
+    while y + 1 < y1 - 10 {
+        let x = side + 8 + INDENT[k % INDENT.len()];
+        let len = (12 + (k * 37 % 50) as i32).min(x1 - x - 6);
+        c.fill(x, y, x + len, y + 1, COLOURS[k % COLOURS.len()]);
+        if k.is_multiple_of(3) {
+            c.fill(
+                x + len + 3,
+                y,
+                x + len + 3 + len / 2,
+                y + 1,
+                COLOURS[(k + 2) % COLOURS.len()],
+            );
+        }
+        y += 5;
+        k += 1;
+    }
+    c.fill(x0, y1 - 5, x1, y1, [0x00, 0x7a, 0xcc]);
+}
+
+/// A green ribbon, a formula bar, and a grid with headers, a few filled cells and a chart.
+fn spreadsheet(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    let green = Kind::Spreadsheet.colour();
+    c.fill(x0, y0, x1, y0 + 4, green);
+    c.fill(x0, y0 + 4, x1, y0 + 14, [0xf3, 0xf3, 0xf3]);
+    c.fill(x0, y0 + 14, x1, y0 + 20, win11::PAGE);
+    c.frame(x0 + 2, y0 + 15, x1 - 2, y0 + 19, [0xd0, 0xd0, 0xd0]);
+    let top = y0 + 21;
+    let (cw, ch) = (18, 6);
+    c.fill(x0, top, x1, top + ch, [0xe8, 0xe8, 0xe8]);
+    c.fill(x0, top, x0 + 10, y1, [0xe8, 0xe8, 0xe8]);
+    let mut x = x0 + 10;
+    while x < x1 {
+        c.fill(x, top, x + 1, y1, [0xd8, 0xd8, 0xd8]);
+        x += cw;
+    }
+    let mut y = top + ch;
+    let mut row = 0;
+    while y < y1 {
+        c.fill(x0, y, x1, y + 1, [0xd8, 0xd8, 0xd8]);
+        // Text in the first columns, numbers to the right.
+        if y + 3 < y1 {
+            c.fill(
+                x0 + 12,
+                y + 3,
+                x0 + 12 + 10 + row % 4 * 2,
+                y + 4,
+                win11::INK,
+            );
+            c.fill(
+                x0 + 10 + cw * 2 + 6,
+                y + 3,
+                x0 + 10 + cw * 3 - 2,
+                y + 4,
+                win11::INK_SOFT,
+            );
+        }
+        y += ch;
+        row += 1;
+    }
+    // A header row highlighted, and a small bar chart over the cells.
+    c.fill(
+        x0 + 11,
+        top + ch + 1,
+        x0 + 10 + cw * 3,
+        top + ch * 2,
+        [0xc6, 0xef, 0xce],
+    );
+    let (chart_x, chart_y) = (x0 + 10 + cw * 4 + 4, top + ch * 2);
+    if chart_x + 50 < x1 && chart_y + 34 < y1 {
+        c.fill(chart_x, chart_y, chart_x + 50, chart_y + 34, win11::PAGE);
+        c.frame(
+            chart_x,
+            chart_y,
+            chart_x + 50,
+            chart_y + 34,
+            [0xc0, 0xc0, 0xc0],
+        );
+        for (k, bar) in [14, 22, 10, 26, 18].into_iter().enumerate() {
+            let bx = chart_x + 5 + k as i32 * 9;
+            c.fill(bx, chart_y + 30 - bar, bx + 6, chart_y + 30, green);
+        }
+    }
+}
+
+/// A plain page with a menu line and black text.
+fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    c.fill(x0, y0, x1, y0 + 8, [0xf9, 0xf9, 0xf9]);
+    for k in 0..3 {
+        c.fill(
+            x0 + 4 + k * 14,
+            y0 + 3,
+            x0 + 14 + k * 14,
+            y0 + 4,
+            win11::INK_SOFT,
+        );
+    }
+    c.fill(x0, y0 + 8, x1, y0 + 9, [0xe5, 0xe5, 0xe5]);
+    text_lines(c, x0 + 5, y0 + 13, y1 - 8, x1 - x0 - 12, 5, win11::INK);
+    c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
+}
+
+/// A dark player: a picture (sky, sun, hills), then a progress line and its buttons.
+fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
+    let controls = 16;
+    let (vy0, vy1) = (y0 + 2, y1 - controls);
+    let vh = (vy1 - vy0).max(1);
+    for y in vy0..vy1 {
+        let t = (y - vy0) as f32 / vh as f32;
+        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
+        c.fill(
+            x0 + 2,
+            y,
+            x1 - 2,
+            y + 1,
+            [mix(0xf4, 0xff), mix(0x8c, 0xc8), mix(0x42, 0x7a)],
+        );
+    }
+    let (sx, sy, sr) = ((x0 + x1) / 2, vy0 + vh / 2, (vh / 6).max(3));
+    for dy in -sr..=sr {
+        let half = ((sr * sr - dy * dy) as f32).sqrt() as i32;
+        c.fill(
+            sx - half,
+            sy + dy,
+            sx + half,
+            sy + dy + 1,
+            [0xff, 0xf2, 0xb0],
+        );
+    }
+    for x in x0 + 2..x1 - 2 {
+        let hill = ((x - x0) as f32 / 30.0).sin() * 6.0 + vh as f32 * 0.25;
+        c.fill(x, vy1 - hill as i32, x + 1, vy1, [0x3a, 0x2a, 0x4a]);
+    }
+    let py = y1 - controls + 5;
+    c.fill(x0 + 8, py, x1 - 8, py + 1, [0x55, 0x55, 0x55]);
+    c.fill(
+        x0 + 8,
+        py,
+        x0 + 8 + (x1 - x0 - 16) * 2 / 5,
+        py + 1,
+        [0xf2, 0x6b, 0x3a],
+    );
+    let (cx, cy) = ((x0 + x1) / 2, py + 6);
+    for d in 0..4 {
+        c.fill(
+            cx - 2 + d,
+            cy - 3 + d / 2,
+            cx - 1 + d,
+            cy + 4 - d / 2,
+            [0xee, 0xee, 0xee],
+        );
+    }
+}
+
+/// Seraphim itself: its dark window, outlined, with ꙮ in the middle (as its own window
+/// is marked on a live preview).
+fn seraphim(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    c.fill(x0, y0, x1, y1, [0x1c, 0x1c, 0x1c]);
+    c.frame(x0 + 3, y0 + 3, x1 - 3, y1 - 3, [0x70, 0x70, 0x70]);
+    let side = ((x1 - x0).min(y1 - y0) / 2).clamp(12, 96) as u32;
+    c.glyph(
+        crate::icons::Icon::Seraphim.svg(),
+        (x0 + x1) / 2,
+        (y0 + y1) / 2,
+        side,
+        [0xd0, 0xd0, 0xd0],
+    );
+}
+
+/// A file window: navigation pane, then folders and files in a grid.
+fn explorer(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    c.fill(x0, y0, x1, y0 + 9, [0xf3, 0xf3, 0xf3]);
+    c.fill(x0 + 30, y0 + 2, x1 - 40, y0 + 7, win11::PAGE);
+    let nav = x0 + (x1 - x0) / 5;
+    c.fill(x0, y0 + 9, nav, y1, [0xf7, 0xf7, 0xf7]);
+    text_lines(
+        c,
+        x0 + 8,
+        y0 + 14,
+        y1 - 4,
+        nav - x0 - 12,
+        6,
+        win11::INK_SOFT,
+    );
+    let mut y = y0 + 14;
+    let mut k = 0;
+    while y + 16 < y1 {
+        let mut x = nav + 8;
+        while x + 18 < x1 {
+            let colour = if k % 4 == 3 {
+                [0xd0, 0xd8, 0xe8]
+            } else {
+                Kind::Explorer.colour()
+            };
+            c.fill(x + 2, y, x + 16, y + 11, colour);
+            c.fill(x + 2, y + 13, x + 16, y + 14, win11::INK_SOFT);
+            x += 22;
+            k += 1;
+        }
+        y += 20;
+    }
+}
+
+/// Windows 11's taskbar: Start, search and the apps' icons in a group in the middle, each
+/// its own small tile, a mark under the open ones; the tray's small icons and the clock at
+/// the right.
+fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
+    use win11::{ACCENT, INK, INK_SOFT, TASKBAR, TASKBAR_LINE};
+    let (w, h) = (c.w, c.h);
+    let top = h - TASKBAR_H;
+    c.fill(0, top, w, h, TASKBAR);
+    c.fill(0, top, w, top + 1, TASKBAR_LINE);
+    let icon = 10;
+    let step = 15;
+    let apps = [
+        Kind::Explorer,
+        Kind::Browser,
+        Kind::CodeEditor,
+        Kind::Spreadsheet,
+        Kind::Notepad,
+        Kind::MediaPlayer,
+        Kind::Seraphim,
+    ];
+    let count = 2 + apps.len() as i32;
+    let mut x = (w - count * step) / 2;
+    let iy = top + (TASKBAR_H - icon) / 2;
+    // Start: four blue squares.
+    for (dx, dy) in [(0, 0), (6, 0), (0, 6), (6, 6)] {
+        c.fill(x + dx, iy + dy, x + dx + 4, iy + dy + 4, ACCENT);
+    }
+    x += step;
+    // Search: a small magnifier.
+    c.frame(x + 1, iy + 1, x + 7, iy + 7, INK);
+    c.fill(x + 7, iy + 7, x + 9, iy + 9, INK);
+    x += step;
+    for k in apps {
+        c.fill(x, iy, x + icon, iy + icon, k.colour());
+        if k == Kind::Seraphim {
+            c.glyph(
+                crate::icons::Icon::Seraphim.svg(),
+                x + icon / 2,
+                iy + icon / 2,
+                8,
+                [0xff, 0xff, 0xff],
+            );
+        }
+        if let Some(pos) = open_here.iter().position(|o| *o == k) {
+            // The front window's app gets the longer accent mark.
+            let (len, colour) = if pos == 0 { (6, ACCENT) } else { (3, INK_SOFT) };
+            let mx = x + icon / 2 - len / 2;
+            c.fill(mx, h - 3, mx + len, h - 2, colour);
+        }
+        x += step;
+    }
+    // The tray: ^, network, sound, battery as tiny marks; then the time over the date.
+    let mut tx = w - 46;
+    for t in 0..4 {
+        let (tw, th) = if t == 0 { (3, 2) } else { (4, 4) };
+        c.fill(
+            tx,
+            top + TASKBAR_H / 2 - th / 2,
+            tx + tw,
+            top + TASKBAR_H / 2 - th / 2 + th,
+            INK_SOFT,
+        );
+        tx += 7;
+    }
+    c.fill(w - 16, top + 5, w - 4, top + 7, INK);
+    c.fill(w - 18, top + 11, w - 4, top + 12, INK_SOFT);
 }
 
 /// The screenshot walk: set up a view, let it settle, save it, next.
