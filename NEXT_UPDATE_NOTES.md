@@ -236,8 +236,7 @@ From top to bottom:
 
 - [ ] Show the active overlay on the tile preview, and its small square right of the eye
   icon.
-- [ ] Pattern picker stays open after a click; it closes when the mouse leaves. Same for
-  fit modes.
+- [ ] Pattern picker stays open after a click (it's now a movable window; see "Pattern popup becomes a movable window").
 - [ ] Clicking the selected pattern turns it off.
 - [ ] Long press a pattern fades it in or out, like the eye.
 - [ ] Hide the cursor over a monitor showing a pattern or image.
@@ -384,18 +383,25 @@ feature here is one button or one menu item.
 
 ### Pattern popup becomes a movable window
 
-- [ ] **Three sections, top to bottom:**
+- [ ] **Four sections, top to bottom:**
   1. **Clock / Timer:** mode, minutes or target time, Start / Pause / Reset, message.
   2. **Media:** image or video, fit modes, Loop / Mute, recent files.
-  3. **Patterns:** colour bars, solids, gradients, grid, outline, motion.
-  - Masks: in this window too, as a fourth section or part of Patterns. **[?]**
+  3. **Masks:** letterbox and crop presets (see below).
+  4. **Patterns:** colour bars, solids, gradients, grid, outline, motion.
+- [ ] **Layers on a screen**, bottom to top:
+  - media (or black);
+  - clock / countdown;
+  - mask.
+  - The clock centres in the area the mask leaves visible, not in the whole screen.
+  - **A test pattern wins over everything:** while one is on, it covers media, clock and
+    mask. Turning it off brings them back as they were.
 - [ ] A real floating window that can be dragged around, not a dropdown.
 - [ ] **Title:** "Patterns · 2 · Nickname" (the target monitor's number and name).
 - [ ] **Follows the selection:** selecting another monitor on the canvas retargets the
   window, and the title updates.
-- [ ] **[?] Closing:** an earlier note says the popup closes when the mouse leaves. A
-  movable window should close only with × or Esc. Confirm that this replaces the
-  mouse-leave rule.
+- [ ] **Closes only with × or Esc.** It stays open while you switch monitors or work
+  elsewhere. This replaces the earlier "close when the mouse leaves" rule for the pattern
+  popup. Fit-mode choices just stay in the window.
 
 ---
 
