@@ -198,6 +198,16 @@ From top to bottom:
 - [ ] No halo around the selected window, the audio cable or the audio button (the
   `highlight` stroke in `views/audio.rs`).
 - [ ] Muted is red, not the accent colour. Volume 0 counts as muted.
+- [ ] While muted, the mute button is **solid red** (filled background), not just a red
+  outline or icon, so it's easy to spot.
+- [ ] Unmuting at volume 0 sets the volume to **10 %**, so it's never unmuted but silent.
+  This also applies to the volume keys' Mute toggle.
+- [ ] Choosing a % in the volume dropdown **ramps** to it rather than jumping (an audio
+  fade in or out).
+  - Run the ramp on the audio thread as a series of `SetMasterVolumeLevelScalar` steps, so
+    the UI never blocks.
+  - A new volume command or a drag of the slider cancels a ramp in progress.
+  - The slider and the volume keys stay immediate.
 - [ ] Volume % dropdown: fixed width (digits shift today because they're proportional;
   use tabular figures or a fixed box). Its open list is as wide as the button.
 - [ ] Output dropdown: same.
