@@ -248,6 +248,55 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             });
         });
     });
+    // The pictures chosen before (the newest is the one above): click to use one.
+    let recent: Vec<String> = app
+        .settings
+        .test_pattern
+        .recent()
+        .into_iter()
+        .skip(1)
+        .map(str::to_owned)
+        .collect();
+    if !recent.is_empty() {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            for name in recent {
+                let (r, resp) = ui.allocate_exact_size(vec2(68.0, 40.0), egui::Sense::click());
+                match app.recent_thumb(&name) {
+                    Some(tex) => {
+                        ui.painter().image(
+                            tex.id(),
+                            r,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    None => {
+                        ui.painter()
+                            .rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
+                    }
+                }
+                let border = if resp.hovered() {
+                    theme::TEXT2
+                } else {
+                    theme::LINE2
+                };
+                ui.painter().rect_stroke(
+                    r,
+                    egui::CornerRadius::ZERO,
+                    egui::Stroke::new(1.0, border),
+                    egui::StrokeKind::Outside,
+                );
+                if resp
+                    .on_hover_text(&name)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    out.push(Command::UseRecentImage(name));
+                }
+            }
+        });
+    }
     ui.add_space(6.0);
 }
 

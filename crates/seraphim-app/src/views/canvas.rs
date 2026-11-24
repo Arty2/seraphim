@@ -70,6 +70,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
+/// Egui memory key where the canvas leaves each tile's rectangle, by display name.
+pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
+
 /// The panic eye, top left of the canvas: blacks out the audience screens, or every
 /// screen when none is marked, in one click; again to bring them back.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
@@ -387,6 +390,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (now.rect.w == m.rect.w && now.rect.h == m.rect.h).then(|| (r.shrink(2.0), now.rect))
         })
         .collect();
+    // Where each tile is, for a picture dropped from Explorer.
+    let tile_rects: Vec<(String, Rect)> = monitors
+        .iter()
+        .zip(&rects)
+        .map(|(m, r)| (m.gdi_name.clone(), *r))
+        .collect();
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique(TILE_RECTS_KEY), tile_rects));
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         if pixels

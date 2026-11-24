@@ -159,6 +159,8 @@ pub enum Command {
     PinPatternWindow(bool),
     /// Picks a picture for the Image pattern and copies it into `images\`.
     ChoosePatternImage,
+    /// Uses a picture from the recent list.
+    UseRecentImage(String),
     OpenImagesFolder,
     SetImageFit(seraphim_core::settings::ImageFit),
     /// Canvas drop: a monitor's new desktop position (already snapped).
@@ -312,6 +314,8 @@ pub struct SeraphimApp {
     show_restored: bool,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
+    recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// A question about an audience screen waiting for its answer.
     pub confirm: Option<Confirm>,
     pub history_open: bool,
@@ -606,6 +610,7 @@ impl SeraphimApp {
             show,
             show_restored: false,
             pattern_window: None,
+            recent_thumbs: std::collections::HashMap::new(),
             confirm: None,
             history_open: false,
             staged_profile: None,
@@ -1130,6 +1135,7 @@ impl SeraphimApp {
                 }
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
+            Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::OpenImagesFolder => {
                 let dir = self.startup.dirs.images();
                 let _ = std::fs::create_dir_all(&dir);
@@ -1506,9 +1512,117 @@ impl SeraphimApp {
             );
             return;
         }
+        self.settings.test_pattern.remember(&name);
         self.settings.test_pattern.image = name;
         self.load_pattern_image(ctx);
         self.reopen_patterns(ctx);
+    }
+
+    /// Uses a picture from the recent list (already in `images\`).
+    fn use_recent_image(&mut self, ctx: &Context, name: &str) {
+        if name.contains(['/', '\\', ':']) || !self.startup.dirs.images().join(name).is_file() {
+            return;
+        }
+        self.settings.test_pattern.remember(name);
+        name.clone_into(&mut self.settings.test_pattern.image);
+        self.load_pattern_image(ctx);
+        self.reopen_patterns(ctx);
+    }
+
+    /// A small preview of a recent picture, decoded the first time it's asked for (one a
+    /// frame, so opening the pattern window never stalls).
+    pub fn recent_thumb(&self, name: &str) -> Option<&egui::TextureHandle> {
+        self.recent_thumbs.get(name).and_then(Option::as_ref)
+    }
+
+    fn load_recent_thumbs(&mut self, ctx: &Context) {
+        if self.pattern_window.is_none() {
+            return;
+        }
+        let missing = self
+            .settings
+            .test_pattern
+            .recent()
+            .into_iter()
+            .find(|n| !self.recent_thumbs.contains_key(*n))
+            .map(str::to_owned);
+        let Some(name) = missing else {
+            return;
+        };
+        let path = self.startup.dirs.images().join(&name);
+        let tex = image::open(&path).ok().map(|img| {
+            let t = img.thumbnail(96, 64).to_rgba8();
+            ctx.load_texture(
+                format!("recent {name}"),
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [t.width() as usize, t.height() as usize],
+                    t.as_raw(),
+                ),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        self.recent_thumbs.insert(name, tex);
+        ctx.request_repaint();
+    }
+
+    /// Pictures dropped from Explorer: copied into `images\` and shown as media on the
+    /// monitor whose tile they were dropped on (else the selected one).
+    fn dropped_files(&mut self, ctx: &Context) {
+        let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
+        let Some(path) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                ["png", "jpg", "jpeg", "bmp", "webp"].contains(&e.to_ascii_lowercase().as_str())
+            })
+        }) else {
+            return;
+        };
+        let dir = self.startup.dirs.images();
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
+            if path.parent() != Some(dir.as_path()) {
+                std::fs::copy(&path, dir.join(&name))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = copied {
+            tracing::error!(
+                "dropped picture: copying {}: {e}",
+                crate::redact::path(&path)
+            );
+            return;
+        }
+        self.use_recent_image(ctx, &name);
+        let tiles: Vec<(String, egui::Rect)> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
+            .unwrap_or_default();
+        let target = at
+            .and_then(|p| {
+                tiles
+                    .iter()
+                    .find(|(_, r)| r.contains(p))
+                    .map(|(g, _)| g.clone())
+            })
+            .or_else(|| {
+                let k = self.selected.as_ref()?;
+                self.monitors()
+                    .iter()
+                    .find(|m| &m.key == k)
+                    .map(|m| m.gdi_name.clone())
+            });
+        if let Some(g) = target {
+            self.edit_screen(ctx, &g, |s| {
+                s.media = Some(seraphim_core::show::Media {
+                    path: String::new(),
+                    fit: seraphim_core::settings::ImageFit::default(),
+                    looping: true,
+                    muted: true,
+                    position_secs: 0.0,
+                    paused: false,
+                });
+            });
+        }
     }
 
     /// Find My Mouse: (re)starts the hooks when the setting changes, takes their
@@ -2978,6 +3092,8 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("reading displays");
         self.poll_displays(ctx);
         self.restore_show(ctx);
+        self.load_recent_thumbs(ctx);
+        self.dropped_files(ctx);
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();

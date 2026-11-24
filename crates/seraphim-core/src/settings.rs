@@ -230,6 +230,28 @@ pub struct TestPatternSettings {
     /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
     /// long press, and the volume menu's steps. One of [`FADE_MS`].
     pub fade_ms: u32,
+    /// The pictures chosen before, newest first, as file names in `images\`, joined by
+    /// `|` (which file names can't hold). Personal: never in Debug.
+    pub recent: String,
+}
+
+/// How many pictures the recent list keeps: the newest shown wide, four more under it.
+pub const RECENT_IMAGES: usize = 5;
+
+impl TestPatternSettings {
+    /// The recent pictures, newest first.
+    pub fn recent(&self) -> Vec<&str> {
+        self.recent.split('|').filter(|s| !s.is_empty()).collect()
+    }
+
+    /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
+    pub fn remember(&mut self, name: &str) {
+        let mut list: Vec<&str> = std::iter::once(name)
+            .chain(self.recent().into_iter().filter(|n| *n != name))
+            .collect();
+        list.truncate(RECENT_IMAGES);
+        self.recent = list.join("|");
+    }
 }
 
 impl Default for TestPatternSettings {
@@ -238,6 +260,7 @@ impl Default for TestPatternSettings {
             image: String::new(),
             fit: ImageFit::default(),
             fade_ms: 1000,
+            recent: String::new(),
         }
     }
 }
@@ -593,6 +616,7 @@ impl Settings {
             &mut self.test_pattern.fade_ms,
             FADE_MS,
         );
+        v.string("test_pattern", "recent", &mut self.test_pattern.recent);
     }
 
     /// Checks rules that span several values. Called after reading.
@@ -1291,6 +1315,17 @@ mod tests {
     }
 
     #[test]
+    fn recent_pictures_newest_first_once_each() {
+        let mut t = TestPatternSettings::default();
+        for n in [
+            "a.png", "b.png", "a.png", "c.png", "d.png", "e.png", "f.png",
+        ] {
+            t.remember(n);
+        }
+        assert_eq!(t.recent(), ["f.png", "e.png", "d.png", "c.png", "a.png"]);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
@@ -1325,6 +1360,7 @@ mod tests {
             image: "sunset.png".into(),
             fit: ImageFit::Cover,
             fade_ms: 2000,
+            recent: "a.png|b.jpg".into(),
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

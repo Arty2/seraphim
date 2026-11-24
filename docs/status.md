@@ -64,7 +64,7 @@ Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and
 | 6 Undo / Redo | Done (staging stack, History dividers); `history.json` unchanged |
 | 7 Show state | Done with a change of approach: the output window is the existing GDI pattern window, now drawing every layer (core `show::compose`), and masks are click-through blackout strips; **DirectComposition was not used** (couldn't be tried here), so pattern fades and media crossfades aren't built; blackout fades are (layered alpha). Audience marks, panic eye, tiles, `show.json` restore: done |
 | 8 Pattern window, clock, masks | Done (egui window inside Seraphim's, not a separate OS window) |
-| 9 Media | **Not built:** video (Media Foundation / mpv), WIC images, animated GIF/WebP, recent media list, drop a file on a tile. Images still go through the `image` crate; "Media" shows the chosen picture |
+| 9 Media | Recent pictures (newest plus four) and dropping a picture on a tile: done. **Not built:** video (Media Foundation / mpv), WIC images, animated GIF/WebP; images still go through the `image` crate, and "Media" shows the chosen picture |
 | 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz) — untested on hardware |
 | 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
 
