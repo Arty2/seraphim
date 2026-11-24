@@ -2,12 +2,14 @@
 
 # ꙮ SERAPHIM
 
-**Seraphim** is a small program for Windows 11. It shows every screen connected to the
-computer, with a live picture of each one and the details each screen reports about
-itself. It can also arrange screens and save setups.
+**Seraphim** is a show-control app for Windows 11 that embraces the desktop.
+It shows every screen connected to the computer, live, with what each one reports about
+itself, and puts what's on them in your hands: arrange screens and save setups, black
+screens out, put up clocks, countdowns, masks, pictures and test patterns, move and
+shape other apps' windows, and play cues from a soundboard.
 
 Seraphim is being tested. For now it doesn't change display settings (arranging, scale
-and profiles only stage changes) and doesn't change monitor brightness over DDC/CI. See
+and profiles only stage changes) and doesn't change monitor brightness over DDC/CI (both come with builds that have Apply). See
 [what works](docs/status.md).
 
 <p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk, each with a live preview, its name and its mode; the selected one's settings on the right"></p>

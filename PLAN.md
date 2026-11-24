@@ -1,9 +1,10 @@
 # Seraphim — technical plan
 
-Seraphim is a small, floating Rust app for Windows 11. It shows live previews of every
-connected monitor, shows what each monitor reports about itself, and lets you arrange,
-tune, black out and save display setups. Through the previews you can also focus, move
-and maximize windows.
+Seraphim is a show-control app for Windows 11, in Rust, that embraces the desktop. It
+shows live previews of every connected monitor and what each reports about itself, and
+lets you arrange, tune, black out and save display setups; put clocks, countdowns,
+masks, pictures and test patterns on screens; drive other apps' windows through the
+previews; and play cues from a soundboard.
 
 The UI is specified by the mockups in [`design/mockups/`](design/mockups/README.md).
 This document covers how to build it.

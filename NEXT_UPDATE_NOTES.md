@@ -595,3 +595,55 @@ feature here is one button or one menu item.
 - Media playlist per screen.
 - MIDI controller mapping.
 - Show lock (only show controls usable).
+
+---
+
+# Future development (after v0.2.0)
+
+## Join two monitors into one (question, with an answer)
+
+**Wanted:** treat two identical monitors (or two projectors whose edges are blended in
+hardware) as one screen. Windows could sit across both, maximize across both, and the
+pair could be joined and split again easily. A thin dashed line, in inverted colours,
+would mark the seam as a reminder that it's two screens.
+
+**How easy:** Windows has no public API for an app to make two displays one. The real
+version lives in the graphics driver: NVIDIA Mosaic / Surround and AMD Eyefinity. Those
+turn the pair into one display that Windows, the taskbar and every app see as one.
+Seraphim could:
+
+1. **Detect and offer it** (medium). Spot a spanned display from its size and EDID, and
+   link to the vendor's own setup. Seraphim can't switch it on itself: NVAPI and ADL are
+   vendor SDKs, closed, and not something to bundle.
+2. **Fake the span for windows** (medium, practical). A "Join" command on two touching,
+   same-height monitors gives a joined pair that Seraphim treats as one:
+   - "Maximize" in the window menu sets the window to the union of both rectangles;
+   - "Bring all here" and the Windows menu work on the pair;
+   - the canvas draws one tile with a seam;
+   - patterns, clocks and masks cover both.
+
+   Windows itself still sees two monitors: its own maximize button and Snap stay
+   per-monitor, and the taskbar stays on one. Splitting just forgets the pair. Saved in
+   `show.json` (or profiles), by monitor keys.
+3. **The seam line**: a click-through overlay strip (like a mask bar), 1–2 px, dashed.
+   Real colour inversion isn't possible from an overlay (no blend modes in a layered
+   window), so it would use alternating black and white dashes, which show on any
+   picture.
+
+Recommendation: build 2 and 3 (a few days' work, all in Seraphim's existing pieces), and
+mention 1 in the help.
+
+## Soundboard (built in v0.2.0; more later)
+
+- The bell and the three-tone announcement chime are made by Seraphim as WAVs. More
+  presets could follow: a countdown pip, applause, a buzzer.
+- Per-slot volume, a short preview without playing to the room (needs a second output),
+  and a "stop all" button.
+- Show which output the sounds play on (today Windows' default output).
+
+## Media
+
+- Video playback (Media Foundation first, mpv as a fallback): see the plan's phase 9.
+- Images through WIC, and animated GIF / WebP.
+- Crossfades between pictures, and fades for patterns. These need the composited output
+  window (DirectComposition) from the plan.

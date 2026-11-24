@@ -4,9 +4,11 @@
 https://heracl.es/seraphim
 Version {{VERSION}} · {{WHEN}} {{DATE}} · build {{BUILD}}
 
-Seraphim is a small program for Windows 11. It shows every screen connected to the
-computer, with a live picture of each one and the details each screen reports about
-itself. It can also arrange screens and save setups.
+Seraphim is a show-control app for Windows 11 that embraces the desktop.
+It shows every screen connected to the computer, live, with what each one reports about
+itself, and puts what's on them in your hands: arrange screens and save setups, black
+screens out, put up clocks, countdowns, masks, pictures and test patterns, move and
+shape other apps' windows, and play cues from a soundboard.
 
 This is a test version. Changing display settings is turned off.
 

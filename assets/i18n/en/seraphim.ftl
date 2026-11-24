@@ -3,7 +3,7 @@
 
 app-name = Seraphim
 app-tagline = See every connected monitor live, with what each one reports about itself.
-app-tagline-2 = Arrange, tune and save display setups — a small Rust app for Windows 11.
+app-tagline-2 = A show-control app for Windows 11 that embraces the desktop: screens, windows, clocks and cues.
 
 ## Toolbar
 

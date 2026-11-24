@@ -1,6 +1,6 @@
 [package]
 name = "seraphim-app"
-description = "Seraphim: see, arrange and tune every connected monitor"
+description = "Seraphim: a show-control app for Windows that embraces the desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
