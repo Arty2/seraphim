@@ -163,6 +163,10 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// Plays soundboard button n (0-based), once.
+    PlaySound(usize),
+    /// The soundboard's volume, percent.
+    SetSoundVolume(u32),
     OpenImagesFolder,
     SetImageFit(seraphim_core::settings::ImageFit),
     /// The picture's size, percent of its fit.
@@ -318,6 +322,8 @@ pub struct SeraphimApp {
     show_restored: bool,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
+    sounds: Option<seraphim_win::sound::Sounds>,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// A question about an audience screen waiting for its answer.
@@ -615,6 +621,14 @@ impl SeraphimApp {
             show_restored: false,
             pattern_window: None,
             recent_thumbs: std::collections::HashMap::new(),
+            sounds: (!demo)
+                .then(|| {
+                    let wake = ctx.clone();
+                    seraphim_win::sound::Sounds::start(move || wake.request_repaint())
+                        .inspect_err(|e| tracing::warn!(error = %e, "soundboard: no player"))
+                        .ok()
+                })
+                .flatten(),
             confirm: None,
             history_open: false,
             staged_profile: None,
@@ -1141,6 +1155,13 @@ impl SeraphimApp {
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
+            Command::PlaySound(i) => self.play_sound(i),
+            Command::SetSoundVolume(pct) => {
+                self.settings.sounds.volume_pct = pct.min(100);
+                if let Some(s) = &self.sounds {
+                    s.set_volume(pct.min(100) as f32 / 100.0);
+                }
+            }
             Command::OpenImagesFolder => {
                 let dir = self.startup.dirs.images();
                 let _ = std::fs::create_dir_all(&dir);
@@ -1527,6 +1548,79 @@ impl SeraphimApp {
         self.reopen_patterns(ctx);
     }
 
+    /// The soundboard button whose sound plays now.
+    pub fn sound_playing(&self) -> Option<usize> {
+        self.sounds
+            .as_ref()
+            .and_then(seraphim_win::sound::Sounds::playing)
+    }
+
+    /// Plays soundboard button `i` once (a built-in sound is written to the sounds folder
+    /// the first time).
+    fn play_sound(&mut self, i: usize) {
+        let Some(Some(sound)) = seraphim_core::sounds::slots(&self.settings.sounds.custom)
+            .into_iter()
+            .nth(i)
+        else {
+            return;
+        };
+        let dir = self.startup.dirs.sounds();
+        let path = dir.join(sound.file_name());
+        if let Some(wav) = sound.built_in_wav()
+            && !path.is_file()
+        {
+            let written = std::fs::create_dir_all(&dir)
+                .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
+            if let Err(e) = written {
+                tracing::error!("soundboard: writing a built-in sound: {e}");
+                return;
+            }
+        }
+        if let Some(s) = &self.sounds {
+            s.play(
+                i,
+                path,
+                self.settings.sounds.volume_pct as f32 / 100.0,
+                self.settings.test_pattern.fade_ms,
+            );
+        }
+    }
+
+    /// A sound file dropped on the soundboard: copied into the sounds folder, into the
+    /// user slot it was dropped on (or the first free one).
+    fn drop_sound(&mut self, ctx: &Context, path: &std::path::Path, at: Option<egui::Pos2>) {
+        use seraphim_core::sounds::{CUSTOM_SLOTS, set_slot, slots};
+        let rects: Vec<(usize, egui::Rect)> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(crate::views::soundboard::SLOT_RECTS_KEY)))
+            .unwrap_or_default();
+        let custom = &self.settings.sounds.custom;
+        let on = at
+            .and_then(|p| rects.iter().find(|(_, r)| r.contains(p)))
+            .map(|(i, _)| *i)
+            .filter(|i| *i >= 2)
+            .map(|i| i - 2);
+        let free = || slots(custom).iter().skip(2).position(Option::is_none);
+        let Some(slot) = on.or_else(free).filter(|s| *s < CUSTOM_SLOTS) else {
+            tracing::info!("soundboard: no free slot for a dropped sound");
+            return;
+        };
+        let dir = self.startup.dirs.sounds();
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
+            if path.parent() != Some(dir.as_path()) {
+                std::fs::copy(path, dir.join(&name))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = copied {
+            tracing::error!("soundboard: copying {}: {e}", crate::redact::path(path));
+            return;
+        }
+        self.settings.sounds.custom = set_slot(&self.settings.sounds.custom, slot, &name);
+    }
+
     /// Uses a picture from the recent list (already in `images\`).
     fn use_recent_image(&mut self, ctx: &Context, name: &str) {
         if name.contains(['/', '\\', ':']) || !self.startup.dirs.images().join(name).is_file() {
@@ -1578,6 +1672,15 @@ impl SeraphimApp {
     /// monitor whose tile they were dropped on (else the selected one).
     fn dropped_files(&mut self, ctx: &Context) {
         let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
+        // Sound files go to the soundboard.
+        if let Some(sound) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                seraphim_core::sounds::SOUND_TYPES.contains(&e.to_ascii_lowercase().as_str())
+            })
+        }) {
+            self.drop_sound(ctx, &sound, at);
+            return;
+        }
         let Some(path) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
             p.extension()
                 .and_then(|e| e.to_str())
@@ -3318,6 +3421,28 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9.
+        if !ctx.egui_wants_keyboard_input() {
+            use egui::{Key, KeyboardShortcut, Modifiers};
+            let keys = [
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+                Key::Num8,
+                Key::Num9,
+            ];
+            ctx.input_mut(|i| {
+                for (n, key) in keys.into_iter().enumerate() {
+                    if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)) {
+                        cmds.push(Command::PlaySound(n));
+                    }
+                }
+            });
+        }
 
         if self.widget.is_some() {
             views::widget::show(ui, self, &mut cmds);
@@ -3332,6 +3457,7 @@ impl eframe::App for SeraphimApp {
         }
         chrome::toolbar(ui, self, &mut cmds);
         views::bottom_bar::show(ui, self, &mut cmds);
+        views::soundboard::show(ui, self, &mut cmds);
         match self.settings.ui.view {
             View::Graphical => {
                 if self.settings.ui.inspector {
