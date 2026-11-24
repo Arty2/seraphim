@@ -19,14 +19,15 @@
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
 
     Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
-    the current folder) and, at the end, one zip of it beside it:
+    the current folder) and, at the end, one zip of it beside it. In the folder:
       results.md      the report: every check, passed or failed, and what to look at
       cli-log.txt     every seraphim-cli call and its answer
       state-*.json    what every screen showed before and after
       screen-*.png    the screens as Seraphim drew them
       app-*.png       Seraphim's own window; views\ its views (demo)
       app-logs\       Seraphim's own log files from this run
-    For review, send the zip, with notes on the checks by eye listed in results.md (how
+    The zip is named seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip (the version tested
+    and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
     Exit code: 0 when every check passed, 1 when any failed, 2 when the run couldn't start.
@@ -518,8 +519,11 @@ foreach ($item in @(
 [void]$md.AppendLine('Send the zip next to this folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
-# Everything in one file to send.
-$Zip = "$Out.zip"
+# Everything in one file to send, named for the version tested and when:
+# seraphim_v0.2.0_2026-11-24_14-05.zip, beside the run's folder.
+$version = (Invoke-Cli @('version')).Json
+$version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
+$Zip = Join-Path (Split-Path $Out -Parent) ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
 } catch {

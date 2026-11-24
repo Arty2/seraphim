@@ -221,7 +221,8 @@ saves screenshots of what needs a look, and writes `results.md`:
 Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` where you ran it, or
 `-Out <folder>`): the report, a log of every CLI call, the state before and after, the
 screenshots, and Seraphim's own log files from the run (`app-logs\`). At the end it zips
-the folder (`<folder>.zip` beside it) and prints what to collect:
+the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` beside it and prints what
+to collect:
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 Then go through the sections below for what it can't reach.
