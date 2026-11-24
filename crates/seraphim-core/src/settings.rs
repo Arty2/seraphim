@@ -255,6 +255,10 @@ pub struct TestPatternSettings {
     pub recent: String,
     /// The picture's size, percent of its fit (100: as fitted).
     pub scale_pct: u32,
+    /// A video plays again from the start when it ends.
+    pub video_loop: bool,
+    /// A video plays without sound.
+    pub video_muted: bool,
 }
 
 /// The picture's scale, percent: from a tenth to ten times its fitted size.
@@ -287,6 +291,8 @@ impl Default for TestPatternSettings {
             fade_ms: 1000,
             recent: String::new(),
             scale_pct: 100,
+            video_loop: true,
+            video_muted: true,
         }
     }
 }
@@ -669,6 +675,16 @@ impl Settings {
             "scale_pct",
             &mut self.test_pattern.scale_pct,
             IMAGE_SCALE,
+        );
+        v.bool(
+            "test_pattern",
+            "video_loop",
+            &mut self.test_pattern.video_loop,
+        );
+        v.bool(
+            "test_pattern",
+            "video_muted",
+            &mut self.test_pattern.video_muted,
         );
     }
 
@@ -1460,6 +1476,8 @@ mod tests {
             fade_ms: 2000,
             recent: "a.png|b.jpg".into(),
             scale_pct: 150,
+            video_loop: false,
+            video_muted: false,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

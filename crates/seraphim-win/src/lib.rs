@@ -22,6 +22,7 @@ pub mod shell;
 pub mod sound;
 pub mod update;
 pub mod usage;
+pub mod video;
 pub mod volume_keys;
 pub mod watcher;
 pub mod winlist;

@@ -269,17 +269,20 @@ supports them.
 
 ### Engine
 
-**Decision: Windows first, mpv as a fallback. Nothing is bundled.**
+**Decision (changed): mpv first when it's installed, Windows otherwise. Nothing is
+bundled, and Seraphim decodes nothing itself.** Built in `seraphim-win/src/video.rs`.
 
-1. **Media Foundation** (`IMFMediaEngine`, built into Windows).
-   - Hardware-decoded and rendered into the pattern window through DXGI. Reuse the D3D11
-     approach from `win/capture.rs`.
-   - Plays MP4 (H.264/AAC) everywhere. HEVC, AV1, VP9/WebM and MKV play when the Store
-     codec extensions are installed.
-2. **libmpv-2.dll** beside `seraphim.exe`, loaded at runtime with `LoadLibrary`. Not a
-   crate; it's FFI in `seraphim-win`.
-3. **mpv.exe on PATH**, embedded in the pattern window with `--wid` and controlled over its
-   JSON IPC pipe.
+1. **mpv.exe** beside `seraphim.exe` or on PATH, drawing into a child of the output
+   window with `--wid` and steered over its JSON control pipe. It plays nearly every
+   format, and fits, covers, scales and loops by itself. Started with `--no-config` so
+   a user's own mpv settings (on-screen controls, scripts) don't show on stage.
+2. **Windows' player** (`MFPlay`, the same API as the soundboard) into the same child
+   window. MP4 (H.264/AAC) everywhere; HEVC, VP9/WebM and AV1 with the Store's codec
+   extensions. The child window is sized for the fit, and looping is done by Seraphim.
+   - Not hard, as long as the video only has to be shown. What *is* hard on Windows'
+     side is drawing video into our own texture (`IMFMediaEngine` frame server into
+     D3D11): needed only for crossfades and for clocks or masks drawn over a video.
+3. **libmpv-2.dll**: dropped. mpv.exe does the same without FFI to a C library.
 
 Notes:
 - A file the first engine can't open falls through to the next. If none can play it,
@@ -291,23 +294,25 @@ Notes:
 
 ### Playback
 
-- [ ] Loops by default.
-- [ ] Muted by default.
+- [x] Loops by default.
+- [x] Muted by default.
 - [ ] **Long pause:** after 30 s paused, release the decoder and its GPU memory, but keep
   the last frame on screen and remember the position. Play reopens the file and seeks
   back to that position.
-- [ ] Fit modes: Fit, Cover, Stretch. Tile is greyed out for video.
-- [ ] **Keys on the pattern window while a video shows:**
+- [x] Fit modes: Fit, Cover, Stretch (Tile fits), and the % size.
+- [ ] A clock or its message over a playing video: the video covers the window's own
+  drawing for now (masks are their own windows and still show).
+- [x] **Keys on the pattern window while a video shows:**
   - Space plays and pauses.
   - ← → seek (Shift for a bigger step) instead of cycling patterns.
   - Esc still closes.
-- [ ] Hide the cursor, as for images.
+- [x] Hide the cursor, as for images.
 
 ### Controls in the pattern picker's image/video section
 
 - [ ] Thumbnail: a Play / Pause button over it, and a thin scrub bar along its bottom
   edge (click or drag to seek).
-- [ ] **Loop** and **Mute**: icon-only toggle buttons beside the Choose and Folder
+- [x] **Loop** and **Mute**: icon-only toggle buttons beside the Choose and Folder
   buttons. Greyed out unless a video is chosen. Sound plays on the Windows default output.
 
 ### Recent media (images and videos together)

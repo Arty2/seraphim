@@ -160,13 +160,13 @@ Other changes:
 ### 2.6 Media (`seraphim-win/media.rs`, new)
 
 ```
-open(path) → Engine
-  1. Media Foundation: IMFMediaEngine in frame-server mode → TransferVideoFrame into the
-     media visual's texture
-  2. libmpv-2.dll beside seraphim.exe: LoadLibrary, render API (mpv_render_context, D3D11
-     or SW) into the same texture
-  3. mpv.exe on PATH: child window under the output window, --wid, JSON IPC pipe for
-     play/pause/seek/loop/mute
+open(path) → Video (built: a disabled child window of the output window)
+  1. mpv.exe beside seraphim.exe or on PATH: --wid into the child, JSON IPC pipe for
+     play/pause/seek/loop/mute/fit; one that quits in its first seconds falls to 2
+  2. Windows: MFPlay into the child; the child sized for the fit; looping done here
+  → else a message naming the codec extensions and mpv
+  (Changed from Media Foundation first: mpv plays more, with less code. IMFMediaEngine
+   into a texture is for later, with crossfades.)
   → else MediaError::Unsupported { tried: [..], hint }
 ```
 

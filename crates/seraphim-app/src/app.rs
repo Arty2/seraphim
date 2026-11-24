@@ -163,6 +163,12 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// Plays or pauses the video on every screen.
+    ToggleVideoPause,
+    /// A video starts over at its end.
+    SetVideoLoop(bool),
+    /// A video plays without sound.
+    SetVideoMuted(bool),
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
     /// The soundboard's volume, percent.
@@ -273,6 +279,10 @@ pub struct SeraphimApp {
     /// The Image pattern's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
+    /// The media when it's a video: its file name in `images\`.
+    pub pattern_video: Option<String>,
+    /// The video is paused (on every screen that shows it).
+    pub video_paused: bool,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
     /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
     find_mouse: Option<seraphim_win::findmouse::FindMouse>,
@@ -598,6 +608,8 @@ impl SeraphimApp {
             control_rx,
             pattern_image: None,
             pattern_image_tried: false,
+            pattern_video: None,
+            video_paused: false,
             hotkeys: (!demo)
                 .then(|| {
                     crate::hotkeys::Hotkeys::new(ctx)
@@ -1296,6 +1308,20 @@ impl SeraphimApp {
             Command::KeepApplied => self.keep_applied(),
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
+            Command::ToggleVideoPause => {
+                self.video_paused = !self.video_paused;
+                for o in self.outputs.values() {
+                    o.win.set_video_paused(self.video_paused);
+                }
+            }
+            Command::SetVideoLoop(on) => {
+                self.settings.test_pattern.video_loop = on;
+                self.reopen_patterns(ctx);
+            }
+            Command::SetVideoMuted(on) => {
+                self.settings.test_pattern.video_muted = on;
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageScale(pct) => {
                 self.settings.test_pattern.scale_pct = pct.clamp(
                     *seraphim_core::settings::IMAGE_SCALE.start(),
@@ -1364,11 +1390,14 @@ impl SeraphimApp {
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
         };
+        let video = self.video_spec();
+        let as_media = screen.media.is_some();
         if let Some(o) = self.outputs.get_mut(gdi_name) {
             if let Ok(mut s) = o.shared.lock() {
                 *s = state;
             }
             o.win.set(screen.pattern);
+            o.win.set_video(video, as_media);
             return;
         }
         // A window closed on this monitor (dropped handles join their thread) has already
@@ -1377,7 +1406,7 @@ impl SeraphimApp {
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
             return;
         };
-        let has_image = state.image.is_some();
+        let has_image = state.image.is_some() || video.is_some();
         let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
         let reader = std::sync::Arc::clone(&shared);
         let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
@@ -1404,6 +1433,10 @@ impl SeraphimApp {
             std::sync::Arc::new(move || wake.request_repaint()),
         ) {
             Ok(win) => {
+                win.set_video(video, as_media);
+                if self.video_paused {
+                    win.set_video_paused(true);
+                }
                 self.outputs.insert(
                     gdi_name.to_owned(),
                     Output {
@@ -1505,12 +1538,25 @@ impl SeraphimApp {
     /// the window, which clears what it showed (pattern, media, clock).
     fn pattern_events(&mut self, ctx: &Context) {
         let _ = ctx;
+        // Said once, however many screens couldn't play it.
+        let mut video_failed = false;
         for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
             match e {
                 seraphim_win::pattern::PatternEvent::Changed(g, p) => {
                     if let Some(id) = self.screen_id(&g) {
                         self.show.update(&id, |s| s.pattern = Some(p));
                     }
+                }
+                seraphim_win::pattern::PatternEvent::VideoPaused(_, paused) => {
+                    // Space on one screen pauses or plays them all.
+                    self.video_paused = paused;
+                    for o in self.outputs.values() {
+                        o.win.set_video_paused(paused);
+                    }
+                }
+                seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
+                    tracing::warn!(screen = g, why, "video not played");
+                    video_failed = true;
                 }
                 seraphim_win::pattern::PatternEvent::Closed(g) => {
                     self.outputs.remove(&g);
@@ -1524,12 +1570,20 @@ impl SeraphimApp {
                 }
             }
         }
+        if video_failed {
+            let _ = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title(self.i18n.t("video-failed"))
+                .set_description(self.i18n.t("video-failed-detail"))
+                .show();
+        }
     }
 
     /// Loads `images\<name>` from Settings, if set.
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
         self.pattern_image = None;
+        self.pattern_video = None;
         if name.is_empty() {
             return;
         }
@@ -1539,6 +1593,14 @@ impl SeraphimApp {
             return;
         }
         let path = self.startup.dirs.images().join(&name);
+        if seraphim_core::video::is_video(&name) {
+            // Played by mpv or Windows in the output windows; nothing to decode here.
+            if path.is_file() {
+                self.pattern_video = Some(name);
+                self.video_paused = false;
+            }
+            return;
+        }
         match decode_picture(&path) {
             Ok(rgba) => {
                 let (w, h) = rgba.dimensions();
@@ -1571,7 +1633,12 @@ impl SeraphimApp {
 
     fn choose_pattern_image(&mut self, ctx: &Context) {
         let Some(src) = rfd::FileDialog::new()
+            .add_filter(self.i18n.t("filter-media"), &media_types())
             .add_filter(self.i18n.t("filter-pictures"), PICTURE_TYPES)
+            .add_filter(
+                self.i18n.t("filter-videos"),
+                seraphim_core::video::VIDEO_TYPES,
+            )
             .pick_file()
         else {
             return;
@@ -1598,6 +1665,19 @@ impl SeraphimApp {
         self.settings.test_pattern.image = name;
         self.load_pattern_image(ctx);
         self.reopen_patterns(ctx);
+    }
+
+    /// What the output windows play when the media is a video.
+    fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
+        let name = self.pattern_video.as_ref()?;
+        let t = &self.settings.test_pattern;
+        Some(seraphim_win::video::VideoSpec {
+            path: self.startup.dirs.images().join(name),
+            fit: t.fit,
+            scale: f64::from(t.scale_pct) / 100.0,
+            looping: t.video_loop,
+            muted: t.video_muted,
+        })
     }
 
     /// The soundboard button whose sound plays now.
@@ -1720,7 +1800,8 @@ impl SeraphimApp {
         ctx.request_repaint();
     }
 
-    /// Pictures dropped from Explorer: copied into `images\` and shown as media on the
+    /// Pictures and videos dropped from Explorer: copied into `images\` and shown as media
+    /// on the
     /// monitor whose tile they were dropped on (else the selected one).
     fn dropped_files(&mut self, ctx: &Context) {
         let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
@@ -1733,11 +1814,11 @@ impl SeraphimApp {
             self.drop_sound(ctx, &sound, at);
             return;
         }
-        let Some(path) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| PICTURE_TYPES.contains(&e.to_ascii_lowercase().as_str()))
-        }) else {
+        let Some(path) = files
+            .iter()
+            .map(|f| f.path().to_path_buf())
+            .find(|p| is_media_file(p))
+        else {
             return;
         };
         let dir = self.startup.dirs.images();
@@ -1751,13 +1832,10 @@ impl SeraphimApp {
             Ok(())
         });
         if let Err(e) = copied {
-            tracing::error!(
-                "dropped picture: copying {}: {e}",
-                crate::redact::path(&path)
-            );
+            tracing::error!(error = %e, file = %crate::redact::path(&path), "dropped media not copied");
             return;
         }
-        // A dropped picture fills its screen (Cover), at its fitted size.
+        // Dropped media fills its screen (Cover), at its fitted size.
         self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
         self.settings.test_pattern.scale_pct = 100;
         self.use_recent_image(ctx, &name);
@@ -3977,6 +4055,24 @@ fn render_screen(
 
 /// Picture files patterns and media can show: what the `image` crate decodes, and SVG.
 pub const PICTURE_TYPES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp", "svg"];
+
+/// Picture and video extensions together, for the Choose dialog.
+fn media_types() -> Vec<&'static str> {
+    PICTURE_TYPES
+        .iter()
+        .chain(seraphim_core::video::VIDEO_TYPES)
+        .copied()
+        .collect()
+}
+
+/// Whether `path` is a picture or a video the media can show, by its extension.
+pub fn is_media_file(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        let e = e.to_ascii_lowercase();
+        PICTURE_TYPES.contains(&e.as_str())
+            || seraphim_core::video::VIDEO_TYPES.contains(&e.as_str())
+    })
+}
 
 /// The largest side an SVG is drawn at: big enough for a 4K screen without scaling up.
 const SVG_SIDE: u32 = 3840;

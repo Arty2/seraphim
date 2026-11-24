@@ -62,6 +62,9 @@ crates/
 │  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
 │  │                text), on-screen ring
+│  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
+│  │                installed, else MFPlay; nothing decoded by Seraphim
+│  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check

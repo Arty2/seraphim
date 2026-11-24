@@ -398,18 +398,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(TILE_RECTS_KEY), tile_rects));
-    // A picture dragged in from Explorer: every tile is a place to drop it, the one under
+    // A picture or video dragged in from Explorer: every tile is a place to drop it, the one under
     // the pointer most of all.
     let dragging_file = ui.ctx().input(|i| {
-        i.raw.hovered_files.iter().any(|f| {
-            f.path
-                .as_ref()
-                .and_then(|p| p.extension())
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| {
-                    crate::app::PICTURE_TYPES.contains(&e.to_ascii_lowercase().as_str())
-                })
-        })
+        i.raw
+            .hovered_files
+            .iter()
+            .any(|f| f.path.as_deref().is_some_and(crate::app::is_media_file))
     });
     let pointer = ui.ctx().pointer_latest_pos();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {

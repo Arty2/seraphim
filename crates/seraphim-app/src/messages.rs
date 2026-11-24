@@ -48,6 +48,10 @@ mod tests {
         let i18n = I18n::english();
         for id in [
             "filter-pictures",
+            "filter-videos",
+            "filter-media",
+            "video-failed",
+            "video-failed-detail",
             "filter-profiles",
             "err-profile-newer",
             "err-profile-in-the-way",

@@ -234,6 +234,15 @@ where in the rest of the checklist its details are.
       it stays where it is in the stack.
 - [ ] **Windows menu**: right-click a monitor's number: Bring All Windows Here, Minimize
       All, Restore All (restores minimized windows on that monitor), the window list.
+- [ ] **Video**: choose an MP4 in the pattern window's Media section and click its tile:
+      it plays on the screen, looping and muted. Without mpv: Windows plays it (the log
+      says "playing with Windows"); a WebM or MKV without its codec extension says it
+      can't play, once. With `mpv.exe` on PATH: mpv plays both ("playing with mpv"), no
+      mpv window or console appears, and the pointer stays hidden. Try each fit and the
+      % size, Loop off (stops on its last frame; with Windows, Play starts it over), Mute off, Play /
+      Pause in the window and Space on the screen (both agree), ← → and Shift+← →, Esc.
+      Clicking the video never takes the keys away. Drop a video on a tile: it plays
+      there, covering. Closing Seraphim leaves no mpv.exe running.
 - [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a
       second of silence), speaker when quiet, solid red when muted or at 0 %; unmuting at
       0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade

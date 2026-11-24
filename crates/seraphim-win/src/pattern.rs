@@ -11,13 +11,15 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
 use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
+
+use crate::video::{Tick, Video, VideoSpec};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -28,14 +30,17 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LEFT, VK_RIGHT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor,
-    SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, TranslateMessage, ULW_ALPHA,
-    UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, KillTimer, MSG, PM_REMOVE,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE,
+    SetCursor, SetForegroundWindow, SetTimer, SetWindowDisplayAffinity, ShowWindow,
+    TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
+    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW,
+    WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -64,17 +69,37 @@ pub enum PatternEvent {
     Changed(String, Pattern),
     /// The window closed (Esc, Alt+F4, or [`PatternWindow::close`]).
     Closed(String),
+    /// Space paused (`true`) or played the video on monitor `gdi_name`.
+    VideoPaused(String, bool),
+    /// Neither player could play the video on monitor `gdi_name`; why.
+    VideoFailed(String, String),
+}
+
+/// What the app tells a window about its video.
+enum VideoMsg {
+    /// The video to play, if any, and whether the screen's media layer shows it (else
+    /// only the Image pattern does).
+    Spec(Option<VideoSpec>, bool),
+    Paused(bool),
+    Seek(f64),
 }
 
 /// Posted with the new pattern's index in `wparam` (past the end: no pattern).
 const WM_SET_PATTERN: u32 = WM_APP + 2;
 /// Posted to draw the layers again (the clock's next second, a new mask).
 const WM_REFRESH: u32 = WM_APP + 4;
+/// Posted when a [`VideoMsg`] waits.
+const WM_VIDEO: u32 = WM_APP + 5;
+/// The timer that looks after a playing video.
+const VIDEO_TIMER: usize = 1;
+/// How often, in ms.
+const VIDEO_TICK_MS: u32 = 100;
 
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
     hwnd: isize,
     thread: Option<JoinHandle<()>>,
+    video: Sender<VideoMsg>,
     /// Set when Seraphim itself closes it (dropping the handle), so no
     /// [`PatternEvent::Closed`] says the user did.
     quiet: Arc<AtomicBool>,
@@ -94,6 +119,14 @@ struct State {
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
     quiet: Arc<AtomicBool>,
+    video_rx: Receiver<VideoMsg>,
+    video_spec: Option<VideoSpec>,
+    video_as_media: bool,
+    video_paused: bool,
+    /// The file neither player could play: not tried again until another is chosen.
+    video_failed: Option<std::path::PathBuf>,
+    /// Taken out while it's worked on, so its calls never meet a borrowed state.
+    video: Option<Video>,
 }
 
 thread_local! {
@@ -113,6 +146,7 @@ impl PatternWindow {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
+        let (video, video_rx) = std::sync::mpsc::channel();
         let quiet = Arc::new(AtomicBool::new(false));
         let quiet_here = Arc::clone(&quiet);
         let thread = std::thread::Builder::new()
@@ -134,6 +168,12 @@ impl PatternWindow {
                         events,
                         wake,
                         quiet: quiet_here,
+                        video_rx,
+                        video_spec: None,
+                        video_as_media: false,
+                        video_paused: false,
+                        video_failed: None,
+                        video: None,
                     });
                 });
                 let hwnd = create_pattern_window(rect);
@@ -151,6 +191,7 @@ impl PatternWindow {
         Ok(Self {
             hwnd,
             thread: Some(thread),
+            video,
             quiet,
         })
     }
@@ -185,6 +226,36 @@ impl PatternWindow {
                 LPARAM(0),
             )
         };
+    }
+
+    /// Plays `spec` (`None`: no video) where the Image pattern shows, and in the media
+    /// layer when `as_media`.
+    pub fn set_video(&self, spec: Option<VideoSpec>, as_media: bool) {
+        self.post_video(VideoMsg::Spec(spec, as_media));
+    }
+
+    /// Pauses or plays the video.
+    pub fn set_video_paused(&self, paused: bool) {
+        self.post_video(VideoMsg::Paused(paused));
+    }
+
+    /// Seeks the video `delta` seconds.
+    pub fn seek_video(&self, delta: f64) {
+        self.post_video(VideoMsg::Seek(delta));
+    }
+
+    fn post_video(&self, m: VideoMsg) {
+        if self.video.send(m).is_ok() {
+            // SAFETY: as in `set`.
+            let _ = unsafe {
+                PostMessageW(
+                    Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                    WM_VIDEO,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            };
+        }
     }
 
     pub fn close(&self) {
@@ -228,7 +299,7 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
             WS_EX_TOOLWINDOW,
             w!("SeraphimTestPattern"),
             w!("Seraphim test pattern"),
-            WS_POPUP,
+            WS_POPUP | WS_CLIPCHILDREN,
             rect.x,
             rect.y,
             rect.w,
@@ -447,6 +518,120 @@ fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
     });
     // SAFETY: our own window.
     let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
+    sync_video(hwnd);
+}
+
+/// Starts, changes or stops the video to match the pattern and what the app asked for.
+fn sync_video(hwnd: HWND) {
+    let Some((wants, current, paused, w, h)) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let st = s.as_mut()?;
+        let shown =
+            st.pattern == Some(Pattern::Image) || (st.pattern.is_none() && st.video_as_media);
+        let wants = st
+            .video_spec
+            .clone()
+            .filter(|v| shown && st.video_failed.as_ref() != Some(&v.path));
+        Some((wants, st.video.take(), st.video_paused, st.width, st.height))
+    }) else {
+        return;
+    };
+    let mut failed = None;
+    let video = match (wants, current) {
+        (None, _) => None,
+        (Some(spec), Some(mut v)) if v.path() == spec.path => {
+            v.update(&spec);
+            Some(v)
+        }
+        (Some(spec), old) => {
+            // The old one stops before the new one starts.
+            drop(old);
+            let path = spec.path.clone();
+            Video::open(hwnd.0 as isize, w, h, spec, paused)
+                .inspect_err(|e| failed = Some((path, e.clone())))
+                .ok()
+        }
+    };
+    // SAFETY: our own window's timer.
+    unsafe {
+        if video.is_some() {
+            SetTimer(Some(hwnd), VIDEO_TIMER, VIDEO_TICK_MS, None);
+        } else {
+            let _ = KillTimer(Some(hwnd), VIDEO_TIMER);
+        }
+    }
+    put_video(video, failed);
+}
+
+/// Puts the video back in the state; a failure is remembered and told to the app.
+fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, String)>) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(st) = s.as_mut() else { return };
+        st.video = video;
+        if let Some((path, why)) = failed {
+            tracing::warn!(why, "video can't play");
+            st.video_failed = Some(path);
+            let _ = st
+                .events
+                .send(PatternEvent::VideoFailed(st.gdi_name.clone(), why));
+            (st.wake)();
+        }
+    });
+}
+
+/// Runs `f` on the playing video, if any, outside the borrowed state.
+fn with_video<R>(f: impl FnOnce(&mut Video) -> R) -> Option<R> {
+    let mut v = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()))?;
+    let r = f(&mut v);
+    STATE.with(|s| {
+        if let Some(st) = s.borrow_mut().as_mut() {
+            st.video = Some(v);
+        }
+    });
+    Some(r)
+}
+
+/// Takes the app's video messages.
+fn video_messages(hwnd: HWND) {
+    let msgs: Vec<VideoMsg> = STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|st| st.video_rx.try_iter().collect())
+            .unwrap_or_default()
+    });
+    let mut resync = false;
+    for m in msgs {
+        match m {
+            VideoMsg::Spec(spec, as_media) => {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        if spec.as_ref().map(|v| &v.path) != st.video_spec.as_ref().map(|v| &v.path)
+                        {
+                            st.video_failed = None;
+                        }
+                        st.video_spec = spec;
+                        st.video_as_media = as_media;
+                    }
+                });
+                resync = true;
+            }
+            VideoMsg::Paused(p) => {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.video_paused = p;
+                    }
+                });
+                with_video(|v| v.set_paused(p));
+            }
+            VideoMsg::Seek(d) => {
+                with_video(|v| v.seek(d));
+            }
+        }
+    }
+    if resync {
+        sync_video(hwnd);
+    }
 }
 
 extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -492,9 +677,39 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
+            let has_video =
+                STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.video.is_some()));
             if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
+            } else if has_video && key == VK_SPACE.0 {
+                // Space plays and pauses the video.
+                let paused = with_video(|v| {
+                    let p = !v.paused();
+                    v.set_paused(p);
+                    p
+                });
+                if let Some(p) = paused {
+                    STATE.with(|s| {
+                        if let Some(st) = s.borrow_mut().as_mut() {
+                            st.video_paused = p;
+                            let _ = st
+                                .events
+                                .send(PatternEvent::VideoPaused(st.gdi_name.clone(), p));
+                            (st.wake)();
+                        }
+                    });
+                }
+            } else if has_video && (key == VK_LEFT.0 || key == VK_RIGHT.0) {
+                // ← → seek the video (Shift: further).
+                // SAFETY: plain Win32 call.
+                let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                let step = if shift {
+                    seraphim_core::video::SEEK_STEP_BIG
+                } else {
+                    seraphim_core::video::SEEK_STEP
+                };
+                with_video(|v| v.seek(if key == VK_LEFT.0 { -step } else { step }));
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 // ← → cycle the patterns while one shows.
                 let next = STATE.with(|s| {
@@ -517,7 +732,26 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             show_pattern(hwnd, p, false);
             LRESULT(0)
         }
+        WM_VIDEO => {
+            video_messages(hwnd);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == VIDEO_TIMER => {
+            let tick = with_video(Video::tick);
+            if let Some(Tick::Failed(why)) = tick {
+                let path = with_video(|v| v.path().to_path_buf());
+                let old = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()));
+                drop(old);
+                // SAFETY: our own window's timer.
+                let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
+                put_video(None, path.map(|p| (p, why)));
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            // The video stops while its window still exists.
+            let old = STATE.with(|s| s.borrow_mut().as_mut().and_then(|st| st.video.take()));
+            drop(old);
             STATE.with(|s| {
                 if let Some(st) = s.borrow().as_ref()
                     && !st.quiet.load(Ordering::SeqCst)

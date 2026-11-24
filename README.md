@@ -5,8 +5,9 @@
 **Seraphim** is a show-control app for Windows 11 that embraces the desktop.
 It shows every screen connected to the computer, live, with what each one reports about
 itself, and puts what's on them in your hands: arrange screens and save setups, black
-screens out, put up clocks, countdowns, masks, pictures and test patterns, move and
-shape other apps' windows, and play cues from a soundboard.
+screens out, put up clocks, countdowns, masks, pictures, videos and test patterns, move and
+shape other apps' windows, and play cues from a soundboard. Videos play with
+[mpv](https://mpv.io) when it's installed, else with the player built into Windows.
 
 Seraphim is being tested. For now it doesn't change display settings (arranging, scale
 and profiles only stage changes) and doesn't change monitor brightness over DDC/CI (both come with builds that have Apply). See

@@ -4,7 +4,7 @@
 //! it works on, which follows the selected monitor unless pinned. It closes with × or
 //! Esc, and stays open while you work elsewhere.
 
-use egui::{Align, Layout, RichText, Ui, vec2};
+use egui::{Align, Layout, Rect, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::settings::ImageFit;
@@ -275,11 +275,13 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-media"));
     let image = app.pattern_image.as_ref();
+    let video = app.pattern_video.as_deref();
     let on = s.media.is_some();
     ui.horizontal(|ui| {
-        let label = image.map_or_else(String::new, |i| {
-            seraphim_core::show::short_name(&i.name, 14)
-        });
+        let label = image
+            .map(|i| i.name.as_str())
+            .or(video)
+            .map_or_else(String::new, |n| seraphim_core::show::short_name(n, 14));
         let resp = super::patterns::tile(
             ui,
             Some(Pattern::Image),
@@ -287,10 +289,29 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             on,
             image.map(|i| &i.texture),
         );
-        if resp.clicked() && image.is_some() {
+        if video.is_some() {
+            // A video has no preview here: its icon, with Play / Pause over it.
+            let r = resp.rect;
+            let icon = Rect::from_center_size(r.center(), vec2(28.0, 28.0));
+            ui.painter().rect_filled(icon.expand(6.0), 4.0, theme::BG);
+            let glyph = if app.video_paused {
+                Icon::Play
+            } else {
+                Icon::Video
+            };
+            glyph.paint(ui, icon, theme::TEXT2);
+        }
+        if resp.clicked() && (image.is_some() || video.is_some()) {
             edit(out, m, ScreenEdit::Media(!on));
         }
         ui.vertical(|ui| {
+            if let Some(name) = video {
+                ui.label(
+                    RichText::new(seraphim_core::show::short_name(name, 32))
+                        .font(theme::small())
+                        .color(theme::TEXT2),
+                );
+            }
             if let Some(i) = image {
                 ui.label(
                     RichText::new(format!(
@@ -317,15 +338,40 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 {
                     out.push(Command::OpenImagesFolder);
                 }
-                // Loop and Mute are for videos; pictures have neither.
-                Btn::icon(Icon::Repeat)
+                // Play / Pause, Loop and Mute are for videos; pictures have none.
+                let tp = &app.settings.test_pattern;
+                let is_video = video.is_some();
+                let (icon, tip) = if app.video_paused {
+                    (Icon::Play, "pw-play-tip")
+                } else {
+                    (Icon::Pause, "pw-pause-tip")
+                };
+                if Btn::icon(icon)
+                    .tip(&t(tip))
+                    .enabled(is_video)
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::ToggleVideoPause);
+                }
+                if Btn::icon(Icon::Repeat)
                     .tip(&t("pw-loop-tip"))
-                    .enabled(false)
-                    .show(ui);
-                Btn::icon(Icon::VolumeMute)
+                    .on(is_video && tp.video_loop)
+                    .enabled(is_video)
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::SetVideoLoop(!tp.video_loop));
+                }
+                if Btn::icon(Icon::VolumeMute)
                     .tip(&t("pw-mute-tip"))
-                    .enabled(false)
-                    .show(ui);
+                    .on(is_video && tp.video_muted)
+                    .enabled(is_video)
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::SetVideoMuted(!tp.video_muted));
+                }
             });
             ui.horizontal(|ui| {
                 let fit = app.settings.test_pattern.fit;
@@ -381,6 +427,13 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                     None => {
                         ui.painter()
                             .rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
+                        if seraphim_core::video::is_video(&name) {
+                            Icon::Video.paint(
+                                ui,
+                                Rect::from_center_size(r.center(), vec2(20.0, 20.0)),
+                                theme::TEXT3,
+                            );
+                        }
                     }
                 }
                 let border = if resp.hovered() {

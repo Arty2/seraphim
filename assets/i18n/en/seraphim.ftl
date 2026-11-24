@@ -465,6 +465,8 @@ pw-message-hint = A message under the numbers
 pw-media = Media
 pw-loop-tip = Loop (videos)
 pw-mute-tip = Mute (videos)
+pw-play-tip = Play the video (Space on its screen)
+pw-pause-tip = Pause the video (Space on its screen; ← → seek, with Shift further)
 fit-stretch = Stretch
 pw-scale-tip = The picture's size, percent of its fit
 drop-here = Show it here
@@ -562,6 +564,10 @@ unsupported-windows = Seraphim needs Windows 11 24H2 or later. This PC is runnin
 
 ## Messages for errors and file dialogs (app/src/messages.rs)
 filter-pictures = Pictures
+filter-videos = Videos
+filter-media = Pictures and videos
+video-failed = This video can't play
+video-failed-detail = Neither mpv nor Windows could play it. Windows plays MP4 (H.264) on its own, and HEVC, VP9 or AV1 once their codec extensions are installed from the Microsoft Store. For everything else, install mpv (mpv.io) and put mpv.exe on PATH or beside seraphim.exe.
 err-no-data-folder = Seraphim couldn't find your application data folder.
 err-no-window = Seraphim couldn't open its window.
 filter-profiles = Seraphim profiles
