@@ -645,9 +645,11 @@ Seraphim could:
 4. **Overlap, for two projectors that blend.** When the blending happens in the
    projectors (edge blending), each projector shows the same strip of picture at the
    shared edge, so the joined screen is *narrower* than the two side by side:
-   - Set on the joined pair: **Overlap**, in pixels or as a percentage of one screen's
-     width (or height, for a stacked pair), with a field that takes numbers only, like
-     the picture's % size. 0 is a plain join. Typical blends are 10–25 %.
+   - Set on the joined pair: **Overlap**, in pixels or as a percentage of both screens
+     together: of the two screens' combined width (or height, for a stacked pair). Two
+     1920 px projectors with a 384 px overlap: 10 % (384 of 3840). A field that takes
+     numbers only, like the picture's % size. 0 is a plain join. Typical blends are
+     5–12 % of the pair.
    - The joined screen's rectangle is the union minus the overlap; each half's content
      is offset so the overlapping strip shows the same pixels on both projectors. For
      windows (option 2) that means a window spanning the pair is drawn twice in the
@@ -667,7 +669,7 @@ Seraphim could:
      Windows has no overlapping displays. The overlap lives only in Seraphim's joined
      screen.
    - Saved with the join (by both monitor keys) as `overlap_px`; the percentage is shown
-     from it and the screen size. Its writer, reader and round-trip test change together.
+     from it and the two screens' combined size. Its writer, reader and round-trip test change together.
 
 Recommendation: build 2, 3 and 4 (a week or so, all in Seraphim's existing pieces: output
 windows, overlays, the canvas), and mention 1 in the help.
