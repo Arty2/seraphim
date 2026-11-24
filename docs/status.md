@@ -3,7 +3,7 @@
 Current handoff: what works, how it was checked, and what's next. Keep it current; history
 lives in Git and `CHANGELOG.md`.
 
-**Milestone:** v0.1.0 (M8), testing on Windows. Changing displays is still off.
+**Milestone:** v0.2.0, in progress ([plan](plan-v0.2.0.md), [notes](../NEXT_UPDATE_NOTES.md)); v0.1.0 (M8) is what testers have. Changing displays is still off.
 **Checkpoint:** PR #3 on `main` after PR #2: Start with Windows as a Startup folder shortcut, performance work, audio callbacks and volume keys.
 
 ## Working

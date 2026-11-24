@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.1.0 · unreleased
+## v0.2.0 · unreleased
+
+### Added
+
+### Changed
+
+### Fixed
+
+## v0.1.0
 
 ### Added
 - Crash reports: if Seraphim crashes (a bug in Seraphim, or a driver failing inside it), it writes what went wrong, where and a backtrace to `crash-<date>-<time>.txt` in its logs folder; the next start shows it under the warning sign, and Settings → Debug's copy includes it. Freezes too: when the window doesn't respond for 5 s, a report says what Seraphim was doing and where it was stuck, and notes how long it took if it recovers. Crashes it can't report itself (a stack overflow, a fail-fast abort, a hang Windows closed) are read from Windows' own crash record at the next start; a run that ended with no record at all (shut down, ended from Task Manager, power loss) is noted as such. Each build's symbols (`seraphim.pdb`) are kept as a separate CI download, for function names in the backtrace

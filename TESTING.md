@@ -209,7 +209,11 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### New in this build (test these first)
+### New in v0.2.0 (test these first)
+What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
+where in the rest of the checklist its details are.
+
+### Changed by pull request #3
 The rest of the checklist covers everything; these are the parts changed by pull
 request #3, in rough order of risk.
 - [ ] **Previews** (*Previews*): live and clean while typing, during a video, dragging
