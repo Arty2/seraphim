@@ -19,6 +19,7 @@ pub mod os;
 pub mod overlay;
 pub mod pattern;
 pub mod shell;
+pub mod sound;
 pub mod update;
 pub mod usage;
 pub mod volume_keys;
