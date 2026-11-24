@@ -255,8 +255,8 @@ where in the rest of the checklist its details are.
       Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
       refused; Backspace and Esc work; moving off the tiles drops what was typed. Same
       in the Clock section's field, which also takes 9:30.
-- [ ] **mpv found**: mpv.exe in a folder `mpv-x86_64-…` next to Seraphim's folder, then in
-      `…\bin`: the log says "playing with mpv" each time.
+- [ ] **mpv found**: mpv.exe beside Seraphim, then in a folder `mpv-x86_64-…` next to
+      Seraphim's folder: the log says "playing with mpv" each time.
 - [ ] **Long pause**: pause a video 30 s: the frame stays, memory drops (Task Manager:
       mpv.exe gone). Play (button or Space) carries on from the same spot.
 - [ ] **Audio** (*Audio*): mute button: equalizer while playing (stops within half a

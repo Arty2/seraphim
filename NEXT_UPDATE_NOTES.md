@@ -700,15 +700,16 @@ Two things to know:
 - It can run on GitHub's Windows runners (one virtual display) for the demo-mode part,
   on every push; the real-monitor part runs on a test machine.
 
-## CLI first, MCP later (decision)
+## The CLI, and no MCP server (decision)
 
-The MCP server is set aside. The CLI comes first, with **parity with the app**: anything a
+The MCP server is dropped entirely. The CLI is the automation, with **parity with the
+app**: anything a
 button does on a screen, the CLI can ask for. Missing today: media (choose, show, fit,
 scale, play/pause/seek, loop, mute), masks, the clock's message and typed countdowns,
 the soundboard (play, volume, load a slot), window commands (move, maximize, borderless,
 front/back), Find My Mouse, Identify, the panic keys, `state` and `screenshot` (above).
 One `Operation` enum in core, used by the UI, the pipe and the CLI, keeps them from
-drifting apart; an MCP server can sit on top of it later with little work.
+drifting apart.
 
 ## Virtual camera (question, with an answer)
 

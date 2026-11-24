@@ -18,8 +18,8 @@ pub const VIDEO_TYPES: &[&str] = &[
 ///
 /// Beside `seraphim.exe`; in an `mpv` folder beside it; in any folder named `mpv…` next to
 /// Seraphim's own folder (portable downloads unpacked side by side, such as
-/// `mpv-x86_64-20251018-git`); each at its root, where mpv's portable builds put it, or in
-/// a `bin` subfolder, where some packages do; then every folder on PATH.
+/// `mpv-x86_64-20251018-git`), at its root, where mpv's portable builds put it; then every
+/// folder on PATH.
 ///
 /// `exe_dir` is Seraphim's folder, `siblings` the folder names next to it (in its parent),
 /// `path` the PATH entries.
@@ -28,11 +28,10 @@ pub fn mpv_candidates(
     siblings: &[String],
     path: &[std::path::PathBuf],
 ) -> Vec<std::path::PathBuf> {
-    let at = |dir: std::path::PathBuf| [dir.join("mpv.exe"), dir.join("bin").join("mpv.exe")];
     let mut out = Vec::new();
     if let Some(exe_dir) = exe_dir {
         out.push(exe_dir.join("mpv.exe"));
-        out.extend(at(exe_dir.join("mpv")));
+        out.push(exe_dir.join("mpv").join("mpv.exe"));
     }
     if let Some(parent) = exe_dir.and_then(std::path::Path::parent) {
         let mut named: Vec<&String> = siblings
@@ -49,7 +48,7 @@ pub fn mpv_candidates(
             )
         });
         for n in named {
-            out.extend(at(parent.join(n)));
+            out.push(parent.join(n).join("mpv.exe"));
         }
     }
     out.extend(path.iter().map(|d| d.join("mpv.exe")));
@@ -244,13 +243,9 @@ mod tests {
         let want: Vec<PathBuf> = [
             "/apps/seraphim/mpv.exe",
             "/apps/seraphim/mpv/mpv.exe",
-            "/apps/seraphim/mpv/bin/mpv.exe",
             "/apps/MPV/mpv.exe",
-            "/apps/MPV/bin/mpv.exe",
             "/apps/mpv-x86_64-20250101-git/mpv.exe",
-            "/apps/mpv-x86_64-20250101-git/bin/mpv.exe",
             "/apps/mpv-x86_64-v3-20250201-git/mpv.exe",
-            "/apps/mpv-x86_64-v3-20250201-git/bin/mpv.exe",
             "/bin/mpv.exe",
         ]
         .iter()

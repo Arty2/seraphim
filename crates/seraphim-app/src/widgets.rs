@@ -366,9 +366,36 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     resp
 }
 
-/// The width right-click menus keep to, so a long label doesn't stretch one across the
-/// canvas.
-pub const MENU_W: f32 = 240.0;
+/// Right-click menus are as wide as their widest row needs, within these: never a
+/// sliver, and a long window title doesn't stretch one across the canvas (it's shortened).
+pub const MENU_MIN_W: f32 = 140.0;
+pub const MENU_MAX_W: f32 = 320.0;
+/// A menu row's insides: the icon column before the label, the gap before a hint, and
+/// the padding at the right end.
+const MENU_LABEL_X: f32 = 38.0;
+const MENU_HINT_GAP: f32 = 24.0;
+const MENU_END_PAD: f32 = 12.0;
+
+/// Starts a right-click menu at the width its rows asked for last time it was drawn
+/// (menus are drawn every frame, and egui lays a new one out unseen first, so the width
+/// is right by the time it shows).
+pub fn menu_begin(ui: &mut Ui) {
+    let key = ui.scope_id().with("menu width");
+    let w = ui
+        .ctx()
+        .data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<f32>(key), 0.0));
+    let w = if w > 0.0 { w } else { MENU_MIN_W };
+    ui.set_width(w.clamp(MENU_MIN_W, MENU_MAX_W));
+}
+
+/// A row asks for `need` wide; the menu takes the widest next time ([`menu_begin`]).
+fn menu_need(ui: &Ui, need: f32) {
+    let key = ui.scope_id().with("menu width");
+    ui.ctx().data_mut(|d| {
+        let w = d.get_temp_mut_or_default::<f32>(key);
+        *w = w.max(need);
+    });
+}
 
 /// A thin line between groups in a menu.
 pub fn menu_separator(ui: &mut Ui) {
@@ -391,6 +418,18 @@ pub fn menu_row(
     } else {
         Sense::hover()
     };
+    let text_w = |text: &str, font: egui::FontId| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(text.to_owned(), font, theme::TEXT)
+                .size()
+                .x
+        })
+    };
+    let hint_w = hint.map_or(0.0, |h| MENU_HINT_GAP + text_w(h, theme::small()));
+    menu_need(
+        ui,
+        MENU_LABEL_X + text_w(label, theme::body()) + hint_w + MENU_END_PAD,
+    );
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), sense);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     if enabled && resp.hovered() {
@@ -404,13 +443,21 @@ pub fn menu_row(
         );
         icon.paint(ui, r, theme::TEXT2.gamma_multiply(a));
     }
-    ui.painter().text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
+    // Shortened with … when the menu is at its widest and the label still doesn't fit.
+    let room = (rect.width() - MENU_LABEL_X - hint_w - MENU_END_PAD).max(0.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label.to_owned(),
         theme::body(),
         theme::TEXT.gamma_multiply(a),
     );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let at = pos2(
+        rect.left() + MENU_LABEL_X,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter()
+        .galley(at, galley, theme::TEXT.gamma_multiply(a));
     if let Some(h) = hint {
         ui.painter().text(
             pos2(rect.right() - 10.0, rect.center().y),

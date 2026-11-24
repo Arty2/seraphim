@@ -45,8 +45,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
   JSON or `--format table`, exit codes
   2 usage / 3 not found / 4 failed / 5 refused; `--demo` tested on Linux, 10 tests) is in and
   ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against
-  SetDisplayConfig. Next: one shared operation enum, then CLI parity with the app (the
-  MCP server is set aside; NEXT_UPDATE_NOTES.md, "CLI first").
+  SetDisplayConfig. Next: one shared operation enum, then CLI parity with the app. No
+  MCP server (dropped; PLAN.md, M9).
 
 ## v0.2.0 progress
 

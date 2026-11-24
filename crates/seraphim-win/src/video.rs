@@ -92,7 +92,7 @@ pub enum Engine {
 }
 
 /// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
-/// Seraphim, in an `mpv…` folder there or one level up (root or `bin`), then on PATH.
+/// Seraphim, in an `mpv…` folder there or one level up, then on PATH.
 pub fn find_mpv() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
         .ok()

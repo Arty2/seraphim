@@ -1244,11 +1244,11 @@ fn window_menu(
     w: &seraphim_win::winlist::TopWindow,
     out: &mut Vec<Command>,
 ) {
-    use crate::widgets::{MENU_W, menu_check_row, menu_row, menu_separator};
+    use crate::widgets::{menu_begin, menu_check_row, menu_row, menu_separator};
     use seraphim_core::winactions::Preferred;
     use seraphim_win::winlist::WindowCommand;
     let t = |id: &str| app.i18n.t(id);
-    ui.set_width(MENU_W);
+    menu_begin(ui);
     let act = |ui: &mut Ui, out: &mut Vec<Command>, cmd: WindowCommand| {
         out.push(Command::Window(w.hwnd, cmd));
         ui.close();
@@ -1353,9 +1353,9 @@ fn window_menu(
 /// The monitor number's Windows menu: bring every window here, minimize or restore the
 /// ones on this monitor, then this monitor's windows to jump to.
 fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    use crate::widgets::{MENU_W, menu_row, menu_separator};
+    use crate::widgets::{menu_begin, menu_row, menu_separator};
     let t = |id: &str| app.i18n.t(id);
-    ui.set_width(MENU_W);
+    menu_begin(ui);
     if menu_row(
         ui,
         Some(Icon::FolderMoveTo),
@@ -1388,15 +1388,9 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
         return;
     }
     menu_separator(ui);
+    // Titles longer than the menu's widest are shortened by the row, with …
     for w in here {
-        /// About what fits in the menu's width at the body font.
-        const TITLE_CHARS: usize = 30;
-        let title: String = if w.title.chars().count() > TITLE_CHARS {
-            w.title.chars().take(TITLE_CHARS - 1).chain(['…']).collect()
-        } else {
-            w.title.clone()
-        };
-        if menu_row(ui, Some(Icon::Application), &title, None, !w.elevated).clicked() {
+        if menu_row(ui, Some(Icon::Application), &w.title, None, !w.elevated).clicked() {
             out.push(Command::FocusWindow(w.hwnd));
             ui.close();
         }

@@ -113,7 +113,7 @@ This document covers how to build it.
 - **App info:** Settings window, changelog popover and About page.
 
 ### Not in v1
-- Automation: a CLI and an MCP server for agents (planned as M9, §8).
+- Automation: a CLI that can do what the app does (M9, §8). No MCP server.
 - Typing or clicking *inside* other apps through the preview (remote control).
 - Mirroring/clone topologies beyond what CCD (Windows' display-configuration API) gives
   for free, colour calibration and ICC profiles.
@@ -297,38 +297,34 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
 | M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
-| M9 | **Automation (after v1)** | A headless `seraphim-cli` and an opt-in local MCP server over the same core operations (see below) |
+| M9 | **Automation** | `seraphim-cli`, with parity with the app, over the same core operations (see below) |
 
 M1–M2 already give a useful read-only tool. Each later milestone adds one capability that
 can be tested on its own.
 
-### M9: automation and MCP (later)
+### M9: automation (the CLI)
 
-Goal: let scripts and AI agents inspect and drive Seraphim through the same validated
-operations the UI uses, and let development sessions test the app without clicking.
+Goal: let scripts (a Stream Deck button, a show's cue script, a test run) inspect and
+drive Seraphim through the same validated operations the UI uses, and let development
+sessions test the app without clicking. **The CLI is the whole of it: there is no MCP
+server** (decided in v0.2.0; agents can call the CLI like any script).
 
-1. **Headless first (started).** A small `seraphim-cli` binary (or `seraphim.exe --cli …`):
-   `monitors` (JSON: stable keys, modes, rects, colour, DDC), `profiles`, `stage <profile>`
-   → the diff as JSON, `validate` (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON
-   output are the contract. No new behaviour: it calls `seraphim-core` and `seraphim-win`.
-2. **Operations in one place.** Before an MCP layer, gather what the UI does to staging,
-   profiles and blackouts into a typed operation enum in `seraphim-core`
-   (`Stage(Change)`, `LoadProfile`, `Blackout{key,on}`, …) with enablement + reason, so the
-   UI, CLI and MCP share one definition and tool schemas can be generated from it.
-3. **MCP server, opt-in.** Off by default; Settings → Advanced turns it on. A stdio MCP
-   server (`seraphim.exe --mcp`) for local agents, or a named pipe to the running app so it
-   sees live state. Tools: read monitors/profiles/staged changes/history, stage and discard
-   changes, load profiles, identify, blackout, test patterns, screenshot of the window
-   (demo data for CI). Applying stays behind the same keep-or-revert countdown, and the
-   user confirms in the UI; no tool applies silently.
-4. **Limits.** Local only (no TCP listener; a pipe with an owner-only ACL), bounded request
-   size, no file access except export/import paths the user picked, no shell or arbitrary
-   window input, every write logged in Settings → Debug. Versioned tool contract; invalid,
-   stale (revision mismatch) and duplicate requests are tested. `cargo deny` still bans
-   network crates.
-
-Reference: the PhotoCraft control protocol (authenticated local inspection, constrained
-file access) — the ideas, not its method names.
+1. **Headless (done).** `seraphim-cli`: `monitors` (JSON: stable keys, modes, rects,
+   colour, DDC), `profiles`, `stage <profile>` → the diff as JSON, `validate`
+   (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON output are the contract.
+2. **Asking the running app (done for the first commands).** Blackout, patterns, audience
+   marks, timers, profile load, over the local control pipe.
+3. **Operations in one place.** What the UI does to staging, profiles, screens, media,
+   windows and the soundboard, as one typed operation enum in `seraphim-core`
+   (`Stage(Change)`, `LoadProfile`, `Blackout{key,on}`, `Media{…}`, …) with enablement and
+   a reason, so the UI and the CLI share one definition and can't drift apart.
+4. **Parity with the app.** Every operation reachable from the CLI, plus `state` (what each
+   screen shows) and `screenshot <monitor> <file>` (a screen as composed), which the
+   automated Windows test (NEXT_UPDATE_NOTES.md) uses.
+5. **Limits.** Local only (a pipe that refuses remote clients), bounded request size, no
+   file access except paths the user gave, applying display changes stays behind the
+   keep-or-revert countdown in the UI, every write logged in Settings → Debug. Versioned
+   contract; invalid, stale and duplicate requests are tested.
 
 ---
 
