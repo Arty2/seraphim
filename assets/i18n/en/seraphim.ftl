@@ -241,6 +241,11 @@ output-other = Other
 ## Settings window
 
 settings-title = Settings
+settings-search = Search settings
+settings-search-clear = Clear the search
+settings-search-none = No setting matches.
+changelog-show = Show the changelog
+changelog-hide = Hide the changelog
 settings-saved = Changes save automatically
 reset-defaults = Reset Defaults
 close = Close
@@ -354,6 +359,12 @@ window-keys-sub = Offered in a window's right-click menu after F11, Shift+F5 and
 window-keys-bad = Not keystrokes: { $keys }
 window-run-on-send = Run It When Sent to Another Monitor
 window-run-on-send-sub = A window dropped on another tile runs its app's double-click keystroke there.
+window-apps = Apps and Their Keystrokes
+window-apps-sub = What a double-click on an app's window sends it: a keystroke, or maximize.
+window-apps-remove = Remove (its windows maximize on double-click)
+window-apps-add = Add
+window-apps-presets = Add Presets
+window-apps-presets-tip = Put back the known apps you removed, keeping your own keystrokes
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive

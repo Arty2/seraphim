@@ -148,7 +148,7 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
             let (icon, tip) = if docked {
                 (Icon::Popup, app.i18n.t("pattern-float-tip"))
             } else {
-                (Icon::RightPanelOpen, app.i18n.t("pattern-dock-tip"))
+                (Icon::PopIn, app.i18n.t("pattern-dock-tip"))
             };
             if Btn::icon(icon).on(docked).tip(&tip).show(ui).clicked() {
                 out.push(Command::DockPatternWindow(!docked));

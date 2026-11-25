@@ -1288,7 +1288,7 @@ fn window_menu(
         };
         act(ui, out, cmd);
     }
-    for k in app.settings.window_actions.keystrokes() {
+    for k in app.settings.window_actions.keystrokes(&w.exe) {
         let (pick, run) = menu_check_row(
             ui,
             preferred == Preferred::Keys(k),
