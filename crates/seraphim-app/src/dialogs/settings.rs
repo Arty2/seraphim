@@ -981,6 +981,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-widget-toggle", "Ctrl+W"),
     ("sc-quit", "Ctrl+Shift+W"),
     ("sc-quit-click", "Ctrl+Shift+Click"),
+    ("sc-sounds", "Ctrl+1 … Ctrl+0"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
     ("sc-redo", "Ctrl+Y"),
@@ -1078,9 +1079,10 @@ fn shortcut_row(
             win: false,
             key: k,
         };
-        let in_app = APP_SHORTCUTS
-            .iter()
-            .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
+        let in_app = new.is_in_app()
+            || APP_SHORTCUTS
+                .iter()
+                .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
         let msg = if !(new.ctrl || new.alt || new.win) {
             Some(t("shortcut-needs-modifier"))
         } else if others.contains(&new) || in_app {

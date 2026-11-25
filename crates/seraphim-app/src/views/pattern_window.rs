@@ -280,8 +280,36 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         if clock.mode != ClockMode::Clock {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // Three Bells at zero: one setting for every countdown, off by default.
-                let bells = app.settings.sounds.bells_at_zero;
+                // What happens at the warning and at zero: one setting each for every
+                // countdown, all off by default.
+                let snd = &app.settings.sounds;
+                let fade = snd.fade_at_zero;
+                if Btn::icon(Icon::ViewOff)
+                    .on(fade)
+                    .tip(&t(if fade {
+                        "pw-fade-on-tip"
+                    } else {
+                        "pw-fade-off-tip"
+                    }))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::SetFadeAtZero(!fade));
+                }
+                let chime = snd.chime_at_warning;
+                if Btn::icon(Icon::Bullhorn)
+                    .on(chime)
+                    .tip(&t(if chime {
+                        "pw-chime-on-tip"
+                    } else {
+                        "pw-chime-off-tip"
+                    }))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::SetChimeAtWarning(!chime));
+                }
+                let bells = snd.bells_at_zero;
                 if Btn::icon(Icon::NotificationNew)
                     .on(bells)
                     .tip(&t(if bells {

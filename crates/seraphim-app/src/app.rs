@@ -179,6 +179,10 @@ pub enum Command {
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
     SetBellsAtZero(bool),
+    /// The chime when a countdown turns orange, or not.
+    SetChimeAtWarning(bool),
+    /// A screen fades to black when its countdown reaches zero, or not.
+    SetFadeAtZero(bool),
     /// Shows the chosen picture or video in Explorer, selected in its folder.
     RevealMedia,
     SetImageFit(seraphim_core::settings::ImageFit),
@@ -354,7 +358,9 @@ pub struct SeraphimApp {
     pub pattern_window: Option<PatternWindowState>,
     /// Demo mode: each maximized made-up window's place before, to restore it to.
     demo_restore: std::collections::HashMap<isize, IRect>,
-    /// The second the countdowns were last checked for reaching zero.
+    /// The recent pictures were checked for files gone since the pattern window opened.
+    recent_checked: bool,
+    /// The second the countdowns were last checked for their warning and zero.
     bells_checked: Option<i64>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
@@ -715,6 +721,7 @@ impl SeraphimApp {
             identify_demo: false,
             above_overlays: false,
             bells_checked: None,
+            recent_checked: false,
             demo_restore: std::collections::HashMap::new(),
             confirm: None,
             history_open: false,
@@ -1254,6 +1261,8 @@ impl SeraphimApp {
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::PlaySound(i) => self.play_sound(i),
             Command::SetBellsAtZero(on) => self.settings.sounds.bells_at_zero = on,
+            Command::SetChimeAtWarning(on) => self.settings.sounds.chime_at_warning = on,
+            Command::SetFadeAtZero(on) => self.settings.sounds.fade_at_zero = on,
             Command::SetSoundVolume(pct) => {
                 self.settings.sounds.volume_pct = pct.min(100);
                 if let Some(s) = &self.sounds {
@@ -1580,17 +1589,34 @@ impl SeraphimApp {
     /// Clocks tick: each output window with a clock is drawn again once a second.
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
-        // A countdown on a connected screen just reached zero: its bells, if asked for.
+        // A countdown on a connected screen just turned orange or reached zero: the
+        // chime, the bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
-        if self.settings.sounds.bells_at_zero && from < now.unix {
-            let rang = self.monitors().iter().any(|m| {
-                self.show
-                    .screen(&m.key.id())
-                    .clock
-                    .is_some_and(|c| c.reached_zero(from, now.unix))
-            });
-            if rang {
+        if from < now.unix {
+            let mut warned = false;
+            let mut zero: Vec<String> = Vec::new();
+            for m in self.monitors() {
+                if let Some(c) = self.show.screen(&m.key.id()).clock {
+                    warned |= c.reached_warning(from, now.unix);
+                    if c.reached_zero(from, now.unix) {
+                        zero.push(m.gdi_name.clone());
+                    }
+                }
+            }
+            let s = &self.settings.sounds;
+            let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
+            if warned && chime {
+                self.play_sound(seraphim_core::sounds::CHIME);
+            }
+            if !zero.is_empty() && bells {
                 self.play_sound(seraphim_core::sounds::THREE_BELLS);
+            }
+            if fade {
+                for g in zero {
+                    if !self.is_blacked_out(&g) {
+                        self.fade_blackout(ctx, g);
+                    }
+                }
             }
         }
         let mut any = false;
@@ -1977,7 +2003,27 @@ impl SeraphimApp {
 
     fn load_recent_thumbs(&mut self, ctx: &Context) {
         if self.pattern_window.is_none() {
+            self.recent_checked = false;
             return;
+        }
+        // Each time the pattern window opens: pictures and videos moved or deleted since
+        // leave the recent list (the one in use stays, to say it's missing).
+        if !std::mem::replace(&mut self.recent_checked, true) {
+            let gone: Vec<String> = self
+                .settings
+                .test_pattern
+                .recent()
+                .into_iter()
+                .filter(|n| *n != self.settings.test_pattern.image)
+                .filter(|n| !self.media_path(n).is_file())
+                .map(str::to_owned)
+                .collect();
+            for name in gone {
+                tracing::info!("a recent picture's file is gone; left out of the list");
+                self.settings.test_pattern.forget(&name);
+                self.recent_thumbs.remove(&name);
+                self.thumbs_asked.remove(&name);
+            }
         }
         let missing: Vec<String> = self
             .settings

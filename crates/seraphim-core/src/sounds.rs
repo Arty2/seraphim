@@ -12,6 +12,8 @@
 pub const SLOTS: usize = 10;
 /// The built-in sounds, first on the bar: the bell, the chime, the three bells.
 pub const BUILT_IN: usize = 3;
+/// The chime's button: rung when a countdown turns to its warning, if asked for.
+pub const CHIME: usize = 1;
 /// The Three Bells' button: rung when a countdown reaches zero, if asked for.
 pub const THREE_BELLS: usize = 2;
 /// The user's slots: after the built-in sounds.

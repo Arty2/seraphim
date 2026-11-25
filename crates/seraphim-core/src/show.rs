@@ -230,6 +230,18 @@ impl Clock {
             && self.ends_at.is_some_and(|end| from < end && end <= to)
     }
 
+    /// Whether a running countdown turned to its warning (orange) after `from` and by `to`
+    /// (Unix seconds); not for one started already inside it.
+    pub fn reached_warning(&self, from: i64, to: i64) -> bool {
+        let warn = warn_secs(self.total_secs);
+        self.running()
+            && !matches!(self.mode, ClockMode::Clock)
+            && self.total_secs > warn
+            && self
+                .ends_at
+                .is_some_and(|end| from < end - warn && end - warn <= to)
+    }
+
     /// Seconds left (negative past zero), as of `now` or the pause.
     fn left(&self, now: Now) -> Option<i64> {
         let end = self.ends_at?;
@@ -256,11 +268,7 @@ impl Clock {
                 };
                 let left = self.left(now).unwrap_or(total);
                 let long = total >= 3600;
-                let warn_from = if total <= SHORT_COUNTDOWN_SECS {
-                    SHORT_WARN_SECS
-                } else {
-                    LONG_WARN_SECS
-                };
+                let warn_from = warn_secs(total);
                 let band = if left < 0 {
                     Band::Over
                 } else if left <= warn_from && self.ends_at.is_some() {
@@ -393,6 +401,15 @@ pub fn parse_aspect(s: &str) -> Option<(u16, u16)> {
         return None;
     }
     Some((u16::try_from(w).ok()?, u16::try_from(h).ok()?))
+}
+
+/// How long before zero a countdown of `total` seconds turns orange.
+fn warn_secs(total: i64) -> i64 {
+    if total <= SHORT_COUNTDOWN_SECS {
+        SHORT_WARN_SECS
+    } else {
+        LONG_WARN_SECS
+    }
 }
 
 /// A picture or video shown full screen (the Media section).
@@ -760,6 +777,21 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_warning_is_reached_once() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 15 * 60 });
+        c.total_secs = 15 * 60;
+        c.ends_at = Some(10_000);
+        // 15 minutes: orange from 5 minutes left.
+        let at = 10_000 - LONG_WARN_SECS;
+        assert!(c.reached_warning(at - 1, at));
+        assert!(!c.reached_warning(at, at + 1));
+        // Started inside its warning: no chime.
+        c.total_secs = 60;
+        c.ends_at = Some(10_000);
+        assert!(!c.reached_warning(9_939, 9_941));
+    }
 
     #[test]
     fn zero_is_reached_once_and_only_while_running() {

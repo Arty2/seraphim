@@ -234,6 +234,10 @@ pub struct SoundSettings {
     /// The Three Bells sound plays when a countdown reaches zero (the pattern window's
     /// Clock / Timer).
     pub bells_at_zero: bool,
+    /// The chime plays when a countdown turns to its warning (orange).
+    pub chime_at_warning: bool,
+    /// A screen fades to black when its countdown reaches zero.
+    pub fade_at_zero: bool,
 }
 
 impl Default for SoundSettings {
@@ -242,6 +246,8 @@ impl Default for SoundSettings {
             custom: String::new(),
             volume_pct: 80,
             bells_at_zero: false,
+            chime_at_warning: false,
+            fade_at_zero: false,
         }
     }
 }
@@ -277,6 +283,16 @@ impl TestPatternSettings {
     /// The recent pictures, newest first.
     pub fn recent(&self) -> Vec<&str> {
         self.recent.split('|').filter(|s| !s.is_empty()).collect()
+    }
+
+    /// Takes `name` out of the recent list (its file is gone).
+    pub fn forget(&mut self, name: &str) {
+        self.recent = self
+            .recent()
+            .into_iter()
+            .filter(|n| *n != name)
+            .collect::<Vec<_>>()
+            .join("|");
     }
 
     /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
@@ -676,6 +692,12 @@ impl Settings {
         v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
         v.bool("sounds", "bells_at_zero", &mut self.sounds.bells_at_zero);
         v.bool(
+            "sounds",
+            "chime_at_warning",
+            &mut self.sounds.chime_at_warning,
+        );
+        v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
+        v.bool(
             "window_actions",
             "run_on_send",
             &mut self.window_actions.run_on_send,
@@ -716,6 +738,24 @@ impl Settings {
                 "two global shortcuts are the same; all reset to defaults",
             ));
             self.shortcuts = ShortcutSettings::default();
+        }
+        // A global shortcut on one of Seraphim's own window keys would take that key.
+        let defaults = ShortcutSettings::default();
+        let k = &mut self.shortcuts;
+        for (slot, default) in [
+            (&mut k.toggle_widget, defaults.toggle_widget),
+            (&mut k.identify, defaults.identify),
+            (&mut k.find_mouse, defaults.find_mouse),
+            (&mut k.panic, defaults.panic),
+            (&mut k.blackout_here, defaults.blackout_here),
+        ] {
+            if slot.is_in_app() {
+                *slot = default;
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a global shortcut was one of Seraphim's own keys; reset to its default",
+                ));
+            }
         }
     }
 
@@ -1446,6 +1486,16 @@ mod tests {
     }
 
     #[test]
+    fn a_recent_picture_is_forgotten() {
+        let mut t = TestPatternSettings::default();
+        for n in ["a.png", "b.png", "c.png"] {
+            t.remember(n);
+        }
+        t.forget("b.png");
+        assert_eq!(t.recent(), ["c.png", "a.png"]);
+    }
+
+    #[test]
     fn find_mouse_trigger_from_v0_1_0_is_kept() {
         for (old, ctrl, shake) in [
             ("double_left_ctrl", FindMouseCtrl::Left, false),
@@ -1471,6 +1521,13 @@ mod tests {
             t.remember(n);
         }
         assert_eq!(t.recent(), ["f.png", "e.png", "d.png", "c.png", "a.png"]);
+    }
+
+    #[test]
+    fn a_global_shortcut_on_an_in_app_key_resets() {
+        let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
+        assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
+        assert_eq!(fixes.len(), 1);
     }
 
     #[test]
@@ -1515,6 +1572,8 @@ mod tests {
         s.sounds.custom = "|applause.mp3".into();
         s.sounds.volume_pct = 40;
         s.sounds.bells_at_zero = true;
+        s.sounds.chime_at_warning = true;
+        s.sounds.fade_at_zero = true;
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
