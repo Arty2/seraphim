@@ -6,12 +6,12 @@
 - The window menu knows 16 apps' full-screen or presenting keys out of the box (Acrobat Reader, Chrome, DeckCraft, ONLYOFFICE, Firefox, IrfanView, Media Player, mpv, Edge, PdfCraft, Photos, PowerPoint, LibreOffice, SumatraPDF, Vivaldi, VLC); a double-click on one of their windows sends it. Settings → Canvas → Apps and Their Keystrokes edits the list, adds your own, and puts the presets back
 - Search in Settings, above the sections: finds a setting by its title or description
 - A Three Bells sound on the soundboard, after the bell and the chime; your own seven sounds move one key later (Ctrl+4 … Ctrl+9, then Ctrl+0)
-- Hold the panic eye to fade every screen out (or back in), as the tiles' eyes do
+- Hold or double-click an eye (a tile's, or the panic eye) to fade instead of switching at once; a single click waits the double-click time (0.3 s) before it acts
 - Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do. The global widget shortcut moves to Ctrl+Alt+W (a saved Ctrl+Shift+W moves with it)
 - The pattern window's Timer section, simplified: OFF, one field for the length or the time (15 is minutes; 1830 or 18:30 a time to count down to) and Set; Reset, a Timer / Clock toggle showing which is on, and Start / Pause; then Black (fade the screen to black at zero), Warning (the chime when it turns orange) and End Sound (the Three Bells at zero), all off by default
 - The pattern window's title is just its monitor: the number in brackets and the nickname, as [ 2 ] Left Dell
 - OFF buttons for Media and Masks
-- An audience screen's mark is a red ring with a disc inside in place of the ☐ before its title (the ★ inside it for the primary), instead of a mark on its number; hold the ☐ or ★ for a second to mark a screen as an audience one, or not (double-clicking its number still works)
+- An audience screen's mark is a red ring with a disc inside in place of the ☐ before its title (the ★ inside it for the primary), instead of a mark on its number; hold or double-click the ☐ or ★ to mark a screen as an audience one, or not (double-clicking its number still works)
 - A monitor's number box has its top-right corner cut off (was bottom right), and only when it's surely behind a dock or adapter (USB graphics, or a converted signal); DisplayPort over USB-C no longer counts, as a plain USB-C cable looks the same. Hovering the number still says what's in between
 - Media: a Stop button after Play / Pause: the video's screens fade to black over the Fade Time, then the video comes off them. Play / Pause shows Play unless a video is playing on a screen; Play on a video that's off puts it on
 - Text fields beside buttons are as tall as the buttons

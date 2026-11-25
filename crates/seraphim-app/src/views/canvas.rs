@@ -97,11 +97,13 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
             crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    // A click is instant; held for a second, every screen fades.
-    if crate::widgets::long_press(ui, &resp, at) {
-        out.push(Command::FadePanic);
-    } else if resp.clicked() {
-        out.push(Command::Panic);
+    // A click is (nearly) instant; held for a second, or double-clicked, they fade.
+    use crate::widgets::Clicks;
+    let held = crate::widgets::long_press(ui, &resp, at);
+    match (held, crate::widgets::single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::FadePanic),
+        (_, Some(Clicks::Single)) => out.push(Command::Panic),
+        _ => {}
     }
 }
 
@@ -934,8 +936,8 @@ fn header(
             "audience-hold-tip"
         })
     );
-    // ☐ stages this monitor as primary (mirrors can't be); held for a second, ☐ or ★
-    // marks it as an audience screen, or not.
+    // ☐ stages this monitor as primary (mirrors can't be); held for a second or
+    // double-clicked, ☐ or ★ marks it as an audience screen, or not.
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
     let resp = ui.interact(
         marker,
@@ -950,10 +952,15 @@ fn header(
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
     let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
     let resp = resp.on_hover_text(tip);
-    if held {
-        out.push(Command::ToggleAudience(m.key.clone()));
-    } else if can_stage && resp.clicked() {
-        out.push(Command::StagePrimary(m.key.clone()));
+    use crate::widgets::Clicks;
+    match (held, crate::widgets::single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
+        (_, Some(Clicks::Single)) if can_stage => {
+            out.push(Command::StagePrimary(m.key.clone()));
+        }
+        _ => {}
     }
 
     // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).

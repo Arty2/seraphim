@@ -823,11 +823,51 @@ pub fn blackout_eye(
     if paused && !on {
         return;
     }
-    // A click is instant; held for a second, it fades.
-    if held {
-        out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
-    } else if resp.clicked() {
-        out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+    // A click is (nearly) instant; held for a second, or double-clicked, it fades.
+    match (held, single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => {
+            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+        }
+        (_, Some(Clicks::Single)) => {
+            out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+        }
+        _ => {}
+    }
+}
+
+/// A click told apart from a double-click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clicks {
+    Single,
+    Double,
+}
+
+/// `resp`'s click or double-click, never both: a single click is reported once the
+/// double-click time has passed without a second, so a double-click doesn't also run the
+/// single click's action first.
+pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
+    let id = resp.id.with("pending_click");
+    let now = ui.input(|i| i.time);
+    let wait = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+    if resp.double_clicked() {
+        ui.ctx().data_mut(|d| d.remove::<f64>(id));
+        return Some(Clicks::Double);
+    }
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+    }
+    let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
+    match pending {
+        Some(at) if now - at >= wait => {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            Some(Clicks::Single)
+        }
+        Some(at) => {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(wait - (now - at)));
+            None
+        }
+        None => None,
     }
 }
 
