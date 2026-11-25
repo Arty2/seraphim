@@ -13,13 +13,15 @@
 
     -Mode Real
         Uses the real Seraphim on this PC's monitors (starting it if it isn't running).
-        It only touches screens that show nothing and aren't marked for the audience,
+        It picks the screens least in use (not for the audience, nothing on them; with a
+        single monitor, the one there is), without asking,
         shows patterns, blackouts and a countdown on them for a few seconds each, and puts
         every screen it touched back as it was at the end, even when a check fails or the
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
 
     Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
-    the current folder) and, at the end, one zip of it beside it. In the folder:
+    this script's folder) and, at the end, one zip of it in this script's folder. In the
+    folder:
       results.md      the report: every check, passed or failed, and what to look at
       cli-log.txt     every seraphim-cli call and its answer
       state-*.json    what every screen showed before and after
@@ -30,7 +32,10 @@
     and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
-    Exit code: 0 when every check passed, 1 when any failed, 2 when the run couldn't start.
+    Nothing fails the run as a whole: a failed check, a missing seraphim.exe or an app
+    that doesn't answer is a failed line in the report, the checks that can still run
+    do, and the report, logs and zip are always made. Exit code: always 0; results.md
+    says what failed.
 
 .PARAMETER Mode
     Demo or Real.
@@ -40,10 +45,11 @@
     they're there (the download), else ..\target\release, else ..\target\debug.
 
 .PARAMETER Out
-    Where the report goes. Default: .\seraphim-test-<mode>-<date-time>.
+    Where the report goes. Default: seraphim-test-<mode>-<date-time> in this script's
+    folder.
 
 .PARAMETER Yes
-    Real mode: don't ask before showing anything on the monitors.
+    Kept for older command lines; the run never asks.
 
 .EXAMPLE
     .\seraphim-demo-test.ps1
@@ -84,14 +90,10 @@ function Find-Bin {
 }
 
 $BinDir = Find-Bin
-if (-not $BinDir) {
-    Write-Error "seraphim.exe and seraphim-cli.exe not found; pass -Bin <folder>."
-    exit 2
-}
-$App = Join-Path $BinDir 'seraphim.exe'
-$Cli = Join-Path $BinDir 'seraphim-cli.exe'
+$App = if ($BinDir) { Join-Path $BinDir 'seraphim.exe' } else { $null }
+$Cli = if ($BinDir) { Join-Path $BinDir 'seraphim-cli.exe' } else { $null }
 if (-not $Out) {
-    $Out = Join-Path (Get-Location) ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $Out = Join-Path $PSScriptRoot ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
@@ -107,6 +109,7 @@ $DemoPids = New-Object System.Collections.Generic.List[int]
 # the JSON reply (or $null) and the error text.
 function Invoke-Cli {
     param([string[]]$Words)
+    if (-not $Cli) { return [pscustomobject]@{ Code = -1; Json = $null; Error = 'seraphim-cli.exe not found' } }
     $all = @()
     if ($Demo) { $all += '--demo' }
     $all += $Words
@@ -253,37 +256,58 @@ function Wait-ForApp {
     return $false
 }
 
-if ($Demo) {
-    $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
-    $DemoPids.Add($Started.Id)
-} elseif (-not (Get-State)) {
-    $Started = Start-Process -FilePath $App -PassThru
+# Whatever goes wrong from here is a failed check in the report, never the end of the
+# run: the checks that can still run do, and the report, logs and zip are always made.
+$CanRun = $true
+$Before = $null
+$AppProcess = $null
+Check 'seraphim.exe and seraphim-cli.exe are found' {
+    if ($BinDir) { $true } else { 'not found; pass -Bin <folder>' }
 }
-if (-not (Wait-ForApp)) {
-    Write-Error "Seraphim didn't answer within $StartTimeoutSec s."
-    if ($Started) { Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue }
-    exit 2
+if (-not $BinDir) { $CanRun = $false }
+
+if ($CanRun) {
+    $startError = $null
+    try {
+        if ($Demo) {
+            $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
+            $DemoPids.Add($Started.Id)
+        } elseif (-not (Get-State)) {
+            $Started = Start-Process -FilePath $App -PassThru
+        }
+    } catch {
+        $startError = $_.Exception.Message
+    }
+    Check 'seraphim.exe starts' { if ($startError) { $startError } else { $true } }
+    $answered = (-not $startError) -and (Wait-ForApp)
+    Check "Seraphim answers within $StartTimeoutSec s" { if ($answered) { $true } else { 'no answer' } }
+    if ($answered) {
+        $AppProcess = if ($Started) { $Started } else { Get-Process -Name 'seraphim' | Select-Object -First 1 }
+        $Before = Get-State
+        $Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.json')
+    } else {
+        $CanRun = $false
+    }
 }
-$AppProcess = if ($Started) { $Started } else { Get-Process -Name 'seraphim' | Select-Object -First 1 }
 
-$Before = Get-State
-$Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.json')
-
-# The screens the checks use. Demo: any. Real: only ones showing nothing, not for the
-# audience, so nothing on stage changes.
-$Free = @($Before.screens | Where-Object {
-    $Demo -or (-not $_.audience -and -not $_.blackout -and -not $_.pattern -and -not $_.media -and -not $_.clock -and -not $_.mask)
-})
-if ($Free.Count -eq 0) {
-    Write-Error 'No screen is free to test on (every one shows something or is for the audience).'
-    exit 2
-}
-$A = [int]$Free[0].number
-$B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
-
-if (-not $Demo -and -not $Yes) {
-    $answer = Read-Host ("Real mode shows patterns, blackouts and a countdown on monitor(s) {0} for a few seconds each, then puts them back. Continue? [y/N]" -f (($A, $B | Select-Object -Unique) -join ', '))
-    if ($answer -notmatch '^[yY]') { Write-Host 'Stopped; nothing was changed.'; exit 2 }
+# The screens the checks use: the least in use first (not for the audience, then nothing
+# on them), so with a single monitor, or none free, the run still goes ahead on the
+# screens there are. Every one touched is put back as it was at the end.
+$A = 0
+$B = 0
+if ($CanRun) {
+    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask }
+    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
+    Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
+    if ($Free.Count -gt 0) {
+        $A = [int]$Free[0].number
+        $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
+        if (-not $Demo) {
+            Write-Host ("Testing on monitor(s) {0}: patterns, blackouts and a countdown for a few seconds each, then each is put back as it was." -f (($A, $B | Select-Object -Unique) -join ', '))
+        }
+    } else {
+        $CanRun = $false
+    }
 }
 
 # Puts every screen the checks touched back as it was.
@@ -299,6 +323,7 @@ function Restore-Screens {
 
 # --- The checks -------------------------------------------------------------------------
 
+if ($CanRun) {
 try {
     Check 'CLI answers with its version' {
         $r = Invoke-Cli @('version')
@@ -358,43 +383,48 @@ try {
         }
     }
 
-    # Timers.
-    Check "countdown of 15 minutes on $A runs" {
-        $r = Invoke-Cli @('timer', "$A", 'start', '15m')
-        if ($r.Code -ne 0) { return "exit $($r.Code)" }
-        $c = (Get-Screen (Get-State) $A).clock
-        if (-not $c) { return 'no clock' }
-        if ($c.mode.kind -ne 'minutes' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
-        $first = $c.digits
-        Start-Sleep -Seconds $TickWaitSec
-        $later = (Get-Screen (Get-State) $A).clock.digits
-        if ($later -ne $first) { $true } else { "still $first after $TickWaitSec s" }
-    }
-    $shot = Save-ScreenShot $A 'countdown'
-    Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
-    Check 'pause stops it, reset puts it back to 15:00' {
-        Invoke-Cli @('timer', "$A", 'pause') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
-        Invoke-Cli @('timer', "$A", 'reset') | Out-Null
-        $c = (Get-Screen (Get-State) $A).clock
-        if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }
-    }
-    Check 'a message shows with it' {
-        Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
-        $m = (Get-Screen (Get-State) $A).clock.message
-        if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
-    }
-    $null = Save-ScreenShot $A 'countdown-message'
-    Check 'a countdown to 18:30, then the clock' {
-        Invoke-Cli @('timer', "$A", 'to', '18:30') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'until') { return 'not until' }
-        Invoke-Cli @('timer', "$A", 'clock') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
-    }
-    $null = Save-ScreenShot $A 'clock'
-    Check "timer off on $A" {
-        Invoke-Cli @('timer', "$A", 'off') | Out-Null
-        if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+    # Timers. A countdown already on the screen can't be put back as it was (where it
+    # had got to, its message), so its timer checks are left out.
+    if ((Get-Screen $Before $A).clock) {
+        Check "timers on $A" { "not run: screen $A has a countdown of its own" }
+    } else {
+        Check "countdown of 15 minutes on $A runs" {
+            $r = Invoke-Cli @('timer', "$A", 'start', '15m')
+            if ($r.Code -ne 0) { return "exit $($r.Code)" }
+            $c = (Get-Screen (Get-State) $A).clock
+            if (-not $c) { return 'no clock' }
+            if ($c.mode.kind -ne 'minutes' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
+            $first = $c.digits
+            Start-Sleep -Seconds $TickWaitSec
+            $later = (Get-Screen (Get-State) $A).clock.digits
+            if ($later -ne $first) { $true } else { "still $first after $TickWaitSec s" }
+        }
+        $shot = Save-ScreenShot $A 'countdown'
+        Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+        Check 'pause stops it, reset puts it back to 15:00' {
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
+            Invoke-Cli @('timer', "$A", 'reset') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }
+        }
+        Check 'a message shows with it' {
+            Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
+            $m = (Get-Screen (Get-State) $A).clock.message
+            if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
+        }
+        $null = Save-ScreenShot $A 'countdown-message'
+        Check 'a countdown to 18:30, then the clock' {
+            Invoke-Cli @('timer', "$A", 'to', '18:30') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'until') { return 'not until' }
+            Invoke-Cli @('timer', "$A", 'clock') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
+        }
+        $null = Save-ScreenShot $A 'clock'
+        Check "timer off on $A" {
+            Invoke-Cli @('timer', "$A", 'off') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+        }
     }
     if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
 
@@ -418,6 +448,10 @@ try {
         $kept = (Get-Content $file -Raw).Trim() -eq 'x'
         if ($r.Code -eq 4 -and $kept) { $true } else { "exit $($r.Code), kept $kept" }
     }
+} catch {
+    # Something outside a check went wrong: noted, and the run carries on to its report.
+    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Why = $_.Exception.Message; Shot = $null })
+    Write-Host "[FAIL] the checks ran to the end - $($_.Exception.Message)"
 } finally {
     Restore-Screens
     $After = Get-State
@@ -436,6 +470,7 @@ Check 'every screen touched is back as it was' {
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
     }
     $true
+}
 }
 
 # Demo: close it, then let the app save its own views (it walks them and quits).
@@ -469,7 +504,7 @@ if ($Demo) {
         $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $env:TEMP "seraphim-demo-$id\logs"); All = $true }
     }
 } else {
-    $dir = if (Test-Path (Join-Path $BinDir 'portable')) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
+    $dir = if ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
     $logSources += [pscustomobject]@{ Name = 'seraphim'; Dir = $dir; All = $false }
 }
 $copiedLogs = 0
@@ -516,14 +551,14 @@ foreach ($item in @(
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('Send the zip next to this folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
+[void]$md.AppendLine('Send the zip in the test script''s folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
 # Everything in one file to send, named for the version tested and when:
-# seraphim_v0.2.0_2026-11-24_14-05.zip, beside the run's folder.
+# seraphim_v0.2.1_2026-11-24_14-05.zip, in this script's folder.
 $version = (Invoke-Cli @('version')).Json
 $version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
-$Zip = Join-Path (Split-Path $Out -Parent) ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
+$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
 } catch {
@@ -548,4 +583,8 @@ if ($Zip) {
     Write-Host "  1. The whole folder above (zipping it didn't work here)"
 }
 Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
-if ($failed.Count -gt 0) { exit 1 } else { exit 0 }
+if ($failed.Count -gt 0) {
+    Write-Host ("{0} check(s) failed; they're marked in results.md. The run itself finished." -f $failed.Count)
+}
+# Failed checks are in the report, not the exit code: the run finished.
+exit 0

@@ -74,7 +74,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
 
 /// The panic eye, top left of the canvas: blacks out the audience screens, or every
-/// screen when none is marked, in one click; again to bring them back.
+/// screen when none is marked, in one click; again to bring them back. Held for a
+/// second, they fade instead.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if app.monitors().is_empty() {
         return;
@@ -90,18 +91,19 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         rect.min + vec2(12.0, 10.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
-    let clicked = ui
+    let resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
             let icon = if on { Icon::ViewOff } else { Icon::View };
-            crate::widgets::Btn::icon(icon)
-                .on(on)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
+            crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    if clicked {
-        out.push(Command::Panic);
+    // A click is (nearly) instant; held for a second, or double-clicked, they fade.
+    use crate::widgets::Clicks;
+    let held = crate::widgets::long_press(ui, &resp, at);
+    match (held, crate::widgets::single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::FadePanic),
+        (_, Some(Clicks::Single)) => out.push(Command::Panic),
+        _ => {}
     }
 }
 
@@ -558,6 +560,28 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
     }
 }
 
+/// Identify in demo mode, drawn on the tile as the real one is on the screen: an accent
+/// border and the number in a square at the top left.
+fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_stroke(
+        r,
+        CornerRadius::ZERO,
+        Stroke::new(4.0, theme::ACCENT),
+        StrokeKind::Inside,
+    );
+    let side = (r.height() * 0.3).clamp(18.0, 64.0);
+    let sq = Rect::from_min_size(r.min + vec2(side * 0.25, side * 0.25), vec2(side, side));
+    p.rect_filled(sq, CornerRadius::ZERO, theme::ACCENT);
+    p.text(
+        sq.center(),
+        egui::Align2::CENTER_CENTER,
+        m.number.to_string(),
+        egui::FontId::new(side * 0.6, theme::semibold()),
+        Color32::WHITE,
+    );
+}
+
 /// A rectangle outlined in dashes.
 fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
     let stroke = Stroke::new(1.5, color);
@@ -615,28 +639,30 @@ fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floatin
     }
 }
 
-/// The duplicate's cable: down from under its badge, across, and down into the top of
-/// the source's badge. Drawn before the tiles, so tiles and number badges cover it.
+/// The duplicate's cable: one smooth curve from under its badge down into the top of the
+/// source's badge, leaving and arriving straight down. Drawn before the tiles, so tiles
+/// and number badges cover its ends.
 fn cable(ui: &Ui, f: &Floating) {
     let (start, end) = (f.from, f.to);
-    let p = ui.painter();
-    let stroke = Stroke::new(2.5, theme::ACCENT);
-    // The turn sits just under the floating box, so the long drop is into the source.
-    let turn = start.y + CABLE_TURN;
-    let pts = if (end.x - start.x).abs() < 1.0 {
-        vec![start, end]
-    } else {
-        vec![start, pos2(start.x, turn), pos2(end.x, turn), end]
-    };
-    p.add(egui::Shape::line(pts, stroke));
-    for c in [pos2(start.x, start.y + 3.0), pos2(end.x, end.y - 3.0)] {
-        p.rect_filled(
-            Rect::from_center_size(c, vec2(8.0, 8.0)),
-            CornerRadius::same(1),
-            theme::ACCENT,
-        );
-    }
+    // The handles reach half the drop down from the start and up from the end, so the
+    // curve is an even S between the two whatever the sideways distance.
+    let reach = ((end.y - start.y) / 2.0).max(CABLE_MIN_REACH);
+    let curve = egui::epaint::CubicBezierShape::from_points_stroke(
+        [
+            start,
+            pos2(start.x, start.y + reach),
+            pos2(end.x, end.y - reach),
+            end,
+        ],
+        false,
+        Color32::TRANSPARENT,
+        Stroke::new(2.5, theme::ACCENT),
+    );
+    ui.painter().add(curve);
 }
+
+/// The least the cable's handles reach, so a short drop still curves rather than kinks.
+const CABLE_MIN_REACH: f32 = 24.0;
 
 /// A floating duplicate header's width, when there's room: about a tile header's.
 const FLOAT_W: f32 = 320.0;
@@ -644,9 +670,6 @@ const FLOAT_W: f32 = 320.0;
 const FLOAT_MARGIN: f32 = 12.0;
 /// Space between two floating duplicate boxes side by side.
 const FLOAT_GAP: f32 = 8.0;
-
-/// How far below the floating box the cable turns across.
-const CABLE_TURN: f32 = 12.0;
 
 /// The duplicate's collapsed tile and header, drawn over the tiles.
 fn floating_header(
@@ -753,6 +776,9 @@ fn tile(
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
     }
+    if app.identify_demo {
+        identify_mark(ui, m, inner);
+    }
 
     // Read-only (Inspector closed): monitors can't be picked or moved; windows still can.
     let sense = if app.read_only() {
@@ -842,7 +868,7 @@ fn header(
         egui::FontId::new(16.0, theme::semibold()),
         fill,
         stroke,
-        link.is_indirect(),
+        link.is_dock_or_adapter(),
     );
 
     // Blackout eye at the right, centred on the badge (kept in the compact header too):
@@ -864,13 +890,6 @@ fn header(
         out.push(Command::ToggleAudience(m.key.clone()));
     }
     let audience = app.is_audience(&m.key);
-    if audience {
-        // A people mark on the number box's corner.
-        let mark = Rect::from_center_size(badge.right_top() + vec2(-2.0, 2.0), vec2(16.0, 16.0));
-        ui.painter()
-            .circle_filled(mark.center(), 8.0, theme::DANGER);
-        Icon::Events.paint(ui, mark.shrink(3.0), Color32::WHITE);
-    }
     let badge_resp = badge_resp.on_hover_text(if audience {
         app.i18n.t("audience-on-tip")
     } else {
@@ -904,27 +923,44 @@ fn header(
         pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
     );
-    let (icon, color, tip) = if m.primary {
-        (Icon::StarFilled, theme::TEXT, app.i18n.t("primary-tip"))
+    let (color, tip) = if m.primary {
+        (theme::TEXT, app.i18n.t("primary-tip"))
     } else {
-        (Icon::Checkbox, theme::TEXT3, app.i18n.t("make-primary-tip"))
+        (theme::TEXT3, app.i18n.t("make-primary-tip"))
     };
-    // ☐ stages this monitor as primary (mirrors can't be).
+    let tip = format!(
+        "{tip}\n{}",
+        app.i18n.t(if audience {
+            "audience-hold-off-tip"
+        } else {
+            "audience-hold-tip"
+        })
+    );
+    // ☐ stages this monitor as primary (mirrors can't be); held for a second or
+    // double-clicked, ☐ or ★ marks it as an audience screen, or not.
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
-    let sense = if can_stage {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let resp = ui.interact(marker, Id::unique(("marker", &m.key)), sense);
+    let resp = ui.interact(
+        marker,
+        Id::unique(("marker", &m.key)),
+        Sense::click_and_drag(),
+    );
     let color = if can_stage && resp.hovered() {
         theme::TEXT
     } else {
         color
     };
-    icon.paint(ui, marker, color);
-    if resp.on_hover_text(tip).clicked() {
-        out.push(Command::StagePrimary(m.key.clone()));
+    crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
+    let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
+    let resp = resp.on_hover_text(tip);
+    use crate::widgets::Clicks;
+    match (held, crate::widgets::single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
+        (_, Some(Clicks::Single)) if can_stage => {
+            out.push(Command::StagePrimary(m.key.clone()));
+        }
+        _ => {}
     }
 
     // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).
@@ -1184,9 +1220,11 @@ pub(crate) fn interactive(
             // window there, sized for it; the same one just moves it.
             let screen = |p: (i32, i32)| map.iter().map(|(_, m)| *m).find(|m| contains(m, p));
             match (screen(d.grab), screen(d.last)) {
+                // Shift held at the drop: no question, even onto an audience screen.
                 (Some(from), Some(to)) if from != to => out.push(Command::SendWindow {
                     hwnd: d.hwnd,
                     rect: seraphim_core::layout::send_window(d.rect, d.grab, d.last, from, to),
+                    unasked: ui.input(|i| i.modifiers.shift),
                 }),
                 _ if dx != 0 || dy != 0 => out.push(Command::MoveWindow {
                     hwnd: d.hwnd,
@@ -1288,7 +1326,7 @@ fn window_menu(
         };
         act(ui, out, cmd);
     }
-    for k in app.settings.window_actions.keystrokes() {
+    for k in app.settings.window_actions.keystrokes(&w.exe) {
         let (pick, run) = menu_check_row(
             ui,
             preferred == Preferred::Keys(k),
@@ -1543,9 +1581,11 @@ fn dot_grid(ui: &Ui, rect: Rect) {
     let texture = match cached {
         Some((at, t)) if at == ppp => t,
         _ => {
+            let mut tile = dot_tile(ppp);
+            crate::icons::guard_transparent(&mut tile);
             let t = ctx.load_texture(
                 "canvas dot tile",
-                dot_tile(ppp),
+                tile,
                 egui::TextureOptions::NEAREST_REPEAT,
             );
             ctx.data_mut(|d| d.insert_temp(id, (ppp, t.clone())));
@@ -1585,11 +1625,8 @@ fn dot_tile(ppp: f32) -> egui::ColorImage {
     egui::ColorImage::new([n, n], pixels)
 }
 
-/// Seraphim's own window drawn as an outline with ꙮ in its middle.
-///
-/// Hidden from capture (Settings → Window & Tray), the preview shows what's behind it, so
-/// the marker is black or white to stand out from that. Otherwise the preview holds
-/// Seraphim itself, which would repeat inside itself without end: the marker covers it.
+/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill: black
+/// or white to stand out from what the preview shows there.
 pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
         return;
@@ -1603,11 +1640,8 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         ),
         vec2(w.w as f32 * sx, w.h as f32 * sy),
     );
-    // In demo mode the drawn desktop is there to see: the marker contrasts with it.
-    let covered = !app.settings.window.hide_from_capture && !app.is_demo();
-    let (fg, shadow) = if covered {
-        (theme::TEXT3, Color32::TRANSPARENT)
-    } else if app.previews.light_under_self(&m.gdi_name) {
+    // No fill: the outline and ꙮ, black or white to stand out from what's under them.
+    let (fg, shadow) = if app.previews.light_under_self(&m.gdi_name) {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -1619,9 +1653,6 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         )
     };
     let p = ui.painter().with_clip_rect(r);
-    if covered {
-        p.rect_filled(mapped, CornerRadius::ZERO, theme::BG);
-    }
     p.rect_stroke(
         mapped,
         CornerRadius::ZERO,

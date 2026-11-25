@@ -222,6 +222,28 @@ impl Clock {
         self.ends_at.is_some() && self.paused_at.is_none()
     }
 
+    /// Whether a running countdown reached zero after `from` and by `to`.
+    ///
+    /// Both are Unix seconds: the moment to ring its bells, seen once.
+    pub fn reached_zero(&self, from: i64, to: i64) -> bool {
+        self.running()
+            && !matches!(self.mode, ClockMode::Clock)
+            && self.ends_at.is_some_and(|end| from < end && end <= to)
+    }
+
+    /// Whether a running countdown turned to its warning (orange) after `from` and by `to`.
+    ///
+    /// Both are Unix seconds; not for one started already inside its warning.
+    pub fn reached_warning(&self, from: i64, to: i64) -> bool {
+        let warn = warn_secs(self.total_secs);
+        self.running()
+            && !matches!(self.mode, ClockMode::Clock)
+            && self.total_secs > warn
+            && self
+                .ends_at
+                .is_some_and(|end| from < end - warn && end - warn <= to)
+    }
+
     /// Seconds left (negative past zero), as of `now` or the pause.
     fn left(&self, now: Now) -> Option<i64> {
         let end = self.ends_at?;
@@ -248,11 +270,7 @@ impl Clock {
                 };
                 let left = self.left(now).unwrap_or(total);
                 let long = total >= 3600;
-                let warn_from = if total <= SHORT_COUNTDOWN_SECS {
-                    SHORT_WARN_SECS
-                } else {
-                    LONG_WARN_SECS
-                };
+                let warn_from = warn_secs(total);
                 let band = if left < 0 {
                     Band::Over
                 } else if left <= warn_from && self.ends_at.is_some() {
@@ -335,6 +353,12 @@ impl Mask {
         }
     }
 
+    /// Whether it blacks out anything on a `w`×`h` screen (a mask of the screen's own
+    /// shape doesn't): bars thinner than two pixels are rounding, not a mask.
+    pub fn has_effect(&self, w: u32, h: u32) -> bool {
+        self.bars(w, h).iter().any(|r| r.w > 1 && r.h > 1)
+    }
+
     /// The black bars around [`Mask::visible`], as rectangles.
     pub fn bars(&self, w: u32, h: u32) -> Vec<IRect> {
         let v = self.visible(w, h);
@@ -348,6 +372,45 @@ impl Mask {
         .into_iter()
         .filter(|r| r.w > 0 && r.h > 0)
         .collect()
+    }
+}
+
+/// A shape typed for a custom mask: `"1.85:1"`, `"21:9"`, `"4/3"`, `"5x4"` or `"2.39"`
+/// (to 1), as whole numbers in lowest terms; `None` for anything else.
+pub fn parse_aspect(s: &str) -> Option<(u16, u16)> {
+    let s = s.trim();
+    let (a, b) = match s.split_once([':', '/', 'x', 'X', '×']) {
+        Some((a, b)) => (a.trim(), b.trim()),
+        None => (s, "1"),
+    };
+    // Hundredths, so 1.85 and 2.39 stay exact; a side that rounds to none is no shape.
+    let hundredths = |v: &str| -> Option<u64> {
+        let f: f64 = v.parse().ok()?;
+        (f.is_finite() && f > 0.0 && f <= 1000.0)
+            .then(|| (f * 100.0).round() as u64)
+            .filter(|h| *h > 0)
+    };
+    let (mut w, mut h) = (hundredths(a)?, hundredths(b)?);
+    let (mut x, mut y) = (w, h);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    w /= x;
+    h /= x;
+    // A shape between 1:10 and 10:1 is a screen's; past that it's a typo.
+    let ratio = w as f64 / h as f64;
+    if !(0.1..=10.0).contains(&ratio) {
+        return None;
+    }
+    Some((u16::try_from(w).ok()?, u16::try_from(h).ok()?))
+}
+
+/// How long before zero a countdown of `total` seconds turns orange.
+fn warn_secs(total: i64) -> i64 {
+    if total <= SHORT_COUNTDOWN_SECS {
+        SHORT_WARN_SECS
+    } else {
+        LONG_WARN_SECS
     }
 }
 
@@ -716,6 +779,68 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_warning_is_reached_once() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 15 * 60 });
+        c.total_secs = 15 * 60;
+        c.ends_at = Some(10_000);
+        // 15 minutes: orange from 5 minutes left.
+        let at = 10_000 - LONG_WARN_SECS;
+        assert!(c.reached_warning(at - 1, at));
+        assert!(!c.reached_warning(at, at + 1));
+        // Started inside its warning: no chime.
+        c.total_secs = 60;
+        c.ends_at = Some(10_000);
+        assert!(!c.reached_warning(9_939, 9_941));
+    }
+
+    #[test]
+    fn zero_is_reached_once_and_only_while_running() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        c.ends_at = Some(1_000);
+        assert!(c.reached_zero(999, 1_000));
+        assert!(!c.reached_zero(1_000, 1_001), "already past");
+        assert!(!c.reached_zero(990, 999), "not yet");
+        c.paused_at = Some(995);
+        assert!(!c.reached_zero(999, 1_000), "paused");
+        let mut clock = Clock::new(ClockMode::Clock);
+        clock.ends_at = Some(1_000);
+        assert!(
+            !clock.reached_zero(999, 1_000),
+            "the time of day has no zero"
+        );
+    }
+
+    #[test]
+    fn aspects_parse_in_lowest_terms() {
+        assert_eq!(parse_aspect("16:9"), Some((16, 9)));
+        assert_eq!(parse_aspect(" 1.85:1 "), Some((37, 20)));
+        assert_eq!(parse_aspect("2.39"), Some((239, 100)));
+        assert_eq!(parse_aspect("4/3"), Some((4, 3)));
+        assert_eq!(parse_aspect("10x8"), Some((5, 4)));
+        for bad in [
+            "",
+            "abc",
+            "0:1",
+            "-4:3",
+            "1:20",
+            "16:",
+            "0.001:0.001",
+            "0.004",
+        ] {
+            assert_eq!(parse_aspect(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_mask_of_the_screens_own_shape_does_nothing() {
+        let m = Mask::Aspect { w: 16, h: 9 };
+        assert!(!m.has_effect(1920, 1080));
+        assert!(!m.has_effect(3840, 2160));
+        assert!(m.has_effect(1920, 1200));
+        assert!(Mask::Aspect { w: 4, h: 3 }.has_effect(1920, 1080));
+    }
 
     #[test]
     fn typed_countdowns() {

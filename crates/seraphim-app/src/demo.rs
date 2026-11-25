@@ -180,6 +180,17 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     out
 }
 
+/// A screen's work area in demo mode: all of it but the taskbar along the bottom, where a
+/// maximized made-up window goes.
+pub fn work_area(screen: seraphim_core::model::IRect) -> seraphim_core::model::IRect {
+    // The taskbar is drawn TASKBAR_H tall on a desktop drawn DESKTOP_W wide.
+    let bar = (TASKBAR_H as f32 * screen.w as f32 / DESKTOP_W as f32).round() as i32;
+    seraphim_core::model::IRect::new(screen.x, screen.y, screen.w, (screen.h - bar).max(1))
+}
+
+/// How wide each made-up desktop is drawn, pixels; its height follows the screen's shape.
+const DESKTOP_W: i32 = 640;
+
 /// Draws every made-up desktop again with its windows where they are now, after one was
 /// moved, sent, brought here or focused: the previews then match the window outlines.
 pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
@@ -317,7 +328,7 @@ impl Canvas {
 /// A made-up desktop after Windows 11: a solid wallpaper, its windows (`windows` is
 /// front first, in desktop pixels), each drawn as its kind of app, and the taskbar.
 fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
-    let w = 640i32;
+    let w = DESKTOP_W;
     let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
         .round()
         .max(1.0) as i32;
@@ -364,6 +375,7 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
             Kind::from_hwnd(win.hwnd),
             [*x0, *y0, *x1, *y1],
             i == 0,
+            win.borderless,
         );
         c.clip = None;
     }
@@ -444,10 +456,20 @@ const TASKBAR_STEP: i32 = 15;
 const TRAY_CLOCK_W: i32 = 16;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
-/// maximize, close), and the app's page.
-fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bool) {
+/// maximize, close), and the app's page. Borderless: the page alone, edge to edge.
+fn draw_window(
+    c: &mut Canvas,
+    kind: Kind,
+    [x0, y0, x1, y1]: [i32; 4],
+    front: bool,
+    borderless: bool,
+) {
     use win11::{FRAME, INK, INK_SOFT, PAGE, TITLE_BACK, TITLE_FRONT};
     c.fill(x0, y0, x1, y1, PAGE);
+    if borderless {
+        app_page(c, kind, [x0, y0, x1, y1], [x0, y0, x1]);
+        return;
+    }
     let bar = if front { TITLE_FRONT } else { TITLE_BACK };
     let ink = if front { INK } else { INK_SOFT };
     c.fill(x0, y0, x1, y0 + TITLE_H, bar);
@@ -462,16 +484,12 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
     c.frame(max_x - 2, by - 2, max_x + 3, by + 3, ink);
     let min_x = x1 - 28;
     c.fill(min_x - 2, by, min_x + 3, by + 1, ink);
-    let page = [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1];
-    match kind {
-        Kind::Browser => browser(c, page, [x0, y0, x1]),
-        Kind::CodeEditor => code_editor(c, page),
-        Kind::Spreadsheet => spreadsheet(c, page),
-        Kind::Notepad => notepad(c, page),
-        Kind::MediaPlayer => media_player(c, page),
-        Kind::Seraphim => seraphim(c, page),
-        Kind::Explorer => explorer(c, page),
-    }
+    app_page(
+        c,
+        kind,
+        [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1],
+        [x0, y0, x1],
+    );
     // The app's icon at the title's left (the browser's tabs take that place).
     if kind != Kind::Browser {
         c.fill(x0 + 4, y0 + 3, x0 + 10, y0 + 9, kind.colour());
@@ -479,6 +497,19 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
         c.fill(x0 + 14, by, x0 + 14 + ((x1 - x0) / 3).min(46), by + 1, ink);
     }
     c.frame(x0, y0, x1, y1, FRAME);
+}
+
+/// What the app shows in `page`; `title` is the window's top edge (a browser's tabs).
+fn app_page(c: &mut Canvas, kind: Kind, page: [i32; 4], title: [i32; 3]) {
+    match kind {
+        Kind::Browser => browser(c, page, title),
+        Kind::CodeEditor => code_editor(c, page),
+        Kind::Spreadsheet => spreadsheet(c, page),
+        Kind::Notepad => notepad(c, page),
+        Kind::MediaPlayer => media_player(c, page),
+        Kind::Seraphim => seraphim(c, page),
+        Kind::Explorer => explorer(c, page),
+    }
 }
 
 /// Lines of "text": short bars of `colour`, `gap` px apart, their lengths from a fixed
@@ -661,7 +692,7 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
 }
 
-/// A dark player: a pixel-art picture (green hills under a blue sky with clouds), then
+/// A dark player: a pixel-art picture (a green hill under a blue sky), then
 /// a progress line and its button.
 fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
@@ -692,78 +723,68 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
 /// The size of a "pixel" in the pixel-art picture, in drawing pixels.
 const ART_PX: i32 = 3;
 
-/// A green valley in pixel art: a sky in bands of blue, blocky clouds, a far hill and a
-/// near one with a lighter crest, all on a coarse grid of [`ART_PX`].
+/// A rolling green hill under a blue sky in pixel art, as Windows XP's default wallpaper:
+/// the sky from deep blue to pale at the horizon, one broad hill with a lighter crest and
+/// grass darkening towards the bottom, the gradients dithered (ordered, 4 × 4), on a
+/// coarse grid of [`ART_PX`].
 fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     const SKY: [[u8; 3]; 4] = [
-        [0x2a, 0x6c, 0xd6],
-        [0x3d, 0x82, 0xe0],
-        [0x5a, 0x9c, 0xea],
-        [0x80, 0xb8, 0xf2],
+        [0x1c, 0x5a, 0xc8],
+        [0x3a, 0x7a, 0xd8],
+        [0x5e, 0x9c, 0xe6],
+        [0x8c, 0xc0, 0xf2],
     ];
-    const FAR: [u8; 3] = [0x5e, 0xa8, 0x3a];
-    const NEAR: [u8; 3] = [0x3f, 0x8f, 0x22];
-    const CREST: [u8; 3] = [0x8c, 0xcc, 0x4a];
-    const SHADE: [u8; 3] = [0x2f, 0x74, 0x18];
-    const CLOUD: [u8; 3] = [0xf6, 0xf8, 0xfc];
-    const CLOUD_SHADE: [u8; 3] = [0xd6, 0xe2, 0xf2];
+    const CREST: [u8; 3] = [0x8c, 0xd0, 0x40];
+    const GRASS: [[u8; 3]; 3] = [[0x6a, 0xb8, 0x2e], [0x4e, 0x9c, 0x22], [0x36, 0x80, 0x18]];
     let (w, h) = (x1 - x0, y1 - y0);
     if w < ART_PX * 4 || h < ART_PX * 4 {
         return;
     }
     let (cols, rows) = (w / ART_PX, h / ART_PX);
-    let block = |c: &mut Canvas, col: i32, row: i32, colour: [u8; 3]| {
-        // Inside the picture only (a cloud on a narrow picture reaches past its edge).
-        if col < 0 || row < 0 || col >= cols || row >= rows {
-            return;
-        }
-        let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
-        c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
+    // The hill's top in rows: one broad dome, highest left of centre, falling gently to
+    // the right.
+    let crest = |col: i32| {
+        let t = col as f32 / cols as f32;
+        (rows as f32 * (0.62 - 0.2 * (-((t - 0.38) / 0.42).powi(2)).exp())).round() as i32
     };
-    // The hills' tops, in rows from the top: rounded domes, the far one peaking to the
-    // right, the near one, larger, to the left.
-    let dome = |col: i32, peak: f32, top: f32, fall: f32| {
-        let t = col as f32 / cols as f32 - peak;
-        (rows as f32 * (top + fall * t * t)).round() as i32
+    let horizon = (0..cols).map(crest).max().unwrap_or(rows).max(1);
+    // Ordered (Bayer 4 × 4) dithering: a smooth gradient through `palette` at `pos`
+    // (0 at its first colour, 1 at its last), each art pixel taking the nearer of the two
+    // colours around it by its place in the matrix, so the bands blend evenly.
+    const BAYER: [[f32; 4]; 4] = [
+        [0.0, 8.0, 2.0, 10.0],
+        [12.0, 4.0, 14.0, 6.0],
+        [3.0, 11.0, 1.0, 9.0],
+        [15.0, 7.0, 13.0, 5.0],
+    ];
+    let dither = |palette: &[[u8; 3]], pos: f32, col: i32, row: i32| -> [u8; 3] {
+        let last = palette.len() - 1;
+        let at = pos.clamp(0.0, 1.0) * last as f32;
+        let base = (at.floor() as usize).min(last);
+        let threshold = (BAYER[(row & 3) as usize][(col & 3) as usize] + 0.5) / 16.0;
+        let pick = if at - base as f32 > threshold {
+            (base + 1).min(last)
+        } else {
+            base
+        };
+        palette[pick]
     };
-    // Where the sky's four bands end, as a share of the height.
-    let horizon = rows * 3 / 5;
     for col in 0..cols {
-        let far = dome(col, 0.78, 0.48, 0.9);
-        let near = dome(col, 0.3, 0.58, 1.1);
+        let top = crest(col);
         for row in 0..rows {
-            let colour = if row >= near {
-                // The near hill: a lighter crest, then grass, darker towards the bottom.
-                match row - near {
-                    0 => CREST,
-                    // Tufts of darker grass, scattered.
-                    _ if (col * 7 + row * 3) % 11 == 0 => SHADE,
-                    _ => NEAR,
-                }
-            } else if row >= far {
-                FAR
+            let colour = if row == top {
+                CREST
+            } else if row > top {
+                // Grass darkening from the crest to the bottom.
+                let depth = (row - top) as f32 / (rows - top).max(1) as f32;
+                dither(&GRASS, depth, col, row)
             } else {
-                // The sky in four even bands, each first row dithered with the one above.
-                let n = SKY.len() as i32;
-                let band = (row * n / horizon.max(1)).min(n - 1);
-                let first = band > 0 && (row - 1) * n / horizon.max(1) < band;
-                let b = if first && (row + col) % 2 == 0 {
-                    band - 1
-                } else {
-                    band
-                };
-                SKY[b as usize]
+                // The sky from deep blue at the top to pale at the horizon (the hill's
+                // lowest edge), level whatever the hill does.
+                dither(&SKY, row as f32 / horizon as f32, col, row)
             };
-            block(c, col, row, colour);
-        }
-    }
-    // Two blocky clouds: rows of blocks, widest in the middle, shaded underneath.
-    for (cx, cy, size) in [(cols / 4, rows / 6, 4), (cols * 2 / 3, rows / 4, 3)] {
-        for (dy, half) in [(0, size / 2), (1, size), (2, size + 1), (3, size)] {
-            let colour = if dy == 3 { CLOUD_SHADE } else { CLOUD };
-            for dx in -half..=half {
-                block(c, cx + dx, cy + dy, colour);
-            }
+            let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
+            c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
         }
     }
 }
@@ -993,8 +1014,42 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::Shortcuts));
         }
     }),
-    ("14-widget", |app, ctx, frame| {
+    ("14-patterns", |app, ctx, frame| {
+        if frame != 0 {
+            return;
+        }
+        app.dispatch(ctx, Command::OpenSettings(false));
+        // The pattern window docked (a floating one is a window of its own, outside the
+        // picture), on display 1 with a countdown, its message and the bells at zero.
+        app.settings.ui.patterns_docked = true;
+        app.settings.sounds.bells_at_zero = true;
+        let Some(m) = app.monitors().iter().find(|m| m.number == 1).cloned() else {
+            return;
+        };
+        app.selected = Some(m.key.clone());
+        app.dispatch(ctx, Command::OpenPatternWindow(Some(m.key.clone())));
+        let edits = [
+            crate::app::ScreenEdit::Clock(Some(seraphim_core::show::ClockMode::Minutes {
+                secs: 15 * 60,
+            })),
+            crate::app::ScreenEdit::Message("Back in 15 minutes".into()),
+        ];
+        for e in edits {
+            app.dispatch(ctx, Command::Screen(m.gdi_name.clone(), e));
+        }
+    }),
+    ("15-widget", |app, ctx, frame| {
         if frame == 0 {
+            app.dispatch(ctx, Command::OpenPatternWindow(None));
+            // The previous scene's countdown off, so display 1 is as in mockup 10.
+            if let Some(g) = app
+                .monitors()
+                .iter()
+                .find(|m| m.number == 1)
+                .map(|m| m.gdi_name.clone())
+            {
+                app.dispatch(ctx, Command::Screen(g, crate::app::ScreenEdit::Clock(None)));
+            }
             app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));

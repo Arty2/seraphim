@@ -1,8 +1,8 @@
 //! Overlay windows (PLAN.md §5 "Identify").
 //!
 //! Identify shows each monitor's number in a large square in its top-left corner, its
-//! nickname and model beside it, and a border around the screen's edge, for two seconds:
-//! topmost, click-through, never activated, and hidden from capture.
+//! nickname and model beside it, and a border around the screen's edge, until it's turned
+//! off: topmost, click-through, never activated, and hidden from capture.
 
 use std::sync::Once;
 
@@ -15,16 +15,17 @@ use windows::Win32::Graphics::Gdi::{
     PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
-    GetMessageW, GetWindowLongPtrW, KillTimer, LWA_ALPHA, MSG, RegisterClassExW, SW_SHOWNOACTIVATE,
-    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow,
-    WDA_EXCLUDEFROMCAPTURE, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    GetMessageW, GetWindowLongPtrW, KillTimer, LWA_ALPHA, MSG, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_PAINT,
+    WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
 
-const IDENTIFY_MS: u32 = 2000;
 /// Square size at 100 % scale, logical px.
 const BOX: i32 = 180;
 const MARGIN: i32 = 40;
@@ -55,14 +56,48 @@ pub struct Label {
     pub border: bool,
 }
 
-/// Shows the numbers for two seconds on a short-lived thread. Returns at once.
-pub fn identify(labels: Vec<Label>) {
+/// The numbers on show; dropping it takes them down.
+pub struct Identify {
+    /// The thread that owns the windows, to post its quit to.
+    thread: u32,
+}
+
+impl std::fmt::Debug for Identify {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Identify").finish_non_exhaustive()
+    }
+}
+
+impl Drop for Identify {
+    fn drop(&mut self) {
+        // SAFETY: posts to a thread id; a thread that has ended just makes this fail.
+        unsafe {
+            let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Shows the numbers on their own thread until the returned handle is dropped. Returns
+/// once the thread is ready to be stopped; `None` if it couldn't start.
+pub fn identify(labels: Vec<Label>) -> Option<Identify> {
+    let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("identify".into())
-        .spawn(move || run_identify(&labels));
+        .spawn(move || {
+            // A thread has a message queue only once it asks for one: made here, before its
+            // id goes out, so a quit posted at once (the handle dropped) waits in it.
+            let mut msg = MSG::default();
+            // SAFETY: `msg` is valid for writing; nothing is taken off the queue.
+            let _ = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE) };
+            // SAFETY: reads this thread's own id.
+            let _ = tx.send(unsafe { GetCurrentThreadId() });
+            run_identify(&labels);
+        });
     if let Err(e) = spawned {
         tracing::error!("identify thread: {e}");
+        return None;
     }
+    rx.recv().ok().map(|thread| Identify { thread })
 }
 
 fn run_identify(labels: &[Label]) {
@@ -146,17 +181,10 @@ fn run_identify(labels: &[Label]) {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             windows.push(hwnd);
         }
-        let Some(&first) = windows.first() else {
-            return;
-        };
-        SetTimer(Some(first), 1, IDENTIFY_MS, None);
-
+        // Until the handle posts WM_QUIT (GetMessage then returns false). A quit posted
+        // before this loop started waits in the queue, so none is missed.
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if msg.message == WM_TIMER && msg.hwnd == first {
-                let _ = KillTimer(Some(first), 1);
-                break;
-            }
             DispatchMessageW(&msg);
         }
         for hwnd in windows {

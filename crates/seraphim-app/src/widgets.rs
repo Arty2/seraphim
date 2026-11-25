@@ -209,6 +209,16 @@ impl<'a> Btn<'a> {
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
+            // A header button that's on: only its icon in the accent, no fill or outline.
+            (Kind::Quiet, true) => (
+                if hovered {
+                    theme::BG3
+                } else {
+                    Color32::TRANSPARENT
+                },
+                Color32::TRANSPARENT,
+                theme::ACCENT,
+            ),
             (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },
@@ -297,7 +307,7 @@ impl<'a> Btn<'a> {
         }
         if let Some(g) = galley {
             let w = g.size().x;
-            p.galley(pos2(x, cy - g.size().y / 2.0), g, label_color);
+            p.galley(cap_centred(ui, &g, x, cy), g, label_color);
             x += w + theme::BUTTON_GAP;
         }
         if let Some(b) = badge {
@@ -325,6 +335,22 @@ impl<'a> Btn<'a> {
             Icon::ChevronDown.paint(ui, r, chevron_color);
         }
     }
+}
+
+/// Where to draw a one-line `galley` so its capitals sit centred on `cy`.
+///
+/// Its left edge is at `x`, its top as [`cap_centred_top`] says, on a whole pixel so the
+/// text stays crisp. Centring the line box instead puts labels visibly high: it makes
+/// room for descenders below.
+pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
+    let size = galley
+        .job
+        .sections
+        .first()
+        .map_or(theme::body().size, |s| s.format.font_id.size);
+    let ppp = ui.ctx().pixels_per_point();
+    let top = cap_centred_top(galley, size, cy);
+    pos2(x, (top * ppp).round() / ppp)
 }
 
 fn badge_width(text_w: f32) -> f32 {
@@ -356,13 +382,11 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
         );
         Icon::Checkmark.paint(ui, r, theme::ACCENT);
     }
-    ui.painter().text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::body(), theme::TEXT);
+    let at = cap_centred(ui, &g, rect.left() + 38.0, rect.center().y);
+    ui.painter().galley(at, g, theme::TEXT);
     resp
 }
 
@@ -456,10 +480,7 @@ pub fn menu_row(
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let galley = ui.fonts_mut(|f| f.layout_job(job));
-    let at = pos2(
-        rect.left() + MENU_LABEL_X,
-        rect.center().y - galley.size().y / 2.0,
-    );
+    let at = cap_centred(ui, &galley, rect.left() + MENU_LABEL_X, rect.center().y);
     ui.painter()
         .galley(at, galley, theme::TEXT.gamma_multiply(a));
     if let Some(h) = hint {
@@ -558,9 +579,9 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
     picked
 }
 
-/// Text with a halo: drawn first in `halo` a pixel out all round, then in `color`, so it
-/// stays readable over whatever is behind it (a preview) while looking like plain text
-/// on the canvas it matches.
+/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, then in
+/// `color`, so it stays readable over whatever is behind it (a preview) while looking like
+/// plain text on the canvas it matches.
 pub fn halo_galley(
     painter: &egui::Painter,
     pos: egui::Pos2,
@@ -568,22 +589,33 @@ pub fn halo_galley(
     color: Color32,
     halo: Color32,
 ) {
+    // Two rings, half the halo and all of it, 8 directions each: a letter's stroke is at
+    // least a pixel wide, so the rings overlap and leave no gap, in 16 copies of the text
+    // rather than one per pixel out (tile labels redraw every frame while previews run).
     let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
-    let d = px.max(1.0);
-    for (dx, dy) in [
-        (-d, 0.0),
-        (d, 0.0),
-        (0.0, -d),
-        (0.0, d),
-        (-d, -d),
-        (d, -d),
-        (-d, d),
-        (d, d),
-    ] {
-        painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+    let diag = std::f32::consts::FRAC_1_SQRT_2;
+    for ring in [HALO_PX as f32 / 2.0, HALO_PX as f32] {
+        let d = ring * px.max(0.5);
+        let e = d * diag;
+        for (dx, dy) in [
+            (-d, 0.0),
+            (d, 0.0),
+            (0.0, -d),
+            (0.0, d),
+            (-e, -e),
+            (e, -e),
+            (-e, e),
+            (e, e),
+        ] {
+            painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+        }
     }
     painter.galley(pos, galley, color);
 }
+
+/// How far the halo around text over a preview reaches, physical pixels: enough that
+/// nothing behind shows through between the letters.
+const HALO_PX: u32 = 3;
 
 /// One line of text cut off with "…" to fit `max_width`.
 pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
@@ -666,14 +698,8 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
         theme::body()
     };
     let g = truncated(ui, label, font, theme::TEXT, width - 36.0);
-    p.galley(
-        pos2(
-            rect.left() + VALUE_INSET,
-            rect.center().y - g.size().y / 2.0,
-        ),
-        g,
-        theme::TEXT,
-    );
+    let at = cap_centred(ui, &g, rect.left() + VALUE_INSET, rect.center().y);
+    p.galley(at, g, theme::TEXT);
     let chev = Rect::from_center_size(
         pos2(rect.right() - 13.0, rect.center().y),
         Vec2::splat(theme::ICON_SMALL),
@@ -724,11 +750,8 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::HOVER);
     }
-    ui.painter().galley(
-        pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0),
-        g,
-        color,
-    );
+    let at = cap_centred(ui, &g, rect.left() + 7.0, rect.center().y);
+    ui.painter().galley(at, g, color);
     let chev = Rect::from_center_size(
         pos2(rect.right() - 11.0, rect.center().y),
         Vec2::splat(12.0),
@@ -770,7 +793,9 @@ pub fn blackout_eye(
 ) {
     let on = app.is_blacked_out(gdi);
     let paused = app.task_manager;
-    let resp = ui.interact(rect, id, Sense::click());
+    // Senses drags too: egui hands a press held past its click time to a drag, and the
+    // tile under the eye drags, which would end the long press before it's done.
+    let resp = ui.interact(rect, id, Sense::click_and_drag());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
@@ -798,11 +823,51 @@ pub fn blackout_eye(
     if paused && !on {
         return;
     }
-    // A click is instant; held for a second, it fades.
-    if held {
-        out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
-    } else if resp.clicked() {
-        out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+    // A click is (nearly) instant; held for a second, or double-clicked, it fades.
+    match (held, single_or_double(ui, &resp)) {
+        (true, _) | (_, Some(Clicks::Double)) => {
+            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+        }
+        (_, Some(Clicks::Single)) => {
+            out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+        }
+        _ => {}
+    }
+}
+
+/// A click told apart from a double-click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clicks {
+    Single,
+    Double,
+}
+
+/// `resp`'s click or double-click, never both: a single click is reported once the
+/// double-click time has passed without a second, so a double-click doesn't also run the
+/// single click's action first.
+pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
+    let id = resp.id.with("pending_click");
+    let now = ui.input(|i| i.time);
+    let wait = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+    if resp.double_clicked() {
+        ui.ctx().data_mut(|d| d.remove::<f64>(id));
+        return Some(Clicks::Double);
+    }
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+    }
+    let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
+    match pending {
+        Some(at) if now - at >= wait => {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            Some(Clicks::Single)
+        }
+        Some(at) => {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(wait - (now - at)));
+            None
+        }
+        None => None,
     }
 }
 
@@ -814,7 +879,16 @@ pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
 pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
     let id = resp.id.with("long_press");
     let now = ui.input(|i| i.time);
-    let down = resp.is_pointer_button_down_on();
+    // Pressed on `rect` and still held over it, whichever widget egui gave the press to:
+    // a press held past the click time goes to a drag widget underneath (a tile), which
+    // would otherwise end the long press early.
+    let down = resp.enabled()
+        && ui.input(|i| {
+            i.pointer.primary_down()
+                && i.pointer.press_origin().is_some_and(|p| rect.contains(p))
+                && i.pointer.hover_pos().is_some_and(|p| rect.contains(p))
+        })
+        && ui.ctx().layer_id_at(rect.center()) == Some(resp.layer_id);
     // (when the press started, whether it already fired)
     let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
     if !down {
@@ -968,8 +1042,8 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 /// a share of the badge's width.
 const BADGE_NOTCH: f32 = 0.3;
 
-/// A monitor's number in a square box (`.num`). `through` (a dock or adapter in between,
-/// see `Monitor::link`) cuts the box's bottom-right corner, like a plug.
+/// A monitor's number in a square box (`.num`). `through` (surely a dock or adapter in
+/// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -984,11 +1058,12 @@ pub fn number_badge(
         let cut = (rect.width() * BADGE_NOTCH).round();
         // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
         let r = rect.shrink(0.5);
+        // The top right corner cut off.
         let points = vec![
             r.left_top(),
-            r.right_top(),
-            pos2(r.right(), r.bottom() - cut),
-            pos2(r.right() - cut, r.bottom()),
+            pos2(r.right() - cut, r.top()),
+            pos2(r.right(), r.top() + cut),
+            r.right_bottom(),
             r.left_bottom(),
         ];
         p.add(egui::Shape::convex_polygon(
@@ -1007,4 +1082,49 @@ pub fn number_badge(
         );
     }
     centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+}
+
+/// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for
+/// fields on the same row as buttons.
+pub fn field(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .min_size(vec2(0.0, theme::BUTTON_H))
+        .align(egui::Align2::LEFT_CENTER)
+}
+
+/// A monitor's mark before its title: ★ for the primary, ☐ for the others; an audience
+/// screen's is a red ring instead, with a disc inside it (the ★ for the primary).
+/// `color` tints the ★ and ☐ (not an audience screen's red).
+pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color: Color32) {
+    if audience {
+        /// The ring's line, and the gap left between it and the star's points.
+        const RING: f32 = 1.5;
+        const GAP: f32 = 1.0;
+        /// Carbon's ★ in its 32-unit box: the points reach this far from the star's
+        /// centre, which sits this far down (lower than the box's middle, as a star's
+        /// two feet are closer to its centre than its top point).
+        const STAR_RADIUS: f32 = 15.48 / 32.0;
+        const STAR_CENTRE_Y: f32 = 17.48 / 32.0;
+        let c = rect.center();
+        let r = rect.width().min(rect.height()) / 2.0 - RING / 2.0;
+        ui.painter()
+            .circle_stroke(c, r, Stroke::new(RING, theme::DANGER));
+        if primary {
+            // As big as fits inside the ring with a small gap, its centre on the ring's.
+            let side = (r - RING / 2.0 - GAP) / STAR_RADIUS;
+            let star = Rect::from_min_size(
+                egui::pos2(c.x - side / 2.0, c.y - side * STAR_CENTRE_Y),
+                Vec2::splat(side),
+            );
+            Icon::StarFilled.paint(ui, star, theme::DANGER);
+        } else {
+            // A disc inside the ring, the same gap round it.
+            ui.painter()
+                .circle_filled(c, r - RING / 2.0 - GAP, theme::DANGER);
+        }
+    } else if primary {
+        Icon::StarFilled.paint(ui, rect, color);
+    } else {
+        Icon::Checkbox.paint(ui, rect, color);
+    }
 }

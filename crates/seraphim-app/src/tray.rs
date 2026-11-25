@@ -20,6 +20,37 @@ pub use imp::Tray;
 mod imp {
     use std::sync::mpsc::{Receiver, channel};
 
+    /// The tray's ꙮ: the glyph in Seraphim's text colour (dark on a light taskbar), at
+    /// the notification area's icon size in pixels.
+    fn tray_glyph() -> Option<tray_icon::Icon> {
+        let px = seraphim_win::os::tray_icon_px();
+        let colour = if seraphim_win::os::light_taskbar() {
+            "#1c1c1c"
+        } else {
+            "#ffffff"
+        };
+        let svg = crate::icons::Icon::Seraphim
+            .svg()
+            .replace("#ffffff", colour);
+        let img = egui_extras::image::load_svg_bytes_with_size(
+            svg.as_bytes(),
+            egui::SizeHint::Size {
+                width: px,
+                height: px,
+                maintain_aspect_ratio: true,
+            },
+            &resvg::usvg::Options::default(),
+        )
+        .ok()?;
+        let [w, h] = img.size;
+        let rgba: Vec<u8> = img
+            .pixels
+            .iter()
+            .flat_map(|c| c.to_srgba_unmultiplied())
+            .collect();
+        tray_icon::Icon::from_rgba(rgba, w as u32, h as u32).ok()
+    }
+
     use anyhow::Context as _;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -52,18 +83,20 @@ mod imp {
             ])
             .context("building tray menu")?;
 
-            // The exe's own icon (seraphim.ico, resource 1, embedded by build.rs) has the
-            // small sizes the tray uses; the 256 px PNG is only a fallback.
-            let icon = match tray_icon::Icon::from_resource(1, None) {
-                Ok(icon) => icon,
-                Err(_) => {
-                    let png = crate::APP_ICON_PNG;
-                    let data =
-                        eframe::icon_data::from_png_bytes(png).context("decoding tray icon")?;
-                    tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
-                        .context("tray icon")?
-                }
-            };
+            // The ꙮ glyph alone, no background, drawn at the tray's own pixel size so it's
+            // never scaled (and so never blurred); dark on a light taskbar. The exe's
+            // icon and the PNG are fallbacks.
+            let icon =
+                match tray_glyph().map_or_else(|| tray_icon::Icon::from_resource(1, None), Ok) {
+                    Ok(icon) => icon,
+                    Err(_) => {
+                        let png = crate::APP_ICON_PNG;
+                        let data =
+                            eframe::icon_data::from_png_bytes(png).context("decoding tray icon")?;
+                        tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
+                            .context("tray icon")?
+                    }
+                };
 
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(menu))

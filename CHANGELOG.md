@@ -1,6 +1,53 @@
 # Changelog
 
-## v0.2.0 · unreleased
+## v0.2.1 · unreleased
+
+### Added
+- The window menu knows 16 apps' full-screen or presenting keys out of the box (Acrobat Reader, Chrome, DeckCraft, ONLYOFFICE, Firefox, IrfanView, Media Player, mpv, Edge, PdfCraft, Photos, PowerPoint, LibreOffice, SumatraPDF, Vivaldi, VLC); a double-click on one of their windows sends it. Settings → Canvas → Apps and Their Keystrokes edits the list, adds your own, and puts the presets back
+- Search in Settings, above the sections: finds a setting by its title or description
+- A Three Bells sound on the soundboard, after the bell and the chime; your own seven sounds move one key later (Ctrl+4 … Ctrl+9, then Ctrl+0)
+- Hold or double-click an eye (a tile's, or the panic eye) to fade instead of switching at once; a single click waits the double-click time (0.3 s) before it acts
+- Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do. The global widget shortcut moves to Ctrl+Alt+W (a saved Ctrl+Shift+W moves with it)
+- The pattern window's Timer section, simplified: OFF, one field for the length or the time (15 is minutes; 1830 or 18:30 a time to count down to) and Set; Reset, a Timer / Clock toggle showing which is on, and Start / Pause; then Black (fade the screen to black at zero), Warning (the chime when it turns orange) and End Sound (the Three Bells at zero), all off by default
+- The pattern window's title is just its monitor: the number in brackets and the nickname, as [ 2 ] Left Dell
+- OFF buttons for Media and Masks
+- Hold Shift as you drop a window on an audience screen to skip the question (when Settings → Show → Ask Before Moving a Window onto an Audience Screen is on)
+- The Inspector's Settings tab starts with Role: Primary Display and Audience Screen toggles, the same as the ☐ / ★ before a monitor's name
+- An audience screen's mark is a red ring with a disc inside in place of the ☐ before its title (the ★ inside it for the primary), instead of a mark on its number; hold or double-click the ☐ or ★ to mark a screen as an audience one, or not (double-clicking its number still works)
+- A monitor's number box has its top-right corner cut off (was bottom right), and only when it's surely behind a dock or adapter (USB graphics, or a converted signal); DisplayPort over USB-C no longer counts, as a plain USB-C cable looks the same. Hovering the number still says what's in between
+- Media: a Stop button after Play / Pause: the video's screens fade to black over the Fade Time, then the video comes off them. Play / Pause shows Play unless a video is playing on a screen; Play on a video that's off puts it on
+- Text fields beside buttons are as tall as the buttons
+- Settings refuses a global shortcut on one of Seraphim's own window keys (Ctrl+W, Ctrl+Shift+W, Ctrl+1 … Ctrl+0 and the rest), and a saved one is put back to its default
+- Pictures and videos moved or deleted leave the recent list when the pattern window opens
+- A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
+- A None pattern, first among the patterns
+- The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
+- In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
+
+### Changed
+- Identify is a toggle: the numbers stay on the screens until you click it again
+- Media: the chosen picture or video shows large with its name under it, and the four before it in a row below (empty places shown as such); click one to use it. Files are used where they are, no longer copied into one folder; the folder button shows the chosen file in Explorer. The scale field is as tall as the buttons beside it
+- Mask presets of the screen's own shape are greyed out (they'd do nothing)
+- Button, menu and dropdown labels are centred on their capitals, not their line box, so they sit level with their icons
+- The bells ring like cast bells (a bell's own partials, shimmering): the bell a deep chord with a clear bell over it, the Three Bells a bright bell struck three times; every built-in sound has headroom and a faded end, so nothing clips or clicks
+- The soundboard: buttons without a background or outline, the volume ("80 %") a fixed width with a narrow menu; the buttons scroll when the window is too short
+- Blackouts, masks and patterns cover the taskbar too; Seraphim goes above them only while its window is on a covered screen (coming back from the widget included), so it's never hidden behind its own black
+- The duplicate monitor's cable is one smooth curve, without connector marks at its ends; the demo's media player shows a simpler pixel-art picture: one rolling green hill under a blue sky; monitor titles, subtitles and specs over previews have a 3-pixel halo
+- Seraphim's own window in previews is an outline and ꙮ, with no fill
+- The tray icon is the ꙮ alone, drawn at the tray's exact size (dark on a light taskbar)
+- The widget's previews use its whole area; its buttons show over them while hovered
+- The changelog in Settings → About folds open with a click, taller
+- The Inspector's toolbar button lines up with the Inspector; the floating pattern window has only Close in its title bar and a dock icon of its own; docked, it's wide enough for its scroll bar
+- The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run; nothing fails a run as a whole (a missing app or one that doesn't answer is a failed line too, and the report and zip are always made); the real-monitor test doesn't ask first, and runs with a single monitor or when every screen is for the audience, putting them back
+
+### Fixed
+- Red or garbage blocks inside icons on Intel Iris Xe graphics (a DirectX 12 driver bug with fully clear pixels; worked around for icons, the canvas grid and picture previews)
+- Turning Identify off at once after turning it on could leave the numbers up
+- A tiny custom mask shape (0.001:0.001) could crash the app
+- Holding a tile's eye now completes the fade (the ring stopped short)
+- The soundboard changed width with the volume
+
+## v0.2.0 · 2026-11-24
 
 ### Added
 - Settings → Window & Tray → Hide from Screen Captures (off by default): screenshots, Snipping Tool and screen recorders now see Seraphim; switch it on to leave Seraphim out of them as before. Seraphim's own previews cover its place either way

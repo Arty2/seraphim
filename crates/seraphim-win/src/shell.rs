@@ -151,6 +151,26 @@ pub fn open(target: &str) {
     }
 }
 
+/// Opens Explorer at `path`'s folder with the file selected.
+pub fn reveal(path: &std::path::Path) {
+    let args = format!("/select,\"{}\"", path.display());
+    // SAFETY: valid NUL-terminated strings; a null directory is allowed.
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("explorer.exe"),
+            &HSTRING::from(args),
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns a value > 32 on success.
+    if r.0 as isize <= 32 {
+        tracing::warn!(code = r.0 as isize, "showing a file in Explorer failed");
+    }
+}
+
 /// COM set up on this thread for as long as it lives (the UI thread is a single-threaded
 /// apartment, as the shell objects here need).
 ///

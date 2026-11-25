@@ -23,7 +23,7 @@ use crate::{previews, theme};
 
 const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const BADGE: f32 = 20.0;
-/// The band at the top kept for the buttons; previews start below it.
+/// The band at the top the buttons show on while hovered, over the previews.
 pub const CONTROLS_H: f32 = 44.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -74,12 +74,13 @@ fn tiles(
     out: &mut Vec<Command>,
 ) {
     let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
-    // Below the buttons' band, so they never cover a preview.
+    // The whole widget: the buttons show over the previews only while hovered, on a
+    // band that fades from dark, so no empty strip is kept for them.
     let area = RectF::new(
         f64::from(rect.left()),
-        f64::from(rect.top() + CONTROLS_H),
+        f64::from(rect.top()),
         f64::from(rect.width()),
-        f64::from((rect.height() - CONTROLS_H).max(1.0)),
+        f64::from(rect.height().max(1.0)),
     );
     let bands = Bands {
         header: f64::from(BADGE + 4.0),
@@ -138,7 +139,7 @@ fn tiles(
             egui::FontId::new(11.0, theme::semibold()),
             Color32::from_rgb(0x33, 0x33, 0x33),
             Color32::from_rgb(0x4a, 0x4a, 0x4a),
-            link.is_indirect(),
+            link.is_dock_or_adapter(),
         );
         let tip = match crate::specs::link_label(&app.i18n, &link) {
             Some(t) => format!("{}\n{t}", crate::specs::title(m)),
@@ -269,7 +270,13 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 .show(ui)
                 .clicked()
             {
-                out.push(Command::WidgetMode);
+                // Ctrl+Shift+click quits instead.
+                let quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+                out.push(if quit {
+                    Command::Quit
+                } else {
+                    Command::WidgetMode
+                });
             }
         },
     );

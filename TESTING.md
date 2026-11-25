@@ -215,14 +215,17 @@ saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
 - `.\seraphim-real-test.ps1` (or `.\seraphim-demo-test.ps1 -Mode Real`) runs it on the real
-  Seraphim and monitors. It only
-  uses screens that show nothing and aren't for the audience, asks first, and puts every
+  Seraphim and monitors. It uses the screens least in use (not for the audience, nothing
+  on them; with a single monitor, the one there is), without asking, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
-Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` where you ran it, or
-`-Out <folder>`): the report, a log of every CLI call, the state before and after, the
-screenshots, and Seraphim's own log files from the run (`app-logs\`). At the end it zips
-the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` beside it and prints what
-to collect:
+Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` in the script's
+folder, or `-Out <folder>`): the report, a log of every CLI call, the state before and
+after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
+fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
+answer is a failed line in the report, the rest still runs, and the report and zip are
+always made (exit code 0). At the end it zips
+the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
+prints what to collect:
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 Then go through the sections below for what it can't reach.
@@ -546,7 +549,7 @@ request #3, in rough order of risk.
 - [ ] Hover: Interactive, Pin and back-to-full-window buttons; Pin keeps it on top.
 - [ ] Drag to move, resize from edges; double-click → full window at its old size and place
       (maximized again if it was). Tray left-click also returns.
-- [ ] Global shortcut (Ctrl+Shift+W) toggles; works from the tray too.
+- [ ] Global shortcut (Ctrl+Alt+W) toggles; in the window Ctrl+W toggles and Ctrl+Shift+W quits; works from the tray too.
 - [ ] Interactive on (the cursor button at the top left on hover): hover a window in a
       preview to outline it, click to focus, drag to move (onto another tile: sent there),
       double-click to maximize. Dragging the background still moves the widget.

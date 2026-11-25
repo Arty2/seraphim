@@ -17,6 +17,53 @@ use crate::shortcut::{Shortcut, ShortcutError};
 /// full screen in Acrobat (Ctrl+L).
 pub const BUILT_IN_KEYS: [&str; 3] = ["F11", "Shift+F5", "Ctrl+L"];
 
+/// Apps whose full-screen or presenting keystroke is known.
+///
+/// Executable, its keystroke, and what the app is. They're what [`WindowActions::default`] starts with; Settings →
+/// Canvas → Window Menu edits the list and can put these back.
+pub const PRESETS: [(&str, &str, &str); 16] = [
+    ("acrord32.exe", "Ctrl+L", "Adobe Acrobat Reader"),
+    ("chrome.exe", "F11", "Google Chrome"),
+    ("deckcraft.exe", "F5", "ArtCraft DeckCraft"),
+    ("desktopeditors.exe", "Ctrl+F5", "ONLYOFFICE (Presentation)"),
+    ("firefox.exe", "F11", "Mozilla Firefox"),
+    ("i_view64.exe", "Enter", "IrfanView"),
+    (
+        "microsoft.media.player.exe",
+        "F11",
+        "Windows 11 Media Player",
+    ),
+    ("mpv.exe", "F", "mpv"),
+    ("msedge.exe", "F11", "Microsoft Edge"),
+    ("pdfcraft.exe", "Ctrl+L", "ArtCraft PdfCraft"),
+    ("photos.exe", "F11", "Windows 11 Photos"),
+    ("powerpnt.exe", "Shift+F5", "Microsoft PowerPoint"),
+    ("soffice.bin", "Ctrl+Shift+J", "LibreOffice (Writer/Calc)"),
+    ("sumatrapdf.exe", "Ctrl+L", "SumatraPDF"),
+    ("vivaldi.exe", "F11", "Vivaldi"),
+    ("vlc.exe", "F", "VLC Media Player"),
+];
+
+/// What a preset app is (`"Microsoft PowerPoint"`), for Settings; `None` for others.
+pub fn preset_note(exe: &str) -> Option<&'static str> {
+    PRESETS
+        .iter()
+        .find(|(e, _, _)| e.eq_ignore_ascii_case(exe))
+        .map(|(_, _, note)| *note)
+}
+
+/// The [`PRESETS`] as preferred actions.
+pub fn preset_apps() -> BTreeMap<String, Preferred> {
+    PRESETS
+        .iter()
+        .filter_map(|(exe, keys, _)| {
+            Shortcut::keystroke(keys)
+                .ok()
+                .map(|k| ((*exe).to_owned(), Preferred::Keys(k)))
+        })
+        .collect()
+}
+
 /// What a double-click on a window does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Preferred {
@@ -49,8 +96,8 @@ impl FromStr for Preferred {
     }
 }
 
-/// Settings → Shortcuts → Window Menu, and what each app prefers.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Settings → Canvas → Window Menu, and what each app prefers.
+#[derive(Debug, Clone, PartialEq)]
 pub struct WindowActions {
     /// The preferred action per app, by executable file name in lower case
     /// (`powerpnt.exe`). Apps not here use [`Preferred::MaximizeRestore`].
@@ -63,7 +110,25 @@ pub struct WindowActions {
     pub run_on_send: bool,
 }
 
+impl Default for WindowActions {
+    /// The [`PRESETS`], no keystrokes of the user's own, nothing run on send.
+    fn default() -> Self {
+        Self {
+            apps: preset_apps(),
+            custom: String::new(),
+            run_on_send: false,
+        }
+    }
+}
+
 impl WindowActions {
+    /// Adds the [`PRESETS`] for apps not already in the list, keeping the user's own.
+    pub fn add_presets(&mut self) {
+        for (exe, p) in preset_apps() {
+            self.apps.entry(exe).or_insert(p);
+        }
+    }
+
     /// What a double-click on `exe`'s window does.
     pub fn preferred(&self, exe: &str) -> Preferred {
         self.apps
@@ -88,9 +153,13 @@ impl WindowActions {
         }
     }
 
-    /// The keystrokes the menu offers: the built-in ones, then the user's own, each once.
-    pub fn keystrokes(&self) -> Vec<Shortcut> {
-        let mut out: Vec<Shortcut> = Vec::with_capacity(BUILT_IN_KEYS.len() + 4);
+    /// The keystrokes the menu offers for `exe`'s window: its own preferred one first,
+    /// then the built-in ones, then the user's own, each once.
+    pub fn keystrokes(&self, exe: &str) -> Vec<Shortcut> {
+        let mut out: Vec<Shortcut> = Vec::with_capacity(BUILT_IN_KEYS.len() + 5);
+        if let Preferred::Keys(k) = self.preferred(exe) {
+            out.push(k);
+        }
         let typed = self.custom.split([',', ';']).map(str::trim);
         for k in BUILT_IN_KEYS
             .into_iter()
@@ -129,8 +198,37 @@ mod tests {
     }
 
     #[test]
+    fn presets_all_parse_and_are_lower_case() {
+        let apps = preset_apps();
+        assert_eq!(apps.len(), PRESETS.len());
+        assert!(apps.keys().all(|e| *e == e.to_ascii_lowercase()));
+        let a = WindowActions::default();
+        assert_eq!(a.preferred("POWERPNT.EXE").to_string(), "Shift+F5");
+        assert_eq!(a.preferred("mpv.exe").to_string(), "F");
+        assert_eq!(preset_note("VLC.exe"), Some("VLC Media Player"));
+    }
+
+    #[test]
+    fn add_presets_keeps_the_users_choice() {
+        let mut a = WindowActions {
+            apps: BTreeMap::new(),
+            ..Default::default()
+        };
+        a.set_preferred(
+            "chrome.exe",
+            Preferred::Keys(Shortcut::keystroke("F9").unwrap()),
+        );
+        a.add_presets();
+        assert_eq!(a.preferred("chrome.exe").to_string(), "F9");
+        assert_eq!(a.preferred("firefox.exe").to_string(), "F11");
+    }
+
+    #[test]
     fn remembered_per_app_case_blind() {
-        let mut a = WindowActions::default();
+        let mut a = WindowActions {
+            apps: BTreeMap::new(),
+            ..Default::default()
+        };
         assert_eq!(a.preferred("POWERPNT.EXE"), Preferred::MaximizeRestore);
         let f5 = Preferred::Keys(Shortcut::keystroke("Shift+F5").unwrap());
         a.set_preferred("POWERPNT.EXE", f5);
@@ -147,8 +245,19 @@ mod tests {
             custom: "F9, shift+f5 ; nonsense+key, Ctrl+Alt+P".into(),
             ..Default::default()
         };
-        let names: Vec<String> = a.keystrokes().iter().map(ToString::to_string).collect();
+        let names: Vec<String> = a
+            .keystrokes("unknown.exe")
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         assert_eq!(names, ["F11", "Shift+F5", "Ctrl+L", "F9", "Ctrl+Alt+P"]);
+        // An app's own keystroke comes first.
+        let names: Vec<String> = a
+            .keystrokes("mpv.exe")
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(names[0], "F");
         assert_eq!(a.bad_custom(), ["nonsense+key"]);
     }
 }

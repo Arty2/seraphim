@@ -24,8 +24,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let narrow = ui.max_rect().width() < theme::NARROW_W;
             let t = |id: &str| app.i18n.t(id);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let on = app.identifying();
                 let identify = Btn::new(Icon::DataReference, &t("identify"))
-                    .tip(&t("identify-tip"))
+                    .on(on)
+                    .tip(&t(if on {
+                        "identify-off-tip"
+                    } else {
+                        "identify-tip"
+                    }))
                     .icon_only(narrow)
                     .enabled(!app.monitors().is_empty())
                     .show(ui);
@@ -33,13 +39,20 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     out.push(Command::Identify);
                 }
                 profile_controls(ui, app, narrow, out);
-                if !narrow {
-                    ui.add_space(8.0);
-                    status(ui, app);
-                }
+                // The status takes the room left between the left and right groups (cut
+                // off with … when short), so it's drawn after the right group.
+                let status_here = |ui: &mut Ui| {
+                    if !narrow {
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add_space(8.0);
+                            status(ui, app);
+                        });
+                    }
+                };
 
                 // Read-only (Inspector closed): no staging controls.
                 if app.read_only() {
+                    status_here(ui);
                     return;
                 }
                 let changes = app.staging.changes(app.monitors());
@@ -115,6 +128,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         out.push(Command::OpenHistory(!app.history_open));
                     }
                     history_list(ui, app, &history, out);
+                    ui.add_space(8.0);
+                    status_here(ui);
                 });
             });
         });

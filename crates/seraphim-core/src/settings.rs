@@ -231,6 +231,13 @@ pub struct SoundSettings {
     pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,
+    /// The Three Bells sound plays when a countdown reaches zero (the pattern window's
+    /// Clock / Timer).
+    pub bells_at_zero: bool,
+    /// The chime plays when a countdown turns to its warning (orange).
+    pub chime_at_warning: bool,
+    /// A screen fades to black when its countdown reaches zero.
+    pub fade_at_zero: bool,
 }
 
 impl Default for SoundSettings {
@@ -238,6 +245,9 @@ impl Default for SoundSettings {
         Self {
             custom: String::new(),
             volume_pct: 80,
+            bells_at_zero: false,
+            chime_at_warning: false,
+            fade_at_zero: false,
         }
     }
 }
@@ -245,14 +255,15 @@ impl Default for SoundSettings {
 /// Test patterns' Image choice and fades (app-wide, not in profiles).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TestPatternSettings {
-    /// File name of the chosen image inside the `images\` folder; empty when none.
+    /// The chosen picture or video: its full path, or a file name in `images\`; empty
+    /// when none. Personal: never in Debug.
     pub image: String,
     pub fit: ImageFit,
     /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
     /// long press, and the volume menu's steps. One of [`FADE_MS`].
     pub fade_ms: u32,
-    /// The pictures chosen before, newest first, as file names in `images\`, joined by
-    /// `|` (which file names can't hold). Personal: never in Debug.
+    /// The pictures chosen before, newest first, as in [`Self::image`], joined by `|`
+    /// (which paths can't hold). Personal: never in Debug.
     pub recent: String,
     /// The picture's size, percent of its fit (100: as fitted).
     pub scale_pct: u32,
@@ -272,6 +283,16 @@ impl TestPatternSettings {
     /// The recent pictures, newest first.
     pub fn recent(&self) -> Vec<&str> {
         self.recent.split('|').filter(|s| !s.is_empty()).collect()
+    }
+
+    /// Takes `name` out of the recent list (its file is gone).
+    pub fn forget(&mut self, name: &str) {
+        self.recent = self
+            .recent()
+            .into_iter()
+            .filter(|n| *n != name)
+            .collect::<Vec<_>>()
+            .join("|");
     }
 
     /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
@@ -529,10 +550,20 @@ impl Default for Settings {
     }
 }
 
+/// The global widget-mode shortcut: Ctrl+Alt+W. Ctrl+W (widget mode) and Ctrl+Shift+W
+/// (quit) are Seraphim's own keys in its window, and a global shortcut would take them.
+const TOGGLE_WIDGET: Shortcut = Shortcut {
+    ctrl: true,
+    shift: false,
+    alt: true,
+    win: false,
+    key: Key::Letter('W'),
+};
+
 impl Default for ShortcutSettings {
     fn default() -> Self {
         Self {
-            toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
+            toggle_widget: TOGGLE_WIDGET,
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
             find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
             // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
@@ -659,6 +690,13 @@ impl Settings {
         v.string("window_actions", "custom", &mut self.window_actions.custom);
         v.string("sounds", "custom", &mut self.sounds.custom);
         v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
+        v.bool("sounds", "bells_at_zero", &mut self.sounds.bells_at_zero);
+        v.bool(
+            "sounds",
+            "chime_at_warning",
+            &mut self.sounds.chime_at_warning,
+        );
+        v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
         v.bool(
             "window_actions",
             "run_on_send",
@@ -691,8 +729,43 @@ impl Settings {
 
     /// Checks rules that span several values. Called after reading.
     fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
+        // A global shortcut on one of Seraphim's own window keys would take that key.
+        // Checked before duplicates: a default put back may clash with another shortcut.
+        let defaults = ShortcutSettings::default();
+        let k = &mut self.shortcuts;
+        for (slot, default) in [
+            (&mut k.toggle_widget, defaults.toggle_widget),
+            (&mut k.identify, defaults.identify),
+            (&mut k.find_mouse, defaults.find_mouse),
+            (&mut k.panic, defaults.panic),
+            (&mut k.blackout_here, defaults.blackout_here),
+        ] {
+            if slot.is_in_app() {
+                *slot = default;
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a global shortcut was one of Seraphim's own keys; reset to its default",
+                ));
+            }
+        }
+        // The countdown's are unset by default: one on an own key is unset again.
+        for slot in [&mut k.clock_start, &mut k.clock_reset] {
+            if slot.trim().parse::<Shortcut>().is_ok_and(|s| s.is_in_app()) {
+                slot.clear();
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a countdown shortcut was one of Seraphim's own keys; unset",
+                ));
+            }
+        }
         let k = &self.shortcuts;
-        let all = [k.toggle_widget, k.identify, k.find_mouse];
+        let all = [
+            k.toggle_widget,
+            k.identify,
+            k.find_mouse,
+            k.panic,
+            k.blackout_here,
+        ];
         let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
         if has_duplicates {
             fixes.push(Fix::new(
@@ -732,13 +805,26 @@ impl Settings {
         let mut settings = Settings::default();
         settings.visit(&mut reader);
         read_old_find_mouse(&table, &mut settings, &mut reader.seen);
+        // Up to v0.2.0 the widget's global shortcut was Ctrl+Shift+W, now the in-app quit.
+        if settings.shortcuts.toggle_widget == Shortcut::ctrl_shift(Key::Letter('W')) {
+            settings.shortcuts.toggle_widget = TOGGLE_WIDGET;
+        }
         let mut fixes = reader.fixes;
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
         if let Some(v) = table.get("window_apps") {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
+            // Files from before the presets: add them under the user's own choices.
+            let has_presets = table
+                .get("window_actions")
+                .and_then(|t| t.get(PRESETS_KEY))
+                .is_some();
+            if !has_presets {
+                settings.window_actions.add_presets();
+            }
         }
+        reader.seen.insert(("window_actions", PRESETS_KEY));
         for (section, value) in &table {
             if section == "schema_version" || section == "monitors" || section == "window_apps" {
                 continue;
@@ -769,16 +855,18 @@ impl Settings {
             .insert("schema_version".into(), Value::Integer(SCHEMA_VERSION));
         // `visit` takes `&mut self` so the reader can fill it in; the writer only reads.
         self.clone().visit(&mut writer);
-        if !self.window_actions.apps.is_empty() {
-            let apps: Table = self
-                .window_actions
-                .apps
-                .iter()
-                .map(|(exe, p)| (exe.clone(), Value::String(p.to_string())))
-                .collect();
-            writer
-                .table
-                .insert("window_apps".into(), Value::Table(apps));
+        // Always written, empty too: the list replaces the presets once saved.
+        let apps: Table = self
+            .window_actions
+            .apps
+            .iter()
+            .map(|(exe, p)| (exe.clone(), Value::String(p.to_string())))
+            .collect();
+        writer
+            .table
+            .insert("window_apps".into(), Value::Table(apps));
+        if let Some(Value::Table(t)) = writer.table.get_mut("window_actions") {
+            t.insert(PRESETS_KEY.into(), Value::Boolean(true));
         }
         let monitors = write_monitors(&self.monitors);
         if !monitors.is_empty() {
@@ -884,6 +972,10 @@ fn read_old_find_mouse(
         _ => (FindMouseCtrl::Left, false),
     };
 }
+
+/// `[window_actions] presets = true`: the file's `[window_apps]` already holds the
+/// presets (or the user's edits of them), so they're not added again.
+const PRESETS_KEY: &str = "presets";
 
 /// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
 fn read_window_apps(
@@ -1411,6 +1503,16 @@ mod tests {
     }
 
     #[test]
+    fn a_recent_picture_is_forgotten() {
+        let mut t = TestPatternSettings::default();
+        for n in ["a.png", "b.png", "c.png"] {
+            t.remember(n);
+        }
+        t.forget("b.png");
+        assert_eq!(t.recent(), ["c.png", "a.png"]);
+    }
+
+    #[test]
     fn find_mouse_trigger_from_v0_1_0_is_kept() {
         for (old, ctrl, shake) in [
             ("double_left_ctrl", FindMouseCtrl::Left, false),
@@ -1439,6 +1541,57 @@ mod tests {
     }
 
     #[test]
+    fn a_global_shortcut_on_an_in_app_key_resets() {
+        let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
+        assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
+        assert_eq!(fixes.len(), 1);
+    }
+
+    #[test]
+    fn a_countdown_shortcut_on_an_in_app_key_is_unset() {
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Enter\"\nclock_reset = \"Ctrl+Alt+R\"\n";
+        let (s, _) = read(text);
+        assert_eq!(s.shortcuts.clock_start, "");
+        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
+    }
+
+    #[test]
+    fn an_in_app_key_put_back_never_clashes_with_another_shortcut() {
+        // Identify's default is Ctrl+Shift+I; Blackout Here already has it.
+        let text = "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+W\"\nblackout_here = \"Ctrl+Shift+I\"\n";
+        let (s, _) = read(text);
+        assert_ne!(s.shortcuts.identify, s.shortcuts.blackout_here);
+    }
+
+    #[test]
+    fn the_old_widget_shortcut_moves_off_the_quit_key() {
+        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\n";
+        let (s, _) = Settings::from_toml(old).expect("reads");
+        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+W");
+        let mine = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Alt+F9\"\n";
+        let (s, _) = Settings::from_toml(mine).expect("reads");
+        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+F9");
+    }
+
+    #[test]
+    fn window_apps_removed_stay_removed_and_old_files_get_presets() {
+        let mut s = Settings::default();
+        s.window_actions.apps.remove("chrome.exe");
+        let (back, fixes) = Settings::from_toml(&s.to_toml()).expect("reads its own file");
+        assert!(fixes.is_empty(), "{fixes:?}");
+        assert!(!back.window_actions.apps.contains_key("chrome.exe"));
+        assert!(back.window_actions.apps.contains_key("vlc.exe"));
+        // A file written before the presets: its own entry kept, the presets added.
+        let old = "schema_version = 1\n[window_apps]\n\"chrome.exe\" = \"F9\"\n";
+        let (back, _) = Settings::from_toml(old).expect("an old file reads");
+        assert_eq!(
+            back.window_actions.preferred("chrome.exe").to_string(),
+            "F9"
+        );
+        assert_eq!(back.window_actions.preferred("vlc.exe").to_string(), "F");
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
@@ -1451,6 +1604,9 @@ mod tests {
         s.window_actions.run_on_send = true;
         s.sounds.custom = "|applause.mp3".into();
         s.sounds.volume_pct = 40;
+        s.sounds.bells_at_zero = true;
+        s.sounds.chime_at_warning = true;
+        s.sounds.fade_at_zero = true;
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
@@ -1590,7 +1746,7 @@ mod tests {
     #[test]
     fn duplicate_shortcuts_reset() {
         let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\nfind_mouse = \"Ctrl+K\"\n",
+            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Alt+W\"\nfind_mouse = \"Ctrl+K\"\n",
         );
         assert_eq!(s.shortcuts, ShortcutSettings::default());
         assert_eq!(fixes.len(), 1);

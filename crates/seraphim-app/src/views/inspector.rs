@@ -48,6 +48,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                             }
                             InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
                         };
+                        if app.settings.ui.inspector_tab == InspectorTab::Settings {
+                            role_rows(ui, app, m, out);
+                        }
                         for s in &sections {
                             caps_heading(ui, &s.title);
                             let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
@@ -94,7 +97,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         egui::FontId::new(16.0, theme::semibold()),
         theme::ACCENT,
         theme::ACCENT,
-        link.is_indirect(),
+        link.is_dock_or_adapter(),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
         ui.interact(
@@ -139,11 +142,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         pos2(left, badge.top() + 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),
     );
-    if m.primary {
-        Icon::StarFilled.paint(ui, marker, theme::TEXT);
-    } else {
-        Icon::Checkbox.paint(ui, marker, theme::TEXT3);
-    }
+    let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
+    crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
     let title_font = egui::FontId::new(15.0, theme::semibold());
     let title_left = marker.right() + 6.0;
@@ -602,6 +602,36 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
 }
 
 /// HDR on/off, staged.
+/// Primary Display and Audience Screen, as toggles: what the ★ / ☐ before the title and
+/// its long press or double-click do, here in plain sight.
+fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    caps_heading(ui, &t("sec-role"));
+    // Primary, as staged: switched on here (one monitor always is, so it can't be
+    // switched off; a duplicate can't be).
+    let primary = app.staging.target(&m.key).map_or(m.primary, |s| s.primary);
+    let can = !primary && m.mirror_of.is_none() && !app.read_only();
+    edit_row(ui, &t("k-primary"), primary != m.primary, |ui| {
+        let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(if primary {
+            "primary-toggle-on-tip"
+        } else {
+            "primary-toggle-tip"
+        }));
+        if can && resp.clicked() {
+            out.push(Command::StagePrimary(m.key.clone()));
+        }
+    });
+    let audience = app.is_audience(&m.key);
+    edit_row(ui, &t("k-audience"), false, |ui| {
+        let resp =
+            crate::widgets::toggle(ui, audience, true).on_hover_text(t("audience-toggle-tip"));
+        if resp.clicked() {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
+    });
+    ui.add_space(8.0);
+}
+
 fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut Vec<Command>) {
     let Some(on) = app.staging.target(&m.key).and_then(|t| t.hdr) else {
         kv_row(ui, label, &app.i18n.t("not-supported"));

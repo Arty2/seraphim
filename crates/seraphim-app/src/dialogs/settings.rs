@@ -29,6 +29,9 @@ const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
+/// The changelog's height when unfolded: most of the page, so it reads without
+/// scrolling the page too.
+const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
@@ -240,6 +243,16 @@ fn page(
 ) {
     let jump = state.jump.take();
     let mut tops = Vec::new();
+    Frame::new()
+        .inner_margin(Margin {
+            left: 22,
+            right: 22,
+            top: 10,
+            bottom: 4,
+        })
+        .show(ui, |ui| search_bar(ui, app));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique("settings_hits"), 0u32));
     let output = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         Frame::new()
             .inner_margin(Margin {
@@ -252,7 +265,11 @@ fn page(
                 let origin = ui.min_rect().top();
                 // Each section starts with a large title over a full-width line, so the
                 // sections stand apart in the one long page.
+                let searching = !search(ui).is_empty();
                 let mut heading = |ui: &mut Ui, section: Section, id: &str| {
+                    if searching {
+                        return;
+                    }
                     ui.add_space(26.0);
                     let resp = ui.label(
                         RichText::new(app.i18n.t(id))
@@ -278,7 +295,9 @@ fn page(
                 let t = |id: &str| app.i18n.t(id);
 
                 heading(ui, Section::About, "nav-about");
-                about(ui, app, out);
+                if !searching {
+                    about(ui, app, out);
+                }
 
                 heading(ui, Section::Window, "nav-window");
                 toggle_row(
@@ -375,7 +394,7 @@ fn page(
                     }
                 });
 
-                caps_heading(ui, &t("show-windows-heading"));
+                caps(ui, &t("show-windows-heading"));
                 let bad = s.window_actions.bad_custom();
                 let keys_sub = if bad.is_empty() {
                     t("window-keys-sub")
@@ -385,7 +404,7 @@ fn page(
                 };
                 row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
                     ui.add(
-                        TextEdit::singleline(&mut s.window_actions.custom)
+                        crate::widgets::field(&mut s.window_actions.custom)
                             .hint_text("F9, Ctrl+Alt+P")
                             .desired_width(CONTROL_W),
                     );
@@ -396,6 +415,7 @@ fn page(
                     Some(&t("window-run-on-send-sub")),
                     &mut s.window_actions.run_on_send,
                 );
+                window_apps(ui, app, &mut s.window_actions);
                 heading(ui, Section::Show, "nav-show");
                 row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
                     let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
@@ -422,15 +442,19 @@ fn page(
                     ("sc-clock-start", &mut s.shortcuts.clock_start),
                     ("sc-clock-reset", &mut s.shortcuts.clock_reset),
                 ] {
-                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
+                    let parsed = slot.trim().parse::<Shortcut>();
+                    let bad = !slot.trim().is_empty() && parsed.is_err();
                     let sub = if bad {
                         t("sc-not-a-shortcut")
+                    } else if let Some(k) = parsed.as_ref().ok().filter(|k| k.is_in_app()) {
+                        app.i18n
+                            .t_args("shortcut-taken", &[("keys", k.to_string().into())])
                     } else {
                         t("sc-clock-sub")
                     };
                     row(ui, &t(id), Some(&sub), |ui| {
                         ui.add(
-                            TextEdit::singleline(slot)
+                            crate::widgets::field(slot)
                                 .hint_text("Ctrl+Alt+S")
                                 .desired_width(CONTROL_W),
                         );
@@ -552,7 +576,7 @@ fn page(
                 });
 
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
-                caps_heading(ui, &t("shortcuts-global"));
+                caps(ui, &t("shortcuts-global"));
                 let defaults = seraphim_core::settings::ShortcutSettings::default();
                 let globals = [
                     ("sc-toggle-widget", 0usize),
@@ -592,7 +616,7 @@ fn page(
                     };
                     shortcut_row(ui, app, &t(id), id, slot, default, &others);
                 }
-                caps_heading(ui, &t("shortcuts-app"));
+                caps(ui, &t("shortcuts-app"));
                 for (id, keys) in APP_SHORTCUTS {
                     key_row(ui, &t(id), keys);
                 }
@@ -658,7 +682,7 @@ fn page(
                     );
                 }
 
-                caps_heading(ui, &t("mouse-edges"));
+                caps(ui, &t("mouse-edges"));
                 row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
                     let opts = [
                         (MouseEdges::Off, t("mouse-edges-off")),
@@ -676,7 +700,17 @@ fn page(
                     Some(&t("debug-show-usage-sub")),
                     &mut s.show_usage,
                 );
-                debug_section(ui, app, out);
+                if !searching {
+                    debug_section(ui, app, out);
+                } else if ui
+                    .ctx()
+                    .data(|d| d.get_temp::<u32>(Id::unique("settings_hits")))
+                    .unwrap_or(0)
+                    == 0
+                {
+                    ui.add_space(20.0);
+                    ui.label(RichText::new(t("settings-search-none")).color(theme::TEXT3));
+                }
             });
     });
 
@@ -712,9 +746,186 @@ fn page(
     state.tops = tops;
 }
 
+/// Where the search text lives in egui memory, for the rows to read.
+fn search_id() -> Id {
+    Id::unique("settings_search")
+}
+
+/// The search typed above the page, trimmed and in lower case; empty when not searching.
+fn search(ui: &Ui) -> String {
+    ui.ctx()
+        .data(|d| d.get_temp::<String>(search_id()))
+        .map(|q| q.trim().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// Whether a row titled `label` (with `sub`) shows for the search; counts the ones that do.
+fn matches_search(ui: &Ui, label: &str, sub: Option<&str>) -> bool {
+    let q = search(ui);
+    if q.is_empty() {
+        return true;
+    }
+    let hit =
+        label.to_lowercase().contains(&q) || sub.is_some_and(|s| s.to_lowercase().contains(&q));
+    if hit {
+        ui.ctx().data_mut(|d| {
+            *d.get_temp_mut_or_default::<u32>(Id::unique("settings_hits")) += 1;
+        });
+    }
+    hit
+}
+
+/// A small heading inside a section, left out while searching.
+fn caps(ui: &mut Ui, text: &str) {
+    if search(ui).is_empty() {
+        caps_heading(ui, text);
+    }
+}
+
+/// The search field over the page: finds settings by their title or description.
+fn search_bar(ui: &mut Ui, app: &SeraphimApp) {
+    let mut q: String = ui
+        .ctx()
+        .data(|d| d.get_temp(search_id()))
+        .unwrap_or_default();
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        Icon::Search.paint(ui, r, theme::TEXT3);
+        let resp = ui.add(
+            crate::widgets::field(&mut q)
+                .hint_text(app.i18n.t("settings-search"))
+                .desired_width(ui.available_width() - 34.0),
+        );
+        if !q.is_empty()
+            && (Btn::icon(Icon::Close)
+                .kind(Kind::Quiet)
+                .tip(&app.i18n.t("settings-search-clear"))
+                .show(ui)
+                .clicked()
+                || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))))
+        {
+            q.clear();
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(search_id(), q));
+}
+
+/// The apps the window menu knows: each one's executable and the keystroke a
+/// double-click sends it (or `maximize`), with a box to add one and the presets to put
+/// back.
+fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions::WindowActions) {
+    use seraphim_core::winactions::{Preferred, preset_note};
+    let t = |id: &str| app.i18n.t(id);
+    if !matches_search(ui, &t("window-apps"), Some(&t("window-apps-sub"))) {
+        return;
+    }
+    ui.add_space(8.0);
+    ui.label(RichText::new(t("window-apps")).color(theme::TEXT));
+    ui.label(
+        RichText::new(t("window-apps-sub"))
+            .font(theme::small())
+            .color(theme::TEXT3),
+    );
+    ui.add_space(4.0);
+    let mut remove = None;
+    let mut set = None;
+    egui::Grid::new("window_apps_grid")
+        .num_columns(4)
+        .spacing(vec2(12.0, 4.0))
+        .striped(true)
+        .show(ui, |ui| {
+            for (exe, p) in &a.apps {
+                ui.label(RichText::new(exe).font(egui::FontId::monospace(12.0)));
+                let buf_id = Id::unique(("window_app_keys", exe.as_str()));
+                let mut text: String = ui
+                    .ctx()
+                    .data(|d| d.get_temp(buf_id))
+                    .unwrap_or_else(|| p.to_string());
+                let bad = text.parse::<Preferred>().is_err();
+                let resp = ui.add(
+                    crate::widgets::field(&mut text)
+                        .desired_width(120.0)
+                        .text_color(if bad { theme::DANGER } else { theme::TEXT }),
+                );
+                if resp.changed()
+                    && let Ok(v) = text.parse::<Preferred>()
+                {
+                    set = Some((exe.clone(), v));
+                }
+                if resp.has_focus() {
+                    ui.ctx().data_mut(|d| d.insert_temp(buf_id, text));
+                } else {
+                    ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
+                }
+                ui.label(
+                    RichText::new(preset_note(exe).unwrap_or(""))
+                        .font(theme::small())
+                        .color(theme::TEXT3),
+                );
+                if Btn::icon(Icon::TrashCan)
+                    .kind(Kind::Quiet)
+                    .tip(&t("window-apps-remove"))
+                    .show(ui)
+                    .clicked()
+                {
+                    remove = Some(exe.clone());
+                }
+                ui.end_row();
+            }
+        });
+    if let Some(exe) = remove {
+        a.apps.remove(&exe);
+    }
+    if let Some((exe, v)) = set {
+        a.apps.insert(exe, v);
+    }
+    // A new app: its executable and keystroke.
+    let new_id = Id::unique("window_app_new");
+    let (mut exe, mut keys): (String, String) =
+        ui.ctx().data(|d| d.get_temp(new_id)).unwrap_or_default();
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add(
+            crate::widgets::field(&mut exe)
+                .hint_text("app.exe")
+                .desired_width(160.0),
+        );
+        ui.add(
+            crate::widgets::field(&mut keys)
+                .hint_text("F11")
+                .desired_width(120.0),
+        );
+        let parsed = keys.parse::<Preferred>().ok();
+        let ok = !exe.trim().is_empty() && parsed.is_some();
+        if Btn::new(Icon::Add, &t("window-apps-add"))
+            .enabled(ok)
+            .show(ui)
+            .clicked()
+            && let Some(p) = parsed
+        {
+            a.apps.insert(exe.trim().to_ascii_lowercase(), p);
+            exe.clear();
+            keys.clear();
+        }
+        if Btn::new(Icon::Reset, &t("window-apps-presets"))
+            .kind(Kind::Quiet)
+            .tip(&t("window-apps-presets-tip"))
+            .show(ui)
+            .clicked()
+        {
+            a.add_presets();
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(new_id, (exe, keys)));
+    ui.add_space(8.0);
+}
+
 /// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,
 /// thin line below.
 fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui)) {
+    if !matches_search(ui, label, sub) {
+        return;
+    }
     let h = if sub.is_some() { 48.0 } else { 40.0 };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
@@ -771,6 +982,11 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-timer-reset", "Ctrl+Enter"),
     ("sc-timer-adjust", "↑ ↓ → ←"),
     ("sc-widget-esc", "Esc Esc"),
+    ("sc-widget-toggle", "Ctrl+W"),
+    ("sc-quit", "Ctrl+Shift+W"),
+    ("sc-quit-click", "Ctrl+Shift+Click"),
+    ("sc-send-unasked", "Shift+Drop"),
+    ("sc-sounds", "Ctrl+1 … Ctrl+0"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
     ("sc-redo", "Ctrl+Y"),
@@ -868,9 +1084,10 @@ fn shortcut_row(
             win: false,
             key: k,
         };
-        let in_app = APP_SHORTCUTS
-            .iter()
-            .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
+        let in_app = new.is_in_app()
+            || APP_SHORTCUTS
+                .iter()
+                .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
         let msg = if !(new.ctrl || new.alt || new.win) {
             Some(t("shortcut-needs-modifier"))
         } else if others.contains(&new) || in_app {
@@ -1052,19 +1269,40 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         crate::chrome::update_notice(ui, app, u, out);
     }
     ui.add_space(12.0);
-    caps_heading(ui, &t("about-changelog"));
-    Frame::new()
-        .fill(theme::BG2)
-        .stroke(Stroke::new(1.0, theme::LINE))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::symmetric(12, 8))
-        .show(ui, |ui| {
-            ScrollArea::vertical()
-                .id_salt("about_changelog")
-                .max_height(300.0)
-                .auto_shrink([false, true])
-                .show(ui, crate::chrome::render_changelog);
-        });
+    // Folded until clicked, so its own scroll doesn't catch the page's.
+    let open_id = Id::unique("about_changelog_open");
+    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let icon = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    if Btn::new(icon, &t("about-changelog"))
+        .kind(Kind::Quiet)
+        .tip(&t(if open {
+            "changelog-hide"
+        } else {
+            "changelog-show"
+        }))
+        .show(ui)
+        .clicked()
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
+    }
+    if open {
+        Frame::new()
+            .fill(theme::BG2)
+            .stroke(Stroke::new(1.0, theme::LINE))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("about_changelog")
+                    .max_height(CHANGELOG_H)
+                    .auto_shrink([false, true])
+                    .show(ui, crate::chrome::render_changelog);
+            });
+    }
 }
 
 /// Read-only debug report with a Copy button at the field's top right.

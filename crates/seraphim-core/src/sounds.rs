@@ -1,20 +1,35 @@
-//! The soundboard: a bell, a three-tone announcement chime, and slots for the user's own
-//! sounds, played once each from the bar at the window's right (Ctrl+1 … Ctrl+9).
+//! The soundboard: a bell, a three-tone announcement chime, three bells, and slots for
+//! the user's own sounds, played once each from the bar at the window's right (Ctrl+1 …
+//! Ctrl+9, Ctrl+0).
 //!
-//! The two built-in sounds are made here as WAV files (so nothing is bundled), and played
+//! The three built-in sounds are made here as WAV files (so nothing is bundled), and played
 //! by Windows like any other (`seraphim-win::sound`), which decodes whatever it supports:
 //! WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
 
-/// How many buttons: the bell, the chime, then the user's slots.
-pub const SLOTS: usize = 9;
-/// The user's slots: after the two built-in sounds.
-pub const CUSTOM_SLOTS: usize = SLOTS - 2;
+/// How many buttons: the built-in sounds, then the user's slots, one per Ctrl+digit
+/// (Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth). Seven of the user's, as before the third
+/// built-in sound.
+pub const SLOTS: usize = 10;
+/// The built-in sounds, first on the bar: the bell, the chime, the three bells.
+pub const BUILT_IN: usize = 3;
+/// The chime's button: rung when a countdown turns to its warning, if asked for.
+pub const CHIME: usize = 1;
+/// The Three Bells' button: rung when a countdown reaches zero, if asked for.
+pub const THREE_BELLS: usize = 2;
+/// The user's slots: after the built-in sounds.
+pub const CUSTOM_SLOTS: usize = SLOTS - BUILT_IN;
 
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
 
 /// The samples' rate, Hz: plenty for a bell.
 const RATE: u32 = 44_100;
+/// The loudest sample, of full scale (−4.4 dBFS): headroom so the player's resampling and
+/// volume never clip a peak.
+const PEAK: f32 = 0.6;
+/// The last stretch of every built-in sound fades to silence, seconds, so it never ends on
+/// a click.
+const TAIL_FADE: f32 = 0.08;
 
 /// What a button plays.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +38,8 @@ pub enum Sound {
     Bell,
     /// Three rising tones, as before an announcement or a session.
     Chime,
+    /// Three strikes of the bell, as before a performance starts.
+    ThreeBells,
     /// A file in the sounds folder, by name.
     File(String),
 }
@@ -33,6 +50,7 @@ impl Sound {
         match self {
             Sound::Bell => "seraphim-bell.wav",
             Sound::Chime => "seraphim-chime.wav",
+            Sound::ThreeBells => "seraphim-three-bells.wav",
             Sound::File(name) => name,
         }
     }
@@ -40,18 +58,24 @@ impl Sound {
     /// The WAV to write for a built-in sound; `None` for the user's own.
     pub fn built_in_wav(&self) -> Option<Vec<u8>> {
         match self {
-            Sound::Bell => Some(wav(&bell())),
-            Sound::Chime => Some(wav(&chime())),
+            Sound::Bell => Some(wav(&finish(bell()))),
+            Sound::Chime => Some(wav(&finish(chime()))),
+            Sound::ThreeBells => Some(wav(&finish(three_bells()))),
             Sound::File(_) => None,
         }
     }
 }
 
-/// The buttons' sounds, in order: the bell, the chime, then each user slot (empty: none).
+/// The buttons' sounds, in order: the built-in ones, then each user slot (empty: none).
 /// `custom` is the slots' file names joined by `|`.
 pub fn slots(custom: &str) -> Vec<Option<Sound>> {
     let mine: Vec<&str> = custom.split('|').collect();
-    let mut out = vec![Some(Sound::Bell), Some(Sound::Chime)];
+    let mut out = Vec::with_capacity(SLOTS);
+    out.extend([
+        Some(Sound::Bell),
+        Some(Sound::Chime),
+        Some(Sound::ThreeBells),
+    ]);
     out.extend((0..CUSTOM_SLOTS).map(|i| {
         mine.get(i)
             .filter(|n| !n.is_empty())
@@ -80,19 +104,91 @@ fn ring(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
             let tone = (std::f32::consts::TAU * freq * t).sin()
                 + 0.4 * (std::f32::consts::TAU * freq * 2.76 * t).sin()
                 + 0.2 * (std::f32::consts::TAU * freq * 5.4 * t).sin();
-            env * tone / 1.6
+            env * tone
         })
         .collect()
 }
 
-/// The bell: two quick strikes, clear on small speakers.
+/// A struck bell's partials, as a cast bell's: (ratio to its strike note, level, how much
+/// faster than the note it fades). The hum an octave down rings longest; the tierce (a
+/// minor third), quint and nominal give the bell its colour; the upper ones are the bright
+/// "tink" of the strike, gone in a moment. The ratios are a tuned church bell's.
+const BELL_PARTIALS: [(f32, f32, f32); 9] = [
+    (0.5, 0.35, 0.55),
+    (1.0, 1.0, 1.0),
+    (1.183, 0.55, 1.2),
+    (1.506, 0.3, 1.5),
+    (2.0, 0.45, 1.8),
+    (2.514, 0.22, 2.6),
+    (2.662, 0.18, 3.0),
+    (3.011, 0.14, 3.6),
+    (4.166, 0.1, 5.5),
+];
+
+/// One bell struck at `freq` Hz, ringing for `secs`, its note fading at `decay` per
+/// second. Each partial is a touch detuned against a twin, so it shimmers (beats) as a
+/// real bell does instead of sounding like a pure tone.
+fn bell_note(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
+    /// The twin's detuning, Hz: a slow shimmer, a few beats a second.
+    const BEAT_HZ: f32 = 1.3;
+    /// The strike's attack, seconds: short enough to sound hard, long enough not to click.
+    const ATTACK_SECS: f32 = 0.002;
+    /// The strike's metallic tick: its level against the note's, how fast it dies (per
+    /// second; gone within ~30 ms) and its pitch as a ratio to the note (inharmonic, so
+    /// it reads as metal).
+    const TICK_LEVEL: f32 = 0.25;
+    const TICK_DECAY: f32 = 120.0;
+    const TICK_RATIO: f32 = 6.79;
+    let n = (secs * RATE as f32) as usize;
+    let tau = std::f32::consts::TAU;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let attack = (t / ATTACK_SECS).min(1.0);
+            let ring: f32 = BELL_PARTIALS
+                .iter()
+                .map(|&(ratio, level, fade)| {
+                    let f = freq * ratio;
+                    let env = (-t * decay * fade).exp();
+                    level * env * 0.5 * ((tau * f * t).sin() + (tau * (f + BEAT_HZ) * t).sin())
+                })
+                .sum();
+            let tick = TICK_LEVEL * (-t * TICK_DECAY).exp() * (tau * freq * TICK_RATIO * t).sin();
+            (ring + tick) * attack
+        })
+        .collect()
+}
+
+/// Adds `src` into `out` from sample `at`, scaled by `gain`, growing `out` as needed.
+fn add_at(out: &mut Vec<f32>, src: &[f32], at: usize, gain: f32) {
+    if out.len() < at + src.len() {
+        out.resize(at + src.len(), 0.0);
+    }
+    for (o, v) in out[at..].iter_mut().zip(src) {
+        *o += v * gain;
+    }
+}
+
+/// The bell: a deep chord (C3, G3, C4) for its body, with a crystal bell an octave and a
+/// half up (G5) struck with it, so it's both warm and clear.
 fn bell() -> Vec<f32> {
-    let strike = ring(1318.5, 0.9, 4.0);
-    let gap = (0.18 * RATE as f32) as usize;
-    let mut out = vec![0.0; gap + strike.len()];
-    for (i, v) in strike.iter().enumerate() {
-        out[i] += v;
-        out[i + gap] += v * 0.8;
+    let secs = 3.2;
+    let mut out = Vec::new();
+    for (f, gain) in [(130.81, 0.8), (196.0, 0.6), (261.63, 0.6)] {
+        add_at(&mut out, &bell_note(f, secs, 1.1), 0, gain);
+    }
+    add_at(&mut out, &bell_note(783.99, secs, 1.6), 0, 0.7);
+    out
+}
+
+/// Three strikes of a clear bell (A5), each left to ring under the next, as a theatre's
+/// bells before the curtain.
+fn three_bells() -> Vec<f32> {
+    let step = (0.75 * RATE as f32) as usize;
+    let strike = bell_note(880.0, 2.8, 1.5);
+    let mut out = Vec::new();
+    for k in 0..3 {
+        add_at(&mut out, &strike, k * step, 1.0);
     }
     out
 }
@@ -100,15 +196,26 @@ fn bell() -> Vec<f32> {
 /// Three rising tones (G4, C5, E5), as a theatre's or a station's announcement chime.
 fn chime() -> Vec<f32> {
     let step = (0.55 * RATE as f32) as usize;
-    let notes = [392.0, 523.25, 659.25];
-    let tone = |f| ring(f, 1.6, 2.2);
-    let mut out = vec![0.0; 2 * step + tone(1.0).len()];
-    for (k, f) in notes.into_iter().enumerate() {
-        for (i, v) in tone(f).iter().enumerate() {
-            out[k * step + i] += v * 0.8;
-        }
+    let mut out = Vec::new();
+    for (k, f) in [392.0, 523.25, 659.25].into_iter().enumerate() {
+        add_at(&mut out, &ring(f, 1.6, 2.2), k * step, 1.0);
     }
     out
+}
+
+/// Scales `samples` so the loudest is [`PEAK`] and fades out the last [`TAIL_FADE`].
+fn finish(mut samples: Vec<f32>) -> Vec<f32> {
+    let loudest = samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    if loudest > 0.0 {
+        let gain = PEAK / loudest;
+        samples.iter_mut().for_each(|v| *v *= gain);
+    }
+    let tail = ((TAIL_FADE * RATE as f32) as usize).min(samples.len());
+    let from = samples.len() - tail;
+    for (i, v) in samples[from..].iter_mut().enumerate() {
+        *v *= 1.0 - i as f32 / tail as f32;
+    }
+    samples
 }
 
 /// 16-bit mono PCM WAV of `samples` (−1.0 … 1.0, clipped).
@@ -140,7 +247,7 @@ mod tests {
 
     #[test]
     fn built_in_sounds_are_wavs_that_fit_and_fade() {
-        for s in [Sound::Bell, Sound::Chime] {
+        for s in [Sound::Bell, Sound::Chime, Sound::ThreeBells] {
             let w = s.built_in_wav().unwrap();
             assert_eq!(&w[..4], b"RIFF");
             assert_eq!(&w[8..16], b"WAVEfmt ");
@@ -151,8 +258,11 @@ mod tests {
                 .map(|c| i16::from_le_bytes([c[0], c[1]]))
                 .collect();
             assert!(samples.iter().any(|v| v.unsigned_abs() > 8000), "audible");
+            // Headroom: nothing near full scale, so nothing clips.
+            let peak = samples.iter().map(|v| v.unsigned_abs()).max().unwrap();
+            assert!(peak < 22_000, "{s:?} peaks at {peak}");
             let tail = &samples[samples.len() - 100..];
-            assert!(tail.iter().all(|v| v.unsigned_abs() < 1500), "fades out");
+            assert!(tail.iter().all(|v| v.unsigned_abs() < 300), "fades out");
         }
         assert!(Sound::File("a.mp3".into()).built_in_wav().is_none());
     }
@@ -163,10 +273,11 @@ mod tests {
         assert_eq!(s.len(), SLOTS);
         assert_eq!(s[0], Some(Sound::Bell));
         assert_eq!(s[1], Some(Sound::Chime));
-        assert!(s[2..].iter().all(Option::is_none));
+        assert_eq!(s[2], Some(Sound::ThreeBells));
+        assert!(s[BUILT_IN..].iter().all(Option::is_none));
         let custom = set_slot("", 2, "applause.mp3");
         let s = slots(&custom);
-        assert_eq!(s[4], Some(Sound::File("applause.mp3".into())));
-        assert_eq!(s.iter().flatten().count(), 3);
+        assert_eq!(s[BUILT_IN + 2], Some(Sound::File("applause.mp3".into())));
+        assert_eq!(s.iter().flatten().count(), BUILT_IN + 1);
     }
 }
