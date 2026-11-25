@@ -8,7 +8,8 @@
 - A Three Bells sound on the soundboard, after the bell and the chime; your own seven sounds move one key later (Ctrl+4 … Ctrl+9, then Ctrl+0)
 - Hold the panic eye to fade every screen out (or back in), as the tiles' eyes do
 - Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do. The global widget shortcut moves to Ctrl+Alt+W (a saved Ctrl+Shift+W moves with it)
-- Clock / Timer: buttons to ring the Three Bells when a countdown reaches zero, ring the chime when it turns orange, and fade its screen to black at zero (all off by default)
+- The pattern window's Timer section, simplified: OFF, one field for the length or the time (15 is minutes; 1830 or 18:30 a time to count down to) and Set; Reset, a Timer / Clock toggle showing which is on, and Start / Pause; then Black (fade the screen to black at zero), Warning (the chime when it turns orange) and End Sound (the Three Bells at zero), all off by default
+- OFF buttons for Media and Masks
 - Settings refuses a global shortcut on one of Seraphim's own window keys (Ctrl+W, Ctrl+Shift+W, Ctrl+1 … Ctrl+0 and the rest), and a saved one is put back to its default
 - Pictures and videos moved or deleted leave the recent list when the pattern window opens
 - A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter

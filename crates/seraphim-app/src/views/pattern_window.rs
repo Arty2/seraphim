@@ -185,53 +185,65 @@ fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
     out.push(Command::Screen(m.gdi_name.clone(), e));
 }
 
-/// Off · Clock · Countdown · Until, its length or time, Start / Pause, Reset, message.
+/// The Timer: OFF, the typed length or time (`15` minutes, `1830` or `18:30` a time to
+/// count to) and Set; Reset, Timer / Clock (showing which is on) and Start / Pause; then
+/// what happens at the warning and at zero (Black, Warning, End Sound); the message.
 fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-clock"));
-    let mode = s.clock.as_ref().map(|c| c.mode);
-    ui.horizontal_wrapped(|ui| {
-        let options: [(Option<ClockMode>, &str); 4] = [
-            (None, "pw-off"),
-            (Some(ClockMode::Clock), "pw-clock-time"),
-            (Some(ClockMode::Minutes { secs: 15 * 60 }), "pw-countdown"),
-            (
-                Some(ClockMode::Until {
-                    minute_of_day: 24 * 60,
-                }),
-                "pw-until",
-            ),
-        ];
-        for (choice, id) in options {
-            // The same kind (a countdown of any length is "Countdown").
-            let on = match (mode, choice) {
-                (Some(a), Some(b)) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
-                (None, None) => true,
-                _ => false,
-            };
-            if Btn::text(&t(id)).on(on).show(ui).clicked() && !on {
-                edit(out, m, ScreenEdit::Clock(choice));
-            }
-        }
-    });
-    // Or type it: `15` (minutes) or `1830` (until 18:30), then Enter to start.
+    let clock = s.clock.as_ref();
+    let mode = clock.map(|c| c.mode);
+    let countdown = mode.filter(|m| *m != ClockMode::Clock);
+    let gap = ui.spacing().item_spacing.x;
+    let third = (WIDTH - 2.0 * gap) / 3.0;
+
+    // The last countdown here, for Timer after Clock.
+    let last_key = egui::Id::unique(("last countdown", m.gdi_name.as_str()));
+    if let Some(c) = countdown {
+        ui.data_mut(|d| d.insert_temp(last_key, c));
+    }
+    let last: ClockMode = ui
+        .data(|d| d.get_temp(last_key))
+        .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+
+    // OFF · typed length or time · Set (Enter sets it too).
     let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
-    let resp = ui.add(
-        egui::TextEdit::singleline(&mut typed)
-            .hint_text(t("pw-typed-hint"))
-            .char_limit(TYPED_CHARS)
-            .desired_width(WIDTH),
-    );
-    if resp.lost_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-        && let Some(mode) = seraphim_core::show::parse_typed(&typed)
-    {
-        edit(out, m, ScreenEdit::Go(mode));
-        typed.clear();
-    }
-    let bad = !typed.is_empty() && seraphim_core::show::parse_typed(&typed).is_none();
-    if bad {
+    let parsed = seraphim_core::show::parse_typed(&typed);
+    ui.horizontal(|ui| {
+        let off_w = 52.0;
+        let set_w = 64.0;
+        if Btn::text(&t("pw-off"))
+            .on(clock.is_none())
+            .min_width(off_w)
+            .show(ui)
+            .clicked()
+            && clock.is_some()
+        {
+            edit(out, m, ScreenEdit::Clock(None));
+        }
+        let hint = countdown.map_or_else(|| t("pw-typed-hint"), typed_label);
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut typed)
+                .hint_text(hint)
+                .char_limit(TYPED_CHARS)
+                .desired_width(WIDTH - off_w - set_w - 2.0 * gap),
+        );
+        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let set = Btn::text(&t("pw-set"))
+            .min_width(set_w)
+            .enabled(parsed.is_some())
+            .tip(&t("pw-set-tip"))
+            .show(ui)
+            .clicked();
+        if (set || entered)
+            && let Some(mode) = parsed
+        {
+            edit(out, m, ScreenEdit::Clock(Some(mode)));
+            typed.clear();
+        }
+    });
+    if !typed.is_empty() && parsed.is_none() {
         ui.label(
             RichText::new(t("pw-typed-bad"))
                 .font(theme::small())
@@ -239,110 +251,109 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         );
     }
     ui.data_mut(|d| d.insert_temp(key, typed));
-    let Some(clock) = &s.clock else {
-        return;
-    };
-    ui.add_space(4.0);
+
+    // Reset · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
-        match clock.mode {
-            ClockMode::Clock => {}
-            ClockMode::Minutes { secs } => {
-                let mut minutes = (secs / 60) as u32;
-                ui.label(RichText::new(t("pw-minutes")).color(theme::TEXT2));
-                if ui
-                    .add(egui::DragValue::new(&mut minutes).range(1..=999))
-                    .changed()
-                {
-                    edit(
-                        out,
-                        m,
-                        ScreenEdit::Clock(Some(ClockMode::Minutes {
-                            secs: i64::from(minutes) * 60,
-                        })),
-                    );
-                }
-            }
-            ClockMode::Until { minute_of_day } => {
-                let (mut h, mut min) = (minute_of_day / 60, minute_of_day % 60);
-                ui.label(RichText::new(t("pw-at")).color(theme::TEXT2));
-                let a = ui.add(egui::DragValue::new(&mut h).range(0..=24));
-                ui.label(":");
-                let b = ui.add(egui::DragValue::new(&mut min).range(0..=59));
-                if a.changed() || b.changed() {
-                    let minute_of_day = (h * 60 + min).min(24 * 60);
-                    edit(
-                        out,
-                        m,
-                        ScreenEdit::Clock(Some(ClockMode::Until { minute_of_day })),
-                    );
-                }
-            }
+        if Btn::new(Icon::Reset, &t("pw-reset"))
+            .min_width(third)
+            .enabled(countdown.is_some())
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::Reset);
         }
-        if clock.mode != ClockMode::Clock {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // What happens at the warning and at zero: one setting each for every
-                // countdown, all off by default.
-                let snd = &app.settings.sounds;
-                let fade = snd.fade_at_zero;
-                if Btn::icon(Icon::ViewOff)
-                    .on(fade)
-                    .tip(&t(if fade {
-                        "pw-fade-on-tip"
-                    } else {
-                        "pw-fade-off-tip"
-                    }))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::SetFadeAtZero(!fade));
-                }
-                let chime = snd.chime_at_warning;
-                if Btn::icon(Icon::Bullhorn)
-                    .on(chime)
-                    .tip(&t(if chime {
-                        "pw-chime-on-tip"
-                    } else {
-                        "pw-chime-off-tip"
-                    }))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::SetChimeAtWarning(!chime));
-                }
-                let bells = snd.bells_at_zero;
-                if Btn::icon(Icon::NotificationNew)
-                    .on(bells)
-                    .tip(&t(if bells {
-                        "pw-bells-on-tip"
-                    } else {
-                        "pw-bells-off-tip"
-                    }))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::SetBellsAtZero(!bells));
-                }
-                if Btn::icon(Icon::Reset)
-                    .tip(&t("pw-reset"))
-                    .show(ui)
-                    .clicked()
-                {
-                    edit(out, m, ScreenEdit::Reset);
-                }
-                let (icon, tip) = if clock.running() {
-                    (Icon::Pause, t("pw-pause"))
-                } else {
-                    (Icon::Play, t("pw-start"))
-                };
-                if Btn::icon(icon).tip(&tip).show(ui).clicked() {
-                    edit(out, m, ScreenEdit::StartPause);
-                }
-            });
+        let is_clock = mode == Some(ClockMode::Clock);
+        let (icon, label, tip) = if is_clock {
+            (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip"))
+        } else {
+            (Icon::Timer, t("pw-mode-timer"), t("pw-mode-timer-tip"))
+        };
+        if Btn::new(icon, &label)
+            .on(clock.is_some())
+            .min_width(third)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
+        {
+            // Off, or the clock: the last countdown here comes on; a countdown: the clock.
+            let next = if is_clock || clock.is_none() {
+                last
+            } else {
+                ClockMode::Clock
+            };
+            edit(out, m, ScreenEdit::Clock(Some(next)));
+        }
+        let running = clock.is_some_and(seraphim_core::show::Clock::running);
+        let (icon, label) = if running {
+            (Icon::Pause, t("pw-pause"))
+        } else {
+            (Icon::Play, t("pw-start"))
+        };
+        if Btn::new(icon, &label)
+            .min_width(third)
+            .enabled(countdown.is_some())
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::StartPause);
         }
     });
-    ui.add_space(4.0);
-    message_row(ui, app, m, &clock.message, out);
+
+    // At the warning and at zero: one setting each for every countdown, off by default.
+    let snd = &app.settings.sounds;
+    ui.horizontal(|ui| {
+        let toggles = [
+            (
+                snd.fade_at_zero,
+                "pw-black",
+                "pw-fade-on-tip",
+                "pw-fade-off-tip",
+            ),
+            (
+                snd.chime_at_warning,
+                "pw-warning",
+                "pw-chime-on-tip",
+                "pw-chime-off-tip",
+            ),
+            (
+                snd.bells_at_zero,
+                "pw-end-sound",
+                "pw-bells-on-tip",
+                "pw-bells-off-tip",
+            ),
+        ];
+        for (k, (on, label, on_tip, off_tip)) in toggles.into_iter().enumerate() {
+            if Btn::text(&t(label))
+                .on(on)
+                .min_width(third)
+                .tip(&t(if on { on_tip } else { off_tip }))
+                .show(ui)
+                .clicked()
+            {
+                out.push(match k {
+                    0 => Command::SetFadeAtZero(!on),
+                    1 => Command::SetChimeAtWarning(!on),
+                    _ => Command::SetBellsAtZero(!on),
+                });
+            }
+        }
+    });
+    if let Some(c) = clock {
+        ui.add_space(4.0);
+        message_row(ui, app, m, &c.message, out);
+    }
     ui.add_space(6.0);
+}
+
+/// A countdown as it's typed: `15` (minutes) or `18:30` (the time it counts to).
+fn typed_label(mode: ClockMode) -> String {
+    match mode {
+        ClockMode::Minutes { secs } => (secs / 60).to_string(),
+        ClockMode::Until { minute_of_day } => {
+            format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)
+        }
+        ClockMode::Clock => String::new(),
+    }
 }
 
 /// The message under the numbers: typed, then sent with Enter or Send. The button reads
@@ -435,11 +446,16 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         (None, Some(v)) => seraphim_core::show::short_name(&file_name(v), VIDEO_NAME_CHARS),
         (None, None) => t("pw-media-none"),
     };
-    ui.label(
-        RichText::new(name_line)
-            .font(theme::small())
-            .color(theme::TEXT2),
-    );
+    ui.horizontal(|ui| {
+        if Btn::text(&t("pw-off")).on(!on).show(ui).clicked() && on {
+            edit(out, m, ScreenEdit::Media(false));
+        }
+        ui.label(
+            RichText::new(name_line)
+                .font(theme::small())
+                .color(theme::TEXT2),
+        );
+    });
     ui.add_space(4.0);
 
     // The ones chosen before, newest first; empty places as placeholders.
