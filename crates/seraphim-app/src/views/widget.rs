@@ -139,7 +139,7 @@ fn tiles(
             egui::FontId::new(11.0, theme::semibold()),
             Color32::from_rgb(0x33, 0x33, 0x33),
             Color32::from_rgb(0x4a, 0x4a, 0x4a),
-            link.is_indirect(),
+            link.is_dock_or_adapter(),
         );
         let tip = match crate::specs::link_label(&app.i18n, &link) {
             Some(t) => format!("{}\n{t}", crate::specs::title(m)),

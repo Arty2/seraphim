@@ -343,6 +343,14 @@ impl Link {
     pub fn is_indirect(&self) -> bool {
         *self != Link::Direct
     }
+
+    /// Surely through a dock or an adapter: USB graphics, or a converted signal.
+    ///
+    /// DisplayPort over USB-C ([`Link::UsbTunnel`]) isn't counted: a plain USB-C cable to
+    /// the monitor looks the same.
+    pub fn is_dock_or_adapter(&self) -> bool {
+        matches!(self, Link::UsbGraphics { .. } | Link::Converter { .. })
+    }
 }
 
 /// The input a monitor's EDID belongs to: its declared interface (EDID 1.4), else an
@@ -926,6 +934,9 @@ mod tests {
         };
         assert_eq!(link(dp, Some(&vague_14), None), Link::Direct);
         assert!(!Link::Direct.is_indirect() && Link::UsbTunnel.is_indirect());
+        // A USB-C cable looks like a dock: only the sure ones count.
+        assert!(!Link::UsbTunnel.is_dock_or_adapter());
+        assert!(Link::UsbGraphics { device: None }.is_dock_or_adapter());
     }
 
     #[test]

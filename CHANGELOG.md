@@ -11,6 +11,7 @@
 - The pattern window's Timer section, simplified: OFF, one field for the length or the time (15 is minutes; 1830 or 18:30 a time to count down to) and Set; Reset, a Timer / Clock toggle showing which is on, and Start / Pause; then Black (fade the screen to black at zero), Warning (the chime when it turns orange) and End Sound (the Three Bells at zero), all off by default
 - The pattern window's title is just its monitor: the number in brackets and the nickname, as [ 2 ] Left Dell
 - OFF buttons for Media and Masks
+- A monitor's number box has its top-right corner cut off (was bottom right), and only when it's surely behind a dock or adapter (USB graphics, or a converted signal); DisplayPort over USB-C no longer counts, as a plain USB-C cable looks the same. Hovering the number still says what's in between
 - Media: a Stop button after Play / Pause: the video's screens fade to black over the Fade Time, then the video comes off them. Play / Pause shows Play unless a video is playing on a screen; Play on a video that's off puts it on
 - Text fields beside buttons are as tall as the buttons
 - Settings refuses a global shortcut on one of Seraphim's own window keys (Ctrl+W, Ctrl+Shift+W, Ctrl+1 … Ctrl+0 and the rest), and a saved one is put back to its default

@@ -866,7 +866,7 @@ fn header(
         egui::FontId::new(16.0, theme::semibold()),
         fill,
         stroke,
-        link.is_indirect(),
+        link.is_dock_or_adapter(),
     );
 
     // Blackout eye at the right, centred on the badge (kept in the compact header too):

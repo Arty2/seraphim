@@ -94,7 +94,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         egui::FontId::new(16.0, theme::semibold()),
         theme::ACCENT,
         theme::ACCENT,
-        link.is_indirect(),
+        link.is_dock_or_adapter(),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
         ui.interact(
