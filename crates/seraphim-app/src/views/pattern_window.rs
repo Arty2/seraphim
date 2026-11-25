@@ -87,7 +87,10 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_title(&title)
         .with_inner_size([WIDTH + 2.0 * PAD + SCROLL_GUTTER, 640.0])
         .with_min_inner_size([WIDTH + 2.0 * PAD + SCROLL_GUTTER, 240.0])
-        .with_resizable(true);
+        .with_resizable(true)
+        // Only close: the pane's own header has Dock (and Pin).
+        .with_minimize_button(false)
+        .with_maximize_button(false);
     ui.ctx().show_viewport_immediate(
         egui::ViewportId::from_hash_of("patterns"),
         builder,

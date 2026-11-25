@@ -13,7 +13,7 @@ use crate::theme;
 use crate::widgets::popup_frame;
 
 /// The bar's width, and its buttons' side.
-const WIDTH: f32 = 52.0;
+pub const WIDTH: f32 = 52.0;
 const BUTTON: f32 = 38.0;
 
 /// Egui memory key where the bar leaves each slot's rectangle, for a dropped file.

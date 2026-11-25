@@ -15,6 +15,10 @@ use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
+/// The inspector's content inset from its left edge: the toolbar's inspector toggle
+/// starts there, over the inspector's number badge.
+const INSPECTOR_INSET: f32 = 14.0;
+
 pub fn toolbar(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::top("toolbar")
         .exact_size(theme::TOOLBAR_H)
@@ -39,8 +43,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let s = &app.settings.ui;
     let table = s.view == View::Tabular;
 
-    // The right group always matches the inspector's width, so its toggle never moves.
-    let right_w = theme::INSPECTOR_W + 1.0;
+    // The right group starts where the inspector does (left of the soundboard), so its
+    // toggle never moves and lines up with the inspector's content.
+    let right_w = theme::INSPECTOR_W + 1.0 + crate::views::soundboard::WIDTH;
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.right() - right_w, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
 
@@ -149,7 +154,11 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(right_rect.shrink2(vec2(8.0, 0.0)))
+            .max_rect(
+                right_rect
+                    .with_min_x(right_rect.left() + INSPECTOR_INSET)
+                    .with_max_x(right_rect.right() - 8.0),
+            )
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             if !table {
@@ -280,6 +289,15 @@ const ADAPTIVE_FPS: u32 = 30;
 fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
+    // Ctrl+Shift+click on the close or widget button quits, whatever it's set to do.
+    let force_quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+    let widget_or_quit = |out: &mut Vec<Command>| {
+        out.push(if force_quit {
+            Command::Quit
+        } else {
+            Command::WidgetMode
+        });
+    };
     if app.close_quits() {
         if quiet(Icon::Close).tip(&t("quit")).show(ui).clicked() {
             out.push(Command::Quit);
@@ -289,7 +307,7 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .show(ui)
         .clicked()
     {
-        out.push(Command::WidgetMode);
+        widget_or_quit(out);
     }
     let (icon, tip) = if app.maximized {
         (Icon::Copy, t("restore"))
@@ -321,7 +339,7 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .show(ui)
             .clicked()
         {
-            out.push(Command::WidgetMode);
+            widget_or_quit(out);
         }
     }
 }
