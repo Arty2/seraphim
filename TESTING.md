@@ -264,6 +264,9 @@ applied: Apply is off in these builds.
       shows "Q&A next" under 15:00, centred and grey.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
+- [ ] **Screenshot --replace**: the scripts' new check passes ("a screenshot with
+      --replace replaces a file"); neither `already-here.png` nor `replace-me.png` is left
+      in the run's folder.
 - [ ] **Report heading**: `results.md` reads "date · folder · N of N checks passed".
 
 ### New in v0.2.0 (test these first)

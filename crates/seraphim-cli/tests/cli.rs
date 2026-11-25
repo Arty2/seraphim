@@ -453,6 +453,16 @@ fn state_and_screenshot() {
     assert!(path.is_absolute(), "{path:?} made whole");
     assert!(path.ends_with("shot.png"));
 
+    // Not replacing unless asked; --replace anywhere on the line asks, and only there.
+    let replace_of = |a: &[&str]| match args(a).unwrap().command {
+        Command::Control(seraphim_core::control::Request::Screenshot { replace, .. }) => replace,
+        other => panic!("not a screenshot request: {other:?}"),
+    };
+    assert!(!replace_of(&["screenshot", "2", "shot.png"]));
+    assert!(replace_of(&["screenshot", "2", "shot.png", "--replace"]));
+    assert!(replace_of(&["--replace", "screenshot", "2", "shot.png"]));
+    assert_eq!(args(&["state", "--replace"]).unwrap_err().exit_code(), 2);
+
     // Without a running app: not found, exit 3; a missing file name: usage, exit 2.
     let e = run(&args(&["state"]).unwrap().command, &Demo, None).unwrap_err();
     assert_eq!(e.exit_code(), 3);

@@ -24,6 +24,7 @@
 - The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
 - A duplicate set to extend (Duplicate → None) shows its tile where it will go with the picture dimmed, as it still shows the screen it copies until Apply; its preview isn't interactive meanwhile
 - Identify on a duplicate set to extend draws a small map of the arrangement under its number, its own place filled, reading "Extends here after Apply"
+- `seraphim-cli screenshot … --replace` saves over a file already there (without it, an existing file is still refused, exit 4); the old file is swapped only for a complete new picture
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed

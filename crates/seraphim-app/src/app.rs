@@ -4248,9 +4248,14 @@ impl SeraphimApp {
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
             // A screenshot is drawn here and saved on a worker, which answers.
-            if let seraphim_core::control::Request::Screenshot { target, path } = request {
-                tracing::info!("seraphim-cli request: screenshot");
-                match self.control_screenshot(&target, std::path::Path::new(&path)) {
+            if let seraphim_core::control::Request::Screenshot {
+                target,
+                path,
+                replace,
+            } = request
+            {
+                tracing::info!(replace, "seraphim-cli request: screenshot");
+                match self.control_screenshot(&target, std::path::Path::new(&path), replace) {
                     Ok(job) => {
                         let spawned = std::thread::Builder::new()
                             .name("cli-screenshot".into())
@@ -4469,8 +4474,9 @@ impl SeraphimApp {
     }
 
     /// `screenshot`: one screen as its output window draws it, the clock's message too (a
-    /// blackout is black; a video, drawn by its player, isn't in it). Drawn now; the returned job saves it as
-    /// a new PNG at `path` (off the UI thread: encoding a big screen takes a while).
+    /// blackout is black; a video, drawn by its player, isn't in it). Drawn now; the
+    /// returned job saves it as a PNG at `path` (off the UI thread: encoding a big screen
+    /// takes a while): a new file, or over the one there when `replace` is set.
     ///
     /// # Errors
     ///
@@ -4479,6 +4485,7 @@ impl SeraphimApp {
         &self,
         target: &seraphim_core::control::Target,
         path: &std::path::Path,
+        replace: bool,
     ) -> Result<impl FnOnce() -> Result<(), String> + Send + 'static, seraphim_core::control::Reply>
     {
         use seraphim_core::control::Reply;
@@ -4516,20 +4523,12 @@ impl SeraphimApp {
             let mut rgba = bgra;
             rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
             let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
-            // A new file only: never one already there.
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
+            // Encoded whole first: a failure leaves any file at `path` as it was.
+            let mut png = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut png, image::ImageFormat::Png)
                 .map_err(|e| e.to_string())?;
-            let written = img
-                .write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
-                .map_err(|e| e.to_string());
-            if written.is_err() {
-                // No half-written picture left behind (it would also block a retry).
-                let _ = std::fs::remove_file(&path);
-            }
-            written
+            seraphim_core::control::save_screenshot(&path, png.get_ref(), replace)
+                .map_err(|e| e.to_string())
         })
     }
 }
