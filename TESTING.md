@@ -218,11 +218,13 @@ saves screenshots of what needs a look, and writes `results.md`:
   Seraphim and monitors. It only
   uses screens that show nothing and aren't for the audience, asks first, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
-Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` where you ran it, or
-`-Out <folder>`): the report, a log of every CLI call, the state before and after, the
-screenshots, and Seraphim's own log files from the run (`app-logs\`). At the end it zips
-the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` beside it and prints what
-to collect:
+Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` in the script's
+folder, or `-Out <folder>`): the report, a log of every CLI call, the state before and
+after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). A failed
+check doesn't stop or fail the run: every check runs and the report marks the failed ones
+(the exit code is 0 once the run finishes, 2 if it couldn't start). At the end it zips
+the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
+prints what to collect:
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 Then go through the sections below for what it can't reach.

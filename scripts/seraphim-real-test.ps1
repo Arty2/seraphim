@@ -13,7 +13,8 @@
     The folder with seraphim.exe and seraphim-cli.exe (as in seraphim-demo-test.ps1).
 
 .PARAMETER Out
-    Where the report goes. Default: .\seraphim-test-real-<date-time>.
+    Where the report goes. Default: seraphim-test-real-<date-time> in this script's
+    folder.
 
 .PARAMETER Yes
     Don't ask before showing anything on the monitors.

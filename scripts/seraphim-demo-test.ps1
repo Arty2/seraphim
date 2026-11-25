@@ -19,7 +19,8 @@
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
 
     Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
-    the current folder) and, at the end, one zip of it beside it. In the folder:
+    this script's folder) and, at the end, one zip of it in this script's folder. In the
+    folder:
       results.md      the report: every check, passed or failed, and what to look at
       cli-log.txt     every seraphim-cli call and its answer
       state-*.json    what every screen showed before and after
@@ -30,7 +31,9 @@
     and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
-    Exit code: 0 when every check passed, 1 when any failed, 2 when the run couldn't start.
+    A failed check doesn't stop the run or fail it: every check runs, and the report says
+    which failed. Exit code: 0 when the run finished (see results.md for failed checks),
+    2 when it couldn't start.
 
 .PARAMETER Mode
     Demo or Real.
@@ -40,7 +43,8 @@
     they're there (the download), else ..\target\release, else ..\target\debug.
 
 .PARAMETER Out
-    Where the report goes. Default: .\seraphim-test-<mode>-<date-time>.
+    Where the report goes. Default: seraphim-test-<mode>-<date-time> in this script's
+    folder.
 
 .PARAMETER Yes
     Real mode: don't ask before showing anything on the monitors.
@@ -91,7 +95,7 @@ if (-not $BinDir) {
 $App = Join-Path $BinDir 'seraphim.exe'
 $Cli = Join-Path $BinDir 'seraphim-cli.exe'
 if (-not $Out) {
-    $Out = Join-Path (Get-Location) ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $Out = Join-Path $PSScriptRoot ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
@@ -516,14 +520,14 @@ foreach ($item in @(
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('Send the zip next to this folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
+[void]$md.AppendLine('Send the zip in the test script''s folder (all of it in one file), with a line for each check by eye above: fine, or what looked wrong.')
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
 # Everything in one file to send, named for the version tested and when:
-# seraphim_v0.2.0_2026-11-24_14-05.zip, beside the run's folder.
+# seraphim_v0.2.1_2026-11-24_14-05.zip, in this script's folder.
 $version = (Invoke-Cli @('version')).Json
 $version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
-$Zip = Join-Path (Split-Path $Out -Parent) ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
+$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
 } catch {
@@ -548,4 +552,8 @@ if ($Zip) {
     Write-Host "  1. The whole folder above (zipping it didn't work here)"
 }
 Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
-if ($failed.Count -gt 0) { exit 1 } else { exit 0 }
+if ($failed.Count -gt 0) {
+    Write-Host ("{0} check(s) failed; they're marked in results.md. The run itself finished." -f $failed.Count)
+}
+# Failed checks are in the report, not the exit code: the run finished.
+exit 0
