@@ -1053,7 +1053,7 @@ pub fn field(text: &mut String) -> egui::TextEdit<'_> {
 }
 
 /// A monitor's mark before its title: ★ for the primary, ☐ for the others; an audience
-/// screen's is a red circle outline instead, with the ★ inside it for the primary.
+/// screen's is a red ring instead, with a disc inside it (the ★ for the primary).
 /// `color` tints the ★ and ☐ (not an audience screen's red).
 pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color: Color32) {
     if audience {
@@ -1077,6 +1077,10 @@ pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color:
                 Vec2::splat(side),
             );
             Icon::StarFilled.paint(ui, star, theme::DANGER);
+        } else {
+            // A disc inside the ring, the same gap round it.
+            ui.painter()
+                .circle_filled(c, r - RING / 2.0 - GAP, theme::DANGER);
         }
     } else if primary {
         Icon::StarFilled.paint(ui, rect, color);
