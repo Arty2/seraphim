@@ -177,7 +177,8 @@ pub enum Command {
     PlaySound(usize),
     /// The soundboard's volume, percent.
     SetSoundVolume(u32),
-    OpenImagesFolder,
+    /// Shows the chosen picture or video in Explorer, selected in its folder.
+    RevealMedia,
     SetImageFit(seraphim_core::settings::ImageFit),
     /// The picture's size, percent of its fit.
     SetImageScale(u32),
@@ -1250,10 +1251,11 @@ impl SeraphimApp {
                     s.set_volume(pct.min(100) as f32 / 100.0);
                 }
             }
-            Command::OpenImagesFolder => {
-                let dir = self.startup.dirs.images();
-                let _ = std::fs::create_dir_all(&dir);
-                seraphim_win::shell::open(&dir.display().to_string());
+            Command::RevealMedia => {
+                let name = &self.settings.test_pattern.image;
+                if Self::media_name_ok(name) {
+                    seraphim_win::shell::reveal(&self.media_path(name));
+                }
             }
             // Each staged edit is one step for Undo (and Ctrl+Z starts over from it).
             Command::StageMove(..)
@@ -1674,15 +1676,15 @@ impl SeraphimApp {
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
         let before = self.pattern_video.take();
-        // Only a file inside `images\` (the setting comes from a hand-editable file).
-        if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
+        // A full path, or a file inside `images\` (from earlier versions).
+        if !Self::media_name_ok(&name) {
             if !name.is_empty() {
-                tracing::warn!("test pattern image {name:?} isn't a plain file name; ignored");
+                tracing::warn!("test pattern image setting isn't a file; ignored");
             }
             self.pattern_image = None;
             return;
         }
-        let path = self.startup.dirs.images().join(&name);
+        let path = self.media_path(&name);
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
             // Played by mpv or Windows in the output windows; nothing to decode here.
@@ -1772,58 +1774,40 @@ impl SeraphimApp {
         self.import_media(ctx, src, None);
     }
 
-    /// Copies a picture or video into `images\` on a worker thread (a video can be
-    /// gigabytes), then uses it ([`Self::imported_media`]). `dropped`: it was dropped on
-    /// the canvas, over this screen's tile if any.
+    /// Uses a picture or video where it is (nothing is copied), through the same path a
+    /// finished import takes ([`Self::imported_media`]). `dropped`: it was dropped on the
+    /// canvas, over this screen's tile if any.
     fn import_media(&mut self, ctx: &Context, src: PathBuf, dropped: Option<Option<String>>) {
-        let dir = self.startup.dirs.images();
-        let Some(name) = src.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let tx = self.imports_tx.clone();
-        let wake = ctx.clone();
-        let job = move || {
-            let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-                if src.parent() == Some(dir.as_path()) {
-                    return Ok(());
-                }
-                let dest = dir.join(&name);
-                // Already there, the same size: the same file (and maybe playing, so it
-                // couldn't be replaced anyway).
-                let same = |a: &std::path::Path, b: &std::path::Path| {
-                    matches!((std::fs::metadata(a), std::fs::metadata(b)),
-                        (Ok(x), Ok(y)) if x.len() == y.len())
-                };
-                if same(&src, &dest) {
-                    return Ok(());
-                }
-                // Under its own temporary name until it's whole, so nothing half-copied
-                // is shown and two copies of one name never share it.
-                let n = IMPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let part = dir.join(format!(".{name}.{n}.part"));
-                let done = std::fs::copy(&src, &part).and_then(|_| std::fs::rename(&part, &dest));
-                if done.is_err() {
-                    let _ = std::fs::remove_file(&part);
-                }
-                done
-            });
-            let _ = tx.send(Imported {
-                name,
-                src,
-                copied,
-                dropped,
-            });
-            wake.request_repaint();
-        };
-        if let Err(e) = std::thread::Builder::new()
-            .name("media-copy".into())
-            .spawn(job)
-        {
-            tracing::error!(error = %e, "media copy not started");
+        let name = src.display().to_string();
+        let _ = self.imports_tx.send(Imported {
+            name,
+            src,
+            copied: Ok(()),
+            dropped,
+        });
+        ctx.request_repaint();
+    }
+
+    /// Where a picture or video in the recent list is: a full path as chosen, or (from
+    /// earlier versions) a file name in `images\`.
+    pub fn media_path(&self, name: &str) -> PathBuf {
+        let p = std::path::Path::new(name);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.startup.dirs.images().join(name)
         }
     }
 
-    /// Uses media whose copy into `images\` has finished.
+    /// Whether `name` is a usable entry of the recent list: a full path, or a plain file
+    /// name (the setting comes from a hand-editable file).
+    fn media_name_ok(name: &str) -> bool {
+        !name.is_empty()
+            && (std::path::Path::new(name).is_absolute()
+                || !(name.contains(['/', '\\', ':']) || name.starts_with('.')))
+    }
+
+    /// Uses media chosen or dropped.
     fn imported_media(&mut self, ctx: &Context) {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
             if let Err(e) = done.copied {
@@ -1860,7 +1844,7 @@ impl SeraphimApp {
         let name = self.pattern_video.as_ref()?;
         let t = &self.settings.test_pattern;
         Some(seraphim_win::video::VideoSpec {
-            path: self.startup.dirs.images().join(name),
+            path: self.media_path(name),
             fit: t.fit,
             scale: f64::from(t.scale_pct) / 100.0,
             looping: t.video_loop,
@@ -1952,9 +1936,9 @@ impl SeraphimApp {
         self.settings.sounds.custom = set_slot(&self.settings.sounds.custom, slot, &name);
     }
 
-    /// Uses a picture from the recent list (already in `images\`).
+    /// Uses a picture or video from the recent list, where it is.
     fn use_recent_image(&mut self, ctx: &Context, name: &str) {
-        if name.contains(['/', '\\', ':']) || !self.startup.dirs.images().join(name).is_file() {
+        if !Self::media_name_ok(name) || !self.media_path(name).is_file() {
             return;
         }
         self.settings.test_pattern.remember(name);
@@ -1982,7 +1966,7 @@ impl SeraphimApp {
             .map(str::to_owned)
             .collect();
         for name in missing {
-            let path = self.startup.dirs.images().join(&name);
+            let path = self.media_path(&name);
             self.thumbs_asked.insert(name.clone());
             self.media_workers
                 .thumb(ctx, name, path, RECENT_THUMB.0, RECENT_THUMB.1);
@@ -4621,9 +4605,6 @@ pub fn is_media_file(path: &std::path::Path) -> bool {
             || seraphim_core::video::VIDEO_TYPES.contains(&e.as_str())
     })
 }
-
-/// Each media copy's temporary name has its own number.
-static IMPORTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// A picture or video copied into `images\` (or not), with what to do next.
 struct Imported {
