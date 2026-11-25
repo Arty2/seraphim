@@ -34,8 +34,8 @@ const VIDEO_NAME_CHARS: usize = 32;
 /// The typed countdown's longest entry: four digits and a colon (`18:30`).
 const TYPED_CHARS: usize = seraphim_core::show::TYPED_DIGITS + 1;
 
-/// The monitor it works on, and its title: the number in corner brackets and the
-/// nickname (or model), as `「2」 Left Dell`.
+/// The monitor it works on, and its title: the number in brackets and the nickname (or
+/// model), as `[ 2 ] Left Dell`.
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
     let m = app.pattern_target().cloned()?;
     let title = app.i18n.t_args(
@@ -119,48 +119,6 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// `「2」 Left Dell` drawn in Seraphim's own header. The corner brackets are drawn as
-/// lines: the UI fonts (Segoe UI) have no CJK punctuation. (A floating window's title bar
-/// is Windows' own, whose fonts have them.)
-fn bracketed_title(ui: &mut Ui, number: u32, name: &str) {
-    let font = egui::FontId::new(13.5, theme::semibold());
-    let num = ui
-        .painter()
-        .layout_no_wrap(number.to_string(), font.clone(), theme::TEXT);
-    let cap = font.size * crate::widgets::CAP_HEIGHT;
-    // Each bracket: a stroke a little taller than the capitals, its foot as long as
-    // a third of that, with room between it and the number.
-    let (tall, foot, pad) = (cap + 6.0, (cap + 6.0) / 3.0, 3.0);
-    let w = foot + pad + num.size().x + pad + foot;
-    let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
-    let cy = r.center().y;
-    let (top, bottom) = (cy - tall / 2.0, cy + tall / 2.0);
-    let stroke = egui::Stroke::new(1.5, theme::TEXT2);
-    let p = ui.painter();
-    // 「: down the left, the foot along the top to the right.
-    p.line(
-        vec![
-            egui::pos2(r.left() + foot, top),
-            egui::pos2(r.left(), top),
-            egui::pos2(r.left(), bottom - foot),
-        ],
-        stroke,
-    );
-    // 」: up the right, the foot along the bottom to the left.
-    p.line(
-        vec![
-            egui::pos2(r.right() - foot, bottom),
-            egui::pos2(r.right(), bottom),
-            egui::pos2(r.right(), top + foot),
-        ],
-        stroke,
-    );
-    let x = r.left() + foot + pad;
-    let at = crate::widgets::cap_centred(ui, &num, x, cy);
-    ui.painter().galley(at, num, theme::TEXT);
-    ui.label(RichText::new(name).font(font).color(theme::TEXT));
-}
-
 fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
         ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input();
@@ -178,8 +136,12 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
         .is_some_and(|w| w.pinned_to.is_some());
     let docked = app.settings.ui.patterns_docked;
     ui.horizontal(|ui| {
-        if title.is_some() {
-            bracketed_title(ui, m.number, &crate::specs::title(m));
+        if let Some(t) = title {
+            ui.label(
+                RichText::new(t)
+                    .font(egui::FontId::new(13.5, theme::semibold()))
+                    .color(theme::TEXT),
+            );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if title.is_some()
