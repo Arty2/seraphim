@@ -889,8 +889,10 @@ fn header(
     }
     let audience = app.is_audience(&m.key);
     if audience {
-        // A people mark on the number box's corner.
-        let mark = Rect::from_center_size(badge.right_top() + vec2(-2.0, 2.0), vec2(16.0, 16.0));
+        // A people mark on the number box's bottom-right corner (the top right is the
+        // dock or adapter notch's).
+        let mark =
+            Rect::from_center_size(badge.right_bottom() + vec2(-2.0, -2.0), vec2(16.0, 16.0));
         ui.painter()
             .circle_filled(mark.center(), 8.0, theme::DANGER);
         Icon::Events.paint(ui, mark.shrink(3.0), Color32::WHITE);
