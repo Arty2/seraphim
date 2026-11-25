@@ -724,8 +724,9 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
 const ART_PX: i32 = 3;
 
 /// A rolling green hill under a blue sky in pixel art, as Windows XP's default wallpaper:
-/// the sky in bands from deep blue to pale at the horizon, one broad hill with a lighter
-/// crest and grass in bands darkening towards the bottom, on a coarse grid of [`ART_PX`].
+/// the sky from deep blue to pale at the horizon, one broad hill with a lighter crest and
+/// grass darkening towards the bottom, the gradients dithered (ordered, 4 × 4), on a
+/// coarse grid of [`ART_PX`].
 fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     const SKY: [[u8; 3]; 4] = [
         [0x1c, 0x5a, 0xc8],
@@ -746,29 +747,41 @@ fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
         let t = col as f32 / cols as f32;
         (rows as f32 * (0.62 - 0.2 * (-((t - 0.38) / 0.42).powi(2)).exp())).round() as i32
     };
-    let n = SKY.len() as i32;
-    let g = GRASS.len() as i32;
     let horizon = (0..cols).map(crest).max().unwrap_or(rows).max(1);
+    // Ordered (Bayer 4 × 4) dithering: a smooth gradient through `palette` at `pos`
+    // (0 at its first colour, 1 at its last), each art pixel taking the nearer of the two
+    // colours around it by its place in the matrix, so the bands blend evenly.
+    const BAYER: [[f32; 4]; 4] = [
+        [0.0, 8.0, 2.0, 10.0],
+        [12.0, 4.0, 14.0, 6.0],
+        [3.0, 11.0, 1.0, 9.0],
+        [15.0, 7.0, 13.0, 5.0],
+    ];
+    let dither = |palette: &[[u8; 3]], pos: f32, col: i32, row: i32| -> [u8; 3] {
+        let last = palette.len() - 1;
+        let at = pos.clamp(0.0, 1.0) * last as f32;
+        let base = (at.floor() as usize).min(last);
+        let threshold = (BAYER[(row & 3) as usize][(col & 3) as usize] + 0.5) / 16.0;
+        let pick = if at - base as f32 > threshold {
+            (base + 1).min(last)
+        } else {
+            base
+        };
+        palette[pick]
+    };
     for col in 0..cols {
         let top = crest(col);
         for row in 0..rows {
             let colour = if row == top {
                 CREST
             } else if row > top {
-                // Grass in even bands below the crest, darkening.
-                let band = ((row - top) * g / (rows - top).max(1)).min(g - 1);
-                GRASS[band as usize]
+                // Grass darkening from the crest to the bottom.
+                let depth = (row - top) as f32 / (rows - top).max(1) as f32;
+                dither(&GRASS, depth, col, row)
             } else {
-                // The sky in level bands down to the horizon (the hill's lowest edge),
-                // each band's first row dithered with the one above.
-                let band = (row * n / horizon).min(n - 1);
-                let first = band > 0 && (row - 1) * n / horizon < band;
-                let b = if first && (row + col) % 2 == 0 {
-                    band - 1
-                } else {
-                    band
-                };
-                SKY[b as usize]
+                // The sky from deep blue at the top to pale at the horizon (the hill's
+                // lowest edge), level whatever the hill does.
+                dither(&SKY, row as f32 / horizon as f32, col, row)
             };
             let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
             c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
