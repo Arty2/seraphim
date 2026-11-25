@@ -117,12 +117,21 @@ jobs:
           $dir = "target/${{ matrix.target }}/release"
           $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
           $want = ($meta.packages | Where-Object name -eq 'seraphim-app').version
+          $bad = @()
           foreach ($exe in 'seraphim.exe', 'seraphim-cli.exe') {
             $info = (Get-Item "$dir/$exe").VersionInfo
-            "$exe : $($info.ProductName) $($info.ProductVersion) (file $($info.FileVersion)) - $($info.FileDescription)"
+            "$exe : $($info.ProductName) $($info.ProductVersion) (file $($info.FileVersion), " +
+              "fixed $($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart), " +
+              "language '$($info.Language)') - $($info.FileDescription)"
             if ($info.ProductName -ne 'Seraphim' -or $info.ProductVersion -ne $want -or $info.FileVersion -ne $want) {
-              Write-Error "$exe version info isn't Seraphim $want"
+              $bad += $exe
             }
+          }
+          if ($bad) {
+            # What the build scripts gave the resource compiler, to see where it went wrong.
+            Get-ChildItem "target/${{ matrix.target }}/release/build" -Recurse -Filter '*_res.rc' |
+              ForEach-Object { "--- $($_.FullName)"; Get-Content $_.FullName }
+            Write-Error "version info isn't Seraphim $want in: $($bad -join ', ')"
           }
 
       # One folder with everything in it, no zip inside a zip: a run's artifact is this
