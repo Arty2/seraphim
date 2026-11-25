@@ -269,6 +269,14 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **No mpv controls**: with mpv, move the mouse over a playing video, click it, press
       keys and the keyboard's media keys: no controls bar, seek bar, text or stats appear;
       Space and ← → still do Seraphim's play / pause and seek.
+- [ ] **Overlap Desktop** (two projectors joined side by side, Overlap set, e.g. 10 %):
+      Inspector → Mode → Overlap Desktop on. A window across the seam: the overlap strip
+      shows on both projectors and lines up on the wall; moving or playing video in it
+      stays smooth (say if it lags or stutters, and the projectors' refresh rate). The
+      right projector's far strip shows nothing of the desktop. Maximize across the pair:
+      the window stops short of that strip. Seraphim's own pattern / clock on the pair
+      still covers it. Toggle off: the plain desktop again. Note where the pointer and
+      clicks land on the right projector (expected: the overlap's width off).
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
 

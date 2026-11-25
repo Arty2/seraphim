@@ -218,7 +218,7 @@ impl Drop for Capture {
 }
 
 /// Poisoning only means another frame handler panicked; the data is still usable.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -293,10 +293,13 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
 
 /// The D3D11 device shared by all sessions. The immediate context is used from several
 /// thread-pool threads, so it's behind a mutex and D3D's own multithread protection.
-struct Gpu {
-    device: ID3D11Device,
-    context: Mutex<ID3D11DeviceContext>,
-    winrt: IDirect3DDevice,
+pub(crate) struct Gpu {
+    pub(crate) device: ID3D11Device,
+    pub(crate) context: Mutex<ID3D11DeviceContext>,
+    pub(crate) winrt: IDirect3DDevice,
+    /// A CPU-readable texture for one whole picture, for a user that keeps one (the
+    /// overlapped desktop, `crate::overlap`); the previews keep their own.
+    pub(crate) staging: Mutex<Option<ID3D11Texture2D>>,
 }
 
 // SAFETY: ID3D11Device is free-threaded; the immediate context is only used under
@@ -306,7 +309,7 @@ unsafe impl Send for Gpu {}
 unsafe impl Sync for Gpu {}
 
 impl Gpu {
-    fn new() -> windows::core::Result<Self> {
+    pub(crate) fn new() -> windows::core::Result<Self> {
         let mut device = None;
         let mut context = None;
         // SAFETY: standard device creation with out-pointers to Options.
@@ -339,6 +342,7 @@ impl Gpu {
             device,
             context: Mutex::new(context),
             winrt,
+            staging: Mutex::new(None),
         })
     }
 }
@@ -482,7 +486,7 @@ impl Session {
 
 /// Every screen is captured as 8-bit BGRA. On HDR screens Windows converts to SDR itself:
 /// highlights may clip, which previews can live with, and it's half the data of FP16.
-const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+pub(crate) const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
 fn interval(ms: u32) -> TimeSpan {
     TimeSpan {

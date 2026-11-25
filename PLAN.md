@@ -397,6 +397,11 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    is an **overlap** both screens show; Seraphim does no software blending. Joins are
    saved in profiles only (not `show.json`), and set the Inspector's new MODE section
    (Duplicate, Join With, Overlap, Seam Line), above Role; the old Mode is now Display.
+   With **Overlap Desktop** the desktop overlaps too, without duplicating windows: the
+   following projector shows a live copy of the desktop shifted by the overlap (captured
+   and repainted by Seraphim); its far strip goes unseen, as the projectors give it up.
+   A GPU driver's own overlap (NVIDIA Mosaic) or a virtual display driver would avoid the
+   capture, but aren't Seraphim's to switch on or install.
 
 ---
 

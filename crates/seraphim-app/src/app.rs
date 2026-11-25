@@ -212,6 +212,8 @@ pub enum Command {
     SetOverlap(MonitorKey, u32),
     /// A joined pair's seam line on the screens, on or off.
     SetSeam(MonitorKey, bool),
+    /// A joined pair's overlap applied to the desktop too (the shifted copy), on or off.
+    SetDesktopOverlap(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
@@ -336,6 +338,9 @@ pub struct SeraphimApp {
     /// Seam lines on the screens of joined pairs that show them (one per screen, two
     /// with an overlap), with each screen's display name.
     seams: Vec<(String, seraphim_win::overlay::SeamLine)>,
+    /// Overlapped desktops: the shifted copy on the following screen of each joined pair
+    /// with an overlap that asks for one.
+    overlapped: Vec<seraphim_win::overlap::OverlapDesktop>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -709,6 +714,7 @@ impl SeraphimApp {
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
+            overlapped: Vec::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -1370,6 +1376,12 @@ impl SeraphimApp {
             Command::SetSeam(key, on) => {
                 if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
                     j.seam = on;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::SetDesktopOverlap(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.desktop = on;
                 }
                 self.joins_changed(ctx, &key);
             }
@@ -2472,7 +2484,19 @@ impl SeraphimApp {
         };
         let a = work(&span.slices[0].0)?;
         let b = work(&span.slices[1].0)?;
-        Some(seraphim_core::join::work_area(span.axis, [a, b]))
+        let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
+        // With the desktop overlapped, the following screen's far strip isn't seen:
+        // a window spanning the pair stops short of it.
+        let overlapped =
+            seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        if overlapped {
+            let o = span.overlap_px as i32;
+            match span.axis {
+                seraphim_core::join::Axis::Across => area.w = (area.w - o).max(1),
+                seraphim_core::join::Axis::Down => area.h = (area.h - o).max(1),
+            }
+        }
+        Some(area)
     }
 
     /// The area the monitor menu's Bring All Windows Here, Minimize All and Restore All
@@ -2507,7 +2531,43 @@ impl SeraphimApp {
             self.refresh_masks(&g);
         }
         self.refresh_seams();
+        self.refresh_overlapped();
         self.restack(ctx);
+    }
+
+    /// Starts the overlapped desktops joined pairs ask for (and stops the rest): on each
+    /// pair with an overlap and Overlap Desktop on, a live, shifted copy of the desktop
+    /// over the following screen ([`seraphim_win::overlap`]).
+    fn refresh_overlapped(&mut self) {
+        // Stopped first: a new one mustn't capture while the old one still shows.
+        self.overlapped.clear();
+        if self.is_demo() {
+            return;
+        }
+        let mut specs = Vec::new();
+        for j in self.joins.iter().filter(|j| j.desktop) {
+            let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                continue;
+            };
+            let Some(copies) = span.desktop_copies() else {
+                continue;
+            };
+            let rect =
+                |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k).map(|m| m.rect);
+            if let (Some(lead), Some(follow)) = (rect(&span.slices[0].0), rect(&span.slices[1].0)) {
+                specs.push(seraphim_win::overlap::OverlapSpec {
+                    lead,
+                    follow,
+                    copies,
+                });
+            }
+        }
+        for spec in specs {
+            match seraphim_win::overlap::OverlapDesktop::start(spec) {
+                Ok(d) => self.overlapped.push(d),
+                Err(e) => tracing::error!(error = %e, "overlapped desktop not started"),
+            }
+        }
     }
 
     /// Puts up the seam lines joined pairs ask for (and takes down the rest): on each
@@ -3569,6 +3629,7 @@ impl SeraphimApp {
             self.refresh_masks(&g);
         }
         self.refresh_seams();
+        self.refresh_overlapped();
         self.restack(ctx);
     }
 
@@ -3677,9 +3738,10 @@ impl SeraphimApp {
             .flatten()
             .map(|b| (Overlay::Blackout, b.hwnd()));
         let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
+        let desktops = self.overlapped.iter().map(|d| (Overlay::Desktop, d.hwnd()));
         let overlays = overlay_layers(
-            outputs
-                .into_iter()
+            desktops
+                .chain(outputs)
                 .chain(masks)
                 .chain(seams)
                 .chain(blackouts),
@@ -4892,6 +4954,9 @@ impl SeraphimApp {
 /// Seraphim's overlay windows, by what wins on a screen: later ones go above earlier ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Overlay {
+    /// An overlapped desktop's shifted copy: the desktop itself, under all of Seraphim's
+    /// own pictures.
+    Desktop,
     /// An output window drawing the clock, timer or media (no pattern).
     Layers,
     /// Mask bars: over the picture, under a pattern.
@@ -4994,10 +5059,12 @@ mod pattern_window_tests {
             (Overlay::Blackout, "black 2"),
             (Overlay::Seam, "seam 1"),
             (Overlay::Layers, "media 3"),
+            (Overlay::Desktop, "desktop 2"),
         ]);
         assert_eq!(
             order,
             [
+                "desktop 2",
                 "clock 1",
                 "media 3",
                 "mask 1",

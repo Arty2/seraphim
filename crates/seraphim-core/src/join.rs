@@ -28,6 +28,12 @@ pub struct Join {
     /// it). Off by default: on projectors the audience would see it.
     #[serde(default)]
     pub seam: bool,
+    /// Overlap the desktop too: the following screen (right or lower) shows a live copy
+    /// of the desktop shifted by the overlap, its first strip repeating the leading
+    /// screen's last, so apps and the desktop blend like Seraphim's own pictures. Its own
+    /// far strip is then unseen (the projectors give it up for the blend). Off by default.
+    #[serde(default)]
+    pub desktop: bool,
 }
 
 impl Join {
@@ -38,6 +44,7 @@ impl Join {
             b,
             overlap_px: 0,
             seam: false,
+            desktop: false,
         }
     }
 
@@ -182,6 +189,41 @@ impl Span {
                 on_follow.into_iter().map(|at| line(at, follow)).collect(),
             ),
         ]
+    }
+
+    /// What the following screen's shifted desktop copies, when the desktop overlaps too
+    /// ([`Join::desktop`]): (where on the leading screen, where on the following one)
+    /// for the leading screen's last strip, then the same for the following screen's own
+    /// desktop, each in that screen's own pixels and placed in the following screen's.
+    /// `None` without an overlap.
+    pub fn desktop_copies(&self) -> Option<[(IRect, IRect); 2]> {
+        let o = self.overlap_px as i32;
+        if o == 0 {
+            return None;
+        }
+        let (lead, follow) = (self.slices[0].1, self.slices[1].1);
+        Some(match self.axis {
+            Axis::Across => [
+                (
+                    IRect::new(lead.w - o, 0, o, lead.h),
+                    IRect::new(0, 0, o, follow.h),
+                ),
+                (
+                    IRect::new(0, 0, follow.w - o, follow.h),
+                    IRect::new(o, 0, follow.w - o, follow.h),
+                ),
+            ],
+            Axis::Down => [
+                (
+                    IRect::new(0, lead.h - o, lead.w, o),
+                    IRect::new(0, 0, follow.w, o),
+                ),
+                (
+                    IRect::new(0, 0, follow.w, follow.h - o),
+                    IRect::new(0, o, follow.w, follow.h - o),
+                ),
+            ],
+        })
     }
 
     /// The overlap as a share of the two screens together, percent (Inspector).
@@ -514,6 +556,40 @@ mod tests {
         assert_eq!(
             work_area(Axis::Down, stacked),
             IRect::new(60, 0, 1860, 2120)
+        );
+    }
+
+    #[test]
+    fn the_shifted_desktop_repeats_the_overlap_and_drops_the_far_strip() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        assert!(
+            span(&j, &ms).unwrap().desktop_copies().is_none(),
+            "no overlap"
+        );
+        j.overlap_px = 384;
+        let [(strip_from, strip_to), (own_from, own_to)] =
+            span(&j, &ms).unwrap().desktop_copies().unwrap();
+        // The left screen's last 384 px, at the start of the right one...
+        assert_eq!(strip_from, IRect::new(1536, 0, 384, 1080));
+        assert_eq!(strip_to, IRect::new(0, 0, 384, 1080));
+        // ...then the right screen's own desktop, moved over; its last 384 px unseen.
+        assert_eq!(own_from, IRect::new(0, 0, 1536, 1080));
+        assert_eq!(own_to, IRect::new(384, 0, 1536, 1080));
+        assert_eq!(strip_to.right(), own_to.x, "edge to edge");
+        assert_eq!(own_to.right(), 1920, "the whole screen covered");
+        // Stacked: downwards.
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 100;
+        let [(a, b), (c, d)] = span(&j, &ms).unwrap().desktop_copies().unwrap();
+        assert_eq!(
+            (a, b),
+            (IRect::new(0, 980, 1920, 100), IRect::new(0, 0, 1920, 100))
+        );
+        assert_eq!(
+            (c, d),
+            (IRect::new(0, 0, 1920, 980), IRect::new(0, 100, 1920, 980))
         );
     }
 

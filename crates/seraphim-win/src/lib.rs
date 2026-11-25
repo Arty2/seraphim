@@ -17,6 +17,7 @@ pub mod freeze;
 pub mod instance;
 pub mod media;
 pub mod os;
+pub mod overlap;
 pub mod overlay;
 pub mod pattern;
 pub mod shell;

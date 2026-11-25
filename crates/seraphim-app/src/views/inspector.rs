@@ -624,6 +624,17 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
             out.push(Command::SetOverlap(m.key.clone(), px));
         }
     });
+    // With an overlap: the desktop overlaps too (a shifted copy on the following screen).
+    if span.overlap_px > 0 {
+        let on = join::join_of(&app.joins, &m.key).is_some_and(|j| j.desktop);
+        edit_row(ui, &i18n.t("k-desktop-overlap"), false, |ui| {
+            let resp =
+                crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("desktop-overlap-tip"));
+            if resp.clicked() {
+                out.push(Command::SetDesktopOverlap(m.key.clone(), !on));
+            }
+        });
+    }
     let seam = join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam);
     edit_row(ui, &i18n.t("k-seam"), false, |ui| {
         let resp = crate::widgets::toggle(ui, seam, true).on_hover_text(i18n.t("seam-tip"));

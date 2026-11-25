@@ -357,9 +357,12 @@ pub fn join_differences(
     let saved = profile.joins_for(monitors, by);
     let same_pair = |x: &Join, y: &Join| (x.a == y.a && x.b == y.b) || (x.a == y.b && x.b == y.a);
     let differs = |x: &Join, from: &[Join]| {
-        !from
-            .iter()
-            .any(|y| same_pair(x, y) && x.overlap_px == y.overlap_px && x.seam == y.seam)
+        !from.iter().any(|y| {
+            same_pair(x, y)
+                && x.overlap_px == y.overlap_px
+                && x.seam == y.seam
+                && x.desktop == y.desktop
+        })
     };
     let changed_or_new = joins.iter().filter(|j| differs(j, &saved)).count();
     let gone = saved
@@ -608,6 +611,7 @@ mod tests {
         let mut join = Join::new(ms[0].key.clone(), ms[1].key.clone());
         join.overlap_px = 384;
         join.seam = true;
+        join.desktop = true;
         let p = Profile::from_current("Wall", &ms, Stored::default())
             .with_joins(std::slice::from_ref(&join));
         let back = Profile::from_json(&p.to_json()).unwrap();
@@ -642,6 +646,11 @@ mod tests {
             ..join.clone()
         };
         assert_eq!(join_differences(&p, &[wider], &ms, by), 1);
+        let flat = Join {
+            desktop: false,
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[flat], &ms, by), 1);
         assert_eq!(join_differences(&plain, &[join], &ms, by), 1);
         // A monitor of the pair missing: the profile's join isn't counted.
         assert!(p.joins_for(&ms[..1], by).is_empty());

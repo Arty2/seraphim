@@ -602,10 +602,12 @@ k-mirror = Duplicate
 k-join = Join With
 k-overlap = Overlap
 k-seam = Seam Line
+k-desktop-overlap = Overlap Desktop
 join-tip = Treat this monitor and the one beside it as one screen: windows maximize across both, and patterns, pictures, clocks and masks cover both. Only monitors that touch along a whole edge (the same height side by side, or the same width stacked) are listed. Windows still sees two monitors.
 join-none-tip = No monitor touches this one along a whole edge with the same height (side by side) or width (stacked).
 overlap-tip = For projectors that blend their edges: how much picture both show at the seam, in pixels or as a percentage of the two screens together. 0 for a plain join.
 seam-tip = A dashed line at the seam on the screens themselves (the canvas always shows it). Off by default, as the audience would see it.
+desktop-overlap-tip = The desktop and apps overlap too, as Seraphim's own pictures do: the second screen (right or lower) shows a live copy of the desktop moved over by the overlap, its first strip repeating the first screen's last. Its own far strip isn't shown (the projectors give it up for the blend). Apps run once; on that screen, the pointer and clicks are where Windows has them, the overlap's width away from the picture.
 joined-with = JOINED @ { $n }
 mirror-none = None
 
