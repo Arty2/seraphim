@@ -1024,8 +1024,33 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::Shortcuts));
         }
     }),
-    ("14-widget", |app, ctx, frame| {
+    ("14-patterns", |app, ctx, frame| {
+        if frame != 0 {
+            return;
+        }
+        app.dispatch(ctx, Command::OpenSettings(false));
+        // The pattern window docked (a floating one is a window of its own, outside the
+        // picture), on display 1 with a countdown, its message and the bells at zero.
+        app.settings.ui.patterns_docked = true;
+        app.settings.sounds.bells_at_zero = true;
+        let Some(m) = app.monitors().iter().find(|m| m.number == 1).cloned() else {
+            return;
+        };
+        app.selected = Some(m.key.clone());
+        app.dispatch(ctx, Command::OpenPatternWindow(Some(m.key.clone())));
+        let edits = [
+            crate::app::ScreenEdit::Clock(Some(seraphim_core::show::ClockMode::Minutes {
+                secs: 15 * 60,
+            })),
+            crate::app::ScreenEdit::Message("Back in 15 minutes".into()),
+        ];
+        for e in edits {
+            app.dispatch(ctx, Command::Screen(m.gdi_name.clone(), e));
+        }
+    }),
+    ("15-widget", |app, ctx, frame| {
         if frame == 0 {
+            app.dispatch(ctx, Command::OpenPatternWindow(None));
             app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
