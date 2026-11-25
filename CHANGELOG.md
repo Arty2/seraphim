@@ -6,6 +6,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Joined projectors with an overlap show two seams, one at each edge of the overlap, on both screens and on both tiles (one seam without an overlap)
 - The Interactive tip shows briefly in the middle of the canvas, on a dark band, instead of at the top left under the panic eye
 - mpv shows nothing of its own over a video (no controls bar, seek bar or on-screen text) and reacts to no keys, mouse or media keys: Seraphim's Play / Pause, Stop, seeking and volume are the controls
 

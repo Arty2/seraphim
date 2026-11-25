@@ -333,8 +333,9 @@ pub struct SeraphimApp {
     /// Windows "maximized" across a joined pair, with where each was before (Restore
     /// puts it back).
     spanned: std::collections::HashMap<isize, IRect>,
-    /// Seam lines on the screens of joined pairs that show one, by display name.
-    seams: std::collections::HashMap<String, seraphim_win::overlay::SeamLine>,
+    /// Seam lines on the screens of joined pairs that show them (one per screen, two
+    /// with an overlap), with each screen's display name.
+    seams: Vec<(String, seraphim_win::overlay::SeamLine)>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -707,7 +708,7 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
-            seams: std::collections::HashMap::new(),
+            seams: Vec::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -2510,7 +2511,8 @@ impl SeraphimApp {
     }
 
     /// Puts up the seam lines joined pairs ask for (and takes down the rest): on each
-    /// screen, a strip along the edge it shares with its partner.
+    /// screen, a strip along the edge it shares with its partner, and with an overlap a
+    /// second one at the overlap's far edge ([`seraphim_core::join::Span::seam_lines`]).
     fn refresh_seams(&mut self) {
         /// The strip's thickness, pixels: plain to see, thin enough to hide little.
         const SEAM_PX: i32 = 3;
@@ -2523,31 +2525,23 @@ impl SeraphimApp {
             let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
                 continue;
             };
-            let find = |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k);
-            let (Some(lead), Some(follow)) = (find(&span.slices[0].0), find(&span.slices[1].0))
-            else {
-                continue;
-            };
-            let (l, f) = (lead.rect, follow.rect);
-            let (on_lead, on_follow) = match span.axis {
-                seraphim_core::join::Axis::Across => (
-                    IRect::new(l.right() - SEAM_PX, l.y, SEAM_PX, l.h),
-                    IRect::new(f.x, f.y, SEAM_PX, f.h),
-                ),
-                seraphim_core::join::Axis::Down => (
-                    IRect::new(l.x, l.bottom() - SEAM_PX, l.w, SEAM_PX),
-                    IRect::new(f.x, f.y, f.w, SEAM_PX),
-                ),
-            };
-            want.push((lead.gdi_name.clone(), on_lead));
-            want.push((follow.gdi_name.clone(), on_follow));
+            // One line per screen, or two with an overlap (its two edges, on both).
+            for (key, lines) in span.seam_lines(SEAM_PX) {
+                let Some(m) = self.monitors().iter().find(|m| m.key == key) else {
+                    continue;
+                };
+                for l in lines {
+                    want.push((
+                        m.gdi_name.clone(),
+                        IRect::new(m.rect.x + l.x, m.rect.y + l.y, l.w, l.h),
+                    ));
+                }
+            }
         }
         self.seams.clear();
         for (g, r) in want {
             match seraphim_win::overlay::SeamLine::open(r) {
-                Ok(line) => {
-                    self.seams.insert(g, line);
-                }
+                Ok(line) => self.seams.push((g, line)),
                 Err(e) => tracing::error!(error = %e, screen = g, "seam line not shown"),
             }
         }
@@ -3682,7 +3676,7 @@ impl SeraphimApp {
             .values()
             .flatten()
             .map(|b| (Overlay::Blackout, b.hwnd()));
-        let seams = self.seams.values().map(|s| (Overlay::Seam, s.hwnd()));
+        let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
         let overlays = overlay_layers(
             outputs
                 .into_iter()

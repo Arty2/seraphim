@@ -462,12 +462,33 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
     // screens only when asked).
+    // With an overlap, its two edges on each tile, as on the screens.
     for j in &app.joins {
-        let at = |k: &seraphim_core::model::MonitorKey| {
-            monitors.iter().position(|m| &m.key == k).map(|i| rects[i])
+        let Some(span) = seraphim_core::join::span(j, all) else {
+            continue;
         };
-        if let (Some(a), Some(b)) = (at(&j.a), at(&j.b)) {
-            seam(ui, a, b);
+        for (key, lines) in span.seam_lines(1) {
+            let Some(i) = monitors.iter().position(|m| m.key == key) else {
+                continue;
+            };
+            let (m, tile) = (monitors[i], rects[i]);
+            let sx = tile.width() / m.rect.w.max(1) as f32;
+            let sy = tile.height() / m.rect.h.max(1) as f32;
+            for l in lines {
+                let line = match span.axis {
+                    seraphim_core::join::Axis::Across => {
+                        let x = (tile.left() + (l.x as f32 + l.w as f32 / 2.0) * sx)
+                            .clamp(tile.left() + 1.0, tile.right() - 1.0);
+                        [pos2(x, tile.top()), pos2(x, tile.bottom())]
+                    }
+                    seraphim_core::join::Axis::Down => {
+                        let y = (tile.top() + (l.y as f32 + l.h as f32 / 2.0) * sy)
+                            .clamp(tile.top() + 1.0, tile.bottom() - 1.0);
+                        [pos2(tile.left(), y), pos2(tile.right(), y)]
+                    }
+                };
+                seam(ui, line);
+            }
         }
     }
     if app.interactive_active() {
@@ -601,32 +622,9 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     );
 }
 
-/// The seam between two joined tiles: their shared edge (when they still touch), as a
-/// white dashed line over a dark one, which reads on any preview.
-fn seam(ui: &Ui, a: Rect, b: Rect) {
-    /// How close two tile edges must be to count as touching, points (tiles are rounded
-    /// to pixels).
-    const TOUCH: f32 = 1.5;
-    let line = if (a.right() - b.left()).abs() < TOUCH || (b.right() - a.left()).abs() < TOUCH {
-        let x = if (a.right() - b.left()).abs() < TOUCH {
-            a.right()
-        } else {
-            a.left()
-        };
-        let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
-        (top < bottom).then(|| [pos2(x, top), pos2(x, bottom)])
-    } else if (a.bottom() - b.top()).abs() < TOUCH || (b.bottom() - a.top()).abs() < TOUCH {
-        let y = if (a.bottom() - b.top()).abs() < TOUCH {
-            a.bottom()
-        } else {
-            a.top()
-        };
-        let (left, right) = (a.left().max(b.left()), a.right().min(b.right()));
-        (left < right).then(|| [pos2(left, y), pos2(right, y)])
-    } else {
-        None
-    };
-    let Some(line) = line else { return };
+/// A seam line on a joined tile: white dashes over a dark line, which reads on any
+/// preview.
+fn seam(ui: &Ui, line: [egui::Pos2; 2]) {
     let p = ui.painter();
     p.line_segment(line, Stroke::new(3.0, Color32::from_black_alpha(160)));
     p.extend(egui::Shape::dashed_line(

@@ -202,8 +202,8 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`mirror_to_partner`); each output window renders the pair's picture
   (`render_whole` at the span's size) and keeps its slice (`join::crop`), the overlap
   shown on both. Mask bars, tile previews and screenshots use the same slices. Maximize
-  spans the pair's work area (`winlist::place`); the seam line is an `overlay::SeamLine`
-  strip on each screen. Video and the Motion pattern stay per screen.
+  spans the pair's work area (`winlist::place`); the seam lines are `overlay::SeamLine`
+  strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). Video and the Motion pattern stay per screen.
 - **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
   timer and media. `show::compose` draws in that order, and `restack` raises the overlay
   windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or

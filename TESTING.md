@@ -341,6 +341,9 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       half shows its share, the ramp on both.
 - [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a
       pattern, under a blackout; off: gone. Not in screenshots or screen recordings.
+      With an overlap: two lines on each screen, at the overlap's two edges; on the
+      projected picture both pairs fall on the same two places (the canvas tiles show
+      the same two).
 - [ ] **Out of line**: move one monitor (Windows Settings, or in an Apply build) so they no
       longer touch: each shows its own picture again; Join With still shows the partner
       so you can split. Unplug one: the other carries on alone; plug it back: joined.

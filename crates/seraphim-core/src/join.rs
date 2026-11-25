@@ -144,6 +144,46 @@ impl Span {
         }
     }
 
+    /// Where the seam lines go on each screen, in its own pixels (from its top-left
+    /// corner), `thickness` pixels each, the leading screen first.
+    ///
+    /// Without an overlap, one line on each screen at the edge they share. With one,
+    /// the overlap has two edges (where the other screen's picture starts, and where this
+    /// one's ends) and both screens show the strip, so each gets two lines: its own edge
+    /// and, inside it, the far edge of the overlap.
+    pub fn seam_lines(&self, thickness: i32) -> [(MonitorKey, Vec<IRect>); 2] {
+        let [(lead_key, lead), (follow_key, follow)] = &self.slices;
+        let o = self.overlap_px as i32;
+        let t = thickness.max(1);
+        // Along the axis: where each line starts on the leading and the following screen.
+        let (lead_len, follow_len) = match self.axis {
+            Axis::Across => (lead.w, follow.w),
+            Axis::Down => (lead.h, follow.h),
+        };
+        let (on_lead, on_follow): (Vec<i32>, Vec<i32>) = if o == 0 {
+            (vec![lead_len - t], vec![0])
+        } else {
+            (
+                vec![lead_len - o, lead_len - t],
+                vec![0, (o - t).min(follow_len - t)],
+            )
+        };
+        let line = |at: i32, size: &IRect| match self.axis {
+            Axis::Across => IRect::new(at, 0, t, size.h),
+            Axis::Down => IRect::new(0, at, size.w, t),
+        };
+        [
+            (
+                lead_key.clone(),
+                on_lead.into_iter().map(|at| line(at, lead)).collect(),
+            ),
+            (
+                follow_key.clone(),
+                on_follow.into_iter().map(|at| line(at, follow)).collect(),
+            ),
+        ]
+    }
+
     /// The overlap as a share of the two screens together, percent (Inspector).
     pub fn overlap_pct(&self) -> f64 {
         let whole = match self.axis {
@@ -358,6 +398,56 @@ mod tests {
         assert_eq!(blend.seam(), IRect::new(1536, 0, 384, 1080));
         // The desktop rectangle doesn't shrink: Windows has no overlap.
         assert_eq!(blend.desktop, plain.desktop);
+    }
+
+    #[test]
+    fn an_overlap_has_two_seams_on_each_screen() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        // No overlap: one line each, at the shared edge.
+        let [(a, on_a), (b, on_b)] = span(&j, &ms).unwrap().seam_lines(3);
+        assert_eq!((a, b), (ms[0].key.clone(), ms[1].key.clone()));
+        assert_eq!(on_a, [IRect::new(1917, 0, 3, 1080)]);
+        assert_eq!(on_b, [IRect::new(0, 0, 3, 1080)]);
+        // 384 px blended: the left screen marks where the right one's picture starts
+        // (384 px in from its edge) and its own edge; the right screen its own edge and
+        // where the left one's picture ends.
+        j.overlap_px = 384;
+        let [(_, on_a), (_, on_b)] = span(&j, &ms).unwrap().seam_lines(3);
+        assert_eq!(
+            on_a,
+            [IRect::new(1536, 0, 3, 1080), IRect::new(1917, 0, 3, 1080)]
+        );
+        assert_eq!(
+            on_b,
+            [IRect::new(0, 0, 3, 1080), IRect::new(381, 0, 3, 1080)]
+        );
+        // The same picture under each pair of lines: the overlap seen from both sides.
+        let s = span(&j, &ms).unwrap();
+        let (la, lb) = (s.slices[0].1, s.slices[1].1);
+        assert_eq!(
+            la.x + on_a[0].x,
+            lb.x + on_b[0].x,
+            "where the right picture starts"
+        );
+        assert_eq!(
+            la.x + on_a[1].right(),
+            lb.x + on_b[1].right(),
+            "where the left one ends"
+        );
+        // Stacked: horizontal lines.
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 100;
+        let [(_, on_a), (_, on_b)] = span(&j, &ms).unwrap().seam_lines(2);
+        assert_eq!(
+            on_a,
+            [IRect::new(0, 980, 1920, 2), IRect::new(0, 1078, 1920, 2)]
+        );
+        assert_eq!(
+            on_b,
+            [IRect::new(0, 0, 1920, 2), IRect::new(0, 98, 1920, 2)]
+        );
     }
 
     #[test]
