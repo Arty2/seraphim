@@ -297,12 +297,44 @@ Apply for these (see "Apply" below for that).
       the preview: a purple outline (others stay blue). Borderless again: back to normal.
 - [ ] **Bell**: the soundboard's bell (Ctrl+1) is short, about two seconds, with no long
       hum after it.
+- [ ] **Inspector layout**: Settings starts with MODE (Duplicate, Join With), then ROLE,
+      CONNECTION, DISPLAY (Resolution, Native Mode, Refresh Rate, Orientation, Scale).
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →
       Details: product "Seraphim", the same file and product version on both (as
       `seraphim-cli --version`), a description, copyright, language English (United
       States); `seraphim-cli.exe` shows the ꙮ icon in Explorer.
+
+### Joined monitors (new; needs two monitors side by side with the same height)
+Two identical monitors or projectors next to each other (or one above the other, the same
+width). Demo mode has no such pair. Nothing here changes Windows' display settings.
+- [ ] **Join**: select one, Inspector → Mode → Join With lists only the monitor touching
+      it (others don't fit: say if one you expected is missing); pick it. Both tiles say
+      "JOINED @ n", a dashed seam between them. The bottom bar says the profile has
+      unsaved changes; Save keeps the join; quitting asks first. Restart: still joined.
+      Join With → None splits; load the saved profile: joined again.
+- [ ] **Windows**: a window on either half, right-click → Maximize (or double-click it on
+      the preview): it covers both screens, not the taskbar; again: back where it was.
+      Right-click a joined monitor's number → Bring All Windows Here: windows from other
+      monitors land on the pair; Minimize All / Restore All take both halves.
+- [ ] **One picture**: Colour Bars, Gradient, Grid on one half: both halves show their
+      part of one picture, lines meeting at the seam. A countdown with a message: one
+      clock centred across both, the message under it; the tiles and widget show each
+      half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.
+      Changing any of these from the other half's pattern window changes both.
+- [ ] **Overlap** (projectors that blend): Overlap 10 % (or the px field): the picture
+      narrows, the strip at the seam shows on both projectors. Blend Check: grid lines
+      meet across the seam, the crosshair is in the middle of the pair, a black-to-white
+      ramp runs across the overlap on both projectors. `seraphim-cli screenshot` of each
+      half shows its share, the ramp on both.
+- [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a
+      pattern, under a blackout; off: gone. Not in screenshots or screen recordings.
+- [ ] **Out of line**: move one monitor (Windows Settings, or in an Apply build) so they no
+      longer touch: each shows its own picture again; Join With still shows the partner
+      so you can split. Unplug one: the other carries on alone; plug it back: joined.
+- [ ] Not yet across a join: video (each screen plays it whole) and Motion (each screen
+      its own).
 
 ### Apply (Apply builds only; never tried on real monitors)
 Before you start: note your setup (Windows Settings → Display: each screen's resolution,

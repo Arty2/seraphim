@@ -31,6 +31,11 @@
 - The Outline swatch matches the pattern: the corner squares, and the circle touching the shorter sides
 - Borderless windows show a purple outline when hovered in a preview; the window menu's item reads just "Borderless", its icon and text purple while it's on
 - The bell is shorter (1.8 s, was 3.2), without the long ringing tail
+- Join two monitors into one screen (Inspector → Mode → Join With): for two monitors that touch along a whole edge, the same height side by side or the same width stacked. Maximize (and the double-click) spans both, Bring All Windows Here, Minimize All and Restore All take the pair, and patterns, pictures, clocks, messages and masks are drawn once across both. Windows itself still sees two monitors
+- For projectors that blend their edges: an Overlap (pixels, or a percentage of the pair) both screens show, and a Blend Check pattern (a grid, a crosshair, and a ramp across the overlap) to tune the blend
+- A joined pair's tiles are tagged "JOINED @ n" with a dashed seam between them; Seam Line puts a dashed line on the screens too (off by default)
+- Joins are saved in profiles, and count as unsaved changes until saved
+- The Inspector's Settings start with Mode (Duplicate, Join With), then Role; resolution, refresh rate, orientation and scale are under Display
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed

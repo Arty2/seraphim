@@ -674,6 +674,12 @@ Seraphim could:
 Recommendation: build 2, 3 and 4 (a week or so, all in Seraphim's existing pieces: output
 windows, overlays, the canvas), and mention 1 in the help.
 
+**Built (v0.2.1):** 2, 3 and 4, saved in profiles only, set in the Inspector's new MODE
+section (Duplicate, Join With, Overlap, Seam Line). The seam line on the screens is plain
+white and black dashes rather than picked from the capture. Not built yet: video across a
+join (two synced players), Motion across a join, and option 1 (detecting Mosaic /
+Eyefinity).
+
 ## Automated testing on Windows (question, with an answer)
 
 **Wanted:** instead of going through TESTING.md by hand, a Windows script that drives
