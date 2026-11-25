@@ -28,7 +28,7 @@
 - The bells ring like cast bells (a bell's own partials, shimmering): the bell a deep chord with a clear bell over it, the Three Bells a bright bell struck three times; every built-in sound has headroom and a faded end, so nothing clips or clicks
 - The soundboard: buttons without a background or outline, the volume ("80 %") a fixed width with a narrow menu; the buttons scroll when the window is too short
 - Blackouts, masks and patterns cover the taskbar too; Seraphim goes above them only while its window is on a covered screen (coming back from the widget included), so it's never hidden behind its own black
-- The duplicate monitor's cable is one smooth curve, without connector marks at its ends; the demo's media player shows a simple rolling green hill under a blue sky with soft clouds; monitor titles, subtitles and specs over previews have a 3-pixel halo
+- The duplicate monitor's cable is one smooth curve, without connector marks at its ends; the demo's media player shows a simpler pixel-art picture: one rolling green hill under a blue sky; monitor titles, subtitles and specs over previews have a 3-pixel halo
 - Seraphim's own window in previews is an outline and ꙮ, with no fill
 - The tray icon is the ꙮ alone, drawn at the tray's exact size (dark on a light taskbar)
 - The widget's previews use its whole area; its buttons show over them while hovered
