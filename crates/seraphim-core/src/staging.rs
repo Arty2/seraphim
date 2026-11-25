@@ -1127,6 +1127,18 @@ mod tests {
     }
 
     #[test]
+    fn there_is_only_ever_one_primary() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        for m in cur.iter().chain(cur.iter().rev()) {
+            s.set_primary(&m.key);
+            let primaries: Vec<_> = s.targets().iter().filter(|t| t.primary).collect();
+            assert_eq!(primaries.len(), 1);
+            assert_eq!(primaries[0].key, m.key);
+        }
+    }
+
+    #[test]
     fn rotating_there_and_back_puts_everything_back() {
         // The left monitor turns: its neighbour follows, and comes back with it.
         let cur = setup();
