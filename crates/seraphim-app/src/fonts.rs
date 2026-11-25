@@ -24,6 +24,10 @@ const BODY_LIGHT: &[&str] = &[
     "segoeui.ttf",
 ];
 const MONO: &[&str] = &["CascadiaMono.ttf", "consola.ttf"];
+/// Symbols the text fonts lack, after them and before egui's own: Segoe UI Symbol has
+/// the black tortoise-shell brackets ⦗ ⦘ round a monitor's number in titles (no CJK
+/// font needed for them).
+const SYMBOLS: &[&str] = &["seguisym.ttf"];
 
 pub fn install(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
@@ -38,6 +42,14 @@ pub fn install(ctx: &egui::Context) {
         .get(&FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
+    // Segoe UI Symbol ahead of egui's fallbacks, in every proportional family.
+    let default_prop = match load_first(SYMBOLS) {
+        Some((name, data)) => {
+            defs.font_data.insert(name.clone(), Arc::new(data));
+            std::iter::once(name).chain(default_prop).collect()
+        }
+        None => default_prop,
+    };
 
     let mut family = |family: FontFamily, candidates: &[&str], fallback: &[String]| {
         let mut list = Vec::new();
