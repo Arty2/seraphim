@@ -1051,6 +1051,15 @@ const SCENES: &[Scene] = &[
     ("15-widget", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenPatternWindow(None));
+            // The previous scene's countdown off, so display 1 is as in mockup 10.
+            if let Some(g) = app
+                .monitors()
+                .iter()
+                .find(|m| m.number == 1)
+                .map(|m| m.gdi_name.clone())
+            {
+                app.dispatch(ctx, Command::Screen(g, crate::app::ScreenEdit::Clock(None)));
+            }
             app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));

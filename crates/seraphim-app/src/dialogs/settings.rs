@@ -442,9 +442,13 @@ fn page(
                     ("sc-clock-start", &mut s.shortcuts.clock_start),
                     ("sc-clock-reset", &mut s.shortcuts.clock_reset),
                 ] {
-                    let bad = !slot.trim().is_empty() && slot.trim().parse::<Shortcut>().is_err();
+                    let parsed = slot.trim().parse::<Shortcut>();
+                    let bad = !slot.trim().is_empty() && parsed.is_err();
                     let sub = if bad {
                         t("sc-not-a-shortcut")
+                    } else if let Some(k) = parsed.as_ref().ok().filter(|k| k.is_in_app()) {
+                        app.i18n
+                            .t_args("shortcut-taken", &[("keys", k.to_string().into())])
                     } else {
                         t("sc-clock-sub")
                     };

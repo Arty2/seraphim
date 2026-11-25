@@ -222,16 +222,18 @@ impl Clock {
         self.ends_at.is_some() && self.paused_at.is_none()
     }
 
-    /// Whether a running countdown reached zero after `from` and by `to` (Unix seconds):
-    /// the moment to ring its bells, seen once.
+    /// Whether a running countdown reached zero after `from` and by `to`.
+    ///
+    /// Both are Unix seconds: the moment to ring its bells, seen once.
     pub fn reached_zero(&self, from: i64, to: i64) -> bool {
         self.running()
             && !matches!(self.mode, ClockMode::Clock)
             && self.ends_at.is_some_and(|end| from < end && end <= to)
     }
 
-    /// Whether a running countdown turned to its warning (orange) after `from` and by `to`
-    /// (Unix seconds); not for one started already inside it.
+    /// Whether a running countdown turned to its warning (orange) after `from` and by `to`.
+    ///
+    /// Both are Unix seconds; not for one started already inside its warning.
     pub fn reached_warning(&self, from: i64, to: i64) -> bool {
         let warn = warn_secs(self.total_secs);
         self.running()

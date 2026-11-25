@@ -131,13 +131,20 @@ const BELL_PARTIALS: [(f32, f32, f32); 9] = [
 fn bell_note(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
     /// The twin's detuning, Hz: a slow shimmer, a few beats a second.
     const BEAT_HZ: f32 = 1.3;
+    /// The strike's attack, seconds: short enough to sound hard, long enough not to click.
+    const ATTACK_SECS: f32 = 0.002;
+    /// The strike's metallic tick: its level against the note's, how fast it dies (per
+    /// second; gone within ~30 ms) and its pitch as a ratio to the note (inharmonic, so
+    /// it reads as metal).
+    const TICK_LEVEL: f32 = 0.25;
+    const TICK_DECAY: f32 = 120.0;
+    const TICK_RATIO: f32 = 6.79;
     let n = (secs * RATE as f32) as usize;
     let tau = std::f32::consts::TAU;
     (0..n)
         .map(|i| {
             let t = i as f32 / RATE as f32;
-            // A 2 ms attack: a hard strike, without the click of a step.
-            let attack = (t / 0.002).min(1.0);
+            let attack = (t / ATTACK_SECS).min(1.0);
             let ring: f32 = BELL_PARTIALS
                 .iter()
                 .map(|&(ratio, level, fade)| {
@@ -146,8 +153,7 @@ fn bell_note(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
                     level * env * 0.5 * ((tau * f * t).sin() + (tau * (f + BEAT_HZ) * t).sin())
                 })
                 .sum();
-            // The strike's metallic tick: a high partial gone within ~30 ms.
-            let tick = 0.25 * (-t * 120.0).exp() * (tau * freq * 6.79 * t).sin();
+            let tick = TICK_LEVEL * (-t * TICK_DECAY).exp() * (tau * freq * TICK_RATIO * t).sin();
             (ring + tick) * attack
         })
         .collect()

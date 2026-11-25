@@ -73,8 +73,10 @@ impl Shortcut {
 }
 
 impl Shortcut {
-    /// Whether it's one of Seraphim's own keys in its window (views, Undo, Apply, widget
-    /// mode, quit, the soundboard's Ctrl+digits): a global shortcut on it would take it.
+    /// Whether it's one of Seraphim's own keys in its window.
+    ///
+    /// Views, Undo, Apply, widget mode, quit, the soundboard's Ctrl+digits: a global
+    /// shortcut on one would take it from the window.
     pub fn is_in_app(&self) -> bool {
         if !self.ctrl || self.alt || self.win {
             return false;

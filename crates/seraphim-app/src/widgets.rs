@@ -327,9 +327,11 @@ impl<'a> Btn<'a> {
     }
 }
 
-/// Where to draw a one-line `galley` so its capitals sit centred on `cy`, its left edge at
-/// `x` ([`cap_centred_top`]), on a whole pixel so the text stays crisp. Centring the line
-/// box instead puts labels visibly high: it makes room for descenders below.
+/// Where to draw a one-line `galley` so its capitals sit centred on `cy`.
+///
+/// Its left edge is at `x`, its top as [`cap_centred_top`] says, on a whole pixel so the
+/// text stays crisp. Centring the line box instead puts labels visibly high: it makes
+/// room for descenders below.
 pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
     let size = galley
         .job

@@ -383,43 +383,48 @@ try {
         }
     }
 
-    # Timers.
-    Check "countdown of 15 minutes on $A runs" {
-        $r = Invoke-Cli @('timer', "$A", 'start', '15m')
-        if ($r.Code -ne 0) { return "exit $($r.Code)" }
-        $c = (Get-Screen (Get-State) $A).clock
-        if (-not $c) { return 'no clock' }
-        if ($c.mode.kind -ne 'minutes' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
-        $first = $c.digits
-        Start-Sleep -Seconds $TickWaitSec
-        $later = (Get-Screen (Get-State) $A).clock.digits
-        if ($later -ne $first) { $true } else { "still $first after $TickWaitSec s" }
-    }
-    $shot = Save-ScreenShot $A 'countdown'
-    Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
-    Check 'pause stops it, reset puts it back to 15:00' {
-        Invoke-Cli @('timer', "$A", 'pause') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
-        Invoke-Cli @('timer', "$A", 'reset') | Out-Null
-        $c = (Get-Screen (Get-State) $A).clock
-        if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }
-    }
-    Check 'a message shows with it' {
-        Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
-        $m = (Get-Screen (Get-State) $A).clock.message
-        if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
-    }
-    $null = Save-ScreenShot $A 'countdown-message'
-    Check 'a countdown to 18:30, then the clock' {
-        Invoke-Cli @('timer', "$A", 'to', '18:30') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'until') { return 'not until' }
-        Invoke-Cli @('timer', "$A", 'clock') | Out-Null
-        if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
-    }
-    $null = Save-ScreenShot $A 'clock'
-    Check "timer off on $A" {
-        Invoke-Cli @('timer', "$A", 'off') | Out-Null
-        if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+    # Timers. A countdown already on the screen can't be put back as it was (where it
+    # had got to, its message), so its timer checks are left out.
+    if ((Get-Screen $Before $A).clock) {
+        Check "timers on $A" { "not run: screen $A has a countdown of its own" }
+    } else {
+        Check "countdown of 15 minutes on $A runs" {
+            $r = Invoke-Cli @('timer', "$A", 'start', '15m')
+            if ($r.Code -ne 0) { return "exit $($r.Code)" }
+            $c = (Get-Screen (Get-State) $A).clock
+            if (-not $c) { return 'no clock' }
+            if ($c.mode.kind -ne 'minutes' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
+            $first = $c.digits
+            Start-Sleep -Seconds $TickWaitSec
+            $later = (Get-Screen (Get-State) $A).clock.digits
+            if ($later -ne $first) { $true } else { "still $first after $TickWaitSec s" }
+        }
+        $shot = Save-ScreenShot $A 'countdown'
+        Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+        Check 'pause stops it, reset puts it back to 15:00' {
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
+            Invoke-Cli @('timer', "$A", 'reset') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }
+        }
+        Check 'a message shows with it' {
+            Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
+            $m = (Get-Screen (Get-State) $A).clock.message
+            if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
+        }
+        $null = Save-ScreenShot $A 'countdown-message'
+        Check 'a countdown to 18:30, then the clock' {
+            Invoke-Cli @('timer', "$A", 'to', '18:30') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'until') { return 'not until' }
+            Invoke-Cli @('timer', "$A", 'clock') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
+        }
+        $null = Save-ScreenShot $A 'clock'
+        Check "timer off on $A" {
+            Invoke-Cli @('timer', "$A", 'off') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+        }
     }
     if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
 
@@ -499,7 +504,7 @@ if ($Demo) {
         $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $env:TEMP "seraphim-demo-$id\logs"); All = $true }
     }
 } else {
-    $dir = if (Test-Path (Join-Path $BinDir 'portable')) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
+    $dir = if ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
     $logSources += [pscustomobject]@{ Name = 'seraphim'; Dir = $dir; All = $false }
 }
 $copiedLogs = 0

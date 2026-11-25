@@ -729,17 +729,8 @@ impl Settings {
 
     /// Checks rules that span several values. Called after reading.
     fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
-        let k = &self.shortcuts;
-        let all = [k.toggle_widget, k.identify, k.find_mouse];
-        let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
-        if has_duplicates {
-            fixes.push(Fix::new(
-                "shortcuts",
-                "two global shortcuts are the same; all reset to defaults",
-            ));
-            self.shortcuts = ShortcutSettings::default();
-        }
         // A global shortcut on one of Seraphim's own window keys would take that key.
+        // Checked before duplicates: a default put back may clash with another shortcut.
         let defaults = ShortcutSettings::default();
         let k = &mut self.shortcuts;
         for (slot, default) in [
@@ -756,6 +747,32 @@ impl Settings {
                     "a global shortcut was one of Seraphim's own keys; reset to its default",
                 ));
             }
+        }
+        // The countdown's are unset by default: one on an own key is unset again.
+        for slot in [&mut k.clock_start, &mut k.clock_reset] {
+            if slot.trim().parse::<Shortcut>().is_ok_and(|s| s.is_in_app()) {
+                slot.clear();
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a countdown shortcut was one of Seraphim's own keys; unset",
+                ));
+            }
+        }
+        let k = &self.shortcuts;
+        let all = [
+            k.toggle_widget,
+            k.identify,
+            k.find_mouse,
+            k.panic,
+            k.blackout_here,
+        ];
+        let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
+        if has_duplicates {
+            fixes.push(Fix::new(
+                "shortcuts",
+                "two global shortcuts are the same; all reset to defaults",
+            ));
+            self.shortcuts = ShortcutSettings::default();
         }
     }
 
@@ -1528,6 +1545,22 @@ mod tests {
         let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
         assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
         assert_eq!(fixes.len(), 1);
+    }
+
+    #[test]
+    fn a_countdown_shortcut_on_an_in_app_key_is_unset() {
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Enter\"\nclock_reset = \"Ctrl+Alt+R\"\n";
+        let (s, _) = read(text);
+        assert_eq!(s.shortcuts.clock_start, "");
+        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
+    }
+
+    #[test]
+    fn an_in_app_key_put_back_never_clashes_with_another_shortcut() {
+        // Identify's default is Ctrl+Shift+I; Blackout Here already has it.
+        let text = "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+W\"\nblackout_here = \"Ctrl+Shift+I\"\n";
+        let (s, _) = read(text);
+        assert_ne!(s.shortcuts.identify, s.shortcuts.blackout_here);
     }
 
     #[test]
