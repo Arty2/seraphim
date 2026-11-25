@@ -463,7 +463,7 @@ nickname-hint = Nickname (empty for the model name)
 size-reset-tip = Back to the size the monitor reports
 
 ## Test patterns
-pattern-window-title = ⦗ { $n } ⦘ { $name }
+pattern-window-title = [ { $n } ] { $name }
 pattern-pin-tip = Keep this monitor while another is selected
 pattern-unpin-tip = Follow the selected monitor
 pattern-dock-tip = Dock beside the Inspector

@@ -35,7 +35,7 @@ const VIDEO_NAME_CHARS: usize = 32;
 const TYPED_CHARS: usize = seraphim_core::show::TYPED_DIGITS + 1;
 
 /// The monitor it works on, and its title: the number in brackets and the nickname (or
-/// model), as `⦗ 2 ⦘ Left Dell`.
+/// model), as `[ 2 ] Left Dell`.
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
     let m = app.pattern_target().cloned()?;
     let title = app.i18n.t_args(
