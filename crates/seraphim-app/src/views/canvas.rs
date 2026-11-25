@@ -74,7 +74,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
 
 /// The panic eye, top left of the canvas: blacks out the audience screens, or every
-/// screen when none is marked, in one click; again to bring them back.
+/// screen when none is marked, in one click; again to bring them back. Held for a
+/// second, they fade instead.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if app.monitors().is_empty() {
         return;
@@ -90,17 +91,16 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         rect.min + vec2(12.0, 10.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
-    let clicked = ui
+    let resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
             let icon = if on { Icon::ViewOff } else { Icon::View };
-            crate::widgets::Btn::icon(icon)
-                .on(on)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
+            crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    if clicked {
+    // A click is instant; held for a second, every screen fades.
+    if crate::widgets::long_press(ui, &resp, at) {
+        out.push(Command::FadePanic);
+    } else if resp.clicked() {
         out.push(Command::Panic);
     }
 }

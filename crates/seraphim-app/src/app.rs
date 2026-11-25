@@ -64,6 +64,8 @@ pub enum Command {
     Quit,
     Select(MonitorKey),
     Identify,
+    /// The panic eye held: its screens fade out (or back in).
+    FadePanic,
     /// Opens a URL or folder with the shell.
     Open(String),
     CopyText(String),
@@ -347,6 +349,8 @@ pub struct SeraphimApp {
     undo_into_history: usize,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// Seraphim was last put above its overlays (its window on a covered screen).
+    above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
     identify: Option<seraphim_win::overlay::Identify>,
     /// Identify on in demo mode: the canvas tiles show it.
@@ -699,6 +703,7 @@ impl SeraphimApp {
                 .flatten(),
             identify: None,
             identify_demo: false,
+            above_overlays: false,
             confirm: None,
             history_open: false,
             staged_profile: None,
@@ -1197,7 +1202,8 @@ impl SeraphimApp {
                 let on = !self.show.is_audience(&id);
                 self.show.set_audience(&id, on);
             }
-            Command::Panic => self.panic(ctx),
+            Command::Panic => self.panic(ctx, false),
+            Command::FadePanic => self.panic(ctx, true),
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => {
                 let id = key.id();
@@ -2022,7 +2028,8 @@ impl SeraphimApp {
     /// decisions, and moves or fades the ring.
     fn find_mouse(&mut self, ctx: &Context) {
         use seraphim_core::findmouse::{Output, Ring};
-        let want = (self.settings.find_mouse.enabled && !self.is_demo())
+        // The demo runs it too: its hooks only listen, and the ring shows on the tiles.
+        let want = (self.settings.find_mouse.enabled && self.shots.is_none())
             .then(|| self.settings.find_mouse.clone());
         if want != self.find_mouse_cfg {
             // Old hooks out before new ones in.
@@ -3036,7 +3043,8 @@ impl SeraphimApp {
 
     /// Blacks out the audience screens, or every screen when none is marked; all back if
     /// they're all out already (the panic eye, top left of the canvas).
-    fn panic(&mut self, ctx: &Context) {
+    /// The panic eye: blacks out (or brings back) its screens at once, or fading.
+    fn panic(&mut self, ctx: &Context, fade: bool) {
         let audience: Vec<String> = self
             .monitors()
             .iter()
@@ -3055,7 +3063,11 @@ impl SeraphimApp {
         let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
         for g in targets {
             if all_out == self.blackouts.contains_key(&g) {
-                self.toggle_blackout(ctx, g);
+                if fade {
+                    self.fade_blackout(ctx, g);
+                } else {
+                    self.toggle_blackout(ctx, g);
+                }
             }
         }
     }
@@ -3091,16 +3103,23 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Puts Seraphim and its overlays in order: the widget on top of everything only
-    /// when pinned (the full window never), and every blackout and test pattern directly
-    /// below Seraphim, so Seraphim is always above its own overlays but they never sit
-    /// above other apps on their own.
-    fn restack(&self, ctx: &Context) {
-        let top = self.settings.ui.pinned && self.widget.is_some();
+    /// Puts Seraphim and its overlays in order.
+    ///
+    /// Overlays (blackouts, masks, test patterns) are topmost, so they cover the taskbar
+    /// too. Seraphim is topmost when it's the pinned widget, or while its window is on a
+    /// screen an overlay covers: then it's put above them, so it's never hidden behind its
+    /// own black. Otherwise the full window is a normal one.
+    fn restack(&mut self, ctx: &Context) {
+        let covered = self.on_covered_screen();
+        self.above_overlays = covered;
+        let top = (self.settings.ui.pinned && self.widget.is_some()) || covered;
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
-        let Some(me) = self.hwnd else {
-            return;
-        };
+        let me = self.hwnd;
+        if let Some(me) = me
+            && top
+        {
+            seraphim_win::shell::set_topmost(me, true);
+        }
         let overlays = self
             .blackouts
             .values()
@@ -3114,8 +3133,28 @@ impl SeraphimApp {
             )
             .chain(self.outputs.values().map(|o| o.win.hwnd()));
         for h in overlays {
-            seraphim_win::shell::place_below(h, me);
+            match me.filter(|_| top) {
+                // Just under Seraphim, in the topmost band with it.
+                Some(me) => seraphim_win::shell::place_below(h, me),
+                None => seraphim_win::shell::set_topmost(h, true),
+            }
         }
+    }
+
+    /// Whether Seraphim's window sits on a screen one of its overlays covers.
+    fn on_covered_screen(&self) -> bool {
+        let Some(r) = self.self_rect.filter(|_| !self.is_demo()) else {
+            return false;
+        };
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.monitors().iter().any(|m| {
+            let g = &m.gdi_name;
+            (self.blackouts.contains_key(g)
+                || self.masks.get(g).is_some_and(|v| !v.is_empty())
+                || self.outputs.contains_key(g))
+                && (m.rect.x..m.rect.right()).contains(&cx)
+                && (m.rect.y..m.rect.bottom()).contains(&cy)
+        })
     }
 
     pub fn is_blacked_out(&self, gdi: &str) -> bool {
@@ -3770,6 +3809,11 @@ impl eframe::App for SeraphimApp {
         } else {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
+        // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
+        // above its overlays there and an ordinary window elsewhere.
+        if self.on_covered_screen() != self.above_overlays {
+            self.restack(ctx);
+        }
         let targets = self.preview_targets(ctx);
         // Adaptive: a still screen's rate steps down once a second, which only happens on
         // a frame, so wake up for the next step while any is above the slowest.

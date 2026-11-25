@@ -780,7 +780,9 @@ pub fn blackout_eye(
 ) {
     let on = app.is_blacked_out(gdi);
     let paused = app.task_manager;
-    let resp = ui.interact(rect, id, Sense::click());
+    // Senses drags too: egui hands a press held past its click time to a drag, and the
+    // tile under the eye drags, which would end the long press before it's done.
+    let resp = ui.interact(rect, id, Sense::click_and_drag());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
