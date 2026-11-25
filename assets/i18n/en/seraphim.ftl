@@ -521,6 +521,7 @@ pattern-gradient-v = Vertical Gradient
 pattern-grid = Grid
 pattern-outline = Outline
 pattern-motion = Motion
+pattern-blend-check = Blend Check
 pattern-image = Image
 pattern-no-image = No picture chosen
 pattern-choose = Choose…

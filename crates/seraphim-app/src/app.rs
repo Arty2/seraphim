@@ -331,6 +331,8 @@ pub struct SeraphimApp {
     /// Windows "maximized" across a joined pair, with where each was before (Restore
     /// puts it back).
     spanned: std::collections::HashMap<isize, IRect>,
+    /// Seam lines on the screens of joined pairs that show one, by display name.
+    seams: std::collections::HashMap<String, seraphim_win::overlay::SeamLine>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -703,6 +705,7 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
+            seams: std::collections::HashMap::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -1517,10 +1520,21 @@ impl SeraphimApp {
         self.show.update(&id, |s| s.pattern = pattern);
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
+        self.mirror_to_partner(ctx, &gdi_name);
     }
 
-    /// What an output window draws for `screen`: its layers and the chosen picture.
-    fn output_state(&self, screen: &seraphim_core::show::Screen) -> OutputState {
+    /// What monitor `key`'s output window draws for `screen`: its layers and the chosen
+    /// picture, and, when it's joined, which part of the pair's picture is its own.
+    fn output_state(&self, screen: &seraphim_core::show::Screen, key: &MonitorKey) -> OutputState {
+        let span = self.span_of(key).and_then(|s| {
+            Some(SpanCut {
+                width: s.width,
+                height: s.height,
+                slice: s.slice(key)?,
+                overlap: (s.overlap_px > 0)
+                    .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
+            })
+        });
         let image = self
             .pattern_image
             .as_ref()
@@ -1535,6 +1549,7 @@ impl SeraphimApp {
             animation,
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
+            span,
         }
     }
 
@@ -1549,7 +1564,15 @@ impl SeraphimApp {
             self.outputs.remove(gdi_name);
             return;
         }
-        let state = self.output_state(&screen);
+        let Some(key) = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == gdi_name)
+            .map(|m| m.key.clone())
+        else {
+            return;
+        };
+        let state = self.output_state(&screen, &key);
         let video = self.video_spec();
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
@@ -1640,11 +1663,24 @@ impl SeraphimApp {
         if self.is_demo() {
             return;
         }
+        // Bars for the screen's picture: a joined pair's, cut to this screen's slice.
+        let (size, slice) = match self.span_of(&m.key) {
+            Some(span) => (
+                (span.width, span.height),
+                span.slice(&m.key)
+                    .unwrap_or(IRect::new(0, 0, m.rect.w, m.rect.h)),
+            ),
+            None => (
+                (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32),
+                IRect::new(0, 0, m.rect.w, m.rect.h),
+            ),
+        };
         let bars: Vec<seraphim_win::overlay::Blackout> = mask
-            .bars(m.rect.w.max(1) as u32, m.rect.h.max(1) as u32)
+            .bars(size.0, size.1)
             .into_iter()
+            .filter_map(|b| b.intersect(&slice))
             .filter_map(|b| {
-                let r = IRect::new(m.rect.x + b.x, m.rect.y + b.y, b.w, b.h);
+                let r = IRect::new(m.rect.x + b.x - slice.x, m.rect.y + b.y - slice.y, b.w, b.h);
                 seraphim_win::overlay::Blackout::open(r)
                     .inspect_err(
                         |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
@@ -1770,6 +1806,40 @@ impl SeraphimApp {
             self.refresh_masks(gdi_name);
         }
         self.restack_if_changed(ctx, &before, &id);
+        self.mirror_to_partner(ctx, gdi_name);
+    }
+
+    /// A joined screen's partner takes its layers (pattern, media, clock, mask): the pair
+    /// shows one picture. Blackouts and audience marks stay each screen's own.
+    fn mirror_to_partner(&mut self, ctx: &Context, gdi_name: &str) {
+        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
+            return;
+        };
+        let key = m.key.clone();
+        if self.span_of(&key).is_none() {
+            return;
+        }
+        let Some(partner) = seraphim_core::join::join_of(&self.joins, &key)
+            .and_then(|j| j.partner(&key))
+            .and_then(|k| self.monitors().iter().find(|o| &o.key == k))
+            .map(|o| (o.key.id(), o.gdi_name.clone()))
+        else {
+            return;
+        };
+        let (pid, pgdi) = partner;
+        let from = self.show.screen(&key.id());
+        let before = self.show.screen(&pid);
+        self.show.update(&pid, |p| {
+            p.pattern = from.pattern;
+            p.media.clone_from(&from.media);
+            p.clock.clone_from(&from.clock);
+            p.mask = from.mask;
+        });
+        self.refresh_output(ctx, &pgdi);
+        if self.show.screen(&pid).mask != before.mask {
+            self.refresh_masks(&pgdi);
+        }
+        self.restack_if_changed(ctx, &before, &pid);
     }
 
     /// Open output windows pick up a new picture or fit.
@@ -1783,7 +1853,6 @@ impl SeraphimApp {
     /// Takes the output windows' news: ← → changed the pattern; Esc (or Alt+F4) closed
     /// the window, which clears what it showed (pattern, media, clock).
     fn pattern_events(&mut self, ctx: &Context) {
-        let _ = ctx;
         // Said once, however many screens couldn't play it.
         let mut video_failed = false;
         for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
@@ -1791,6 +1860,7 @@ impl SeraphimApp {
                 seraphim_win::pattern::PatternEvent::Changed(g, p) => {
                     if let Some(id) = self.screen_id(&g) {
                         self.show.update(&id, |s| s.pattern = Some(p));
+                        self.mirror_to_partner(ctx, &g);
                     }
                 }
                 seraphim_win::pattern::PatternEvent::VideoPaused(_, paused) => {
@@ -1817,6 +1887,7 @@ impl SeraphimApp {
                             s.media = None;
                             s.clock = None;
                         });
+                        self.mirror_to_partner(ctx, &g);
                     }
                 }
             }
@@ -2311,6 +2382,15 @@ impl SeraphimApp {
             tracing::info!("joined two monitors");
             self.joins
                 .push(seraphim_core::join::Join::new(key.clone(), w));
+            // The pair shows what this one shows.
+            if let Some(g) = self
+                .monitors()
+                .iter()
+                .find(|m| &m.key == key)
+                .map(|m| m.gdi_name.clone())
+            {
+                self.mirror_to_partner(ctx, &g);
+            }
         } else {
             tracing::info!("split a joined pair");
         }
@@ -2416,7 +2496,52 @@ impl SeraphimApp {
             self.refresh_output(ctx, &g);
             self.refresh_masks(&g);
         }
+        self.refresh_seams();
         self.restack(ctx);
+    }
+
+    /// Puts up the seam lines joined pairs ask for (and takes down the rest): on each
+    /// screen, a strip along the edge it shares with its partner.
+    fn refresh_seams(&mut self) {
+        /// The strip's thickness, pixels: plain to see, thin enough to hide little.
+        const SEAM_PX: i32 = 3;
+        if self.is_demo() {
+            self.seams.clear();
+            return;
+        }
+        let mut want: Vec<(String, IRect)> = Vec::new();
+        for j in self.joins.iter().filter(|j| j.seam) {
+            let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                continue;
+            };
+            let find = |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k);
+            let (Some(lead), Some(follow)) = (find(&span.slices[0].0), find(&span.slices[1].0))
+            else {
+                continue;
+            };
+            let (l, f) = (lead.rect, follow.rect);
+            let (on_lead, on_follow) = match span.axis {
+                seraphim_core::join::Axis::Across => (
+                    IRect::new(l.right() - SEAM_PX, l.y, SEAM_PX, l.h),
+                    IRect::new(f.x, f.y, SEAM_PX, f.h),
+                ),
+                seraphim_core::join::Axis::Down => (
+                    IRect::new(l.x, l.bottom() - SEAM_PX, l.w, SEAM_PX),
+                    IRect::new(f.x, f.y, f.w, SEAM_PX),
+                ),
+            };
+            want.push((lead.gdi_name.clone(), on_lead));
+            want.push((follow.gdi_name.clone(), on_follow));
+        }
+        self.seams.clear();
+        for (g, r) in want {
+            match seraphim_win::overlay::SeamLine::open(r) {
+                Ok(line) => {
+                    self.seams.insert(g, line);
+                }
+                Err(e) => tracing::error!(error = %e, screen = g, "seam line not shown"),
+            }
+        }
     }
 
     /// The joined pair `key` belongs to, as it lies now (`None` when not joined, or the
@@ -3440,6 +3565,7 @@ impl SeraphimApp {
             self.refresh_output(ctx, &g);
             self.refresh_masks(&g);
         }
+        self.refresh_seams();
         self.restack(ctx);
     }
 
@@ -3547,7 +3673,14 @@ impl SeraphimApp {
             .values()
             .flatten()
             .map(|b| (Overlay::Blackout, b.hwnd()));
-        let overlays = overlay_layers(outputs.into_iter().chain(masks).chain(blackouts));
+        let seams = self.seams.values().map(|s| (Overlay::Seam, s.hwnd()));
+        let overlays = overlay_layers(
+            outputs
+                .into_iter()
+                .chain(masks)
+                .chain(seams)
+                .chain(blackouts),
+        );
         // Each goes to the top of the band in turn: the last one ends highest.
         for h in overlays {
             match me.filter(|_| top) {
@@ -4732,7 +4865,7 @@ impl SeraphimApp {
             b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
             b
         } else {
-            let state = self.output_state(&screen);
+            let state = self.output_state(&screen, &m.key);
             let mut frame = render_screen(&state, screen.pattern, w, h);
             // The clock's message, which the window draws over the pixels.
             frame.flatten_text(w, h);
@@ -4762,6 +4895,8 @@ pub enum Overlay {
     Mask,
     /// An output window showing a test pattern: over masks, clock and media.
     Pattern,
+    /// A joined pair's seam line: over the picture, so it marks the seam on anything.
+    Seam,
     /// A blackout: over everything.
     Blackout,
 }
@@ -4854,6 +4989,7 @@ mod pattern_window_tests {
             (Overlay::Mask, "mask 1"),
             (Overlay::Layers, "clock 1"),
             (Overlay::Blackout, "black 2"),
+            (Overlay::Seam, "seam 1"),
             (Overlay::Layers, "media 3"),
         ]);
         assert_eq!(
@@ -4863,6 +4999,7 @@ mod pattern_window_tests {
                 "media 3",
                 "mask 1",
                 "pattern 2",
+                "seam 1",
                 "black 1",
                 "black 2"
             ]
@@ -5000,6 +5137,21 @@ struct OutputState {
     fit: seraphim_core::settings::ImageFit,
     /// The picture's scale, 1.0 as fitted.
     scale: f64,
+    /// For a joined screen: the pair's picture and the part this screen shows.
+    span: Option<SpanCut>,
+}
+
+/// A joined screen's share of the pair's picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpanCut {
+    /// The pair's picture, pixels.
+    width: u32,
+    height: u32,
+    /// This screen's part of it.
+    slice: IRect,
+    /// The overlap both screens show (projector edge blending), in the pair's picture,
+    /// and whether the pair is side by side (else stacked).
+    overlap: Option<(IRect, bool)>,
 }
 
 /// Whether two output states show the same picture (the same decoded pixels).
@@ -5011,9 +5163,47 @@ fn same_picture(a: &OutputState, b: &OutputState) -> bool {
     }
 }
 
-/// An output window's picture at `w`×`h`: the pattern `p` the window shows (it can change
-/// it with ← →), else the media, clock and mask, with the clock's message.
+/// An output window's picture at `w`×`h`: for a joined screen, its part of the pair's
+/// picture ([`render_whole`] at the pair's size, cut to this screen's slice, the overlap
+/// shown on both); otherwise [`render_whole`] itself.
 fn render_screen(
+    st: &OutputState,
+    p: Option<seraphim_core::patterns::Pattern>,
+    w: u32,
+    h: u32,
+) -> seraphim_win::pattern::Frame {
+    let Some(cut) = st.span else {
+        return render_whole(st, p, w, h);
+    };
+    let mut whole = render_whole(st, p, cut.width, cut.height);
+    if p == Some(seraphim_core::patterns::Pattern::BlendCheck)
+        && let Some((band, across)) = cut.overlap
+    {
+        seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
+    }
+    let (dx, dy) = (cut.slice.x, cut.slice.y);
+    let shift = |r: IRect| IRect::new(r.x - dx, r.y - dy, r.w, r.h);
+    seraphim_win::pattern::Frame {
+        pixels: seraphim_core::join::crop(&whole.pixels, cut.width, cut.height, cut.slice),
+        text: whole.text.map(|t| seraphim_win::pattern::Text {
+            rect: shift(t.rect),
+            ..t
+        }),
+        clock: whole
+            .clock
+            .into_iter()
+            .map(|f| seraphim_core::show::Fill {
+                rect: shift(f.rect),
+                ..f
+            })
+            .collect(),
+        next_in: whole.next_in,
+    }
+}
+
+/// A screen's whole picture at `w`×`h`: the pattern `p` the window shows (it can change
+/// it with ← →), else the media, clock and mask, with the clock's message.
+fn render_whole(
     st: &OutputState,
     p: Option<seraphim_core::patterns::Pattern>,
     w: u32,

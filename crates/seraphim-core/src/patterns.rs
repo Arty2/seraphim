@@ -24,13 +24,16 @@ pub enum Pattern {
     /// Moving: a frame ticker, a sweeping bar and the measured refresh rate and missed
     /// frames ([`motion`]).
     Motion,
+    /// For lining up two joined projectors: a grid, a crosshair at the middle, and over
+    /// the overlap a black-to-white ramp both show ([`blend_ramp`]).
+    BlendCheck,
     /// The chosen picture file.
     Image,
 }
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 12] = [
+    pub const ALL: [Pattern; 13] = [
         Pattern::ColourBars,
         Pattern::White,
         Pattern::Red,
@@ -42,6 +45,7 @@ impl Pattern {
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
+        Pattern::BlendCheck,
         Pattern::Image,
     ];
 
@@ -59,6 +63,7 @@ impl Pattern {
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
+            Pattern::BlendCheck => "pattern-blend-check",
             Pattern::Image => "pattern-image",
         }
     }
@@ -77,6 +82,7 @@ impl Pattern {
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
             Pattern::Motion => "motion",
+            Pattern::BlendCheck => "blend_check",
             Pattern::Image => "image",
         }
     }
@@ -152,6 +158,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             Box::new(move |x, y| {
                 if x % step == 0 || y % step == 0 || x == w - 1 || y == h - 1 {
                     [255, 255, 255]
+                } else {
+                    [0, 0, 0]
+                }
+            })
+        }
+        // The grid's lines, thicker every fourth, and a crosshair through the middle: lines
+        // that must meet straight across a seam. The overlap's ramp is added by whoever
+        // knows where the overlap is ([`blend_ramp`]).
+        Pattern::BlendCheck => {
+            let step = (w / 32).max(8);
+            let (cx, cy) = (w / 2, h / 2);
+            Box::new(move |x, y| {
+                let major = |v: usize| v % (step * 4) < 2;
+                let line = x % step == 0 || y % step == 0 || major(x) || major(y);
+                let cross = x.abs_diff(cx) < 2 || y.abs_diff(cy) < 2;
+                if cross {
+                    [255, 64, 64]
+                } else if line {
+                    [200, 200, 200]
                 } else {
                     [0, 0, 0]
                 }
@@ -350,6 +375,28 @@ pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Paints the Blend Check's black-to-white ramp over `band` of a `width`-wide picture.
+///
+/// The picture is top-down BGRA; `band` is the overlap of two joined projectors, so each
+/// shows the same ramp there and their blend can be tuned until the strip looks even.
+/// `across`: side-by-side projectors, ramping left to right; else stacked, top to bottom.
+pub fn blend_ramp(pixels: &mut [u8], width: u32, band: crate::model::IRect, across: bool) {
+    let w = width as i32;
+    let rows = pixels.len() as i32 / (w * 4).max(1);
+    for y in band.y.max(0)..band.bottom().min(rows) {
+        for x in band.x.max(0)..band.right().min(w) {
+            let (pos, len) = if across {
+                (x - band.x, band.w)
+            } else {
+                (y - band.y, band.h)
+            };
+            let v = (pos * 255 / (len - 1).max(1)) as u8;
+            let i = ((y * w + x) * 4) as usize;
+            pixels[i..i + 3].copy_from_slice(&[v, v, v]);
+        }
+    }
 }
 
 /// The Motion pattern: what each frame draws, as rectangles.
@@ -811,10 +858,41 @@ mod tests {
 
     #[test]
     fn stepping_wraps_and_skips_missing_image() {
-        assert_eq!(Pattern::ColourBars.step(false, false), Pattern::Motion);
-        assert_eq!(Pattern::Motion.step(true, false), Pattern::ColourBars);
-        assert_eq!(Pattern::Motion.step(true, true), Pattern::Image);
+        // The last before Image: stepping past it skips Image when there's none.
+        let last = Pattern::ALL[Pattern::ALL.len() - 2];
+        assert_eq!(Pattern::ALL[Pattern::ALL.len() - 1], Pattern::Image);
+        assert_eq!(Pattern::ColourBars.step(false, false), last);
+        assert_eq!(last.step(true, false), Pattern::ColourBars);
+        assert_eq!(last.step(true, true), Pattern::Image);
         assert_eq!(Pattern::Image.step(true, true), Pattern::ColourBars);
+    }
+
+    #[test]
+    fn the_blend_ramp_runs_across_the_overlap_only() {
+        let (w, h) = (100u32, 10u32);
+        let mut pixels = render(Pattern::BlendCheck, w, h);
+        let before = pixels.clone();
+        // A side-by-side overlap 20 px wide: black at its left, white at its right.
+        let band = crate::model::IRect::new(40, 0, 20, 10);
+        blend_ramp(&mut pixels, w, band, true);
+        assert_eq!(px(&pixels, w, 40, 5)[0], 0);
+        assert_eq!(px(&pixels, w, 59, 5)[0], 255);
+        let mid = px(&pixels, w, 50, 5)[0];
+        assert!((100..160).contains(&mid), "{mid}: halfway grey");
+        // Outside the band, the pattern as it was.
+        for x in (0..40).chain(60..100) {
+            assert_eq!(px(&pixels, w, x, 5), px(&before, w, x, 5));
+        }
+        // Stacked projectors: top to bottom.
+        let mut tall = render(Pattern::BlendCheck, 10, 100);
+        blend_ramp(
+            &mut tall,
+            10,
+            crate::model::IRect::new(0, 40, 10, 20),
+            false,
+        );
+        assert_eq!(px(&tall, 10, 5, 40)[0], 0);
+        assert_eq!(px(&tall, 10, 5, 59)[0], 255);
     }
 
     #[test]

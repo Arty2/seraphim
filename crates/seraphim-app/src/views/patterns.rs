@@ -182,6 +182,40 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
                 y += step;
             }
         }
+        Some(Pattern::BlendCheck) => {
+            // A grid, the red crosshair, and the ramp an overlap gets, in the middle.
+            solid(Color32::BLACK);
+            let line = Stroke::new(1.0, Color32::from_gray(200));
+            let step = (r.width() / 8.0).max(3.0);
+            let mut x = r.left();
+            while x <= r.right() {
+                painter.vline(x, r.y_range(), line);
+                x += step;
+            }
+            let mut y = r.top();
+            while y <= r.bottom() {
+                painter.hline(r.x_range(), y, line);
+                y += step;
+            }
+            let ramp = Rect::from_center_size(r.center(), vec2(r.width() * 0.25, r.height()));
+            let mut mesh = Mesh::default();
+            let v = |pos, c| Vertex {
+                pos,
+                uv: WHITE_UV,
+                color: c,
+            };
+            mesh.vertices.extend([
+                v(ramp.left_top(), Color32::BLACK),
+                v(ramp.right_top(), Color32::WHITE),
+                v(ramp.right_bottom(), Color32::WHITE),
+                v(ramp.left_bottom(), Color32::BLACK),
+            ]);
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(Shape::mesh(mesh));
+            let red = Stroke::new(1.5, Color32::from_rgb(255, 64, 64));
+            painter.vline(r.center().x, r.y_range(), red);
+            painter.hline(r.x_range(), r.center().y, red);
+        }
         Some(Pattern::Outline) => {
             // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both
             // diagonals, the circle touching the shorter sides, and a square in each corner.

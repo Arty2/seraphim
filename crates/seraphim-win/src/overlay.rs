@@ -678,6 +678,172 @@ impl std::fmt::Debug for Blackout {
     }
 }
 
+/// The seam line of two joined monitors, on one screen's edge.
+///
+/// A thin strip of white and black dashes (one or the other stands out on any picture),
+/// click-through, never activated and hidden from capture. Dropping it takes it down.
+pub struct SeamLine {
+    hwnd: isize,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for SeamLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SeamLine").finish_non_exhaustive()
+    }
+}
+
+/// The seam's dashes, pixels along the line: long enough to read as dashes from across a
+/// room, short enough to show the line's whole length.
+const SEAM_DASH: i32 = 12;
+
+impl SeamLine {
+    /// Shows the strip over `rect` (desktop pixels; a few pixels wide or tall).
+    ///
+    /// # Errors
+    /// When its thread can't start or its window can't be made.
+    pub fn open(rect: IRect) -> std::io::Result<Self> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("seam".into())
+            .spawn(move || {
+                let hwnd = create_seam(rect);
+                let _ = tx.send(hwnd.map(|h| h.0 as isize));
+                if hwnd.is_some() {
+                    let mut msg = MSG::default();
+                    // SAFETY: this thread's message loop.
+                    unsafe {
+                        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                            DispatchMessageW(&msg);
+                        }
+                    }
+                }
+            })?;
+        match rx.recv().ok().flatten() {
+            Some(hwnd) => Ok(Self {
+                hwnd,
+                thread: Some(thread),
+            }),
+            None => {
+                let _ = thread.join();
+                Err(std::io::Error::other("seam window not created"))
+            }
+        }
+    }
+
+    /// Its window, to stack it among the other overlays.
+    pub fn hwnd(&self) -> crate::Hwnd {
+        crate::Hwnd(self.hwnd)
+    }
+}
+
+impl Drop for SeamLine {
+    fn drop(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: posting to our own window; harmless if it's already gone.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_CLOSE,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn create_seam(rect: IRect) -> Option<HWND> {
+    static REGISTER: Once = Once::new();
+    // SAFETY: class registration and window creation on this thread.
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        REGISTER.call_once(|| {
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(seam_proc),
+                hInstance: instance.into(),
+                lpszClassName: w!("SeraphimSeam"),
+                ..Default::default()
+            };
+            RegisterClassExW(&class);
+        });
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("SeraphimSeam"),
+            w!("Seraphim seam"),
+            WS_POPUP,
+            rect.x,
+            rect.y,
+            rect.w.max(1),
+            rect.h.max(1),
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .inspect_err(|e| tracing::error!("seam window: {e}"))
+        .ok()?;
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Some(hwnd)
+    }
+}
+
+extern "system" fn seam_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{PostQuitMessage, WM_DESTROY};
+    match msg {
+        WM_PAINT => {
+            // SAFETY: standard WM_PAINT on our own window; brushes deleted after use.
+            unsafe {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut rc = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rc);
+                let white = CreateSolidBrush(WHITE);
+                let black = CreateSolidBrush(COLORREF(0));
+                let vertical = rc.bottom - rc.top >= rc.right - rc.left;
+                let len = if vertical { rc.bottom } else { rc.right };
+                let mut at = 0;
+                let mut light = true;
+                while at < len {
+                    let end = (at + SEAM_DASH).min(len);
+                    let dash = if vertical {
+                        RECT {
+                            top: at,
+                            bottom: end,
+                            ..rc
+                        }
+                    } else {
+                        RECT {
+                            left: at,
+                            right: end,
+                            ..rc
+                        }
+                    };
+                    FillRect(hdc, &dash, if light { white } else { black });
+                    light = !light;
+                    at = end;
+                }
+                let _ = DeleteObject(white.into());
+                let _ = DeleteObject(black.into());
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            // SAFETY: ends this thread's message loop.
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        // SAFETY: default handling (WM_CLOSE destroys the window).
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
