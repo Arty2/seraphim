@@ -1032,3 +1032,11 @@ pub fn number_badge(
     }
     centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
 }
+
+/// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for
+/// fields on the same row as buttons.
+pub fn field(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .min_size(vec2(0.0, theme::BUTTON_H))
+        .align(egui::Align2::LEFT_CENTER)
+}

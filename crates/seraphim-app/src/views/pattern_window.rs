@@ -224,7 +224,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         let hint = countdown.map_or_else(|| t("pw-typed-hint"), typed_label);
         let resp = ui.add(
-            egui::TextEdit::singleline(&mut typed)
+            crate::widgets::field(&mut typed)
                 .hint_text(hint)
                 .char_limit(TYPED_CHARS)
                 .desired_width(WIDTH - off_w - set_w - 2.0 * gap),
@@ -368,7 +368,7 @@ fn message_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, shown: &str, out: &m
     ui.horizontal(|ui| {
         let button_w = 72.0;
         let resp = ui.add(
-            egui::TextEdit::singleline(&mut typed)
+            crate::widgets::field(&mut typed)
                 .hint_text(t("pw-message-hint"))
                 .desired_width(WIDTH - button_w - ui.spacing().item_spacing.x),
         );
@@ -520,10 +520,12 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         // Play / Pause, Loop and Mute are for videos; pictures have none.
         let tp = &app.settings.test_pattern;
         let is_video = video.is_some();
-        let (icon, tip) = if app.video_paused {
-            (Icon::Play, "pw-play-tip")
-        } else {
+        // Pause only while a video plays on a screen; Play otherwise (disabled too).
+        let playing = is_video && on && !app.video_paused;
+        let (icon, tip) = if playing {
             (Icon::Pause, "pw-pause-tip")
+        } else {
+            (Icon::Play, "pw-play-tip")
         };
         if Btn::icon(icon)
             .tip(&t(tip))
@@ -531,7 +533,23 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             .show(ui)
             .clicked()
         {
-            out.push(Command::ToggleVideoPause);
+            if on {
+                out.push(Command::ToggleVideoPause);
+            } else {
+                // Off the screen: Play puts it on, playing.
+                if app.video_paused {
+                    out.push(Command::ToggleVideoPause);
+                }
+                edit(out, m, ScreenEdit::Media(true));
+            }
+        }
+        if Btn::icon(Icon::StopFilled)
+            .tip(&t("pw-stop-tip"))
+            .enabled(is_video && on)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::StopVideo);
         }
         if Btn::icon(Icon::Repeat)
             .tip(&t("pw-loop-tip"))
@@ -670,7 +688,7 @@ fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &m
         let parsed = seraphim_core::show::parse_aspect(&typed);
         let bad = !typed.trim().is_empty() && parsed.is_none();
         let resp = ui.add(
-            egui::TextEdit::singleline(&mut typed)
+            crate::widgets::field(&mut typed)
                 .hint_text(t("pw-mask-custom-hint"))
                 .desired_width(72.0)
                 .text_color(if bad { theme::DANGER } else { theme::TEXT }),

@@ -480,6 +480,7 @@ pw-typed-bad = Up to 3 digits for minutes, or 4 for a 24-hour time (1830)
 typed-minutes = { $n } min — Enter to start
 typed-until = Until { $time } — Enter to start
 typed-bad = { $typed } — minutes (up to 3 digits) or a time (4 digits)
+pw-stop-tip = Stop: the screen fades to black, then the video comes off it
 pw-loop-tip = Loop (videos)
 pw-mute-tip = Mute (videos)
 pw-play-tip = Play the video (Space on its screen)

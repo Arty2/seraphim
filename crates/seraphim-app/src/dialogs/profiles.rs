@@ -324,7 +324,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                     .unwrap_or_else(|| p.name.clone());
                 let w = ui.available_width();
                 let resp = ui.add_sized(
-                    vec2(w, 30.0),
+                    vec2(w, theme::BUTTON_H),
                     TextEdit::singleline(&mut name)
                         .font(egui::FontId::new(13.0, theme::semibold()))
                         .hint_text(t("profile-name")),
@@ -602,7 +602,7 @@ pub fn save_as(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             );
             ui.add_space(12.0);
             let resp = ui.add_sized(
-                vec2(360.0, 30.0),
+                vec2(360.0, theme::BUTTON_H),
                 TextEdit::singleline(&mut name).hint_text(t("profile-name")),
             );
             if !resp.has_focus() && ui.memory(|m| m.focused().is_none()) {

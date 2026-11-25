@@ -185,6 +185,8 @@ pub enum Command {
     SetFadeAtZero(bool),
     /// Shows the chosen picture or video in Explorer, selected in its folder.
     RevealMedia,
+    /// Stops the video: its screens fade to black, then it's taken off them.
+    StopVideo,
     SetImageFit(seraphim_core::settings::ImageFit),
     /// The picture's size, percent of its fit.
     SetImageScale(u32),
@@ -364,6 +366,9 @@ pub struct SeraphimApp {
     recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
     bells_checked: Option<i64>,
+    /// A Stop under way: when its fade to black ends, and the screens to take the media
+    /// off.
+    video_stopping: Option<(std::time::Instant, Vec<String>)>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
@@ -722,6 +727,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            video_stopping: None,
             bells_checked: None,
             recent_checked: false,
             recent_gone: None,
@@ -1392,6 +1398,7 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::RevertApplied => self.revert_applied(),
             Command::Typed(t) => self.typed = t,
+            Command::StopVideo => self.stop_video(ctx),
             Command::ToggleVideoPause => {
                 self.video_paused = !self.video_paused;
                 for o in self.outputs.values() {
@@ -1641,6 +1648,49 @@ impl SeraphimApp {
         if any || on_tiles {
             // The next second, on the screens and on the tiles.
             ctx.request_repaint_after(CLOCK_TICK);
+        }
+    }
+
+    /// Stop: every screen showing the media fades to black over the Fade Time (staying
+    /// black), and once it's black the media comes off it ([`Self::finish_video_stop`]).
+    fn stop_video(&mut self, ctx: &Context) {
+        let screens: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| self.show.screen(&m.key.id()).media.is_some())
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        for g in &screens {
+            if !self.is_blacked_out(g) {
+                self.fade_blackout(ctx, g.clone());
+            }
+        }
+        let ms = u64::from(self.settings.test_pattern.fade_ms);
+        let at = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        self.video_stopping = Some((at, screens));
+        ctx.request_repaint_after(std::time::Duration::from_millis(ms));
+    }
+
+    /// The second half of Stop: once the fade to black is done, the media comes off the
+    /// screens behind it and the video is paused for next time.
+    fn finish_video_stop(&mut self, ctx: &Context) {
+        let Some((at, _)) = &self.video_stopping else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now < *at {
+            ctx.request_repaint_after(*at - now);
+            return;
+        }
+        let Some((_, screens)) = self.video_stopping.take() else {
+            return;
+        };
+        for g in screens {
+            self.edit_screen(ctx, &g, |s| s.media = None);
+        }
+        self.video_paused = true;
+        for o in self.outputs.values() {
+            o.win.set_video_paused(true);
         }
     }
 
@@ -3831,6 +3881,7 @@ impl eframe::App for SeraphimApp {
         let now = std::time::Instant::now();
         self.fading_out.retain(|(till, _)| *till > now);
         self.tick_clocks(ctx);
+        self.finish_video_stop(ctx);
         self.save_show();
         self.sync_update_check(ctx);
         self.poll_update();

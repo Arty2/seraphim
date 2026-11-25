@@ -404,7 +404,7 @@ fn page(
                 };
                 row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
                     ui.add(
-                        TextEdit::singleline(&mut s.window_actions.custom)
+                        crate::widgets::field(&mut s.window_actions.custom)
                             .hint_text("F9, Ctrl+Alt+P")
                             .desired_width(CONTROL_W),
                     );
@@ -454,7 +454,7 @@ fn page(
                     };
                     row(ui, &t(id), Some(&sub), |ui| {
                         ui.add(
-                            TextEdit::singleline(slot)
+                            crate::widgets::field(slot)
                                 .hint_text("Ctrl+Alt+S")
                                 .desired_width(CONTROL_W),
                         );
@@ -792,7 +792,7 @@ fn search_bar(ui: &mut Ui, app: &SeraphimApp) {
         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
         Icon::Search.paint(ui, r, theme::TEXT3);
         let resp = ui.add(
-            TextEdit::singleline(&mut q)
+            crate::widgets::field(&mut q)
                 .hint_text(app.i18n.t("settings-search"))
                 .desired_width(ui.available_width() - 34.0),
         );
@@ -843,7 +843,7 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
                     .unwrap_or_else(|| p.to_string());
                 let bad = text.parse::<Preferred>().is_err();
                 let resp = ui.add(
-                    TextEdit::singleline(&mut text)
+                    crate::widgets::field(&mut text)
                         .desired_width(120.0)
                         .text_color(if bad { theme::DANGER } else { theme::TEXT }),
                 );
@@ -886,12 +886,12 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.add(
-            TextEdit::singleline(&mut exe)
+            crate::widgets::field(&mut exe)
                 .hint_text("app.exe")
                 .desired_width(160.0),
         );
         ui.add(
-            TextEdit::singleline(&mut keys)
+            crate::widgets::field(&mut keys)
                 .hint_text("F11")
                 .desired_width(120.0),
         );
