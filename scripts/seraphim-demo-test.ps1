@@ -442,11 +442,31 @@ try {
         if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
     }
     Check 'a screenshot never replaces a file (exit 4)' {
+        # A stand-in file for the screenshot to refuse; removed after, so it isn't in the zip.
         $file = Join-Path $Out 'already-here.png'
         Set-Content -Path $file -Value 'x'
-        $r = Invoke-Cli @('screenshot', "$A", $file)
-        $kept = (Get-Content $file -Raw).Trim() -eq 'x'
+        try {
+            $r = Invoke-Cli @('screenshot', "$A", $file)
+            $kept = (Get-Content $file -Raw).Trim() -eq 'x'
+        } finally {
+            Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+        }
         if ($r.Code -eq 4 -and $kept) { $true } else { "exit $($r.Code), kept $kept" }
+    }
+    Check 'a screenshot with --replace replaces a file' {
+        # The same stand-in, replaced this time by a real PNG; removed after.
+        $file = Join-Path $Out 'replace-me.png'
+        Set-Content -Path $file -Value 'x'
+        try {
+            $r = Invoke-Cli @('screenshot', "$A", $file, '--replace')
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            # Every PNG starts with these 8 bytes (its signature).
+            $png = $bytes.Length -gt 8 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47
+            $left = @(Get-ChildItem -LiteralPath $Out -Filter 'replace-me.png*').Count
+        } finally {
+            Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+        }
+        if ($r.Code -eq 0 -and $png -and $left -eq 1) { $true } else { "exit $($r.Code), png $png, files $left" }
     }
 } catch {
     # Something outside a check went wrong: noted, and the run carries on to its report.
@@ -524,7 +544,10 @@ $failed = @($Results | Where-Object { -not $_.Ok })
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Seraphim test ($Mode)")
 [void]$md.AppendLine('')
-[void]$md.AppendLine(("{0} · {1} · {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
+# A middle dot made from its code: Windows PowerShell 5.1 reads a script without a BOM as
+# ANSI, so non-ASCII text in this file would come out garbled. Keep the file ASCII.
+$dot = [char]0xB7
+[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
 [void]$md.AppendLine('')
 [void]$md.AppendLine('| | Check | Note | Screenshot |')
 [void]$md.AppendLine('| --- | --- | --- | --- |')

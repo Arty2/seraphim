@@ -383,6 +383,69 @@ pub fn move_to(hwnd: isize, rect: IRect, forward: bool) {
     }
 }
 
+/// Sets the window to exactly `rect` (its visible bounds, desktop px) and brings it front.
+///
+/// Restored first if maximized: "maximize" across two joined monitors, which Windows' own
+/// maximize can't do. On a thread of its own, as [`move_all`].
+pub fn place(hwnd: isize, rect: IRect) {
+    off_thread("place-window", move || {
+        // SAFETY: plain calls on a window handle; failures are logged or harmless.
+        unsafe {
+            if IsZoomed(h(hwnd)).as_bool() || IsIconic(h(hwnd)).as_bool() {
+                let _ = ShowWindow(h(hwnd), SW_RESTORE);
+            }
+            let Some(b) = borders(hwnd) else {
+                return;
+            };
+            let placed = SetWindowPos(
+                h(hwnd),
+                Some(HWND_TOP),
+                rect.x - b.0,
+                rect.y - b.1,
+                rect.w + b.0 + b.2,
+                rect.h + b.1 + b.3,
+                SWP_NOACTIVATE,
+            );
+            if let Err(e) = placed {
+                tracing::warn!(error = %e, "couldn't place a window (it may need administrator rights)");
+                return;
+            }
+            let _ = SetForegroundWindow(h(hwnd));
+        }
+    });
+}
+
+/// The work area (the screen less the taskbar) of the monitor showing most of `rect`.
+pub fn work_area(rect: IRect) -> Option<IRect> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+    };
+    let r = RECT {
+        left: rect.x,
+        top: rect.y,
+        right: rect.right(),
+        bottom: rect.bottom(),
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain queries; the pointers are valid for the calls.
+    unsafe {
+        let mon = MonitorFromRect(&r, MONITOR_DEFAULTTONULL);
+        if mon.is_invalid() || !GetMonitorInfoW(mon, &mut info).as_bool() {
+            return None;
+        }
+    }
+    let w = info.rcWork;
+    Some(IRect::new(
+        w.left,
+        w.top,
+        w.right - w.left,
+        w.bottom - w.top,
+    ))
+}
+
 /// Shrinks and moves the window, if need be, to lie within its monitor's work area.
 fn fit_to_monitor(hwnd: isize) {
     use windows::Win32::Graphics::Gdi::{

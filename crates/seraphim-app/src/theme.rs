@@ -30,6 +30,9 @@ pub const DANGER: Color32 = Color32::from_rgb(0xda, 0x1e, 0x28);
 /// Sound sent to a monitor without speakers (Carbon's orange 40).
 pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
 /// Warnings: unsaved changes, session problems.
+/// Borderless windows (no title bar or frame): their menu item when on, and their outline
+/// when hovered in a preview. Carbon's Purple 50, apart from the accent and the warnings.
+pub const BORDERLESS: Color32 = Color32::from_rgb(0xa5, 0x6e, 0xff);
 pub const WARNING: Color32 = Color32::from_rgb(0xf1, 0xc2, 0x1b);
 /// Fill of an active toggle: accent at 10 %.
 pub const ACCENT_FAINT: Color32 = Color32::from_rgba_premultiplied(7, 14, 26, 26);

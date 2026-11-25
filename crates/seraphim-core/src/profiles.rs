@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::join::Join;
 use crate::model::{Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
 
@@ -100,6 +101,10 @@ pub struct Profile {
     #[serde(default)]
     pub stored: Stored,
     pub displays: Vec<ProfileDisplay>,
+    /// Monitors joined into one screen ([`crate::join`]), by their keys. Loading the
+    /// profile sets them at once: joins are Seraphim's own, nothing to apply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<Join>,
 }
 
 /// Why a profile file couldn't be read.
@@ -148,7 +153,35 @@ impl Profile {
             name: name.to_owned(),
             stored,
             displays,
+            joins: Vec::new(),
         }
+    }
+
+    /// The same profile, storing `joins`.
+    pub fn with_joins(mut self, joins: &[Join]) -> Self {
+        self.joins = joins.to_vec();
+        self
+    }
+
+    /// The profile's joins for the connected monitors: each pair's keys swapped for the
+    /// connected monitors they match, and pairs with a monitor missing left out.
+    pub fn joins_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<Join> {
+        let m = match_monitors(self, monitors, by);
+        let connected = |k: &MonitorKey| {
+            let pi = self.displays.iter().position(|d| &d.key == k)?;
+            let &(_, mi) = m.pairs.iter().find(|&&(p, _)| p == pi)?;
+            Some(monitors[mi].key.clone())
+        };
+        self.joins
+            .iter()
+            .filter_map(|j| {
+                Some(Join {
+                    a: connected(&j.a)?,
+                    b: connected(&j.b)?,
+                    ..j.clone()
+                })
+            })
+            .collect()
     }
 
     /// The profile as its file's JSON.
@@ -310,6 +343,30 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
         })
         .sum();
     per_monitor + m.extra.len()
+}
+
+/// How many joins differ between the profile (for the connected monitors) and `joins`:
+/// one for each pair only one side has, or that both have with another overlap or seam
+/// setting.
+pub fn join_differences(
+    profile: &Profile,
+    joins: &[Join],
+    monitors: &[Monitor],
+    by: MatchBy,
+) -> usize {
+    let saved = profile.joins_for(monitors, by);
+    let same_pair = |x: &Join, y: &Join| (x.a == y.a && x.b == y.b) || (x.a == y.b && x.b == y.a);
+    let differs = |x: &Join, from: &[Join]| {
+        !from
+            .iter()
+            .any(|y| same_pair(x, y) && x.overlap_px == y.overlap_px && x.seam == y.seam)
+    };
+    let changed_or_new = joins.iter().filter(|j| differs(j, &saved)).count();
+    let gone = saved
+        .iter()
+        .filter(|s| !joins.iter().any(|j| same_pair(j, s)))
+        .count();
+    changed_or_new + gone
 }
 
 /// Whether the connected setup already is this profile (for "Current layout matches
@@ -543,6 +600,52 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn joins_round_trip_and_count_as_differences() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut join = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        join.overlap_px = 384;
+        join.seam = true;
+        let p = Profile::from_current("Wall", &ms, Stored::default())
+            .with_joins(std::slice::from_ref(&join));
+        let back = Profile::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p, "joins written and read back");
+        // A profile without joins writes no `joins` and reads back empty.
+        let plain = Profile::from_current("Desk", &ms, Stored::default());
+        assert!(!plain.to_json().contains("joins"));
+        assert!(
+            Profile::from_json(&plain.to_json())
+                .unwrap()
+                .joins
+                .is_empty()
+        );
+
+        let by = MatchBy::ModelAndSerial;
+        assert_eq!(p.joins_for(&ms, by), vec![join.clone()]);
+        assert_eq!(
+            join_differences(&p, std::slice::from_ref(&join), &ms, by),
+            0
+        );
+        // The same pair made from the other side is the same join.
+        let flipped = Join {
+            a: join.b.clone(),
+            b: join.a.clone(),
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[flipped], &ms, by), 0);
+        // Split, another overlap, or a join the profile doesn't have: one each.
+        assert_eq!(join_differences(&p, &[], &ms, by), 1);
+        let wider = Join {
+            overlap_px: 400,
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[wider], &ms, by), 1);
+        assert_eq!(join_differences(&plain, &[join], &ms, by), 1);
+        // A monitor of the pair missing: the profile's join isn't counted.
+        assert!(p.joins_for(&ms[..1], by).is_empty());
+        assert_eq!(join_differences(&p, &[], &ms[..1], by), 0);
     }
 
     #[test]

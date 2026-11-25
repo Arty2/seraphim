@@ -14,6 +14,7 @@ pub mod edid;
 pub mod findmouse;
 pub mod gamut;
 pub mod history;
+pub mod join;
 pub mod layout;
 pub mod model;
 pub mod paths;

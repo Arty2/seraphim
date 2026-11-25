@@ -171,15 +171,29 @@ fn add_at(out: &mut Vec<f32>, src: &[f32], at: usize, gain: f32) {
 
 /// The bell: a deep chord (C3, G3, C4) for its body, with a crystal bell an octave and a
 /// half up (G5) struck with it, so it's both warm and clear.
+///
+/// Short: it calls attention and gets out of the way. [`BELL_SECS`] long, its notes dying
+/// at [`BELL_DECAY`] (the crystal one faster), so even the slowest partial (the hum) is
+/// down to under a tenth by the end, where the last fade takes it to silence. Longer or
+/// slower decays bring back a long ringing tail.
 fn bell() -> Vec<f32> {
-    let secs = 3.2;
     let mut out = Vec::new();
     for (f, gain) in [(130.81, 0.8), (196.0, 0.6), (261.63, 0.6)] {
-        add_at(&mut out, &bell_note(f, secs, 1.1), 0, gain);
+        add_at(&mut out, &bell_note(f, BELL_SECS, BELL_DECAY), 0, gain);
     }
-    add_at(&mut out, &bell_note(783.99, secs, 1.6), 0, 0.7);
+    add_at(
+        &mut out,
+        &bell_note(783.99, BELL_SECS, BELL_DECAY * 1.3),
+        0,
+        0.7,
+    );
     out
 }
+
+/// The bell's length, seconds.
+const BELL_SECS: f32 = 1.8;
+/// How fast the bell's notes die, per second.
+const BELL_DECAY: f32 = 2.6;
 
 /// Three strikes of a clear bell (A5), each left to ring under the next, as a theatre's
 /// bells before the curtain.
@@ -265,6 +279,27 @@ mod tests {
             assert!(tail.iter().all(|v| v.unsigned_abs() < 300), "fades out");
         }
         assert!(Sound::File("a.mp3".into()).built_in_wav().is_none());
+    }
+
+    #[test]
+    fn the_bell_has_rung_out_before_its_last_fade() {
+        // Just before the final fade, the bell is already near silence: the fade only
+        // tidies the end, it doesn't cut off a tail you'd hear.
+        let samples = finish(bell());
+        let fade = (TAIL_FADE * RATE as f32) as usize;
+        let window = RATE as usize / 5;
+        let end = samples.len() - fade;
+        let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
+        let loud = rms(&samples[..window]);
+        let last = rms(&samples[end - window..end]);
+        assert!(
+            last < loud * 0.05,
+            "still ringing: {last} against {loud} at the start"
+        );
+        assert!(
+            samples.len() < 2 * RATE as usize,
+            "short: under two seconds"
+        );
     }
 
     #[test]

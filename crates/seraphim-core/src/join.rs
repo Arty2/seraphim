@@ -1,0 +1,442 @@
+//! Two monitors joined into one screen, as far as Seraphim is concerned.
+//!
+//! Windows has no public way for an app to make two displays one (that's the graphics
+//! driver's NVIDIA Mosaic or AMD Eyefinity), so a join lives only in Seraphim: windows
+//! maximize across the pair, and patterns, pictures, clocks and masks are drawn once for
+//! the pair's size and split between the two screens. The two must touch along a whole
+//! edge: side by side with the same height, or stacked with the same width.
+//!
+//! Two projectors that blend their edges in hardware each show the same strip of picture
+//! at the shared edge: the **overlap**. The joined picture is then narrower than the two
+//! screens side by side, and the strip is drawn on both. Windows keeps its arrangement
+//! (displays can't overlap there); the overlap is only in how Seraphim splits its picture.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{IRect, Monitor, MonitorKey};
+
+/// A joined pair, by the two monitors' keys (`a` left of or above `b` when made).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Join {
+    pub a: MonitorKey,
+    pub b: MonitorKey,
+    /// Pixels both screens show at their shared edge (projector edge blending); 0 for a
+    /// plain join.
+    #[serde(default)]
+    pub overlap_px: u32,
+    /// Show a dashed line at the seam on the screens themselves (the canvas always shows
+    /// it). Off by default: on projectors the audience would see it.
+    #[serde(default)]
+    pub seam: bool,
+}
+
+impl Join {
+    /// A plain join of `a` and `b`, no overlap, no seam line.
+    pub fn new(a: MonitorKey, b: MonitorKey) -> Self {
+        Self {
+            a,
+            b,
+            overlap_px: 0,
+            seam: false,
+        }
+    }
+
+    /// Whether this join has `key` as one of its two monitors.
+    pub fn has(&self, key: &MonitorKey) -> bool {
+        &self.a == key || &self.b == key
+    }
+
+    /// The other monitor of the pair.
+    pub fn partner(&self, key: &MonitorKey) -> Option<&MonitorKey> {
+        if &self.a == key {
+            Some(&self.b)
+        } else if &self.b == key {
+            Some(&self.a)
+        } else {
+            None
+        }
+    }
+}
+
+/// How a pair sits: side by side, or one above the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Side by side, sharing a vertical edge.
+    Across,
+    /// Stacked, sharing a horizontal edge.
+    Down,
+}
+
+/// How two monitors can be joined: which way, and which comes first (left or top).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fit {
+    pub axis: Axis,
+    /// `true` when the first monitor given is the left (or top) one.
+    pub first_leads: bool,
+}
+
+/// Whether `a` and `b` can be joined, and how: they touch along a whole edge (side by side
+/// with the same top and height, or stacked with the same left and width), and neither
+/// duplicates another screen.
+pub fn can_join(a: &Monitor, b: &Monitor) -> Option<Fit> {
+    if a.key == b.key || a.mirror_of.is_some() || b.mirror_of.is_some() {
+        return None;
+    }
+    let (ra, rb) = (a.rect, b.rect);
+    let across = ra.y == rb.y && ra.h == rb.h;
+    let down = ra.x == rb.x && ra.w == rb.w;
+    if across && ra.right() == rb.x {
+        Some(Fit {
+            axis: Axis::Across,
+            first_leads: true,
+        })
+    } else if across && rb.right() == ra.x {
+        Some(Fit {
+            axis: Axis::Across,
+            first_leads: false,
+        })
+    } else if down && ra.bottom() == rb.y {
+        Some(Fit {
+            axis: Axis::Down,
+            first_leads: true,
+        })
+    } else if down && rb.bottom() == ra.y {
+        Some(Fit {
+            axis: Axis::Down,
+            first_leads: false,
+        })
+    } else {
+        None
+    }
+}
+
+/// The joined screen: its picture's size and the part each monitor shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub axis: Axis,
+    /// The joined picture's size, pixels: the two screens less the overlap.
+    pub width: u32,
+    pub height: u32,
+    /// The overlap actually used (capped at [`max_overlap`]).
+    pub overlap_px: u32,
+    /// Each monitor and the part of the joined picture it shows (in the picture's
+    /// pixels), the leading one (left or top) first.
+    pub slices: [(MonitorKey, IRect); 2],
+    /// The two monitors' rectangles together, on the desktop (no overlap: Windows has
+    /// none): where a window maximized across the pair goes.
+    pub desktop: IRect,
+}
+
+impl Span {
+    /// The part of the joined picture `key` shows.
+    pub fn slice(&self, key: &MonitorKey) -> Option<IRect> {
+        self.slices.iter().find(|(k, _)| k == key).map(|(_, r)| *r)
+    }
+
+    /// Where the seam is in the joined picture: the overlap strip, or a line one pixel
+    /// wide (tall) at the shared edge when there's no overlap.
+    pub fn seam(&self) -> IRect {
+        let lead = self.slices[0].1;
+        let width = self.overlap_px.max(1) as i32;
+        match self.axis {
+            Axis::Across => IRect::new(lead.right() - width, 0, width, self.height as i32),
+            Axis::Down => IRect::new(0, lead.bottom() - width, self.width as i32, width),
+        }
+    }
+
+    /// The overlap as a share of the two screens together, percent (Inspector).
+    pub fn overlap_pct(&self) -> f64 {
+        let whole = match self.axis {
+            Axis::Across => self.width + self.overlap_px,
+            Axis::Down => self.height + self.overlap_px,
+        };
+        if whole == 0 {
+            0.0
+        } else {
+            f64::from(self.overlap_px) * 100.0 / f64::from(whole)
+        }
+    }
+}
+
+/// The largest overlap two screens can share: half the narrower one along the axis.
+/// More would show one screen's whole picture on the other.
+pub fn max_overlap(a: &Monitor, b: &Monitor, axis: Axis) -> u32 {
+    let len = |m: &Monitor| match axis {
+        Axis::Across => m.rect.w,
+        Axis::Down => m.rect.h,
+    };
+    (len(a).min(len(b)).max(0) / 2) as u32
+}
+
+/// Pixels for an overlap given as a percent of the two screens together (the Inspector's
+/// % field), rounded.
+pub fn overlap_from_pct(a: &Monitor, b: &Monitor, axis: Axis, pct: f64) -> u32 {
+    let whole = match axis {
+        Axis::Across => a.rect.w + b.rect.w,
+        Axis::Down => a.rect.h + b.rect.h,
+    };
+    (f64::from(whole.max(0)) * pct.clamp(0.0, 100.0) / 100.0).round() as u32
+}
+
+/// The joined screen for `join`, from the connected monitors; `None` when either monitor
+/// is missing or they no longer touch as a join needs.
+pub fn span(join: &Join, monitors: &[Monitor]) -> Option<Span> {
+    let a = monitors.iter().find(|m| m.key == join.a)?;
+    let b = monitors.iter().find(|m| m.key == join.b)?;
+    let fit = can_join(a, b)?;
+    let (lead, follow) = if fit.first_leads { (a, b) } else { (b, a) };
+    let overlap = join.overlap_px.min(max_overlap(a, b, fit.axis));
+    let o = overlap as i32;
+    let (lw, lh) = (lead.rect.w, lead.rect.h);
+    let (fw, fh) = (follow.rect.w, follow.rect.h);
+    let (width, height, follow_at) = match fit.axis {
+        Axis::Across => (lw + fw - o, lh, IRect::new(lw - o, 0, fw, fh)),
+        Axis::Down => (lw, lh + fh - o, IRect::new(0, lh - o, fw, fh)),
+    };
+    let desktop = IRect::new(
+        lead.rect.x,
+        lead.rect.y,
+        follow.rect.right() - lead.rect.x,
+        follow.rect.bottom() - lead.rect.y,
+    );
+    Some(Span {
+        axis: fit.axis,
+        width: width.max(1) as u32,
+        height: height.max(1) as u32,
+        overlap_px: overlap,
+        slices: [
+            (lead.key.clone(), IRect::new(0, 0, lw, lh)),
+            (follow.key.clone(), follow_at),
+        ],
+        desktop,
+    })
+}
+
+/// Where a window "maximized" across a joined pair goes.
+///
+/// The two screens' work areas (`work`, each screen less its taskbar) side by side, as
+/// tall (or wide, stacked) as both allow, so it covers neither taskbar.
+pub fn work_area(axis: Axis, work: [IRect; 2]) -> IRect {
+    let [a, b] = work;
+    match axis {
+        Axis::Across => {
+            let (left, right) = (a.x.min(b.x), a.right().max(b.right()));
+            let (top, bottom) = (a.y.max(b.y), a.bottom().min(b.bottom()));
+            IRect::new(left, top, right - left, (bottom - top).max(1))
+        }
+        Axis::Down => {
+            let (top, bottom) = (a.y.min(b.y), a.bottom().max(b.bottom()));
+            let (left, right) = (a.x.max(b.x), a.right().min(b.right()));
+            IRect::new(left, top, (right - left).max(1), bottom - top)
+        }
+    }
+}
+
+/// The join `key` belongs to, if any.
+pub fn join_of<'a>(joins: &'a [Join], key: &MonitorKey) -> Option<&'a Join> {
+    joins.iter().find(|j| j.has(key))
+}
+
+/// Cuts the part `slice` of a picture `width` pixels wide (top-down, 4 bytes a pixel) into
+/// a picture of its own; pixels outside the picture are black.
+pub fn crop(pixels: &[u8], width: u32, height: u32, slice: IRect) -> Vec<u8> {
+    let (sw, sh) = (slice.w.max(0) as usize, slice.h.max(0) as usize);
+    let mut out = vec![0u8; sw * sh * 4];
+    out.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    let (w, h) = (width as i32, height as i32);
+    for y in 0..slice.h.max(0) {
+        let sy = slice.y + y;
+        if !(0..h).contains(&sy) {
+            continue;
+        }
+        let x0 = slice.x.max(0);
+        let x1 = slice.right().min(w);
+        if x0 >= x1 {
+            continue;
+        }
+        let src = (sy as usize * w as usize + x0 as usize) * 4;
+        let len = (x1 - x0) as usize * 4;
+        let dst = (y as usize * sw + (x0 - slice.x) as usize) * 4;
+        out[dst..dst + len].copy_from_slice(&pixels[src..src + len]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ColorState, Mode, OutputTech, Rotation, TargetRef};
+
+    fn mon(n: u32, x: i32, y: i32, w: i32, h: i32) -> Monitor {
+        Monitor {
+            key: MonitorKey::new("EPS", 1, Some(n), None, ""),
+            number: n,
+            gdi_name: format!("\\\\.\\DISPLAY{n}"),
+            target: TargetRef {
+                adapter_luid: 1,
+                target_id: n,
+                source_id: n,
+            },
+            friendly_name: String::new(),
+            device_path: String::new(),
+            container_id: None,
+            adapter_name: None,
+            output: OutputTech::Hdmi,
+            via_usb: None,
+            rect: IRect::new(x, y, w, h),
+            primary: n == 1,
+            rotation: Rotation::Landscape,
+            mode: Mode {
+                width: w as u32,
+                height: h as u32,
+                refresh_mhz: 60_000,
+            },
+            scale_pct: Some(100),
+            scale_options: vec![100],
+            mirror_of: None,
+            nickname: None,
+            size_override_mm: None,
+            modes: Vec::new(),
+            color: ColorState::default(),
+            edid_raw: None,
+            edid: None,
+        }
+    }
+
+    #[test]
+    fn only_screens_sharing_a_whole_edge_join() {
+        let left = mon(1, 0, 0, 1920, 1080);
+        let right = mon(2, 1920, 0, 1920, 1080);
+        let fit = can_join(&left, &right).unwrap();
+        assert_eq!(fit.axis, Axis::Across);
+        assert!(fit.first_leads);
+        assert!(
+            !can_join(&right, &left).unwrap().first_leads,
+            "either order"
+        );
+        // Stacked, same width.
+        let below = mon(3, 0, 1080, 1920, 1080);
+        assert_eq!(can_join(&left, &below).unwrap().axis, Axis::Down);
+        // A gap, an offset, another height, itself, a duplicate: no.
+        assert!(can_join(&left, &mon(4, 1930, 0, 1920, 1080)).is_none());
+        assert!(can_join(&left, &mon(4, 1920, 200, 1920, 1080)).is_none());
+        assert!(can_join(&left, &mon(4, 1920, 0, 2560, 1440)).is_none());
+        assert!(can_join(&left, &left).is_none());
+        let mut dup = right.clone();
+        dup.mirror_of = Some(1);
+        assert!(can_join(&left, &dup).is_none());
+    }
+
+    #[test]
+    fn a_span_is_both_screens_less_the_overlap() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        // Made from the right one: the left still leads.
+        let mut j = Join::new(ms[1].key.clone(), ms[0].key.clone());
+        let plain = span(&j, &ms).unwrap();
+        assert_eq!((plain.width, plain.height), (3840, 1080));
+        assert_eq!(plain.slices[0].0, ms[0].key);
+        assert_eq!(
+            plain.slice(&ms[1].key),
+            Some(IRect::new(1920, 0, 1920, 1080))
+        );
+        assert_eq!(plain.desktop, IRect::new(0, 0, 3840, 1080));
+        assert_eq!(plain.overlap_pct(), 0.0);
+
+        // 384 px blended: 10 % of the pair; the right screen starts 384 px earlier, so
+        // the strip shows on both.
+        j.overlap_px = 384;
+        let blend = span(&j, &ms).unwrap();
+        assert_eq!(blend.width, 3840 - 384);
+        assert_eq!(
+            blend.slice(&ms[1].key),
+            Some(IRect::new(1536, 0, 1920, 1080))
+        );
+        assert!((blend.overlap_pct() - 10.0).abs() < 1e-9);
+        let left = blend.slice(&ms[0].key).unwrap();
+        let right = blend.slice(&ms[1].key).unwrap();
+        assert_eq!(left.right() - right.x, 384, "the strip both show");
+        assert_eq!(blend.seam(), IRect::new(1536, 0, 384, 1080));
+        // The desktop rectangle doesn't shrink: Windows has no overlap.
+        assert_eq!(blend.desktop, plain.desktop);
+    }
+
+    #[test]
+    fn the_overlap_is_capped_at_half_the_narrower_screen() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1280, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 5000;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!(s.overlap_px, 640);
+        assert_eq!(max_overlap(&ms[0], &ms[1], Axis::Across), 640);
+        assert_eq!(overlap_from_pct(&ms[0], &ms[1], Axis::Across, 10.0), 320);
+    }
+
+    #[test]
+    fn stacked_screens_span_downwards() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 100;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!((s.width, s.height), (1920, 2060));
+        assert_eq!(s.slice(&ms[1].key), Some(IRect::new(0, 980, 1920, 1080)));
+        assert_eq!(s.seam(), IRect::new(0, 980, 1920, 100));
+    }
+
+    #[test]
+    fn a_join_that_no_longer_fits_has_no_span() {
+        let mut ms = vec![mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        ms[1].rect.y = 100;
+        assert!(span(&j, &ms).is_none(), "moved apart");
+        assert!(span(&j, &ms[..1]).is_none(), "unplugged");
+    }
+
+    #[test]
+    fn crop_cuts_a_slice_and_blacks_out_what_is_off_the_picture() {
+        // A 4×2 picture whose pixels count up.
+        let pixels: Vec<u8> = (0..8u8).flat_map(|i| [i, i, i, 255]).collect();
+        let part = crop(&pixels, 4, 2, IRect::new(2, 0, 2, 2));
+        assert_eq!(
+            part.chunks(4).map(|p| p[0]).collect::<Vec<_>>(),
+            [2, 3, 6, 7]
+        );
+        let off = crop(&pixels, 4, 2, IRect::new(3, 1, 2, 2));
+        assert_eq!(
+            off.chunks(4).map(|p| p[0]).collect::<Vec<_>>(),
+            [7, 0, 0, 0]
+        );
+        assert!(off.chunks(4).all(|p| p[3] == 255), "opaque");
+    }
+
+    #[test]
+    fn a_spanned_window_covers_neither_taskbar() {
+        // The taskbar (40 px) on the left screen only: the window is the right screen's
+        // full height less those 40 px, across both.
+        let work = [
+            IRect::new(0, 0, 1920, 1040),
+            IRect::new(1920, 0, 1920, 1080),
+        ];
+        assert_eq!(work_area(Axis::Across, work), IRect::new(0, 0, 3840, 1040));
+        let stacked = [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(60, 1080, 1860, 1040),
+        ];
+        assert_eq!(
+            work_area(Axis::Down, stacked),
+            IRect::new(60, 0, 1860, 2120)
+        );
+    }
+
+    #[test]
+    fn partners_find_each_other() {
+        let (a, b) = (mon(1, 0, 0, 10, 10).key, mon(2, 10, 0, 10, 10).key);
+        let j = Join::new(a.clone(), b.clone());
+        assert_eq!(j.partner(&a), Some(&b));
+        assert_eq!(j.partner(&b), Some(&a));
+        let c = mon(3, 0, 0, 10, 10).key;
+        assert_eq!(j.partner(&c), None);
+        let joins = [j];
+        assert!(join_of(&joins, &b).is_some());
+        assert!(join_of(&joins, &c).is_none());
+    }
+}

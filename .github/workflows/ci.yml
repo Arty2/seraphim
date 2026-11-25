@@ -6,7 +6,12 @@ name: CI
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
-#     (v0.2.0-alpha.1) publishes a pre-release, for testing.
+#     (v0.2.0-alpha.1) publishes a pre-release, for testing. "Run workflow" with a
+#     Release tag does the same without pushing a tag: the release job makes the tag on
+#     the commit it built.
+# Apply (changing the displays) is compiled in only when asked: a tag with `-apply` in
+# its suffix (v0.2.1-apply.1, always a pre-release) or "Run workflow" with Apply ticked.
+# Those builds are named `…-apply` and their release says so. Never on by default.
 # Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
@@ -19,6 +24,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Build with Apply (changes displays; for testing only)
+        type: boolean
+        default: false
+      release:
+        description: Publish a release with this new tag (like v0.2.1-apply.1); empty for none
+        type: string
+        default: ''
 
 # New commits on a pull request cancel its older run. Nothing else cancels a run, so a
 # manual build or a release is never cut short (e.g. by someone adding another label).
@@ -33,6 +47,8 @@ permissions:
 # the build through clippy's -D warnings instead.
 env:
   CARGO_TERM_COLOR: always
+  # The tag this run publishes, if any: a pushed tag, or Run workflow's Release field.
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release }}
 
 jobs:
   check:
@@ -83,7 +99,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }}
+      # Apply only when asked (see the top of this file); APPLY tells the later steps.
+      - name: Build
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_TAG -and $env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') {
+            Write-Error "release tag '$env:RELEASE_TAG' isn't like v0.2.1 or v0.2.1-apply.1"; exit 1
+          }
+          $tagApply = $env:RELEASE_TAG -like 'v*-*apply*'
+          $apply = $tagApply -or "${{ inputs.apply }}" -eq 'true'
+          $features = if ($apply) { @('--features', 'seraphim-app/apply') } else { @() }
+          "APPLY=$($apply.ToString().ToLower())" >> $env:GITHUB_ENV
+          cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }} @features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
       # through its main views and saves a PNG of each. Never fails the build: a runner
@@ -108,6 +136,32 @@ jobs:
           path: screenshots
           if-no-files-found: warn
 
+      # Both exes carry the workspace version in Properties → Details (the one
+      # `seraphim-cli --version` reports). Read from Cargo, not by running an exe, so it
+      # works for any target.
+      - name: Version info
+        shell: pwsh
+        run: |
+          $dir = "target/${{ matrix.target }}/release"
+          $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          $want = ($meta.packages | Where-Object name -eq 'seraphim-app').version
+          $bad = @()
+          foreach ($exe in 'seraphim.exe', 'seraphim-cli.exe') {
+            $info = (Get-Item "$dir/$exe").VersionInfo
+            "$exe : $($info.ProductName) $($info.ProductVersion) (file $($info.FileVersion), " +
+              "fixed $($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart), " +
+              "language '$($info.Language)') - $($info.FileDescription)"
+            if ($info.ProductName -ne 'Seraphim' -or $info.ProductVersion -ne $want -or $info.FileVersion -ne $want) {
+              $bad += $exe
+            }
+          }
+          if ($bad) {
+            # What the build scripts gave the resource compiler, to see where it went wrong.
+            Get-ChildItem "target/${{ matrix.target }}/release/build" -Recurse -Filter '*_res.rc' |
+              ForEach-Object { "--- $($_.FullName)"; Get-Content $_.FullName }
+            Write-Error "version info isn't Seraphim $want in: $($bad -join ', ')"
+          }
+
       # One folder with everything in it, no zip inside a zip: a run's artifact is this
       # folder (GitHub zips it for download), and a release's zip is made from it. The
       # hashes live outside: in the run summary, and as .sha256 files next to the release
@@ -115,7 +169,9 @@ jobs:
       - name: Package and hash
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
+          $version = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
+          # A manual Apply build says so in its name (an Apply tag already does).
+          if ($env:APPLY -eq 'true' -and $version -notlike '*apply*') { $version += '-apply' }
           $name = "seraphim-$version-windows-${{ matrix.arch }}"
           $dir = "stage/$name"
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
@@ -129,7 +185,7 @@ jobs:
           Copy-Item scripts/seraphim-demo-test.ps1, scripts/seraphim-real-test.ps1 $dir
           # README.txt with the release details filled in, CRLF for Notepad.
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
-          $when = if ("${{ github.ref_type }}" -eq "tag") { "released" } else { "built" }
+          $when = if ($env:RELEASE_TAG) { "released" } else { "built" }
           $readme = (Get-Content assets/dist/README.txt -Raw -Encoding utf8) `
             -replace '\{\{VERSION\}\}', $version `
             -replace '\{\{DATE\}\}', $date `
@@ -183,7 +239,7 @@ jobs:
 
       # The release zip and its hash, for the release job only.
       - uses: actions/upload-artifact@v6
-        if: github.ref_type == 'tag'
+        if: env.RELEASE_TAG != ''
         with:
           name: release-${{ env.name }}
           path: |
@@ -202,7 +258,7 @@ jobs:
 
   release:
     name: Publish release
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.release != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -227,6 +283,16 @@ jobs:
             echo
             echo 'Check a download in PowerShell: `Get-FileHash .\<file>.zip -Algorithm SHA256`, or with `sha256sum -c SHA256SUMS.txt`.'
           } > notes.md
+          case "$RELEASE_TAG" in
+            v*-*apply*)
+              {
+                echo
+                echo '> [!WARNING]'
+                echo '> **Apply is switched on in this build: it changes your display settings.** For testing only.'
+                echo '> Every change asks you to keep it, and goes back by itself after the countdown if you do not answer.'
+                echo '> Read TESTING.md, "Apply", before pressing Apply.'
+              } >> notes.md ;;
+          esac
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub release
         env:
@@ -235,7 +301,9 @@ jobs:
           # A tag with a suffix (v0.2.0-alpha.1) is a pre-release: for testing, never
           # offered by the update check (it skips pre-releases).
           pre=""
-          case "${{ github.ref_name }}" in *-*) pre="--prerelease" ;; esac
-          gh release create "${{ github.ref_name }}" dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS.txt \
-            --repo "${{ github.repository }}" --title "Seraphim ${{ github.ref_name }}" \
-            --notes-file dist/notes.md --generate-notes --verify-tag $pre
+          case "$RELEASE_TAG" in *-*) pre="--prerelease" ;; esac
+          # A pushed tag must exist; one from Run workflow is made on the commit built.
+          if [ "${{ github.ref_type }}" = tag ]; then tag="--verify-tag"; else tag="--target ${{ github.sha }}"; fi
+          gh release create "$RELEASE_TAG" dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS.txt \
+            --repo "${{ github.repository }}" --title "Seraphim $RELEASE_TAG" \
+            --notes-file dist/notes.md --generate-notes $tag $pre

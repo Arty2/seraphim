@@ -235,6 +235,9 @@ Seraphim writes, implementation notes, and where to start for common changes.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
 - **Import/export:** single-file profile bundles.
+- **Joins:** a profile stores its joined pairs (keys, overlap, seam line). Loading sets them
+  at once (nothing to apply); a join that differs from the active profile's is an unsaved
+  change.
 
 ### Settings file
 - `seraphim.conf` (TOML) in `%APPDATA%\Seraphim\`, or beside the exe in portable mode, next
@@ -386,6 +389,14 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    and the capture frame-rate limit.
 5. **Blackout in the Tabular view:** an eye column after the display name, the same
    toggle as on the canvas and in widget mode.
+6. **Joining monitors is Seraphim's own.** Windows has no public API to merge displays
+   (that's NVIDIA Mosaic / AMD Eyefinity in the driver), so a join changes nothing in
+   Windows: windows maximize across the pair through Seraphim, and patterns, pictures,
+   clocks and masks are drawn once and split. Two monitors join when they touch along a
+   whole edge (same height side by side, or same width stacked). Projector edge blending
+   is an **overlap** both screens show; Seraphim does no software blending. Joins are
+   saved in profiles only (not `show.json`), and set the Inspector's new MODE section
+   (Duplicate, Join With, Overlap, Seam Line), above Role; the old Mode is now Display.
 
 ---
 

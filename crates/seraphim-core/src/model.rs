@@ -262,6 +262,18 @@ impl IRect {
     pub fn overlaps(&self, o: &IRect) -> bool {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
+    /// The area both share, if any.
+    pub fn intersect(&self, o: &IRect) -> Option<IRect> {
+        self.overlaps(o).then(|| {
+            let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+            IRect::new(
+                x,
+                y,
+                self.right().min(o.right()) - x,
+                self.bottom().min(o.bottom()) - y,
+            )
+        })
+    }
 }
 
 /// `DISPLAYCONFIG_ROTATION`, the four orientations Windows supports.
@@ -870,6 +882,17 @@ fn gcd(a: u32, b: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intersections_are_the_shared_area() {
+        let a = IRect::new(0, 0, 100, 50);
+        assert_eq!(
+            a.intersect(&IRect::new(80, 20, 50, 50)),
+            Some(IRect::new(80, 20, 20, 30))
+        );
+        assert_eq!(a.intersect(&a), Some(a));
+        assert_eq!(a.intersect(&IRect::new(100, 0, 10, 10)), None, "touching");
+    }
 
     #[test]
     fn link_tells_docks_and_adapters() {

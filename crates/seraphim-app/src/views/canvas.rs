@@ -460,6 +460,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (frame, g) in &guides {
         draw_guide(ui, *frame, g);
     }
+    // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
+    // screens only when asked).
+    for j in &app.joins {
+        let at = |k: &seraphim_core::model::MonitorKey| {
+            monitors.iter().position(|m| &m.key == k).map(|i| rects[i])
+        };
+        if let (Some(a), Some(b)) = (at(&j.a), at(&j.b)) {
+            seam(ui, a, b);
+        }
+    }
     if app.interactive_active() {
         window_drag_ghost(ui, &ia_map);
     }
@@ -487,6 +497,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
 const AUDIO_ROW_LEFT: f32 = 200.0;
 /// The dark band behind labels drawn over a preview: dark enough for TEXT2 on any picture.
 const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
+/// The tile's own fill laid over the preview of a duplicate staged to extend: the picture
+/// it still copies fades back (about a third shows), so the tile reads as not applied yet
+/// and stays apart from a blackout's black. Lower alpha shows more of the picture.
+const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
+    BOX_FILL.r() * 2 / 3,
+    BOX_FILL.g() * 2 / 3,
+    BOX_FILL.b() * 2 / 3,
+    170,
+);
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
 /// Space between the eye button and the header's right end.
@@ -580,6 +599,42 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
         egui::FontId::new(side * 0.6, theme::semibold()),
         Color32::WHITE,
     );
+}
+
+/// The seam between two joined tiles: their shared edge (when they still touch), as a
+/// white dashed line over a dark one, which reads on any preview.
+fn seam(ui: &Ui, a: Rect, b: Rect) {
+    /// How close two tile edges must be to count as touching, points (tiles are rounded
+    /// to pixels).
+    const TOUCH: f32 = 1.5;
+    let line = if (a.right() - b.left()).abs() < TOUCH || (b.right() - a.left()).abs() < TOUCH {
+        let x = if (a.right() - b.left()).abs() < TOUCH {
+            a.right()
+        } else {
+            a.left()
+        };
+        let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
+        (top < bottom).then(|| [pos2(x, top), pos2(x, bottom)])
+    } else if (a.bottom() - b.top()).abs() < TOUCH || (b.bottom() - a.top()).abs() < TOUCH {
+        let y = if (a.bottom() - b.top()).abs() < TOUCH {
+            a.bottom()
+        } else {
+            a.top()
+        };
+        let (left, right) = (a.left().max(b.left()), a.right().min(b.right()));
+        (left < right).then(|| [pos2(left, y), pos2(right, y)])
+    } else {
+        None
+    };
+    let Some(line) = line else { return };
+    let p = ui.painter();
+    p.line_segment(line, Stroke::new(3.0, Color32::from_black_alpha(160)));
+    p.extend(egui::Shape::dashed_line(
+        &line,
+        Stroke::new(1.5, Color32::WHITE),
+        6.0,
+        4.0,
+    ));
 }
 
 /// A rectangle outlined in dashes.
@@ -735,7 +790,10 @@ fn tile(
     // A staged rotation or resize reshapes the tile: then points on the screen don't map
     // straight onto it (the self marker and Find My Mouse ring skip it).
     let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
-    let same_shape = turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
+    // A duplicate staged to extend still shows the screen it copies until Apply: its
+    // preview is dimmed, and points on it don't map to its own desktop yet.
+    let unmirrored = now.mirror_of.is_some() && m.mirror_of.is_none();
+    let same_shape = !unmirrored && turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
     if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
         // A staged rotation turns the current picture into the new shape.
         rotated_image(p, tex.id(), inner, turns as usize);
@@ -752,6 +810,9 @@ fn tile(
     if app.is_blacked_out(&m.gdi_name) {
         ui.painter()
             .rect_filled(inner, CornerRadius::ZERO, Color32::from_black_alpha(170));
+    } else if unmirrored {
+        ui.painter()
+            .rect_filled(inner, CornerRadius::ZERO, STAGED_EXTEND_DIM);
     }
     // Labels drawn over the preview get a dark band behind them, to stay readable.
     let backdrop = LABEL_BACKDROP;
@@ -799,7 +860,10 @@ fn tile(
     }
     // Interactive mode takes the preview area (added after, so it gets the pointer there);
     // the header and specs still drag the monitor.
-    let resp = if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some()
+    let resp = if preview
+        && !unmirrored
+        && app.interactive_active()
+        && app.previews.texture(&m.gdi_name).is_some()
     {
         interactive(ui, app, now, r.shrink(2.0), ia_map, false, out);
         // Labels inside the tile sit over the preview: they keep moving the monitor, as
@@ -971,10 +1035,24 @@ fn header(
         .filter(|t| t.mirror_of.as_ref() == Some(&m.key))
         .map(|t| t.number.to_string())
         .collect();
-    let mirror_label = (!mirrors.is_empty()).then(|| {
-        ui.painter().layout_no_wrap(
+    // "· JOINED @ 2" when it's joined with another into one screen.
+    let joined = seraphim_core::join::join_of(&app.joins, &m.key)
+        .and_then(|j| j.partner(&m.key))
+        .and_then(|k| app.monitors().iter().find(|o| &o.key == k))
+        .map(|o| o.number);
+    let mut parts = Vec::new();
+    if !mirrors.is_empty() {
+        parts.push(
             app.i18n
                 .t_args("mirror-at", &[("n", mirrors.join(", ").into())]),
+        );
+    }
+    if let Some(n) = joined {
+        parts.push(app.i18n.t_args("joined-with", &[("n", n.into())]));
+    }
+    let mirror_label = (!parts.is_empty()).then(|| {
+        ui.painter().layout_no_wrap(
+            parts.join(" · "),
             egui::FontId::new(10.5, theme::semibold()),
             theme::ACCENT,
         )
@@ -1014,10 +1092,12 @@ fn header(
             Id::unique(("mirror_label", &m.key)),
             Sense::hover(),
         )
-        .on_hover_text(
+        .on_hover_text(if mirrors.is_empty() {
+            app.i18n.t("join-tip")
+        } else {
             app.i18n
-                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())]),
-        );
+                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())])
+        });
     }
     let sg = truncated(
         ui,
@@ -1246,10 +1326,16 @@ pub(crate) fn interactive(
         return;
     };
     if let Some(hl) = to_canvas(inner, now.rect, w.rect) {
+        // Purple for a borderless window, as its menu item.
+        let colour = if w.borderless {
+            theme::BORDERLESS
+        } else {
+            theme::ACCENT
+        };
         ui.painter().with_clip_rect(inner).rect_stroke(
             hl,
             CornerRadius::ZERO,
-            Stroke::new(2.0, theme::ACCENT),
+            Stroke::new(2.0, colour),
             StrokeKind::Inside,
         );
     }
@@ -1344,17 +1430,15 @@ fn window_menu(
     }
     menu_separator(ui);
     // Borderless: just the content, no title bar or frame (a picture in a viewer, say).
-    let border_label = if w.borderless {
-        t("win-bordered")
-    } else {
-        t("win-borderless")
-    };
-    if menu_row(
+    // A toggle: purple while on.
+    let tint = w.borderless.then_some(theme::BORDERLESS);
+    if crate::widgets::menu_row_tinted(
         ui,
         Some(Icon::FitToScreen),
-        &border_label,
+        &t("win-borderless"),
         None,
         !w.elevated,
+        tint,
     )
     .clicked()
     {
@@ -1406,15 +1490,15 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
     )
     .clicked()
     {
-        out.push(Command::BringWindowsHere(m.rect));
+        out.push(Command::BringWindowsHere(app.screen_area(m)));
         ui.close();
     }
     if menu_row(ui, Some(Icon::Subtract), &t("minimize-all"), None, true).clicked() {
-        out.push(Command::MinimizeAll(m.rect));
+        out.push(Command::MinimizeAll(app.screen_area(m)));
         ui.close();
     }
     if menu_row(ui, Some(Icon::Popup), &t("restore-all"), None, true).clicked() {
-        out.push(Command::RestoreAll(m.rect));
+        out.push(Command::RestoreAll(app.screen_area(m)));
         ui.close();
     }
     let here: Vec<&seraphim_win::winlist::TopWindow> = app

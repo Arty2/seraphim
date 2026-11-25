@@ -22,6 +22,20 @@
 - A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
 - A None pattern, first among the patterns
 - The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
+- A duplicate set to extend (Duplicate → None) shows its tile where it will go with the picture dimmed, as it still shows the screen it copies until Apply; its preview isn't interactive meanwhile
+- Identify on a duplicate set to extend draws a small map of the arrangement under its number, its own place filled, reading "Extends here after Apply"
+- `seraphim-cli screenshot … --replace` saves over a file already there (without it, an existing file is still refused, exit 4); the old file is swapped only for a complete new picture
+- `seraphim-cli.exe` has the ꙮ icon and, in Properties → Details, its description, Seraphim as the product and the same version as `seraphim.exe`; both list English as their language
+- The Motion pattern has a white edge round the screen (as Outline's), so it also shows whether the whole picture reaches the sides; its swatch in the pattern window and on the tiles is a small moving loop
+- The message under the clock is twice as large, and a long one is made smaller to fit the screen's width instead of being cut off; it shows on the monitor's tile and in the widget too
+- The Outline swatch matches the pattern: the corner squares, and the circle touching the shorter sides
+- Borderless windows show a purple outline when hovered in a preview; the window menu's item reads just "Borderless", its icon and text purple while it's on
+- The bell is shorter (1.8 s, was 3.2), without the long ringing tail
+- Join two monitors into one screen (Inspector → Mode → Join With): for two monitors that touch along a whole edge, the same height side by side or the same width stacked. Maximize (and the double-click) spans both, Bring All Windows Here, Minimize All and Restore All take the pair, and patterns, pictures, clocks, messages and masks are drawn once across both. Windows itself still sees two monitors
+- For projectors that blend their edges: an Overlap (pixels, or a percentage of the pair) both screens show, and a Blend Check pattern (a grid, a crosshair, and a ramp across the overlap) to tune the blend
+- A joined pair's tiles are tagged "JOINED @ n" with a dashed seam between them; Seam Line puts a dashed line on the screens too (off by default)
+- Joins are saved in profiles, and count as unsaved changes until saved
+- The Inspector's Settings start with Mode (Duplicate, Join With), then Role; resolution, refresh rate, orientation and scale are under Display
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed
@@ -38,6 +52,7 @@
 - The widget's previews use its whole area; its buttons show over them while hovered
 - The changelog in Settings → About folds open with a click, taller
 - The Inspector's toolbar button lines up with the Inspector; the floating pattern window has only Close in its title bar and a dock icon of its own; docked, it's wide enough for its scroll bar
+- Test builds with Apply switched on are published as pre-releases named `…-apply` (Apply changes the displays, with the 15-second keep-or-revert); every other build still only stages changes
 - The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run; nothing fails a run as a whole (a missing app or one that doesn't answer is a failed line too, and the report and zip are always made); the real-monitor test doesn't ask first, and runs with a single monitor or when every screen is for the audience, putting them back
 
 ### Fixed
@@ -46,6 +61,15 @@
 - A tiny custom mask shape (0.001:0.001) could crash the app
 - Holding a tile's eye now completes the fade (the ring stopped short)
 - The soundboard changed width with the volume
+- Seraphim could crash while Windows changed the displays (after Apply, turning a duplicate into an extended screen, plugging a monitor in or out): "Invalid monitor handle" in the windowing library, now patched
+- What wins on a screen holds on the real screen too: a blackout stays over a clock, timer, media or pattern started after it, and a pattern over the mask bars and the clock (the overlay windows were raised in the wrong order)
+- The message under the clock flashed off for a moment every second (the window drew the picture, then the text): it's drawn off-screen and shown in one go
+- The pattern window's pin kept the monitor it was opened for (usually the main one), not the one it showed when pinned
+- `seraphim-cli screenshot` left out the message under a clock (the screen showed it)
+- Settings → Shortcuts showed a missing-character box in "Widget ↔ Full Window"
+- The test scripts' report showed "Â·" for "·" in its heading line (Windows PowerShell 5.1)
+- The test scripts no longer leave `already-here.png` (the stand-in file the screenshot must not replace) in their folder and zip
+- Demo mode logs a blackout going on, as it logs one going off
 
 ## v0.2.0 · 2026-11-24
 

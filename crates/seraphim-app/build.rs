@@ -80,6 +80,9 @@ fn to_ident(name: &str) -> String {
         .collect()
 }
 
+/// English (United States), the language of the version info's strings.
+const LANGUAGE_EN_US: u16 = 0x0409;
+
 fn embed_windows_resources(manifest_dir: &Path, assets: &Path) {
     let manifest = manifest_dir.join("seraphim.manifest");
     let ico = assets.join("icon/seraphim.ico");
@@ -90,10 +93,13 @@ fn embed_windows_resources(manifest_dir: &Path, assets: &Path) {
         return;
     }
     let mut res = winresource::WindowsResource::new();
+    // FileVersion and ProductVersion come from the package version by default.
     res.set_icon(ico.to_str().unwrap())
         .set_manifest_file(manifest.to_str().unwrap())
+        .set_language(LANGUAGE_EN_US)
         .set("FileDescription", "Seraphim")
         .set("ProductName", "Seraphim")
+        .set("InternalName", "seraphim")
         .set("OriginalFilename", "seraphim.exe")
         .set(
             "LegalCopyright",

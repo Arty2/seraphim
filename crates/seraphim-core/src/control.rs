@@ -81,11 +81,15 @@ pub enum Request {
     },
     /// What every screen shows now (for scripts and tests).
     State,
-    /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute, new: an
-    /// existing file is never replaced).
+    /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute). An existing
+    /// file is refused unless `replace` is set.
     Screenshot {
         target: Target,
         path: String,
+        /// Replace a file already at `path`. Left out of the JSON when false, so an app
+        /// that doesn't know it still refuses (the safe way round).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replace: bool,
     },
 }
 
@@ -232,6 +236,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["screenshot", t, path] => Ok(Request::Screenshot {
             target: parse_target(t),
             path: (*path).to_owned(),
+            replace: false,
         }),
         ["timer", t, rest @ ..] => {
             let timer = match rest {
@@ -265,6 +270,50 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             Err("blackout | pattern | audience | timer | profile load | state | screenshot".into())
         }
     }
+}
+
+/// Writes a screenshot's PNG to `path`: a new file only, unless `replace`.
+///
+/// Replacing goes through a new temp file beside it and a rename, so the old picture is
+/// only swapped for a complete new one. A folder at `path` is never replaced.
+///
+/// # Errors
+///
+/// A file already there (without `replace`), a missing folder, or the write failing.
+pub fn save_screenshot(path: &std::path::Path, png: &[u8], replace: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let create = |p: &std::path::Path| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)
+    };
+    let write = |p: &std::path::Path| -> std::io::Result<()> {
+        let mut f = create(p)?;
+        f.write_all(png)
+            .and_then(|()| f.sync_all())
+            .inspect_err(|_| {
+                // No half-written picture left behind (it would also block a retry).
+                let _ = std::fs::remove_file(p);
+            })
+    };
+    if !replace {
+        return write(path);
+    }
+    if path.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::IsADirectory,
+            "a folder is there",
+        ));
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    write(&tmp)?;
+    // `rename` replaces an existing file on Windows too (MoveFileExW + REPLACE_EXISTING).
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 #[cfg(test)]
@@ -322,10 +371,33 @@ mod tests {
             parse(&words("screenshot 2 C:/t/a.png")),
             Ok(Request::Screenshot {
                 target: Target::Number(2),
-                path: "C:/t/a.png".into()
+                path: "C:/t/a.png".into(),
+                replace: false,
             })
         );
         parse(&words("screenshot 2")).unwrap_err();
+    }
+
+    #[test]
+    fn replacing_a_screenshot_is_only_ever_asked_for() {
+        let shot = |replace| Envelope {
+            version: 1,
+            request: Request::Screenshot {
+                target: Target::Number(2),
+                path: "C:/t/a.png".into(),
+                replace,
+            },
+        };
+        // Not asked: nothing on the wire, as before the flag existed.
+        let plain = serde_json::to_value(shot(false)).unwrap();
+        assert!(plain.get("replace").is_none(), "{plain}");
+        let back: Envelope = serde_json::from_value(plain).unwrap();
+        assert_eq!(back, shot(false));
+        // Asked: sent, and read back.
+        let asked = serde_json::to_value(shot(true)).unwrap();
+        assert_eq!(asked["replace"], true);
+        let back: Envelope = serde_json::from_value(asked).unwrap();
+        assert_eq!(back, shot(true));
     }
 
     #[test]
@@ -359,5 +431,50 @@ mod tests {
         let r = Reply::not_found("no monitor 9");
         let back: Reply = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!(back, r);
+    }
+
+    /// A folder of its own under the temp folder, for one test.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("seraphim-shot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_screenshot_replaces_a_file_only_when_asked() {
+        let dir = scratch("replace");
+        let path = dir.join("a.png");
+        std::fs::write(&path, b"x").unwrap();
+        let e = save_screenshot(&path, b"new", false).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"x", "kept when not asked");
+
+        save_screenshot(&path, b"new", true).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        // Nothing left beside it.
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("a.png")]);
+
+        // A new file either way.
+        save_screenshot(&dir.join("b.png"), b"b", false).unwrap();
+        save_screenshot(&dir.join("c.png"), b"c", true).unwrap();
+        assert_eq!(std::fs::read(dir.join("c.png")).unwrap(), b"c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_screenshot_never_replaces_a_folder_or_makes_one() {
+        let dir = scratch("folder");
+        let sub = dir.join("shots.png");
+        std::fs::create_dir(&sub).unwrap();
+        save_screenshot(&sub, b"x", true).unwrap_err();
+        assert!(sub.is_dir());
+        save_screenshot(&dir.join("missing").join("a.png"), b"x", true).unwrap_err();
+        assert!(!dir.join("missing").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

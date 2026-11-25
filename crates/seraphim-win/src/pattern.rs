@@ -26,9 +26,9 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, W
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, GetDC,
-    InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetDIBitsToDevice,
-    StretchDIBits,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, EndPaint, GetDC, HDC, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY,
+    SelectObject, SetDIBitsToDevice, StretchDIBits,
 };
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -60,6 +60,54 @@ pub struct Frame {
     pub clock: Vec<Fill>,
     /// A moving picture: draw again after this long (its next frame).
     pub next_in: Option<Duration>,
+}
+
+impl Frame {
+    /// Draws the text into `pixels` (`width` × `height`), as the window draws it over them.
+    ///
+    /// The window draws the clock's message with GDI after the pixels, so a copy of
+    /// `pixels` alone (a screenshot) would miss it. Does nothing when there's no text or
+    /// the drawing surface can't be made.
+    pub fn flatten_text(&mut self, width: u32, height: u32) {
+        let Some(t) = self.text.as_ref().filter(|t| !t.text.is_empty()) else {
+            return;
+        };
+        let len = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || self.pixels.len() != len {
+            return;
+        }
+        // SAFETY: a memory DC and a DIB section of exactly `len` bytes, made, used and
+        // deleted here; `bits` is only read or written while the DIB exists.
+        unsafe {
+            let mem = CreateCompatibleDC(None);
+            if mem.is_invalid() {
+                return;
+            }
+            let info = bitmap_info(width, height);
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                let _ = DeleteDC(mem);
+                return;
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(dib.into());
+                let _ = DeleteDC(mem);
+                return;
+            }
+            let old = SelectObject(mem, dib.into());
+            std::ptr::copy_nonoverlapping(self.pixels.as_ptr(), bits.cast::<u8>(), len);
+            draw_text(mem, t);
+            // GDI flushes before the bits are read back.
+            let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+            std::ptr::copy_nonoverlapping(bits.cast::<u8>(), self.pixels.as_mut_ptr(), len);
+            SelectObject(mem, old);
+            let _ = DeleteObject(dib.into());
+            let _ = DeleteDC(mem);
+        }
+        // GDI text leaves alpha at 0 where it drew: the picture is opaque.
+        self.pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    }
 }
 
 /// A line of text centred in a rectangle (screen pixels, from the window's corner).
@@ -668,35 +716,44 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             // SAFETY: standard WM_PAINT; brushes are deleted after use.
             unsafe {
                 let mut ps = PAINTSTRUCT::default();
-                let hdc = BeginPaint(hwnd, &mut ps);
+                let screen_dc = BeginPaint(hwnd, &mut ps);
                 let mut all = RECT::default();
                 let _ = GetClientRect(hwnd, &mut all);
-                let fill = |rect: &RECT, c: COLORREF| {
-                    let brush = CreateSolidBrush(c);
-                    FillRect(hdc, rect, brush);
-                    let _ = DeleteObject(brush.into());
-                };
-                fill(&all, OVERLAY_KEY);
-                STATE.with(|s| {
-                    if let Some(st) = s.borrow().as_ref() {
-                        for f in &st.clock {
-                            let [r, g, b] = f.rgb;
-                            let rect = RECT {
-                                left: f.rect.x,
-                                top: f.rect.y,
-                                right: f.rect.right(),
-                                bottom: f.rect.bottom(),
-                            };
-                            fill(
-                                &rect,
-                                COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16),
-                            );
-                        }
-                        if let Some(t) = &st.text {
-                            draw_text(hdc, t);
-                        }
-                    }
-                });
+                paint_buffered(
+                    screen_dc,
+                    all.right - all.left,
+                    all.bottom - all.top,
+                    |hdc| {
+                        let fill = |rect: &RECT, c: COLORREF| {
+                            let brush = CreateSolidBrush(c);
+                            FillRect(hdc, rect, brush);
+                            let _ = DeleteObject(brush.into());
+                        };
+                        fill(&all, OVERLAY_KEY);
+                        STATE.with(|s| {
+                            if let Some(st) = s.borrow().as_ref() {
+                                for f in &st.clock {
+                                    let [r, g, b] = f.rgb;
+                                    let rect = RECT {
+                                        left: f.rect.x,
+                                        top: f.rect.y,
+                                        right: f.rect.right(),
+                                        bottom: f.rect.bottom(),
+                                    };
+                                    fill(
+                                        &rect,
+                                        COLORREF(
+                                            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
+                                        ),
+                                    );
+                                }
+                                if let Some(t) = &st.text {
+                                    draw_text(hdc, t);
+                                }
+                            }
+                        });
+                    },
+                );
                 let _ = EndPaint(hwnd, &ps);
             }
             LRESULT(0)
@@ -992,51 +1049,55 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             // SAFETY: standard WM_PAINT; the pixel buffer is w×h×4 and outlives the call.
             unsafe {
                 let mut ps = PAINTSTRUCT::default();
-                let hdc = BeginPaint(hwnd, &mut ps);
+                let screen_dc = BeginPaint(hwnd, &mut ps);
                 STATE.with(|s| {
                     if let Some(st) = s.borrow_mut().as_mut() {
                         st.repainted = true;
-                        let info = bitmap_info(st.width, st.height);
-                        let shown = if st.fade.is_some() && st.blend.len() == st.pixels.len() {
-                            &st.blend
-                        } else {
-                            &st.pixels
-                        };
-                        SetDIBitsToDevice(
-                            hdc,
-                            0,
-                            0,
-                            st.width,
-                            st.height,
-                            0,
-                            0,
-                            0,
-                            st.height,
-                            shown.as_ptr().cast(),
-                            &info,
-                            DIB_RGB_COLORS,
-                        );
-                        if let Some(k) = &st.still {
-                            let info = bitmap_info(k.width, k.height);
-                            StretchDIBits(
+                        // The picture and the message over it reach the screen together:
+                        // drawn straight to it, the message flashed off each second.
+                        paint_buffered(screen_dc, st.width as i32, st.height as i32, |hdc| {
+                            let info = bitmap_info(st.width, st.height);
+                            let shown = if st.fade.is_some() && st.blend.len() == st.pixels.len() {
+                                &st.blend
+                            } else {
+                                &st.pixels
+                            };
+                            SetDIBitsToDevice(
                                 hdc,
-                                k.rect.x,
-                                k.rect.y,
-                                k.rect.w,
-                                k.rect.h,
                                 0,
                                 0,
-                                k.width as i32,
-                                k.height as i32,
-                                Some(k.bgra.as_ptr().cast()),
+                                st.width,
+                                st.height,
+                                0,
+                                0,
+                                0,
+                                st.height,
+                                shown.as_ptr().cast(),
                                 &info,
                                 DIB_RGB_COLORS,
-                                SRCCOPY,
                             );
-                        }
-                        if let Some(t) = &st.text {
-                            draw_text(hdc, t);
-                        }
+                            if let Some(k) = &st.still {
+                                let info = bitmap_info(k.width, k.height);
+                                StretchDIBits(
+                                    hdc,
+                                    k.rect.x,
+                                    k.rect.y,
+                                    k.rect.w,
+                                    k.rect.h,
+                                    0,
+                                    0,
+                                    k.width as i32,
+                                    k.height as i32,
+                                    Some(k.bgra.as_ptr().cast()),
+                                    &info,
+                                    DIB_RGB_COLORS,
+                                    SRCCOPY,
+                                );
+                            }
+                            if let Some(t) = &st.text {
+                                draw_text(hdc, t);
+                            }
+                        });
                     }
                 });
                 let _ = EndPaint(hwnd, &ps);
@@ -1252,35 +1313,85 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
     }
 }
 
-/// Draws a line of text centred in its rectangle, in Segoe UI at the rectangle's height.
+/// Paints through an off-screen buffer of `w` × `h`: `draw` draws into it, then it's
+/// copied to `hdc` in one go, so a picture and the text over it show up together.
+///
+/// When the buffer can't be made, `draw` draws straight to `hdc`.
+fn paint_buffered(hdc: HDC, w: i32, h: i32, draw: impl FnOnce(HDC)) {
+    // SAFETY: a memory DC and bitmap made, used and deleted here, on this thread; the old
+    // bitmap is selected back before they go.
+    unsafe {
+        let mem = CreateCompatibleDC(Some(hdc));
+        if mem.is_invalid() || w <= 0 || h <= 0 {
+            if !mem.is_invalid() {
+                let _ = DeleteDC(mem);
+            }
+            draw(hdc);
+            return;
+        }
+        let bitmap = CreateCompatibleBitmap(hdc, w, h);
+        if bitmap.is_invalid() {
+            let _ = DeleteDC(mem);
+            draw(hdc);
+            return;
+        }
+        let old = SelectObject(mem, bitmap.into());
+        draw(mem);
+        let _ = BitBlt(hdc, 0, 0, w, h, Some(mem), 0, 0, SRCCOPY);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+    }
+}
+
+/// Draws a line of text centred in its rectangle, in Segoe UI at the rectangle's height,
+/// smaller when that would be wider than the rectangle.
 fn draw_text(hdc: windows::Win32::Graphics::Gdi::HDC, t: &Text) {
     use windows::Win32::Graphics::Gdi::{
         CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, DT_CENTER,
-        DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, FF_DONTCARE, FW_NORMAL,
+        DT_SINGLELINE, DT_VCENTER, DrawTextW, FF_DONTCARE, FW_NORMAL, GetTextExtentPoint32W, HFONT,
         OUT_DEFAULT_PRECIS, SetBkMode, SetTextColor, TRANSPARENT,
     };
     if t.text.is_empty() {
         return;
     }
-    // SAFETY: plain GDI calls on a DC we're painting; the font is deselected and deleted.
+    let mut text: Vec<u16> = t.text.encode_utf16().collect();
+    let font = |height: i32| -> HFONT {
+        // SAFETY: plain GDI call; the caller deletes the font.
+        unsafe {
+            CreateFontW(
+                -height,
+                0,
+                0,
+                0,
+                FW_NORMAL.0 as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                DEFAULT_QUALITY,
+                FF_DONTCARE.0 as u32,
+                w!("Segoe UI Variable Display"),
+            )
+        }
+    };
+    // SAFETY: plain GDI calls on a DC we're painting; each font is deselected and deleted.
     unsafe {
-        let font = CreateFontW(
-            -(t.rect.h * 8 / 10).max(8),
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            DEFAULT_QUALITY,
-            FF_DONTCARE.0 as u32,
-            w!("Segoe UI Variable Display"),
-        );
-        let old = SelectObject(hdc, font.into());
+        let height = (t.rect.h * 8 / 10).max(MIN_TEXT_PX);
+        let mut f = font(height);
+        let old = SelectObject(hdc, f.into());
+        // Too wide for the line: the same text, smaller, to fit (with a little room).
+        let mut size = SIZE::default();
+        let room = t.rect.w * 95 / 100;
+        if GetTextExtentPoint32W(hdc, &text, &mut size).as_bool() && size.cx > room && size.cx > 0 {
+            let fitted = (i64::from(height) * i64::from(room) / i64::from(size.cx)) as i32;
+            SelectObject(hdc, old);
+            let _ = DeleteObject(f.into());
+            f = font(fitted.max(MIN_TEXT_PX));
+            SelectObject(hdc, f.into());
+        }
         SetBkMode(hdc, TRANSPARENT);
         let [r, g, b] = t.rgb;
         SetTextColor(
@@ -1293,17 +1404,20 @@ fn draw_text(hdc: windows::Win32::Graphics::Gdi::HDC, t: &Text) {
             right: t.rect.right(),
             bottom: t.rect.bottom(),
         };
-        let mut text: Vec<u16> = t.text.encode_utf16().collect();
         DrawTextW(
             hdc,
             &mut text,
             &mut rc,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );
         SelectObject(hdc, old);
-        let _ = DeleteObject(font.into());
+        let _ = DeleteObject(f.into());
     }
 }
+
+/// Smallest message text, pixels: below this a long message would be unreadable anyway,
+/// and it's clipped at the sides instead.
+const MIN_TEXT_PX: i32 = 8;
 
 /// A top-down 32-bit BGRA DIB header.
 fn bitmap_info(w: u32, h: u32) -> BITMAPINFO {

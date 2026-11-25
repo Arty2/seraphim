@@ -24,13 +24,16 @@ pub enum Pattern {
     /// Moving: a frame ticker, a sweeping bar and the measured refresh rate and missed
     /// frames ([`motion`]).
     Motion,
+    /// For lining up two joined projectors: a grid, a crosshair at the middle, and over
+    /// the overlap a black-to-white ramp both show ([`blend_ramp`]).
+    BlendCheck,
     /// The chosen picture file.
     Image,
 }
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 12] = [
+    pub const ALL: [Pattern; 13] = [
         Pattern::ColourBars,
         Pattern::White,
         Pattern::Red,
@@ -42,6 +45,7 @@ impl Pattern {
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
+        Pattern::BlendCheck,
         Pattern::Image,
     ];
 
@@ -59,6 +63,7 @@ impl Pattern {
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
+            Pattern::BlendCheck => "pattern-blend-check",
             Pattern::Image => "pattern-image",
         }
     }
@@ -77,6 +82,7 @@ impl Pattern {
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
             Pattern::Motion => "motion",
+            Pattern::BlendCheck => "blend_check",
             Pattern::Image => "image",
         }
     }
@@ -157,6 +163,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
+        // The grid's lines, thicker every fourth, and a crosshair through the middle: lines
+        // that must meet straight across a seam. The overlap's ramp is added by whoever
+        // knows where the overlap is ([`blend_ramp`]).
+        Pattern::BlendCheck => {
+            let step = (w / 32).max(8);
+            let (cx, cy) = (w / 2, h / 2);
+            Box::new(move |x, y| {
+                let major = |v: usize| v % (step * 4) < 2;
+                let line = x % step == 0 || y % step == 0 || major(x) || major(y);
+                let cross = x.abs_diff(cx) < 2 || y.abs_diff(cy) < 2;
+                if cross {
+                    [255, 64, 64]
+                } else if line {
+                    [200, 200, 200]
+                } else {
+                    [0, 0, 0]
+                }
+            })
+        }
         // A shape check: the border and diagonals for overscan, and a circle that's round
         // and squares that are square only when the mode's pixels are (no stretching).
         Pattern::Outline => Box::new(move |x, y| {
@@ -195,9 +220,12 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
         Pattern::Motion => {
             let m = motion::layout(0, motion::MIDDLE_SECS, 0, 0, w as u32, h as u32);
             let bar = m.bar;
+            let edge = motion::EDGE;
+            let (wi, hi) = (w as i32, h as i32);
             Box::new(move |x, y| {
                 let (x, y) = (x as i32, y as i32);
-                if x >= bar.x && x < bar.right() && y >= bar.y && y < bar.bottom() {
+                let on_edge = x < edge || y < edge || x >= wi - edge || y >= hi - edge;
+                if on_edge || (x >= bar.x && x < bar.right() && y >= bar.y && y < bar.bottom()) {
                     [255, 255, 255]
                 } else {
                     [0, 0, 0]
@@ -349,13 +377,36 @@ pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
+/// Paints the Blend Check's black-to-white ramp over `band` of a `width`-wide picture.
+///
+/// The picture is top-down BGRA; `band` is the overlap of two joined projectors, so each
+/// shows the same ramp there and their blend can be tuned until the strip looks even.
+/// `across`: side-by-side projectors, ramping left to right; else stacked, top to bottom.
+pub fn blend_ramp(pixels: &mut [u8], width: u32, band: crate::model::IRect, across: bool) {
+    let w = width as i32;
+    let rows = pixels.len() as i32 / (w * 4).max(1);
+    for y in band.y.max(0)..band.bottom().min(rows) {
+        for x in band.x.max(0)..band.right().min(w) {
+            let (pos, len) = if across {
+                (x - band.x, band.w)
+            } else {
+                (y - band.y, band.h)
+            };
+            let v = (pos * 255 / (len - 1).max(1)) as u8;
+            let i = ((y * w + x) * 4) as usize;
+            pixels[i..i + 3].copy_from_slice(&[v, v, v]);
+        }
+    }
+}
+
 /// The Motion pattern: what each frame draws, as rectangles.
 ///
-/// Three bands on black: a ticker of [`motion::CELLS`] cells that lights the next one each
-/// frame (a photo of the screen shows skipped or repeated frames as gaps or doubles), a
-/// white bar sweeping across at a constant speed (stutter and blur show), and seven-segment
-/// digits with the measured refresh rate (Hz) and the frames missed so far. Digits are
-/// drawn from rectangles: test patterns carry no text.
+/// Three bands on black inside a white edge: a ticker of [`motion::CELLS`] cells that
+/// lights the next one each frame (a photo of the screen shows skipped or repeated frames
+/// as gaps or doubles), a white bar sweeping across at a constant speed (stutter and blur
+/// show), and seven-segment digits with the measured refresh rate (Hz) and the frames
+/// missed so far. The edge shows whether the whole picture reaches the screen's sides
+/// (overscan). Digits are drawn from rectangles: test patterns carry no text.
 pub mod motion {
     use crate::model::IRect;
 
@@ -386,6 +437,10 @@ pub mod motion {
     /// Bar width as a share of the screen's width (1/48th: thin enough to show blur,
     /// wide enough to see from across the room).
     const BAR_DIVISOR: i32 = 48;
+    /// The white edge's thickness, pixels: as the Outline pattern's, so the two agree.
+    pub const EDGE: i32 = 2;
+    /// Black between the edge and the bands, pixels, so the bar never touches the edge.
+    const EDGE_GAP: i32 = 8;
 
     /// One frame's moving parts.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,14 +466,28 @@ pub mod motion {
     /// Missed frames show amber, so they stand out from the rate.
     const AMBER: [u8; 3] = [241, 194, 27];
 
-    /// The bands, from the screen's size: (ticker, bar, digits), each the full width.
+    /// The four sides of the white edge.
+    pub fn edges(w: u32, h: u32) -> [IRect; 4] {
+        let (w, h) = (w as i32, h as i32);
+        let t = EDGE.min(w).min(h);
+        [
+            IRect::new(0, 0, w, t),
+            IRect::new(0, h - t, w, t),
+            IRect::new(0, 0, t, h),
+            IRect::new(w - t, 0, t, h),
+        ]
+    }
+
+    /// The bands, from the screen's size: (ticker, bar, digits), each as wide as the
+    /// screen inside the edge and its gap.
     fn bands(w: u32, h: u32) -> (IRect, IRect, IRect) {
         let (w, h) = (w as i32, h as i32);
+        let inset = EDGE + EDGE_GAP;
         let band = |top: f64, height: f64| {
             IRect::new(
-                0,
+                inset,
                 (f64::from(h) * top) as i32,
-                w,
+                (w - 2 * inset).max(1),
                 (f64::from(h) * height).max(1.0) as i32,
             )
         };
@@ -434,11 +503,21 @@ pub mod motion {
         let (ticker, bar_band, _) = bands(w, h);
         let cell_w = (ticker.w / CELLS as i32).max(1);
         let i = (frame % CELLS) as i32;
-        let cell = IRect::new(i * cell_w + 1, ticker.y, (cell_w - 2).max(1), ticker.h);
+        let cell = IRect::new(
+            ticker.x + i * cell_w + 1,
+            ticker.y,
+            (cell_w - 2).max(1),
+            ticker.h,
+        );
         let bar_w = (ticker.w / BAR_DIVISOR).max(4);
         let travel = f64::from((bar_band.w - bar_w).max(1));
         let phase = (t / SWEEP_SECS).fract();
-        let bar = IRect::new((phase * travel) as i32, bar_band.y, bar_w, bar_band.h);
+        let bar = IRect::new(
+            bar_band.x + (phase * travel) as i32,
+            bar_band.y,
+            bar_w,
+            bar_band.h,
+        );
         Motion {
             cell,
             bar,
@@ -447,14 +526,17 @@ pub mod motion {
         }
     }
 
-    /// What to draw to go from `prev` (or a fresh screen) to `now`: the old cell and bar
-    /// blacked out, the new ones white, and the digits redrawn when they changed.
+    /// What to draw to go from `prev` (or a fresh screen) to `now`.
+    ///
+    /// The old cell and bar blacked out, the new ones white, and the digits redrawn when
+    /// they changed. A fresh screen gets the edge too; nothing after touches it.
     pub fn fills(prev: Option<&Motion>, now: &Motion, w: u32, h: u32) -> Vec<Fill> {
         let (ticker, bar_band, digits) = bands(w, h);
         let mut out = Vec::new();
         match prev {
             None => {
                 out.extend([ticker, bar_band, digits].map(|rect| Fill { rect, rgb: BLACK }));
+                out.extend(edges(w, h).map(|rect| Fill { rect, rgb: WHITE }));
             }
             Some(p) => {
                 out.push(Fill {
@@ -542,10 +624,57 @@ pub mod motion {
         use super::*;
 
         #[test]
+        fn the_edge_is_drawn_once_and_never_drawn_over() {
+            let (w, h) = (1920, 1080);
+            let inside = |r: &IRect| {
+                r.x >= EDGE && r.y >= EDGE && r.right() <= w - EDGE && r.bottom() <= h - EDGE
+            };
+            let first = fills(
+                None,
+                &layout(0, 0.0, 60, 0, w as u32, h as u32),
+                w as u32,
+                h as u32,
+            );
+            let edge: Vec<IRect> = first
+                .iter()
+                .filter(|f| !inside(&f.rect))
+                .map(|f| f.rect)
+                .collect();
+            assert_eq!(
+                edge,
+                edges(w as u32, h as u32),
+                "only the edge reaches the sides"
+            );
+            assert!(
+                first
+                    .iter()
+                    .filter(|f| !inside(&f.rect))
+                    .all(|f| f.rgb == WHITE)
+            );
+            // Every later frame, the bar at either end included, stays inside.
+            let mut prev = layout(0, 0.0, 60, 0, w as u32, h as u32);
+            for i in 1..400 {
+                let now = layout(
+                    i,
+                    f64::from(i as u32) * 0.0123,
+                    60,
+                    i as u32 % 3,
+                    w as u32,
+                    h as u32,
+                );
+                for f in fills(Some(&prev), &now, w as u32, h as u32) {
+                    assert!(inside(&f.rect), "frame {i}: {:?} touches the edge", f.rect);
+                }
+                prev = now;
+            }
+        }
+
+        #[test]
         fn the_ticker_steps_one_cell_per_frame_and_wraps() {
             let a = layout(0, 0.0, 60, 0, 1920, 1080);
             let b = layout(1, 0.0, 60, 0, 1920, 1080);
-            assert_eq!(b.cell.x - a.cell.x, 1920 / CELLS as i32);
+            let ticker = bands(1920, 1080).0;
+            assert_eq!(b.cell.x - a.cell.x, ticker.w / CELLS as i32);
             assert_eq!(layout(CELLS, 0.0, 60, 0, 1920, 1080).cell, a.cell);
         }
 
@@ -553,7 +682,8 @@ pub mod motion {
         fn the_bar_sweeps_at_constant_speed_and_stays_on_screen() {
             let x = |t| layout(0, t, 60, 0, 1920, 1080).bar;
             let (a, b, c) = (x(0.25), x(0.5), x(0.75));
-            assert_eq!(b.x - a.x, c.x - b.x, "constant speed");
+            // Equal steps, to the pixel the positions are rounded to.
+            assert!(((b.x - a.x) - (c.x - b.x)).abs() <= 1, "constant speed");
             for i in 0..200 {
                 let r = x(f64::from(i) * 0.013);
                 assert!(r.x >= 0 && r.right() <= 1920, "{r:?}");
@@ -610,6 +740,7 @@ pub mod motion {
                 let rects: Vec<IRect> = fills(None, &m, w, h)
                     .into_iter()
                     .filter(|f| f.rgb != BLACK && f.rect != m.cell && f.rect != m.bar)
+                    .filter(|f| !edges(w, h).contains(&f.rect))
                     .map(|f| f.rect)
                     .collect();
                 let (rate, missed): (Vec<IRect>, Vec<IRect>) = rects
@@ -727,10 +858,41 @@ mod tests {
 
     #[test]
     fn stepping_wraps_and_skips_missing_image() {
-        assert_eq!(Pattern::ColourBars.step(false, false), Pattern::Motion);
-        assert_eq!(Pattern::Motion.step(true, false), Pattern::ColourBars);
-        assert_eq!(Pattern::Motion.step(true, true), Pattern::Image);
+        // The last before Image: stepping past it skips Image when there's none.
+        let last = Pattern::ALL[Pattern::ALL.len() - 2];
+        assert_eq!(Pattern::ALL[Pattern::ALL.len() - 1], Pattern::Image);
+        assert_eq!(Pattern::ColourBars.step(false, false), last);
+        assert_eq!(last.step(true, false), Pattern::ColourBars);
+        assert_eq!(last.step(true, true), Pattern::Image);
         assert_eq!(Pattern::Image.step(true, true), Pattern::ColourBars);
+    }
+
+    #[test]
+    fn the_blend_ramp_runs_across_the_overlap_only() {
+        let (w, h) = (100u32, 10u32);
+        let mut pixels = render(Pattern::BlendCheck, w, h);
+        let before = pixels.clone();
+        // A side-by-side overlap 20 px wide: black at its left, white at its right.
+        let band = crate::model::IRect::new(40, 0, 20, 10);
+        blend_ramp(&mut pixels, w, band, true);
+        assert_eq!(px(&pixels, w, 40, 5)[0], 0);
+        assert_eq!(px(&pixels, w, 59, 5)[0], 255);
+        let mid = px(&pixels, w, 50, 5)[0];
+        assert!((100..160).contains(&mid), "{mid}: halfway grey");
+        // Outside the band, the pattern as it was.
+        for x in (0..40).chain(60..100) {
+            assert_eq!(px(&pixels, w, x, 5), px(&before, w, x, 5));
+        }
+        // Stacked projectors: top to bottom.
+        let mut tall = render(Pattern::BlendCheck, 10, 100);
+        blend_ramp(
+            &mut tall,
+            10,
+            crate::model::IRect::new(0, 40, 10, 20),
+            false,
+        );
+        assert_eq!(px(&tall, 10, 5, 40)[0], 0);
+        assert_eq!(px(&tall, 10, 5, 59)[0], 255);
     }
 
     #[test]

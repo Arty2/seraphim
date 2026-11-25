@@ -50,6 +50,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   profile load <name>
   state                               What every screen shows (layers, clock, media)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
+             [--replace]              (--replace: over a file already there)
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
@@ -202,6 +203,7 @@ impl Args {
         let mut pretty = false;
         let mut format = Format::Json;
         let mut ddc = false;
+        let mut replace = false;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -209,6 +211,7 @@ impl Args {
                 "--demo" => demo = true,
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
+                "--replace" => replace = true,
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -250,8 +253,12 @@ impl Args {
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
-                if let seraphim_core::control::Request::Screenshot { path, .. } = &mut request {
+                if let seraphim_core::control::Request::Screenshot {
+                    path, replace: r, ..
+                } = &mut request
+                {
                     *path = absolute(path)?;
+                    *r = replace;
                 }
                 Command::Control(request)
             }
@@ -262,6 +269,13 @@ impl Args {
         };
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with monitors".into()));
+        }
+        let is_screenshot = matches!(
+            command,
+            Command::Control(seraphim_core::control::Request::Screenshot { .. })
+        );
+        if replace && !is_screenshot {
+            return Err(CliError::Usage("--replace goes with screenshot".into()));
         }
         Ok(Self {
             demo,

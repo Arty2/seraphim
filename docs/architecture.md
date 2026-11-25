@@ -36,6 +36,8 @@ crates/
 │  ├─ vendors.rs    PNP vendor ids          gamut.rs   sRGB/P3 coverage
 │  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)
 │  ├─ staging.rs    Staging (target per monitor) → Change list, per-change revert
+│  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
+│  │                work area, crop
 │  ├─ history.rs    undo entries; history.json
 │  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
@@ -189,6 +191,27 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
   gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
   header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+  A mirror staged to extend gets its tile back in its staged place, its preview (still the
+  source's picture) dimmed and not interactive until Apply; Identify adds a map of the
+  staged arrangement under its label (`Staging::extend_maps`), since its own number can't
+  stand on a desktop of its own yet.
+- **Joined monitors** (`core/join.rs`): Seraphim's own, never sent to Windows. `app.joins`
+  holds them (saved only in profiles; an unsaved one counts as an unsaved change). A
+  join is in effect while both monitors are connected and touch along a whole edge
+  (`join::span`). A joined screen's layers are copied to its partner on every change
+  (`mirror_to_partner`); each output window renders the pair's picture
+  (`render_whole` at the span's size) and keeps its slice (`join::crop`), the overlap
+  shown on both. Mask bars, tile previews and screenshots use the same slices. Maximize
+  spans the pair's work area (`winlist::place`); the seam line is an `overlay::SeamLine`
+  strip on each screen. Video and the Motion pattern stay per screen.
+- **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
+  timer and media. `show::compose` draws in that order, and `restack` raises the overlay
+  windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or
+  mask change.
+- **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
+  read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
+  `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the
+  workspace, so not linted or tested as ours.
 - **Fonts:** Segoe UI Variable / Segoe UI from `C:\Windows\Fonts`; Inter isn't bundled
   (Windows 11 24H2+ always ships them, and egui's own fonts cover the rare miss).
 

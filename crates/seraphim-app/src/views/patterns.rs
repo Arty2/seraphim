@@ -17,6 +17,13 @@ use crate::icons::Icon;
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
+/// The Motion swatch's loop: steps a second (enough to read as movement, little redraw
+/// work), and steps in the loop (the lit cell walks across that many cells).
+const MOTION_PREVIEW_FPS: f64 = 8.0;
+/// The Outline corner squares' distance from the edges, as a share of their side: the
+/// pattern's 16 px on a 108 px square (a 1080-line screen).
+const OUTLINE_MARGIN_SHARE: f32 = 16.0 / 108.0;
+const MOTION_PREVIEW_FRAMES: u64 = 8;
 
 /// The swatch button; opens the picker.
 pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut Vec<Command>) {
@@ -175,26 +182,97 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
                 y += step;
             }
         }
+        Some(Pattern::BlendCheck) => {
+            // A grid, the red crosshair, and the ramp an overlap gets, in the middle.
+            solid(Color32::BLACK);
+            let line = Stroke::new(1.0, Color32::from_gray(200));
+            let step = (r.width() / 8.0).max(3.0);
+            let mut x = r.left();
+            while x <= r.right() {
+                painter.vline(x, r.y_range(), line);
+                x += step;
+            }
+            let mut y = r.top();
+            while y <= r.bottom() {
+                painter.hline(r.x_range(), y, line);
+                y += step;
+            }
+            let ramp = Rect::from_center_size(r.center(), vec2(r.width() * 0.25, r.height()));
+            let mut mesh = Mesh::default();
+            let v = |pos, c| Vertex {
+                pos,
+                uv: WHITE_UV,
+                color: c,
+            };
+            mesh.vertices.extend([
+                v(ramp.left_top(), Color32::BLACK),
+                v(ramp.right_top(), Color32::WHITE),
+                v(ramp.right_bottom(), Color32::WHITE),
+                v(ramp.left_bottom(), Color32::BLACK),
+            ]);
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(Shape::mesh(mesh));
+            let red = Stroke::new(1.5, Color32::from_rgb(255, 64, 64));
+            painter.vline(r.center().x, r.y_range(), red);
+            painter.hline(r.x_range(), r.center().y, red);
+        }
         Some(Pattern::Outline) => {
+            // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both
+            // diagonals, the circle touching the shorter sides, and a square in each corner.
             solid(Color32::BLACK);
             let s = Stroke::new(1.0, Color32::WHITE);
             painter.rect_stroke(r, CornerRadius::ZERO, s, StrokeKind::Inside);
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
-            painter.circle_stroke(r.center(), r.width().min(r.height()) / 2.0 - 2.0, s);
+            let short = r.width().min(r.height());
+            painter.circle_stroke(r.center(), short / 2.0 - 0.5, s);
+            let side = (short / 10.0).round().max(3.0);
+            let margin = (side * OUTLINE_MARGIN_SHARE).round().max(1.0);
+            for (x, y) in [
+                (r.left() + margin, r.top() + margin),
+                (r.right() - margin - side, r.top() + margin),
+                (r.left() + margin, r.bottom() - margin - side),
+                (r.right() - margin - side, r.bottom() - margin - side),
+            ] {
+                let sq = Rect::from_min_size(pos2(x, y), vec2(side, side));
+                painter.rect_stroke(sq, CornerRadius::ZERO, s, StrokeKind::Inside);
+            }
         }
         Some(Pattern::Motion) => {
-            // The swatch: a ticker row with one cell lit, and the bar.
+            // A small loop, not the real thing: the edge, the lit ticker cell stepping
+            // along and the bar sweeping across, a few times a second.
+            let time = ui.input(|i| i.time);
+            let frame = (time * MOTION_PREVIEW_FPS) as u64 % MOTION_PREVIEW_FRAMES;
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(
+                    1.0 / MOTION_PREVIEW_FPS,
+                ));
             solid(Color32::BLACK);
-            let cell = r.width() / 8.0;
-            let row = Rect::from_min_size(
-                pos2(r.left() + 3.0 * cell, r.top() + r.height() * 0.15),
-                vec2(cell - 1.0, r.height() * 0.15),
+            painter.rect_stroke(
+                r,
+                CornerRadius::ZERO,
+                Stroke::new(1.0, Color32::WHITE),
+                StrokeKind::Inside,
             );
-            painter.rect_filled(row, CornerRadius::ZERO, Color32::WHITE);
+            let inner = r.shrink(3.0);
+            let cells = MOTION_PREVIEW_FRAMES as f32;
+            let cell = inner.width() / cells;
+            let lit = Rect::from_min_size(
+                pos2(
+                    inner.left() + frame as f32 * cell,
+                    inner.top() + inner.height() * 0.1,
+                ),
+                vec2((cell - 1.0).max(1.0), inner.height() * 0.15),
+            );
+            painter.rect_filled(lit, CornerRadius::ZERO, Color32::WHITE);
+            let bar_w = (inner.width() / 16.0).max(2.0);
+            let travel = inner.width() - bar_w;
             let bar = Rect::from_min_size(
-                pos2(r.center().x - 1.5, r.top() + r.height() * 0.4),
-                vec2(3.0, r.height() * 0.45),
+                pos2(
+                    inner.left() + travel * frame as f32 / (cells - 1.0),
+                    inner.top() + inner.height() * 0.4,
+                ),
+                vec2(bar_w, inner.height() * 0.5),
             );
             painter.rect_filled(bar, CornerRadius::ZERO, Color32::WHITE);
         }
