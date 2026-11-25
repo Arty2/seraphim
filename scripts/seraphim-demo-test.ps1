@@ -13,7 +13,8 @@
 
     -Mode Real
         Uses the real Seraphim on this PC's monitors (starting it if it isn't running).
-        It only touches screens that show nothing and aren't marked for the audience,
+        It uses screens that show nothing and aren't marked for the audience (with a
+        single monitor, or none free, the ones there are, after asking),
         shows patterns, blackouts and a countdown on them for a few seconds each, and puts
         every screen it touched back as it was at the end, even when a check fails or the
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
@@ -278,16 +279,32 @@ $Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.js
 $Free = @($Before.screens | Where-Object {
     $Demo -or (-not $_.audience -and -not $_.blackout -and -not $_.pattern -and -not $_.media -and -not $_.clock -and -not $_.mask)
 })
+# None free (a single monitor, or every one for the audience or showing something): the
+# run still goes ahead on the screens there are, non-audience ones first, and puts them
+# back as they were at the end like any other. The question below says so.
+$Borrowed = $false
 if ($Free.Count -eq 0) {
-    Write-Error 'No screen is free to test on (every one shows something or is for the audience).'
+    $Borrowed = $true
+    # Least in use first: not for the audience, then no clock (a running countdown can't
+    # be put back as it was), then the rest.
+    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { [int][bool]$_.clock } })
+}
+if ($Free.Count -eq 0) {
+    Write-Error 'Seraphim reports no screens to test on.'
     exit 2
 }
 $A = [int]$Free[0].number
 $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
 
 if (-not $Demo -and -not $Yes) {
-    $answer = Read-Host ("Real mode shows patterns, blackouts and a countdown on monitor(s) {0} for a few seconds each, then puts them back. Continue? [y/N]" -f (($A, $B | Select-Object -Unique) -join ', '))
+    $what = if ($Borrowed) {
+        ' No screen is free (each is for the audience or shows something): these will be used anyway and put back as they were (a countdown running there would be replaced).'
+    } else { '' }
+    $answer = Read-Host ("Real mode shows patterns, blackouts and a countdown on monitor(s) {0} for a few seconds each, then puts them back.{1} Continue? [y/N]" -f (($A, $B | Select-Object -Unique) -join ', '), $what)
     if ($answer -notmatch '^[yY]') { Write-Host 'Stopped; nothing was changed.'; exit 2 }
+}
+if ($Borrowed) {
+    Write-Host "No free screen: testing on monitor(s) $((($A, $B | Select-Object -Unique) -join ', ')), restored at the end."
 }
 
 # Puts every screen the checks touched back as it was.

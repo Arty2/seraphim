@@ -30,7 +30,7 @@
 - The widget's previews use its whole area; its buttons show over them while hovered
 - The changelog in Settings → About folds open with a click, taller
 - The Inspector's toolbar button lines up with the Inspector; the floating pattern window has only Close in its title bar and a dock icon of its own; docked, it's wide enough for its scroll bar
-- The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run
+- The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run; the real-monitor test runs with a single monitor or when every screen is for the audience (asking first, and putting them back)
 
 ### Fixed
 - Red or garbage blocks inside icons on Intel Iris Xe graphics (a DirectX 12 driver bug with fully clear pixels; worked around for icons, the canvas grid and picture previews)

@@ -215,8 +215,8 @@ saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
 - `.\seraphim-real-test.ps1` (or `.\seraphim-demo-test.ps1 -Mode Real`) runs it on the real
-  Seraphim and monitors. It only
-  uses screens that show nothing and aren't for the audience, asks first, and puts every
+  Seraphim and monitors. It uses screens that show nothing and aren't for the audience
+  (with a single monitor, or none free, the ones there are, least in use first), asks first, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
 Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` in the script's
 folder, or `-Out <folder>`): the report, a log of every CLI call, the state before and
