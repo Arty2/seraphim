@@ -290,7 +290,7 @@ pub struct SeraphimApp {
     pub video_paused: bool,
     /// "This video can't play" has been said for the current video.
     video_fail_told: bool,
-    /// Pictures and videos being copied into `images\` on worker threads.
+    /// Pictures and videos chosen or dropped, to use on the next frame.
     imports_tx: std::sync::mpsc::Sender<Imported>,
     imports_rx: Receiver<Imported>,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
@@ -360,6 +360,8 @@ pub struct SeraphimApp {
     pub identify_demo: bool,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
     sounds: Option<seraphim_win::sound::Sounds>,
+    /// Built-in sounds whose file in the sounds folder was checked (and written) this run.
+    built_in_sounds_ready: std::collections::HashSet<&'static str>,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
@@ -704,6 +706,7 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
+            built_in_sounds_ready: std::collections::HashSet::new(),
             identify: None,
             identify_demo: false,
             above_overlays: false,
@@ -1782,12 +1785,7 @@ impl SeraphimApp {
     /// canvas, over this screen's tile if any.
     fn import_media(&mut self, ctx: &Context, src: PathBuf, dropped: Option<Option<String>>) {
         let name = src.display().to_string();
-        let _ = self.imports_tx.send(Imported {
-            name,
-            src,
-            copied: Ok(()),
-            dropped,
-        });
+        let _ = self.imports_tx.send(Imported { name, dropped });
         ctx.request_repaint();
     }
 
@@ -1813,14 +1811,6 @@ impl SeraphimApp {
     /// Uses media chosen or dropped.
     fn imported_media(&mut self, ctx: &Context) {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
-            if let Err(e) = done.copied {
-                tracing::error!(
-                    error = %e,
-                    file = %crate::redact::path(&done.src),
-                    "media not copied into the images folder"
-                );
-                continue;
-            }
             if done.dropped.is_some() {
                 // Dropped media fills its screen (Cover), at its fitted size.
                 self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
@@ -1855,20 +1845,20 @@ impl SeraphimApp {
         })
     }
 
-    /// The soundboard button whose sound plays now.
     /// Whether Identify is on (its numbers on the screens, or on the demo's tiles).
     pub fn identifying(&self) -> bool {
         self.identify.is_some() || self.identify_demo
     }
 
+    /// The soundboard button whose sound plays now.
     pub fn sound_playing(&self) -> Option<usize> {
         self.sounds
             .as_ref()
             .and_then(seraphim_win::sound::Sounds::playing)
     }
 
-    /// Plays soundboard button `i` once (a built-in sound is written to the sounds folder
-    /// the first time).
+    /// Plays soundboard button `i` once (a built-in sound's file is checked, and written,
+    /// the first time it plays in a run).
     fn play_sound(&mut self, i: usize) {
         let Some(Some(sound)) = seraphim_core::sounds::slots(&self.settings.sounds.custom)
             .into_iter()
@@ -1878,16 +1868,26 @@ impl SeraphimApp {
         };
         let dir = self.startup.dirs.sounds();
         let path = dir.join(sound.file_name());
-        // A built-in sound is written again whenever it differs (a newer version's).
-        if let Some(wav) = sound.built_in_wav()
-            && std::fs::read(&path).ok().as_deref() != Some(wav.as_slice())
+        // A built-in sound is written again whenever it differs (a newer version's): made
+        // and compared once a run, not on every press.
+        let built_in = match &sound {
+            seraphim_core::sounds::Sound::Bell => Some("bell"),
+            seraphim_core::sounds::Sound::Chime => Some("chime"),
+            seraphim_core::sounds::Sound::ThreeBells => Some("three-bells"),
+            seraphim_core::sounds::Sound::File(_) => None,
+        };
+        if let Some(key) = built_in.filter(|k| !self.built_in_sounds_ready.contains(k))
+            && let Some(wav) = sound.built_in_wav()
         {
-            let written = std::fs::create_dir_all(&dir)
-                .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
-            if let Err(e) = written {
-                tracing::error!(error = %e, "soundboard: writing a built-in sound");
-                return;
+            if std::fs::read(&path).ok().as_deref() != Some(wav.as_slice()) {
+                let written = std::fs::create_dir_all(&dir)
+                    .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
+                if let Err(e) = written {
+                    tracing::error!(error = %e, "soundboard: writing a built-in sound");
+                    return;
+                }
             }
+            self.built_in_sounds_ready.insert(key);
         }
         if let Some(s) = &self.sounds {
             s.play(
@@ -1976,9 +1976,8 @@ impl SeraphimApp {
         }
     }
 
-    /// Pictures and videos dropped from Explorer: copied into `images\` and shown as media
-    /// on the
-    /// monitor whose tile they were dropped on (else the selected one).
+    /// Pictures and videos dropped from Explorer: used where they are and shown as media
+    /// on the monitor whose tile they were dropped on (else the selected one).
     fn dropped_files(&mut self, ctx: &Context) {
         let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
         // Sound files go to the soundboard.
@@ -2152,7 +2151,6 @@ impl SeraphimApp {
         self.windows_at = None;
     }
 
-    /// Demo mode: a window command on the made-up windows.
     /// Demo mode's Apply: the staged setup becomes the made-up monitors' own, each one's
     /// windows moved and sized along with it.
     fn demo_apply(&mut self, ctx: &Context) {
@@ -2170,19 +2168,23 @@ impl SeraphimApp {
             };
             if from != to {
                 w.rect = if w.maximized {
+                    // Its place before maximizing goes along, so Restore still finds it.
+                    if let Some(r) = self.demo_restore.get_mut(&w.hwnd) {
+                        *r = seraphim_core::layout::bring_window(*r, from, to);
+                    }
                     crate::demo::work_area(to)
                 } else {
                     seraphim_core::layout::bring_window(w.rect, from, to)
                 };
             }
         }
-        self.demo_restore.clear();
         tracing::info!("demo: staged setup applied to the made-up monitors");
         self.staging = seraphim_core::staging::Staging::new(&applied);
         self.displays = Displays::Ready(applied);
         crate::demo::redraw(self, ctx);
     }
 
+    /// Demo mode: a window command on the made-up windows.
     fn demo_window(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) {
         use seraphim_win::winlist::WindowCommand;
         let Some(i) = self.windows.iter().position(|w| w.hwnd == hwnd) else {
@@ -3094,8 +3096,8 @@ impl SeraphimApp {
     }
 
     /// Blacks out the audience screens, or every screen when none is marked; all back if
-    /// they're all out already (the panic eye, top left of the canvas).
-    /// The panic eye: blacks out (or brings back) its screens at once, or fading.
+    /// they're all out already (the panic eye, top left of the canvas). `fade`: they fade
+    /// out or in instead of at once.
     fn panic(&mut self, ctx: &Context, fade: bool) {
         let audience: Vec<String> = self
             .monitors()
@@ -3891,7 +3893,7 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
-        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9.
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9, Ctrl+0.
         if !ctx.egui_wants_keyboard_input() {
             use egui::{Key, KeyboardShortcut, Modifiers};
             let keys = [
@@ -3904,6 +3906,7 @@ impl eframe::App for SeraphimApp {
                 Key::Num7,
                 Key::Num8,
                 Key::Num9,
+                Key::Num0,
             ];
             ctx.input_mut(|i| {
                 for (n, key) in keys.into_iter().enumerate() {
@@ -4624,13 +4627,10 @@ pub fn is_media_file(path: &std::path::Path) -> bool {
     })
 }
 
-/// A picture or video copied into `images\` (or not), with what to do next.
+/// A picture or video chosen or dropped, with what to do next.
 struct Imported {
-    /// Its file name in `images\`.
+    /// Its full path, as the recent list keeps it.
     name: String,
-    /// Where it came from, for the log. Personal: redacted there.
-    src: PathBuf,
-    copied: std::io::Result<()>,
     /// Dropped on the canvas: shown on that screen (if one was under the pointer or
     /// selected). `None`: chosen in the dialog.
     dropped: Option<Option<String>>,
@@ -4638,7 +4638,7 @@ struct Imported {
 
 /// The decoded picture for the Image pattern.
 pub struct PatternImage {
-    /// File name in `images\`.
+    /// Its entry in the recent list: a full path, or a file name in `images\`.
     pub name: String,
     pub width: u32,
     pub height: u32,

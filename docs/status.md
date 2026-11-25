@@ -4,7 +4,7 @@ Current handoff: what works, how it was checked, and what's next. Keep it curren
 lives in Git and `CHANGELOG.md`.
 
 **Milestone:** v0.2.1, in progress (feedback on the v0.2.0 demo test; `CHANGELOG.md` lists it); v0.2.0 is what testers have. Changing displays is still off.
-**v0.2.1 (Linux-checked only: fmt, core and CLI tests, clippy for Windows both ways):** window-menu app presets and their Settings editor, Settings search, Identify as a toggle, overlays topmost over the taskbar with Seraphim above them only on a covered screen, the soundboard's new sounds and layout, demo Apply and window actions, the Media section's layout and in-place files, custom masks, Ctrl+W / Ctrl+Shift+W. **Not reproduced here:** the faint marks around icons in a tester's screenshot (the app's own screenshots don't show them). Next: run both test scripts on Windows.
+**v0.2.1 (Linux-checked only: fmt, core and CLI tests, clippy for Windows both ways):** window-menu app presets and their Settings editor, Settings search, Identify as a toggle, overlays topmost over the taskbar with Seraphim above them only on a covered screen, the soundboard's new sounds and layout, demo Apply and window actions, the Media section's layout and in-place files, custom masks, Ctrl+W / Ctrl+Shift+W (global widget shortcut now Ctrl+Alt+W), and a workaround for Iris Xe's DX12 corruption of all-clear texels (gfx-rs/wgpu#10651; unverified on that GPU). Next: run both test scripts on Windows.
 **Checkpoint:** PR #3 on `main` after PR #2: Start with Windows as a Startup folder shortcut, performance work, audio callbacks and volume keys.
 
 ## Working

@@ -1,13 +1,15 @@
 //! The soundboard: a bell, a three-tone announcement chime, three bells, and slots for
 //! the user's own sounds, played once each from the bar at the window's right (Ctrl+1 …
-//! Ctrl+9).
+//! Ctrl+9, Ctrl+0).
 //!
 //! The three built-in sounds are made here as WAV files (so nothing is bundled), and played
 //! by Windows like any other (`seraphim-win::sound`), which decodes whatever it supports:
 //! WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
 
-/// How many buttons: the built-in sounds, then the user's slots (one per Ctrl+digit).
-pub const SLOTS: usize = 9;
+/// How many buttons: the built-in sounds, then the user's slots, one per Ctrl+digit
+/// (Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth). Seven of the user's, as before the third
+/// built-in sound.
+pub const SLOTS: usize = 10;
 /// The built-in sounds, first on the bar: the bell, the chime, the three bells.
 pub const BUILT_IN: usize = 3;
 /// The user's slots: after the built-in sounds.

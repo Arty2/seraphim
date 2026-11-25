@@ -1,6 +1,7 @@
 //! The soundboard: a narrow bar down the window's right side, above the bottom bar. One
-//! square button per sound (the bell, the three-tone chime, then the user's slots), each
-//! played once with a click or Ctrl+1 … Ctrl+9; a sound file dropped on a slot loads it.
+//! square button per sound (the bell, the three-tone chime, the three bells, then the
+//! user's slots), each played once with a click or Ctrl+1 … Ctrl+9; a sound file dropped
+//! on a slot loads it.
 //! The playing one shows an equalizer. The volume menu sits at the bottom; the buttons
 //! scroll above it when the window is short.
 
@@ -70,7 +71,11 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let mut rects: Vec<(usize, Rect)> = Vec::with_capacity(sounds.len());
     for (i, sound) in sounds.iter().enumerate() {
         let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
-        rects.push((i, r));
+        // Only the part in view takes a dropped file: a slot scrolled away doesn't.
+        let shown = r.intersect(ui.clip_rect());
+        if shown.is_positive() {
+            rects.push((i, shown));
+        }
         let on = playing == Some(i);
         let p = ui.painter();
         if resp.hovered() && sound.is_some() {
@@ -114,7 +119,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ui.painter().text(
             r.right_bottom() + vec2(-3.0, -2.0),
             Align2::RIGHT_BOTTOM,
-            (i + 1).to_string(),
+            key_digit(i).to_string(),
             egui::FontId::proportional(9.0),
             theme::TEXT3,
         );
@@ -125,9 +130,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             Some(Sound::File(n)) => n.clone(),
             None => app.i18n.t("sound-empty"),
         };
-        let tip = app
-            .i18n
-            .t_args("sound-tip", &[("name", name.into()), ("n", (i + 1).into())]);
+        let tip = app.i18n.t_args(
+            "sound-tip",
+            &[("name", name.into()), ("n", key_digit(i).into())],
+        );
         let resp = resp.on_hover_text(tip);
         if sound.is_some() && resp.clicked() {
             out.push(Command::PlaySound(i));
@@ -195,4 +201,9 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
                 }
             }
         });
+}
+
+/// The digit of button `i`'s key: 1 … 9, then 0 for the tenth (Ctrl+0).
+fn key_digit(i: usize) -> usize {
+    (i + 1) % 10
 }

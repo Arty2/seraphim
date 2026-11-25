@@ -5,9 +5,9 @@
 ### Added
 - The window menu knows 16 apps' full-screen or presenting keys out of the box (Acrobat Reader, Chrome, DeckCraft, ONLYOFFICE, Firefox, IrfanView, Media Player, mpv, Edge, PdfCraft, Photos, PowerPoint, LibreOffice, SumatraPDF, Vivaldi, VLC); a double-click on one of their windows sends it. Settings → Canvas → Apps and Their Keystrokes edits the list, adds your own, and puts the presets back
 - Search in Settings, above the sections: finds a setting by its title or description
-- A Three Bells sound on the soundboard, after the bell and the chime
+- A Three Bells sound on the soundboard, after the bell and the chime; your own seven sounds move one key later (Ctrl+4 … Ctrl+9, then Ctrl+0)
 - Hold the panic eye to fade every screen out (or back in), as the tiles' eyes do
-- Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do
+- Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do. The global widget shortcut moves to Ctrl+Alt+W (a saved Ctrl+Shift+W moves with it)
 - A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
 - A None pattern, first among the patterns
 - The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
@@ -29,6 +29,9 @@
 - The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run
 
 ### Fixed
+- Red or garbage blocks inside icons on Intel Iris Xe graphics (a DirectX 12 driver bug with fully clear pixels; worked around for icons, the canvas grid and picture previews)
+- Turning Identify off at once after turning it on could leave the numbers up
+- A tiny custom mask shape (0.001:0.001) could crash the app
 - Holding a tile's eye now completes the fade (the ring stopped short)
 - The soundboard changed width with the volume
 

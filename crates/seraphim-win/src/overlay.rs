@@ -18,8 +18,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
-    GetMessageW, GetWindowLongPtrW, KillTimer, LWA_ALPHA, MSG, PostThreadMessageW,
-    RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer,
+    GetMessageW, GetWindowLongPtrW, KillTimer, LWA_ALPHA, MSG, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer,
     SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_PAINT,
     WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -84,6 +84,11 @@ pub fn identify(labels: Vec<Label>) -> Option<Identify> {
     let spawned = std::thread::Builder::new()
         .name("identify".into())
         .spawn(move || {
+            // A thread has a message queue only once it asks for one: made here, before its
+            // id goes out, so a quit posted at once (the handle dropped) waits in it.
+            let mut msg = MSG::default();
+            // SAFETY: `msg` is valid for writing; nothing is taken off the queue.
+            let _ = unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE) };
             // SAFETY: reads this thread's own id.
             let _ = tx.send(unsafe { GetCurrentThreadId() });
             run_identify(&labels);

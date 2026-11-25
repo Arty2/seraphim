@@ -365,10 +365,12 @@ pub fn parse_aspect(s: &str) -> Option<(u16, u16)> {
         Some((a, b)) => (a.trim(), b.trim()),
         None => (s, "1"),
     };
-    // Hundredths, so 1.85 and 2.39 stay exact.
+    // Hundredths, so 1.85 and 2.39 stay exact; a side that rounds to none is no shape.
     let hundredths = |v: &str| -> Option<u64> {
         let f: f64 = v.parse().ok()?;
-        (f.is_finite() && f > 0.0 && f <= 1000.0).then(|| (f * 100.0).round() as u64)
+        (f.is_finite() && f > 0.0 && f <= 1000.0)
+            .then(|| (f * 100.0).round() as u64)
+            .filter(|h| *h > 0)
     };
     let (mut w, mut h) = (hundredths(a)?, hundredths(b)?);
     let (mut x, mut y) = (w, h);
@@ -758,7 +760,16 @@ mod tests {
         assert_eq!(parse_aspect("2.39"), Some((239, 100)));
         assert_eq!(parse_aspect("4/3"), Some((4, 3)));
         assert_eq!(parse_aspect("10x8"), Some((5, 4)));
-        for bad in ["", "abc", "0:1", "-4:3", "1:20", "16:"] {
+        for bad in [
+            "",
+            "abc",
+            "0:1",
+            "-4:3",
+            "1:20",
+            "16:",
+            "0.001:0.001",
+            "0.004",
+        ] {
             assert_eq!(parse_aspect(bad), None, "{bad}");
         }
     }

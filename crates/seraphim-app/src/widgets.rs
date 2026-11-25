@@ -826,7 +826,16 @@ pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
 pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
     let id = resp.id.with("long_press");
     let now = ui.input(|i| i.time);
-    let down = resp.is_pointer_button_down_on();
+    // Pressed on `rect` and still held over it, whichever widget egui gave the press to:
+    // a press held past the click time goes to a drag widget underneath (a tile), which
+    // would otherwise end the long press early.
+    let down = resp.enabled()
+        && ui.input(|i| {
+            i.pointer.primary_down()
+                && i.pointer.press_origin().is_some_and(|p| rect.contains(p))
+                && i.pointer.hover_pos().is_some_and(|p| rect.contains(p))
+        })
+        && ui.ctx().layer_id_at(rect.center()) == Some(resp.layer_id);
     // (when the press started, whether it already fired)
     let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
     if !down {

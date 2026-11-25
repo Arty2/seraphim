@@ -245,14 +245,15 @@ impl Default for SoundSettings {
 /// Test patterns' Image choice and fades (app-wide, not in profiles).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TestPatternSettings {
-    /// File name of the chosen image inside the `images\` folder; empty when none.
+    /// The chosen picture or video: its full path, or a file name in `images\`; empty
+    /// when none. Personal: never in Debug.
     pub image: String,
     pub fit: ImageFit,
     /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
     /// long press, and the volume menu's steps. One of [`FADE_MS`].
     pub fade_ms: u32,
-    /// The pictures chosen before, newest first, as file names in `images\`, joined by
-    /// `|` (which file names can't hold). Personal: never in Debug.
+    /// The pictures chosen before, newest first, as in [`Self::image`], joined by `|`
+    /// (which paths can't hold). Personal: never in Debug.
     pub recent: String,
     /// The picture's size, percent of its fit (100: as fitted).
     pub scale_pct: u32,
@@ -529,10 +530,20 @@ impl Default for Settings {
     }
 }
 
+/// The global widget-mode shortcut: Ctrl+Alt+W. Ctrl+W (widget mode) and Ctrl+Shift+W
+/// (quit) are Seraphim's own keys in its window, and a global shortcut would take them.
+const TOGGLE_WIDGET: Shortcut = Shortcut {
+    ctrl: true,
+    shift: false,
+    alt: true,
+    win: false,
+    key: Key::Letter('W'),
+};
+
 impl Default for ShortcutSettings {
     fn default() -> Self {
         Self {
-            toggle_widget: Shortcut::ctrl_shift(Key::Letter('W')),
+            toggle_widget: TOGGLE_WIDGET,
             identify: Shortcut::ctrl_shift(Key::Letter('I')),
             find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
             // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
@@ -732,6 +743,10 @@ impl Settings {
         let mut settings = Settings::default();
         settings.visit(&mut reader);
         read_old_find_mouse(&table, &mut settings, &mut reader.seen);
+        // Up to v0.2.0 the widget's global shortcut was Ctrl+Shift+W, now the in-app quit.
+        if settings.shortcuts.toggle_widget == Shortcut::ctrl_shift(Key::Letter('W')) {
+            settings.shortcuts.toggle_widget = TOGGLE_WIDGET;
+        }
         let mut fixes = reader.fixes;
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
@@ -1454,6 +1469,16 @@ mod tests {
     }
 
     #[test]
+    fn the_old_widget_shortcut_moves_off_the_quit_key() {
+        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\n";
+        let (s, _) = Settings::from_toml(old).expect("reads");
+        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+W");
+        let mine = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Alt+F9\"\n";
+        let (s, _) = Settings::from_toml(mine).expect("reads");
+        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+F9");
+    }
+
+    #[test]
     fn window_apps_removed_stay_removed_and_old_files_get_presets() {
         let mut s = Settings::default();
         s.window_actions.apps.remove("chrome.exe");
@@ -1623,7 +1648,7 @@ mod tests {
     #[test]
     fn duplicate_shortcuts_reset() {
         let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Shift+W\"\nfind_mouse = \"Ctrl+K\"\n",
+            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Alt+W\"\nfind_mouse = \"Ctrl+K\"\n",
         );
         assert_eq!(s.shortcuts, ShortcutSettings::default());
         assert_eq!(fixes.len(), 1);
