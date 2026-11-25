@@ -489,6 +489,7 @@ pw-scale-tip = The picture's size, percent of its fit
 drop-here = Show it here
 sound-bell = Bell
 sound-chime = Announcement chime (three tones)
+sound-three-bells = Three bells
 sound-empty = Empty: drop a sound file here
 sound-tip = { $name } (Ctrl+{ $n })
 sound-volume-tip = The soundboard's volume

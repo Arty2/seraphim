@@ -453,8 +453,12 @@ impl SeraphimApp {
             .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
 
         let demo = startup.demo.is_some();
-        // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs, and there's
-        // no tray icon or global shortcuts.
+        let plays_sounds = startup
+            .demo
+            .as_ref()
+            .is_none_or(|d| d.screenshots.is_none());
+        // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs (the
+        // soundboard only plays sounds), and there's no tray icon or global shortcuts.
         let tray = (!demo)
             .then(|| {
                 Tray::new(ctx, &i18n)
@@ -679,7 +683,9 @@ impl SeraphimApp {
             thumbs_asked: std::collections::HashSet::new(),
             typed: None,
             media_workers: crate::media::Workers::default(),
-            sounds: (!demo)
+            // The demo plays the soundboard too (a sound touches no settings of Windows'),
+            // but not while it walks through the views for screenshots.
+            sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
                     seraphim_win::sound::Sounds::start(move || wake.request_repaint())
@@ -1859,8 +1865,9 @@ impl SeraphimApp {
         };
         let dir = self.startup.dirs.sounds();
         let path = dir.join(sound.file_name());
+        // A built-in sound is written again whenever it differs (a newer version's).
         if let Some(wav) = sound.built_in_wav()
-            && !path.is_file()
+            && std::fs::read(&path).ok().as_deref() != Some(wav.as_slice())
         {
             let written = std::fs::create_dir_all(&dir)
                 .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
@@ -1882,7 +1889,7 @@ impl SeraphimApp {
     /// A sound file dropped on the soundboard: copied into the sounds folder, into the
     /// user slot it was dropped on (or the first free one).
     fn drop_sound(&mut self, ctx: &Context, path: &std::path::Path, at: Option<egui::Pos2>) {
-        use seraphim_core::sounds::{CUSTOM_SLOTS, set_slot, slots};
+        use seraphim_core::sounds::{BUILT_IN, CUSTOM_SLOTS, set_slot, slots};
         let rects: Vec<(usize, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::soundboard::SLOT_RECTS_KEY)))
             .unwrap_or_default();
@@ -1890,9 +1897,14 @@ impl SeraphimApp {
         let on = at
             .and_then(|p| rects.iter().find(|(_, r)| r.contains(p)))
             .map(|(i, _)| *i)
-            .filter(|i| *i >= 2)
-            .map(|i| i - 2);
-        let free = || slots(custom).iter().skip(2).position(Option::is_none);
+            .filter(|i| *i >= BUILT_IN)
+            .map(|i| i - BUILT_IN);
+        let free = || {
+            slots(custom)
+                .iter()
+                .skip(BUILT_IN)
+                .position(Option::is_none)
+        };
         let Some(slot) = on.or_else(free).filter(|s| *s < CUSTOM_SLOTS) else {
             tracing::info!("soundboard: no free slot for a dropped sound");
             return;
