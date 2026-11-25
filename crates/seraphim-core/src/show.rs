@@ -222,6 +222,14 @@ impl Clock {
         self.ends_at.is_some() && self.paused_at.is_none()
     }
 
+    /// Whether a running countdown reached zero after `from` and by `to` (Unix seconds):
+    /// the moment to ring its bells, seen once.
+    pub fn reached_zero(&self, from: i64, to: i64) -> bool {
+        self.running()
+            && !matches!(self.mode, ClockMode::Clock)
+            && self.ends_at.is_some_and(|end| from < end && end <= to)
+    }
+
     /// Seconds left (negative past zero), as of `now` or the pause.
     fn left(&self, now: Now) -> Option<i64> {
         let end = self.ends_at?;
@@ -752,6 +760,23 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_is_reached_once_and_only_while_running() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        c.ends_at = Some(1_000);
+        assert!(c.reached_zero(999, 1_000));
+        assert!(!c.reached_zero(1_000, 1_001), "already past");
+        assert!(!c.reached_zero(990, 999), "not yet");
+        c.paused_at = Some(995);
+        assert!(!c.reached_zero(999, 1_000), "paused");
+        let mut clock = Clock::new(ClockMode::Clock);
+        clock.ends_at = Some(1_000);
+        assert!(
+            !clock.reached_zero(999, 1_000),
+            "the time of day has no zero"
+        );
+    }
 
     #[test]
     fn aspects_parse_in_lowest_terms() {

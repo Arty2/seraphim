@@ -280,6 +280,20 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         if clock.mode != ClockMode::Clock {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Three Bells at zero: one setting for every countdown, off by default.
+                let bells = app.settings.sounds.bells_at_zero;
+                if Btn::icon(Icon::NotificationNew)
+                    .on(bells)
+                    .tip(&t(if bells {
+                        "pw-bells-on-tip"
+                    } else {
+                        "pw-bells-off-tip"
+                    }))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::SetBellsAtZero(!bells));
+                }
                 if Btn::icon(Icon::Reset)
                     .tip(&t("pw-reset"))
                     .show(ui)

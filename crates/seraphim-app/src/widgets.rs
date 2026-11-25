@@ -297,7 +297,7 @@ impl<'a> Btn<'a> {
         }
         if let Some(g) = galley {
             let w = g.size().x;
-            p.galley(pos2(x, cy - g.size().y / 2.0), g, label_color);
+            p.galley(cap_centred(ui, &g, x, cy), g, label_color);
             x += w + theme::BUTTON_GAP;
         }
         if let Some(b) = badge {
@@ -325,6 +325,20 @@ impl<'a> Btn<'a> {
             Icon::ChevronDown.paint(ui, r, chevron_color);
         }
     }
+}
+
+/// Where to draw a one-line `galley` so its capitals sit centred on `cy`, its left edge at
+/// `x` ([`cap_centred_top`]), on a whole pixel so the text stays crisp. Centring the line
+/// box instead puts labels visibly high: it makes room for descenders below.
+pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
+    let size = galley
+        .job
+        .sections
+        .first()
+        .map_or(theme::body().size, |s| s.format.font_id.size);
+    let ppp = ui.ctx().pixels_per_point();
+    let top = cap_centred_top(galley, size, cy);
+    pos2(x, (top * ppp).round() / ppp)
 }
 
 fn badge_width(text_w: f32) -> f32 {
@@ -356,13 +370,11 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
         );
         Icon::Checkmark.paint(ui, r, theme::ACCENT);
     }
-    ui.painter().text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::body(), theme::TEXT);
+    let at = cap_centred(ui, &g, rect.left() + 38.0, rect.center().y);
+    ui.painter().galley(at, g, theme::TEXT);
     resp
 }
 
@@ -456,10 +468,7 @@ pub fn menu_row(
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let galley = ui.fonts_mut(|f| f.layout_job(job));
-    let at = pos2(
-        rect.left() + MENU_LABEL_X,
-        rect.center().y - galley.size().y / 2.0,
-    );
+    let at = cap_centred(ui, &galley, rect.left() + MENU_LABEL_X, rect.center().y);
     ui.painter()
         .galley(at, galley, theme::TEXT.gamma_multiply(a));
     if let Some(h) = hint {
@@ -676,14 +685,8 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
         theme::body()
     };
     let g = truncated(ui, label, font, theme::TEXT, width - 36.0);
-    p.galley(
-        pos2(
-            rect.left() + VALUE_INSET,
-            rect.center().y - g.size().y / 2.0,
-        ),
-        g,
-        theme::TEXT,
-    );
+    let at = cap_centred(ui, &g, rect.left() + VALUE_INSET, rect.center().y);
+    p.galley(at, g, theme::TEXT);
     let chev = Rect::from_center_size(
         pos2(rect.right() - 13.0, rect.center().y),
         Vec2::splat(theme::ICON_SMALL),
@@ -734,11 +737,8 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::HOVER);
     }
-    ui.painter().galley(
-        pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0),
-        g,
-        color,
-    );
+    let at = cap_centred(ui, &g, rect.left() + 7.0, rect.center().y);
+    ui.painter().galley(at, g, color);
     let chev = Rect::from_center_size(
         pos2(rect.right() - 11.0, rect.center().y),
         Vec2::splat(12.0),

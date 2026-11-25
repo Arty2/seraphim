@@ -231,6 +231,9 @@ pub struct SoundSettings {
     pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,
+    /// The Three Bells sound plays when a countdown reaches zero (the pattern window's
+    /// Clock / Timer).
+    pub bells_at_zero: bool,
 }
 
 impl Default for SoundSettings {
@@ -238,6 +241,7 @@ impl Default for SoundSettings {
         Self {
             custom: String::new(),
             volume_pct: 80,
+            bells_at_zero: false,
         }
     }
 }
@@ -670,6 +674,7 @@ impl Settings {
         v.string("window_actions", "custom", &mut self.window_actions.custom);
         v.string("sounds", "custom", &mut self.sounds.custom);
         v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
+        v.bool("sounds", "bells_at_zero", &mut self.sounds.bells_at_zero);
         v.bool(
             "window_actions",
             "run_on_send",
@@ -1509,6 +1514,7 @@ mod tests {
         s.window_actions.run_on_send = true;
         s.sounds.custom = "|applause.mp3".into();
         s.sounds.volume_pct = 40;
+        s.sounds.bells_at_zero = true;
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {

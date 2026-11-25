@@ -12,6 +12,8 @@
 pub const SLOTS: usize = 10;
 /// The built-in sounds, first on the bar: the bell, the chime, the three bells.
 pub const BUILT_IN: usize = 3;
+/// The Three Bells' button: rung when a countdown reaches zero, if asked for.
+pub const THREE_BELLS: usize = 2;
 /// The user's slots: after the built-in sounds.
 pub const CUSTOM_SLOTS: usize = SLOTS - BUILT_IN;
 
@@ -105,45 +107,48 @@ fn ring(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
         .collect()
 }
 
-/// A deep bell's partials: (ratio to the note, level, how much faster it fades). The hum
-/// an octave down and the low harmonics carry it; the upper ones are only the strike.
-const BELL_PARTIALS: [(f32, f32, f32); 5] = [
-    (0.5, 0.45, 0.7),
+/// A struck bell's partials, as a cast bell's: (ratio to its strike note, level, how much
+/// faster than the note it fades). The hum an octave down rings longest; the tierce (a
+/// minor third), quint and nominal give the bell its colour; the upper ones are the bright
+/// "tink" of the strike, gone in a moment. The ratios are a tuned church bell's.
+const BELL_PARTIALS: [(f32, f32, f32); 9] = [
+    (0.5, 0.35, 0.55),
     (1.0, 1.0, 1.0),
-    (2.0, 0.45, 1.6),
-    (3.0, 0.18, 2.4),
-    (4.2, 0.08, 3.5),
+    (1.183, 0.55, 1.2),
+    (1.506, 0.3, 1.5),
+    (2.0, 0.45, 1.8),
+    (2.514, 0.22, 2.6),
+    (2.662, 0.18, 3.0),
+    (3.011, 0.14, 3.6),
+    (4.166, 0.1, 5.5),
 ];
 
-/// One deep bell note at `freq` Hz, `secs` long, fading at `decay` per second.
+/// One bell struck at `freq` Hz, ringing for `secs`, its note fading at `decay` per
+/// second. Each partial is a touch detuned against a twin, so it shimmers (beats) as a
+/// real bell does instead of sounding like a pure tone.
 fn bell_note(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
+    /// The twin's detuning, Hz: a slow shimmer, a few beats a second.
+    const BEAT_HZ: f32 = 1.3;
     let n = (secs * RATE as f32) as usize;
+    let tau = std::f32::consts::TAU;
     (0..n)
         .map(|i| {
             let t = i as f32 / RATE as f32;
-            // A soft 6 ms attack: a strike, without the click of a step.
-            let attack = (t / 0.006).min(1.0);
-            BELL_PARTIALS
+            // A 2 ms attack: a hard strike, without the click of a step.
+            let attack = (t / 0.002).min(1.0);
+            let ring: f32 = BELL_PARTIALS
                 .iter()
                 .map(|&(ratio, level, fade)| {
-                    level
-                        * (-t * decay * fade).exp()
-                        * (std::f32::consts::TAU * freq * ratio * t).sin()
+                    let f = freq * ratio;
+                    let env = (-t * decay * fade).exp();
+                    level * env * 0.5 * ((tau * f * t).sin() + (tau * (f + BEAT_HZ) * t).sin())
                 })
-                .sum::<f32>()
-                * attack
+                .sum();
+            // The strike's metallic tick: a high partial gone within ~30 ms.
+            let tick = 0.25 * (-t * 120.0).exp() * (tau * freq * 6.79 * t).sin();
+            (ring + tick) * attack
         })
         .collect()
-}
-
-/// The bell's chord: C3, G3, C4, E4, struck together.
-fn bell_chord(secs: f32, decay: f32) -> Vec<f32> {
-    let notes = [130.81, 196.0, 261.63, 329.63];
-    let mut out = vec![0.0; (secs * RATE as f32) as usize];
-    for f in notes {
-        add_at(&mut out, &bell_note(f, secs, decay), 0, 1.0);
-    }
-    out
 }
 
 /// Adds `src` into `out` from sample `at`, scaled by `gain`, growing `out` as needed.
@@ -156,15 +161,23 @@ fn add_at(out: &mut Vec<f32>, src: &[f32], at: usize, gain: f32) {
     }
 }
 
-/// The bell: a deep chord struck once, ringing out.
+/// The bell: a deep chord (C3, G3, C4) for its body, with a crystal bell an octave and a
+/// half up (G5) struck with it, so it's both warm and clear.
 fn bell() -> Vec<f32> {
-    bell_chord(3.0, 1.4)
+    let secs = 3.2;
+    let mut out = Vec::new();
+    for (f, gain) in [(130.81, 0.8), (196.0, 0.6), (261.63, 0.6)] {
+        add_at(&mut out, &bell_note(f, secs, 1.1), 0, gain);
+    }
+    add_at(&mut out, &bell_note(783.99, secs, 1.6), 0, 0.7);
+    out
 }
 
-/// Three strikes of the bell chord, as before a performance.
+/// Three strikes of a clear bell (A5), each left to ring under the next, as a theatre's
+/// bells before the curtain.
 fn three_bells() -> Vec<f32> {
-    let step = (0.9 * RATE as f32) as usize;
-    let strike = bell_chord(2.4, 1.8);
+    let step = (0.75 * RATE as f32) as usize;
+    let strike = bell_note(880.0, 2.8, 1.5);
     let mut out = Vec::new();
     for k in 0..3 {
         add_at(&mut out, &strike, k * step, 1.0);

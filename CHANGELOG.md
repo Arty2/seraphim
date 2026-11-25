@@ -8,6 +8,7 @@
 - A Three Bells sound on the soundboard, after the bell and the chime; your own seven sounds move one key later (Ctrl+4 … Ctrl+9, then Ctrl+0)
 - Hold the panic eye to fade every screen out (or back in), as the tiles' eyes do
 - Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do. The global widget shortcut moves to Ctrl+Alt+W (a saved Ctrl+Shift+W moves with it)
+- Clock / Timer: a bell button rings the Three Bells when a countdown reaches zero (off by default)
 - A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
 - A None pattern, first among the patterns
 - The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
@@ -17,7 +18,8 @@
 - Identify is a toggle: the numbers stay on the screens until you click it again
 - Media: the chosen picture or video shows large with its name under it, and the four before it in a row below (empty places shown as such); click one to use it. Files are used where they are, no longer copied into one folder; the folder button shows the chosen file in Explorer. The scale field is as tall as the buttons beside it
 - Mask presets of the screen's own shape are greyed out (they'd do nothing)
-- The bell is a deep chord; every built-in sound has headroom and a faded end, so nothing clips or clicks
+- Button, menu and dropdown labels are centred on their capitals, not their line box, so they sit level with their icons
+- The bells ring like cast bells (a bell's own partials, shimmering): the bell a deep chord with a clear bell over it, the Three Bells a bright bell struck three times; every built-in sound has headroom and a faded end, so nothing clips or clicks
 - The soundboard: buttons without a background or outline, the volume ("80 %") a fixed width with a narrow menu; the buttons scroll when the window is too short
 - Blackouts, masks and patterns cover the taskbar too; Seraphim goes above them only while its window is on a covered screen (coming back from the widget included), so it's never hidden behind its own black
 - The duplicate monitor's cable bends smoothly, like the audio cable; monitor titles, subtitles and specs over previews have a 3-pixel halo

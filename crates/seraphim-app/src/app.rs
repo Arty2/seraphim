@@ -177,6 +177,8 @@ pub enum Command {
     PlaySound(usize),
     /// The soundboard's volume, percent.
     SetSoundVolume(u32),
+    /// Three Bells when a countdown reaches zero, or not.
+    SetBellsAtZero(bool),
     /// Shows the chosen picture or video in Explorer, selected in its folder.
     RevealMedia,
     SetImageFit(seraphim_core::settings::ImageFit),
@@ -352,6 +354,8 @@ pub struct SeraphimApp {
     pub pattern_window: Option<PatternWindowState>,
     /// Demo mode: each maximized made-up window's place before, to restore it to.
     demo_restore: std::collections::HashMap<isize, IRect>,
+    /// The second the countdowns were last checked for reaching zero.
+    bells_checked: Option<i64>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
@@ -710,6 +714,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            bells_checked: None,
             demo_restore: std::collections::HashMap::new(),
             confirm: None,
             history_open: false,
@@ -1248,6 +1253,7 @@ impl SeraphimApp {
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::PlaySound(i) => self.play_sound(i),
+            Command::SetBellsAtZero(on) => self.settings.sounds.bells_at_zero = on,
             Command::SetSoundVolume(pct) => {
                 self.settings.sounds.volume_pct = pct.min(100);
                 if let Some(s) = &self.sounds {
@@ -1574,6 +1580,19 @@ impl SeraphimApp {
     /// Clocks tick: each output window with a clock is drawn again once a second.
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
+        // A countdown on a connected screen just reached zero: its bells, if asked for.
+        let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
+        if self.settings.sounds.bells_at_zero && from < now.unix {
+            let rang = self.monitors().iter().any(|m| {
+                self.show
+                    .screen(&m.key.id())
+                    .clock
+                    .is_some_and(|c| c.reached_zero(from, now.unix))
+            });
+            if rang {
+                self.play_sound(seraphim_core::sounds::THREE_BELLS);
+            }
+        }
         let mut any = false;
         for o in self.outputs.values_mut() {
             let has_clock = o.shared.lock().is_ok_and(|s| s.screen.clock.is_some());
