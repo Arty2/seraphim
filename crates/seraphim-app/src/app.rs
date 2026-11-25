@@ -1280,11 +1280,7 @@ impl SeraphimApp {
             Command::PinPatternWindow(pin) => {
                 let selected = self.selected.clone();
                 if let Some(w) = &mut self.pattern_window {
-                    w.pinned_to = if pin {
-                        w.last.clone().or(selected)
-                    } else {
-                        None
-                    };
+                    w.pin(pin, selected.as_ref());
                 }
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
@@ -4569,21 +4565,64 @@ impl SeraphimApp {
 pub struct PatternWindowState {
     /// Pinned: it stays on this monitor whatever is selected.
     pub pinned_to: Option<MonitorKey>,
-    /// The monitor it was opened for (or last followed).
+    /// The monitor it was opened for.
     pub last: Option<MonitorKey>,
 }
 
+impl PatternWindowState {
+    /// The monitor it works on: its pinned one, else the selected one, else the one it
+    /// was opened for.
+    pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
+        self.pinned_to.as_ref().or(selected).or(self.last.as_ref())
+    }
+
+    /// Pins it to the monitor it shows now (with `selected` selected), or unpins it.
+    pub fn pin(&mut self, pin: bool, selected: Option<&MonitorKey>) {
+        self.pinned_to = if pin {
+            self.target(selected).cloned()
+        } else {
+            None
+        };
+    }
+}
+
 impl SeraphimApp {
-    /// The monitor the pattern window works on: its pinned one, else the selected one,
-    /// else the one it was opened for.
+    /// The monitor the pattern window works on ([`PatternWindowState::target`]).
     pub fn pattern_target(&self) -> Option<&Monitor> {
         let w = self.pattern_window.as_ref()?;
-        let key = w
-            .pinned_to
-            .as_ref()
-            .or(self.selected.as_ref())
-            .or(w.last.as_ref())?;
+        let key = w.target(self.selected.as_ref())?;
         self.monitors().iter().find(|m| &m.key == key)
+    }
+}
+
+#[cfg(test)]
+mod pattern_window_tests {
+    use super::*;
+
+    fn key(n: u32) -> MonitorKey {
+        MonitorKey::new("DEL", 1, Some(n), None, "")
+    }
+
+    #[test]
+    fn pin_keeps_the_monitor_shown_when_pinned() {
+        // Opened for 1, then 2 selected: it shows 2, and pinning keeps 2.
+        let mut w = PatternWindowState {
+            pinned_to: None,
+            last: Some(key(1)),
+        };
+        let two = key(2);
+        assert_eq!(w.target(Some(&two)), Some(&two));
+        w.pin(true, Some(&two));
+        assert_eq!(w.pinned_to, Some(two.clone()));
+        // Selecting another monitor doesn't move it.
+        let three = key(3);
+        assert_eq!(w.target(Some(&three)), Some(&two));
+        // Unpinned, it follows the selection again.
+        w.pin(false, Some(&three));
+        assert_eq!(w.target(Some(&three)), Some(&three));
+        // Nothing selected: the one it was opened for.
+        w.pin(true, None);
+        assert_eq!(w.pinned_to, Some(key(1)));
     }
 }
 

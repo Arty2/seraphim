@@ -6,6 +6,8 @@ members = [
     "crates/seraphim-app",
     "crates/seraphim-cli",
 ]
+# Patched third-party crates (see [patch.crates-io]); not linted or tested as ours.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.2.1"
@@ -66,3 +68,11 @@ codegen-units = 1
 # (CI keeps it as the build's symbols download).
 debug = "line-tables-only"
 strip = "none"
+
+# winit 0.30.13 (the latest 0.30) with a fix: on Windows, a monitor handle that went stale
+# while the displays change (Apply, duplicate ↔ extend, plugging in) panicked in
+# `MonitorHandle::size` / `name`, which egui-winit calls every frame. vendor/winit/SERAPHIM.md
+# says what changed; drop this when a winit release has the fix.
+[patch.crates-io]
+winit = { path = "vendor/winit" }
+

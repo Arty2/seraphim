@@ -51,6 +51,8 @@
 - A tiny custom mask shape (0.001:0.001) could crash the app
 - Holding a tile's eye now completes the fade (the ring stopped short)
 - The soundboard changed width with the volume
+- Seraphim could crash while Windows changed the displays (after Apply, turning a duplicate into an extended screen, plugging a monitor in or out): "Invalid monitor handle" in the windowing library, now patched
+- The pattern window's pin kept the monitor it was opened for (usually the main one), not the one it showed when pinned
 - `seraphim-cli screenshot` left out the message under a clock (the screen showed it)
 - Settings → Shortcuts showed a missing-character box in "Widget ↔ Full Window"
 - The test scripts' report showed "Â·" for "·" in its heading line (Windows PowerShell 5.1)

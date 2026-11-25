@@ -193,6 +193,10 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   source's picture) dimmed and not interactive until Apply; Identify adds a map of the
   staged arrangement under its label (`Staging::extend_maps`), since its own number can't
   stand on a desktop of its own yet.
+- **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
+  read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
+  `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the
+  workspace, so not linted or tested as ours.
 - **Fonts:** Segoe UI Variable / Segoe UI from `C:\Windows\Fonts`; Inter isn't bundled
   (Windows 11 24H2+ always ships them, and egui's own fonts cover the rare miss).
 

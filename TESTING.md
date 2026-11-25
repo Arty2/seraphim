@@ -273,6 +273,12 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Pin the pattern window**: open it on one monitor, select another (it follows),
+      click Pin: it stays on the one it showed; select a third: it doesn't move. Unpin:
+      it follows again.
+- [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
+      Extend, then unplug and replug a monitor (and, in an Apply build, Apply a duplicate
+      turned into extend): Seraphim stays open; no crash report at the next start.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →
