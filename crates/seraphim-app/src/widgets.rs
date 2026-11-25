@@ -579,12 +579,13 @@ pub fn halo_galley(
     color: Color32,
     halo: Color32,
 ) {
-    // Rings at each whole pixel out to the halo's edge, 8 directions each, so no gap in
-    // the halo lets the picture behind show between the letters.
+    // Two rings, half the halo and all of it, 8 directions each: a letter's stroke is at
+    // least a pixel wide, so the rings overlap and leave no gap, in 16 copies of the text
+    // rather than one per pixel out (tile labels redraw every frame while previews run).
     let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
     let diag = std::f32::consts::FRAC_1_SQRT_2;
-    for ring in 1..=HALO_PX {
-        let d = ring as f32 * px.max(0.5);
+    for ring in [HALO_PX as f32 / 2.0, HALO_PX as f32] {
+        let d = ring * px.max(0.5);
         let e = d * diag;
         for (dx, dy) in [
             (-d, 0.0),

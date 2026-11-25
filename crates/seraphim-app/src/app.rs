@@ -360,6 +360,8 @@ pub struct SeraphimApp {
     demo_restore: std::collections::HashMap<isize, IRect>,
     /// The recent pictures were checked for files gone since the pattern window opened.
     recent_checked: bool,
+    /// The recent pictures' files found gone, from the worker that looked.
+    recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
     bells_checked: Option<i64>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
@@ -722,6 +724,7 @@ impl SeraphimApp {
             above_overlays: false,
             bells_checked: None,
             recent_checked: false,
+            recent_gone: None,
             demo_restore: std::collections::HashMap::new(),
             confirm: None,
             history_open: false,
@@ -2006,18 +2009,44 @@ impl SeraphimApp {
             self.recent_checked = false;
             return;
         }
-        // Each time the pattern window opens: pictures and videos moved or deleted since
-        // leave the recent list (the one in use stays, to say it's missing).
+        // Each time the pattern window opens, a worker looks for recent pictures and
+        // videos deleted since (a file looked for on a sleeping drive or an offline share
+        // can take seconds). Only a file missing from a folder that's there counts as
+        // gone: an unplugged drive's pictures stay for when it's back. The one in use
+        // stays, to say it's missing.
         if !std::mem::replace(&mut self.recent_checked, true) {
-            let gone: Vec<String> = self
+            let entries: Vec<(String, PathBuf)> = self
                 .settings
                 .test_pattern
                 .recent()
                 .into_iter()
                 .filter(|n| *n != self.settings.test_pattern.image)
-                .filter(|n| !self.media_path(n).is_file())
-                .map(str::to_owned)
+                .map(|n| (n.to_owned(), self.media_path(n)))
                 .collect();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let wake = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("recent-check".into())
+                .spawn(move || {
+                    let gone: Vec<String> = entries
+                        .into_iter()
+                        .filter(|(_, p)| {
+                            p.parent().is_some_and(std::path::Path::is_dir) && !p.exists()
+                        })
+                        .map(|(n, _)| n)
+                        .collect();
+                    if !gone.is_empty() {
+                        let _ = tx.send(gone);
+                        wake.request_repaint();
+                    }
+                });
+            match spawned {
+                Ok(_) => self.recent_gone = Some(rx),
+                Err(e) => tracing::warn!(error = %e, "recent pictures not checked"),
+            }
+        }
+        if let Some(gone) = self.recent_gone.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.recent_gone = None;
             for name in gone {
                 tracing::info!("a recent picture's file is gone; left out of the list");
                 self.settings.test_pattern.forget(&name);
