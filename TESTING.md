@@ -279,6 +279,13 @@ Apply for these (see "Apply" below for that).
 - [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
       Extend, then unplug and replug a monitor (and, in an Apply build, Apply a duplicate
       turned into extend): Seraphim stays open; no crash report at the next start.
+- [ ] **What wins**: black out a screen, then start a countdown, show media, then a
+      pattern on it: it stays black. Blackout off: the pattern shows, over the countdown
+      and media; a mask (2.39:1) added after doesn't cover the pattern. Pattern off: the
+      countdown and media with the mask bars.
+- [ ] **Motion**: a white edge on all four sides of the screen, the bar never touching it;
+      in the pattern window (and on the tile) the Motion swatch moves: a cell stepping
+      along the top, a bar sweeping across.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →

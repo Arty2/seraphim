@@ -1473,8 +1473,10 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(&gdi_name) else {
             return;
         };
+        let before = self.show.screen(&id);
         self.show.update(&id, |s| s.pattern = pattern);
         self.refresh_output(ctx, &gdi_name);
+        self.restack_if_changed(ctx, &before, &id);
     }
 
     /// What an output window draws for `screen`: its layers and the chosen picture.
@@ -1721,12 +1723,13 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(gdi_name) else {
             return;
         };
-        let mask_before = self.show.screen(&id).mask;
+        let before = self.show.screen(&id);
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
-        if self.show.screen(&id).mask != mask_before {
+        if self.show.screen(&id).mask != before.mask {
             self.refresh_masks(gdi_name);
         }
+        self.restack_if_changed(ctx, &before, &id);
     }
 
     /// Open output windows pick up a new picture or fit.
@@ -3325,6 +3328,9 @@ impl SeraphimApp {
     /// too. Seraphim is topmost when it's the pinned widget, or while its window is on a
     /// screen an overlay covers: then it's put above them, so it's never hidden behind its
     /// own black. Otherwise the full window is a normal one.
+    ///
+    /// Among the overlays, what wins goes on top ([`overlay_layers`]): a blackout over
+    /// everything, then a test pattern, then mask bars, then the clock and media.
     fn restack(&mut self, ctx: &Context) {
         let covered = self.on_covered_screen();
         self.above_overlays = covered;
@@ -3336,24 +3342,49 @@ impl SeraphimApp {
         {
             seraphim_win::shell::set_topmost(me, true);
         }
-        let overlays = self
+        let outputs: Vec<(Overlay, seraphim_win::Hwnd)> = self
+            .outputs
+            .iter()
+            .map(|(g, o)| {
+                let layer = if self.pattern_on(g).is_some() {
+                    Overlay::Pattern
+                } else {
+                    Overlay::Layers
+                };
+                (layer, o.win.hwnd())
+            })
+            .collect();
+        let masks = self
+            .masks
+            .values()
+            .flatten()
+            .map(|b| (Overlay::Mask, b.hwnd()));
+        let blackouts = self
             .blackouts
             .values()
             .flatten()
-            .map(seraphim_win::overlay::Blackout::hwnd)
-            .chain(
-                self.masks
-                    .values()
-                    .flatten()
-                    .map(seraphim_win::overlay::Blackout::hwnd),
-            )
-            .chain(self.outputs.values().map(|o| o.win.hwnd()));
+            .map(|b| (Overlay::Blackout, b.hwnd()));
+        let overlays = overlay_layers(outputs.into_iter().chain(masks).chain(blackouts));
+        // Each goes to the top of the band in turn: the last one ends highest.
         for h in overlays {
             match me.filter(|_| top) {
                 // Just under Seraphim, in the topmost band with it.
                 Some(me) => seraphim_win::shell::place_below(h, me),
                 None => seraphim_win::shell::set_topmost(h, true),
             }
+        }
+    }
+
+    /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
+    fn restack_if_changed(
+        &mut self,
+        ctx: &Context,
+        before: &seraphim_core::show::Screen,
+        id: &str,
+    ) {
+        let after = self.show.screen(id);
+        if after.pattern != before.pattern || after.mask != before.mask {
+            self.restack(ctx);
         }
     }
 
@@ -4529,6 +4560,28 @@ impl SeraphimApp {
     }
 }
 
+/// Seraphim's overlay windows, by what wins on a screen: later ones go above earlier ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Overlay {
+    /// An output window drawing the clock, timer or media (no pattern).
+    Layers,
+    /// Mask bars: over the picture, under a pattern.
+    Mask,
+    /// An output window showing a test pattern: over masks, clock and media.
+    Pattern,
+    /// A blackout: over everything.
+    Blackout,
+}
+
+/// The overlays' windows in the order to raise them, lowest first (each raised to the top
+/// in turn, the last ends highest).
+fn overlay_layers<H>(overlays: impl IntoIterator<Item = (Overlay, H)>) -> Vec<H> {
+    let mut v: Vec<(Overlay, H)> = overlays.into_iter().collect();
+    // Stable: windows of one kind keep their order.
+    v.sort_by_key(|(layer, _)| *layer);
+    v.into_iter().map(|(_, h)| h).collect()
+}
+
 /// What's waiting for a second confirmation because an audience screen would see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confirm {
@@ -4598,6 +4651,30 @@ impl SeraphimApp {
 #[cfg(test)]
 mod pattern_window_tests {
     use super::*;
+
+    #[test]
+    fn a_blackout_ends_on_top_then_a_pattern_then_masks() {
+        // Handed over in the order the app keeps them; raised lowest first.
+        let order = overlay_layers([
+            (Overlay::Blackout, "black 1"),
+            (Overlay::Pattern, "pattern 2"),
+            (Overlay::Mask, "mask 1"),
+            (Overlay::Layers, "clock 1"),
+            (Overlay::Blackout, "black 2"),
+            (Overlay::Layers, "media 3"),
+        ]);
+        assert_eq!(
+            order,
+            [
+                "clock 1",
+                "media 3",
+                "mask 1",
+                "pattern 2",
+                "black 1",
+                "black 2"
+            ]
+        );
+    }
 
     fn key(n: u32) -> MonitorKey {
         MonitorKey::new("DEL", 1, Some(n), None, "")

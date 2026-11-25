@@ -17,6 +17,10 @@ use crate::icons::Icon;
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
+/// The Motion swatch's loop: steps a second (enough to read as movement, little redraw
+/// work), and steps in the loop (the lit cell walks across that many cells).
+const MOTION_PREVIEW_FPS: f64 = 8.0;
+const MOTION_PREVIEW_FRAMES: u64 = 8;
 
 /// The swatch button; opens the picker.
 pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut Vec<Command>) {
@@ -184,17 +188,40 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             painter.circle_stroke(r.center(), r.width().min(r.height()) / 2.0 - 2.0, s);
         }
         Some(Pattern::Motion) => {
-            // The swatch: a ticker row with one cell lit, and the bar.
+            // A small loop, not the real thing: the edge, the lit ticker cell stepping
+            // along and the bar sweeping across, a few times a second.
+            let time = ui.input(|i| i.time);
+            let frame = (time * MOTION_PREVIEW_FPS) as u64 % MOTION_PREVIEW_FRAMES;
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(
+                    1.0 / MOTION_PREVIEW_FPS,
+                ));
             solid(Color32::BLACK);
-            let cell = r.width() / 8.0;
-            let row = Rect::from_min_size(
-                pos2(r.left() + 3.0 * cell, r.top() + r.height() * 0.15),
-                vec2(cell - 1.0, r.height() * 0.15),
+            painter.rect_stroke(
+                r,
+                CornerRadius::ZERO,
+                Stroke::new(1.0, Color32::WHITE),
+                StrokeKind::Inside,
             );
-            painter.rect_filled(row, CornerRadius::ZERO, Color32::WHITE);
+            let inner = r.shrink(3.0);
+            let cells = MOTION_PREVIEW_FRAMES as f32;
+            let cell = inner.width() / cells;
+            let lit = Rect::from_min_size(
+                pos2(
+                    inner.left() + frame as f32 * cell,
+                    inner.top() + inner.height() * 0.1,
+                ),
+                vec2((cell - 1.0).max(1.0), inner.height() * 0.15),
+            );
+            painter.rect_filled(lit, CornerRadius::ZERO, Color32::WHITE);
+            let bar_w = (inner.width() / 16.0).max(2.0);
+            let travel = inner.width() - bar_w;
             let bar = Rect::from_min_size(
-                pos2(r.center().x - 1.5, r.top() + r.height() * 0.4),
-                vec2(3.0, r.height() * 0.45),
+                pos2(
+                    inner.left() + travel * frame as f32 / (cells - 1.0),
+                    inner.top() + inner.height() * 0.4,
+                ),
+                vec2(bar_w, inner.height() * 0.5),
             );
             painter.rect_filled(bar, CornerRadius::ZERO, Color32::WHITE);
         }

@@ -193,6 +193,10 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   source's picture) dimmed and not interactive until Apply; Identify adds a map of the
   staged arrangement under its label (`Staging::extend_maps`), since its own number can't
   stand on a desktop of its own yet.
+- **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
+  timer and media. `show::compose` draws in that order, and `restack` raises the overlay
+  windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or
+  mask change.
 - **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
   read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
   `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the
