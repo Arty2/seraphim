@@ -441,6 +441,19 @@ pub fn menu_row(
     hint: Option<&str>,
     enabled: bool,
 ) -> egui::Response {
+    menu_row_tinted(ui, icon, label, hint, enabled, None)
+}
+
+/// A menu row whose icon and label take `tint` (a toggle that's on), else the usual
+/// greys.
+pub fn menu_row_tinted(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    label: &str,
+    hint: Option<&str>,
+    enabled: bool,
+    tint: Option<Color32>,
+) -> egui::Response {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -469,20 +482,20 @@ pub fn menu_row(
             pos2(rect.left() + 19.0, rect.center().y),
             Vec2::splat(theme::ICON_SMALL),
         );
-        icon.paint(ui, r, theme::TEXT2.gamma_multiply(a));
+        icon.paint(ui, r, tint.unwrap_or(theme::TEXT2).gamma_multiply(a));
     }
+    let text = tint.unwrap_or(theme::TEXT);
     // Shortened with … when the menu is at its widest and the label still doesn't fit.
     let room = (rect.width() - MENU_LABEL_X - hint_w - MENU_END_PAD).max(0.0);
     let mut job = egui::text::LayoutJob::simple_singleline(
         label.to_owned(),
         theme::body(),
-        theme::TEXT.gamma_multiply(a),
+        text.gamma_multiply(a),
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     let at = cap_centred(ui, &galley, rect.left() + MENU_LABEL_X, rect.center().y);
-    ui.painter()
-        .galley(at, galley, theme::TEXT.gamma_multiply(a));
+    ui.painter().galley(at, galley, text.gamma_multiply(a));
     if let Some(h) = hint {
         ui.painter().text(
             pos2(rect.right() - 10.0, rect.center().y),

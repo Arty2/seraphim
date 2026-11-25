@@ -292,6 +292,11 @@ Apply for these (see "Apply" below for that).
       monitor's tile and the widget show the message too.
 - [ ] **Outline swatch**: the pattern window's Outline swatch looks like the screen: edge,
       diagonals, circle touching the top and bottom, four corner squares.
+- [ ] **Borderless**: right-click a window on a preview → Borderless: the menu item says
+      just "Borderless"; open the menu again: icon and text purple. Hover that window in
+      the preview: a purple outline (others stay blue). Borderless again: back to normal.
+- [ ] **Bell**: the soundboard's bell (Ctrl+1) is short, about two seconds, with no long
+      hum after it.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →

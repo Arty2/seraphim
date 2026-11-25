@@ -29,6 +29,8 @@
 - The Motion pattern has a white edge round the screen (as Outline's), so it also shows whether the whole picture reaches the sides; its swatch in the pattern window and on the tiles is a small moving loop
 - The message under the clock is twice as large, and a long one is made smaller to fit the screen's width instead of being cut off; it shows on the monitor's tile and in the widget too
 - The Outline swatch matches the pattern: the corner squares, and the circle touching the shorter sides
+- Borderless windows show a purple outline when hovered in a preview; the window menu's item reads just "Borderless", its icon and text purple while it's on
+- The bell is shorter (1.8 s, was 3.2), without the long ringing tail
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed

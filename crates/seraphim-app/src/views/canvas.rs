@@ -1264,10 +1264,16 @@ pub(crate) fn interactive(
         return;
     };
     if let Some(hl) = to_canvas(inner, now.rect, w.rect) {
+        // Purple for a borderless window, as its menu item.
+        let colour = if w.borderless {
+            theme::BORDERLESS
+        } else {
+            theme::ACCENT
+        };
         ui.painter().with_clip_rect(inner).rect_stroke(
             hl,
             CornerRadius::ZERO,
-            Stroke::new(2.0, theme::ACCENT),
+            Stroke::new(2.0, colour),
             StrokeKind::Inside,
         );
     }
@@ -1362,17 +1368,15 @@ fn window_menu(
     }
     menu_separator(ui);
     // Borderless: just the content, no title bar or frame (a picture in a viewer, say).
-    let border_label = if w.borderless {
-        t("win-bordered")
-    } else {
-        t("win-borderless")
-    };
-    if menu_row(
+    // A toggle: purple while on.
+    let tint = w.borderless.then_some(theme::BORDERLESS);
+    if crate::widgets::menu_row_tinted(
         ui,
         Some(Icon::FitToScreen),
-        &border_label,
+        &t("win-borderless"),
         None,
         !w.elevated,
+        tint,
     )
     .clicked()
     {
