@@ -328,6 +328,9 @@ pub struct SeraphimApp {
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
+    /// Windows "maximized" across a joined pair, with where each was before (Restore
+    /// puts it back).
+    spanned: std::collections::HashMap<isize, IRect>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -699,6 +702,7 @@ impl SeraphimApp {
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             joins: Vec::new(),
+            spanned: std::collections::HashMap::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -867,6 +871,16 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
+            Command::RunPreferred(hwnd)
+                if self
+                    .settings
+                    .window_actions
+                    .preferred(&self.window_exe(hwnd))
+                    == seraphim_core::winactions::Preferred::MaximizeRestore
+                    && self.span_window(hwnd, seraphim_win::winlist::WindowCommand::Maximize) =>
+            {
+                self.windows_at = None;
+            }
             Command::RunPreferred(hwnd) => {
                 let exe = self.window_exe(hwnd);
                 let preferred = self.settings.window_actions.preferred(&exe);
@@ -875,6 +889,9 @@ impl SeraphimApp {
                 } else {
                     seraphim_win::winlist::run_preferred(hwnd, preferred);
                 }
+                self.windows_at = None;
+            }
+            Command::Window(hwnd, cmd) if self.span_window(hwnd, cmd) => {
                 self.windows_at = None;
             }
             Command::Window(hwnd, cmd) => {
@@ -2303,6 +2320,77 @@ impl SeraphimApp {
         self.joins_changed(ctx, key);
     }
 
+    /// Maximize and Restore for a window on a joined pair: it spans both screens' work
+    /// areas (Windows' own maximize covers one), and goes back to where it was. Returns
+    /// whether it handled `cmd` (otherwise it's an ordinary window command).
+    fn span_window(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) -> bool {
+        use seraphim_win::winlist::WindowCommand;
+        let Some(rect) = self.windows.iter().find(|w| w.hwnd == hwnd).map(|w| w.rect) else {
+            return false;
+        };
+        let back = |app: &mut Self, to: IRect| {
+            if app.is_demo() {
+                if let Some(w) = app.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                    w.rect = to;
+                }
+                app.demo_redraw = true;
+            } else {
+                seraphim_win::winlist::place(hwnd, to);
+            }
+        };
+        match cmd {
+            // Spanned already: Maximize (a double-click) puts it back, as for a
+            // maximized window.
+            WindowCommand::Maximize | WindowCommand::Restore
+                if self.spanned.contains_key(&hwnd) =>
+            {
+                let before = self.spanned.remove(&hwnd).unwrap_or(rect);
+                back(self, before);
+                true
+            }
+            WindowCommand::Maximize => {
+                let Some(area) = self.joined_work_area(rect) else {
+                    return false;
+                };
+                // Its place before, the restored one if Windows had it maximized.
+                self.spanned.insert(hwnd, rect);
+                tracing::info!("window spanned across a joined pair");
+                back(self, area);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The joined pair's work area for a window at `rect` (by where its middle is), when
+    /// that monitor is joined.
+    fn joined_work_area(&self, rect: IRect) -> Option<IRect> {
+        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+        let m = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .find(|m| m.rect.contains(cx, cy))?;
+        let span = self.span_of(&m.key)?;
+        let work = |k: &MonitorKey| {
+            let r = self.monitors().iter().find(|o| &o.key == k)?.rect;
+            Some(if self.is_demo() {
+                crate::demo::work_area(r)
+            } else {
+                seraphim_win::winlist::work_area(r).unwrap_or(r)
+            })
+        };
+        let a = work(&span.slices[0].0)?;
+        let b = work(&span.slices[1].0)?;
+        Some(seraphim_core::join::work_area(span.axis, [a, b]))
+    }
+
+    /// The area the monitor menu's Bring All Windows Here, Minimize All and Restore All
+    /// work on: the joined pair's, or the monitor's own.
+    pub fn screen_area(&self, m: &Monitor) -> IRect {
+        self.span_of(&m.key).map_or(m.rect, |s| s.desktop)
+    }
+
     /// Puts `joins` in place (a profile loaded, or at start).
     fn set_joins(&mut self, joins: Vec<seraphim_core::join::Join>) {
         self.joins = joins;
@@ -2520,7 +2608,8 @@ impl SeraphimApp {
             else {
                 continue;
             };
-            if from == to {
+            // Already there (on either screen of a joined pair too).
+            if from == to || to.contains(centre.0, centre.1) {
                 continue;
             }
             moves.push((

@@ -1490,15 +1490,15 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
     )
     .clicked()
     {
-        out.push(Command::BringWindowsHere(m.rect));
+        out.push(Command::BringWindowsHere(app.screen_area(m)));
         ui.close();
     }
     if menu_row(ui, Some(Icon::Subtract), &t("minimize-all"), None, true).clicked() {
-        out.push(Command::MinimizeAll(m.rect));
+        out.push(Command::MinimizeAll(app.screen_area(m)));
         ui.close();
     }
     if menu_row(ui, Some(Icon::Popup), &t("restore-all"), None, true).clicked() {
-        out.push(Command::RestoreAll(m.rect));
+        out.push(Command::RestoreAll(app.screen_area(m)));
         ui.close();
     }
     let here: Vec<&seraphim_win::winlist::TopWindow> = app

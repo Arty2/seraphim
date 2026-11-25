@@ -212,6 +212,26 @@ pub fn span(join: &Join, monitors: &[Monitor]) -> Option<Span> {
     })
 }
 
+/// Where a window "maximized" across a joined pair goes.
+///
+/// The two screens' work areas (`work`, each screen less its taskbar) side by side, as
+/// tall (or wide, stacked) as both allow, so it covers neither taskbar.
+pub fn work_area(axis: Axis, work: [IRect; 2]) -> IRect {
+    let [a, b] = work;
+    match axis {
+        Axis::Across => {
+            let (left, right) = (a.x.min(b.x), a.right().max(b.right()));
+            let (top, bottom) = (a.y.max(b.y), a.bottom().min(b.bottom()));
+            IRect::new(left, top, right - left, (bottom - top).max(1))
+        }
+        Axis::Down => {
+            let (top, bottom) = (a.y.min(b.y), a.bottom().max(b.bottom()));
+            let (left, right) = (a.x.max(b.x), a.right().min(b.right()));
+            IRect::new(left, top, (right - left).max(1), bottom - top)
+        }
+    }
+}
+
 /// The join `key` belongs to, if any.
 pub fn join_of<'a>(joins: &'a [Join], key: &MonitorKey) -> Option<&'a Join> {
     joins.iter().find(|j| j.has(key))
@@ -386,6 +406,25 @@ mod tests {
             [7, 0, 0, 0]
         );
         assert!(off.chunks(4).all(|p| p[3] == 255), "opaque");
+    }
+
+    #[test]
+    fn a_spanned_window_covers_neither_taskbar() {
+        // The taskbar (40 px) on the left screen only: the window is the right screen's
+        // full height less those 40 px, across both.
+        let work = [
+            IRect::new(0, 0, 1920, 1040),
+            IRect::new(1920, 0, 1920, 1080),
+        ];
+        assert_eq!(work_area(Axis::Across, work), IRect::new(0, 0, 3840, 1040));
+        let stacked = [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(60, 1080, 1860, 1040),
+        ];
+        assert_eq!(
+            work_area(Axis::Down, stacked),
+            IRect::new(60, 0, 1860, 2120)
+        );
     }
 
     #[test]
