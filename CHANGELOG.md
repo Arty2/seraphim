@@ -1,6 +1,38 @@
 # Changelog
 
-## v0.2.0 · unreleased
+## v0.2.1 · unreleased
+
+### Added
+- The window menu knows 16 apps' full-screen or presenting keys out of the box (Acrobat Reader, Chrome, DeckCraft, ONLYOFFICE, Firefox, IrfanView, Media Player, mpv, Edge, PdfCraft, Photos, PowerPoint, LibreOffice, SumatraPDF, Vivaldi, VLC); a double-click on one of their windows sends it. Settings → Canvas → Apps and Their Keystrokes edits the list, adds your own, and puts the presets back
+- Search in Settings, above the sections: finds a setting by its title or description
+- A Three Bells sound on the soundboard, after the bell and the chime
+- Hold the panic eye to fade every screen out (or back in), as the tiles' eyes do
+- Ctrl+W goes to widget mode and back; Ctrl+Shift+W quits (still asking about anything unsaved); Ctrl+Shift+click on the widget or close button quits whatever it's set to do
+- A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
+- A None pattern, first among the patterns
+- The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
+- In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
+
+### Changed
+- Identify is a toggle: the numbers stay on the screens until you click it again
+- Media: the chosen picture or video shows large with its name under it, and the four before it in a row below (empty places shown as such); click one to use it. Files are used where they are, no longer copied into one folder; the folder button shows the chosen file in Explorer. The scale field is as tall as the buttons beside it
+- Mask presets of the screen's own shape are greyed out (they'd do nothing)
+- The bell is a deep chord; every built-in sound has headroom and a faded end, so nothing clips or clicks
+- The soundboard: buttons without a background or outline, the volume ("80 %") a fixed width with a narrow menu; the buttons scroll when the window is too short
+- Blackouts, masks and patterns cover the taskbar too; Seraphim goes above them only while its window is on a covered screen (coming back from the widget included), so it's never hidden behind its own black
+- The duplicate monitor's cable bends smoothly, like the audio cable; monitor titles, subtitles and specs over previews have a 3-pixel halo
+- Seraphim's own window in previews is an outline and ꙮ, with no fill
+- The tray icon is the ꙮ alone, drawn at the tray's exact size (dark on a light taskbar)
+- The widget's previews use its whole area; its buttons show over them while hovered
+- The changelog in Settings → About folds open with a click, taller
+- The Inspector's toolbar button lines up with the Inspector; the floating pattern window has only Close in its title bar and a dock icon of its own; docked, it's wide enough for its scroll bar
+- The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run
+
+### Fixed
+- Holding a tile's eye now completes the fade (the ring stopped short)
+- The soundboard changed width with the volume
+
+## v0.2.0 · 2026-11-24
 
 ### Added
 - Settings → Window & Tray → Hide from Screen Captures (off by default): screenshots, Snipping Tool and screen recorders now see Seraphim; switch it on to leave Seraphim out of them as before. Seraphim's own previews cover its place either way
