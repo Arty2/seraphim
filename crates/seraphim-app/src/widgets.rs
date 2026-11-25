@@ -558,9 +558,9 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
     picked
 }
 
-/// Text with a halo: drawn first in `halo` a pixel out all round, then in `color`, so it
-/// stays readable over whatever is behind it (a preview) while looking like plain text
-/// on the canvas it matches.
+/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, then in
+/// `color`, so it stays readable over whatever is behind it (a preview) while looking like
+/// plain text on the canvas it matches.
 pub fn halo_galley(
     painter: &egui::Painter,
     pos: egui::Pos2,
@@ -568,22 +568,32 @@ pub fn halo_galley(
     color: Color32,
     halo: Color32,
 ) {
+    // Rings at each whole pixel out to the halo's edge, 8 directions each, so no gap in
+    // the halo lets the picture behind show between the letters.
     let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
-    let d = px.max(1.0);
-    for (dx, dy) in [
-        (-d, 0.0),
-        (d, 0.0),
-        (0.0, -d),
-        (0.0, d),
-        (-d, -d),
-        (d, -d),
-        (-d, d),
-        (d, d),
-    ] {
-        painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+    let diag = std::f32::consts::FRAC_1_SQRT_2;
+    for ring in 1..=HALO_PX {
+        let d = ring as f32 * px.max(0.5);
+        let e = d * diag;
+        for (dx, dy) in [
+            (-d, 0.0),
+            (d, 0.0),
+            (0.0, -d),
+            (0.0, d),
+            (-e, -e),
+            (e, -e),
+            (-e, e),
+            (e, e),
+        ] {
+            painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+        }
     }
     painter.galley(pos, galley, color);
 }
+
+/// How far the halo around text over a preview reaches, physical pixels: enough that
+/// nothing behind shows through between the letters.
+const HALO_PX: u32 = 3;
 
 /// One line of text cut off with "…" to fit `max_width`.
 pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {

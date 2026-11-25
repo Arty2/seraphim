@@ -24,8 +24,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let narrow = ui.max_rect().width() < theme::NARROW_W;
             let t = |id: &str| app.i18n.t(id);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let on = app.identifying();
                 let identify = Btn::new(Icon::DataReference, &t("identify"))
-                    .tip(&t("identify-tip"))
+                    .on(on)
+                    .tip(&t(if on {
+                        "identify-off-tip"
+                    } else {
+                        "identify-tip"
+                    }))
                     .icon_only(narrow)
                     .enabled(!app.monitors().is_empty())
                     .show(ui);

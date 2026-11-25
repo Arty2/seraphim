@@ -558,6 +558,28 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
     }
 }
 
+/// Identify in demo mode, drawn on the tile as the real one is on the screen: an accent
+/// border and the number in a square at the top left.
+fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_stroke(
+        r,
+        CornerRadius::ZERO,
+        Stroke::new(4.0, theme::ACCENT),
+        StrokeKind::Inside,
+    );
+    let side = (r.height() * 0.3).clamp(18.0, 64.0);
+    let sq = Rect::from_min_size(r.min + vec2(side * 0.25, side * 0.25), vec2(side, side));
+    p.rect_filled(sq, CornerRadius::ZERO, theme::ACCENT);
+    p.text(
+        sq.center(),
+        egui::Align2::CENTER_CENTER,
+        m.number.to_string(),
+        egui::FontId::new(side * 0.6, theme::semibold()),
+        Color32::WHITE,
+    );
+}
+
 /// A rectangle outlined in dashes.
 fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
     let stroke = Stroke::new(1.5, color);
@@ -615,20 +637,14 @@ fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floatin
     }
 }
 
-/// The duplicate's cable: down from under its badge, across, and down into the top of
-/// the source's badge. Drawn before the tiles, so tiles and number badges cover it.
+/// The duplicate's cable: down from under its badge, across with rounded bends (as the
+/// audio cable), and down into the top of the source's badge. Drawn before the tiles, so
+/// tiles and number badges cover it.
 fn cable(ui: &Ui, f: &Floating) {
     let (start, end) = (f.from, f.to);
     let p = ui.painter();
     let stroke = Stroke::new(2.5, theme::ACCENT);
-    // The turn sits just under the floating box, so the long drop is into the source.
-    let turn = start.y + CABLE_TURN;
-    let pts = if (end.x - start.x).abs() < 1.0 {
-        vec![start, end]
-    } else {
-        vec![start, pos2(start.x, turn), pos2(end.x, turn), end]
-    };
-    p.add(egui::Shape::line(pts, stroke));
+    p.add(egui::Shape::line(super::audio::s_curve(start, end), stroke));
     for c in [pos2(start.x, start.y + 3.0), pos2(end.x, end.y - 3.0)] {
         p.rect_filled(
             Rect::from_center_size(c, vec2(8.0, 8.0)),
@@ -644,9 +660,6 @@ const FLOAT_W: f32 = 320.0;
 const FLOAT_MARGIN: f32 = 12.0;
 /// Space between two floating duplicate boxes side by side.
 const FLOAT_GAP: f32 = 8.0;
-
-/// How far below the floating box the cable turns across.
-const CABLE_TURN: f32 = 12.0;
 
 /// The duplicate's collapsed tile and header, drawn over the tiles.
 fn floating_header(
@@ -752,6 +765,9 @@ fn tile(
 
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
+    }
+    if app.identify_demo {
+        identify_mark(ui, m, inner);
     }
 
     // Read-only (Inspector closed): monitors can't be picked or moved; windows still can.

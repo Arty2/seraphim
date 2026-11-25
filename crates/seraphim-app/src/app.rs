@@ -347,6 +347,10 @@ pub struct SeraphimApp {
     undo_into_history: usize,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// Identify's numbers on the screens, while on (dropping it takes them down).
+    identify: Option<seraphim_win::overlay::Identify>,
+    /// Identify on in demo mode: the canvas tiles show it.
+    pub identify_demo: bool,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
     sounds: Option<seraphim_win::sound::Sounds>,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
@@ -693,6 +697,8 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
+            identify: None,
+            identify_demo: false,
             confirm: None,
             history_open: false,
             staged_profile: None,
@@ -945,9 +951,12 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => self.selected = Some(key),
-            Command::Identify if self.is_demo() => {
-                tracing::info!("demo: Identify skipped (the monitors are made up)");
+            // A toggle: on until clicked again. The demo marks its tiles instead.
+            Command::Identify if self.identifying() => {
+                self.identify = None;
+                self.identify_demo = false;
             }
+            Command::Identify if self.is_demo() => self.identify_demo = true,
             Command::Identify => {
                 let monitors = self.monitors();
                 let labels = monitors
@@ -978,7 +987,7 @@ impl SeraphimApp {
                         }
                     })
                     .collect();
-                seraphim_win::overlay::identify(labels);
+                self.identify = seraphim_win::overlay::identify(labels);
             }
             Command::Open(target) => seraphim_win::shell::open(&target),
             Command::CopyText(text) => ctx.copy_text(text),
@@ -1848,6 +1857,11 @@ impl SeraphimApp {
     }
 
     /// The soundboard button whose sound plays now.
+    /// Whether Identify is on (its numbers on the screens, or on the demo's tiles).
+    pub fn identifying(&self) -> bool {
+        self.identify.is_some() || self.identify_demo
+    }
+
     pub fn sound_playing(&self) -> Option<usize> {
         self.sounds
             .as_ref()

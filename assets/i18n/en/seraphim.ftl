@@ -44,7 +44,8 @@ quit = Quit
 ## Bottom bar
 
 identify = Identify
-identify-tip = Identify displays
+identify-tip = Identify displays: their numbers stay on the screens until you click again
+identify-off-tip = Stop identifying displays
 profile-placeholder = Profile
 profile-tip = Profiles
 save = Save

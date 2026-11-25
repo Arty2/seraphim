@@ -514,7 +514,7 @@ fn draw_path(p: &egui::Painter, pts: Vec<Pos2>, stroke: Stroke, dashed: bool) {
 }
 
 /// Down from `a`, across, and down into `b`, with rounded corners.
-fn s_curve(a: Pos2, b: Pos2) -> Vec<Pos2> {
+pub(crate) fn s_curve(a: Pos2, b: Pos2) -> Vec<Pos2> {
     let mid = a.y + (b.y - a.y) * 0.55;
     let dx = b.x - a.x;
     if dx.abs() < 2.0 {
