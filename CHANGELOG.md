@@ -51,6 +51,7 @@
 - `seraphim-cli screenshot` left out the message under a clock (the screen showed it)
 - Settings → Shortcuts showed a missing-character box in "Widget ↔ Full Window"
 - The test scripts' report showed "Â·" for "·" in its heading line (Windows PowerShell 5.1)
+- The test scripts no longer leave `already-here.png` (the stand-in file the screenshot must not replace) in their folder and zip
 - Demo mode logs a blackout going on, as it logs one going off
 
 ## v0.2.0 · 2026-11-24

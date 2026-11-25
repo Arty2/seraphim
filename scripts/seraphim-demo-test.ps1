@@ -442,10 +442,15 @@ try {
         if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
     }
     Check 'a screenshot never replaces a file (exit 4)' {
+        # A stand-in file for the screenshot to refuse; removed after, so it isn't in the zip.
         $file = Join-Path $Out 'already-here.png'
         Set-Content -Path $file -Value 'x'
-        $r = Invoke-Cli @('screenshot', "$A", $file)
-        $kept = (Get-Content $file -Raw).Trim() -eq 'x'
+        try {
+            $r = Invoke-Cli @('screenshot', "$A", $file)
+            $kept = (Get-Content $file -Raw).Trim() -eq 'x'
+        } finally {
+            Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+        }
         if ($r.Code -eq 4 -and $kept) { $true } else { "exit $($r.Code), kept $kept" }
     }
 } catch {
