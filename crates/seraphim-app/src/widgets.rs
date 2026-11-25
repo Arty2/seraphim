@@ -209,6 +209,16 @@ impl<'a> Btn<'a> {
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
+            // A header button that's on: only its icon in the accent, no fill or outline.
+            (Kind::Quiet, true) => (
+                if hovered {
+                    theme::BG3
+                } else {
+                    Color32::TRANSPARENT
+                },
+                Color32::TRANSPARENT,
+                theme::ACCENT,
+            ),
             (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },

@@ -159,7 +159,13 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
             } else {
                 (Icon::PopIn, app.i18n.t("pattern-dock-tip"))
             };
-            if Btn::icon(icon).on(docked).tip(&tip).show(ui).clicked() {
+            if Btn::icon(icon)
+                .kind(Kind::Quiet)
+                .on(docked)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
                 out.push(Command::DockPatternWindow(!docked));
             }
             // The pin keeps this monitor while another is selected.
@@ -169,7 +175,13 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
                 app.i18n.t("pattern-pin-tip")
             };
             let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
-            if Btn::icon(icon).on(pinned).tip(&tip).show(ui).clicked() {
+            if Btn::icon(icon)
+                .kind(Kind::Quiet)
+                .on(pinned)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
                 out.push(Command::PinPatternWindow(!pinned));
             }
         });
