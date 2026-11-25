@@ -460,6 +460,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (frame, g) in &guides {
         draw_guide(ui, *frame, g);
     }
+    // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
+    // screens only when asked).
+    for j in &app.joins {
+        let at = |k: &seraphim_core::model::MonitorKey| {
+            monitors.iter().position(|m| &m.key == k).map(|i| rects[i])
+        };
+        if let (Some(a), Some(b)) = (at(&j.a), at(&j.b)) {
+            seam(ui, a, b);
+        }
+    }
     if app.interactive_active() {
         window_drag_ghost(ui, &ia_map);
     }
@@ -589,6 +599,42 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
         egui::FontId::new(side * 0.6, theme::semibold()),
         Color32::WHITE,
     );
+}
+
+/// The seam between two joined tiles: their shared edge (when they still touch), as a
+/// white dashed line over a dark one, which reads on any preview.
+fn seam(ui: &Ui, a: Rect, b: Rect) {
+    /// How close two tile edges must be to count as touching, points (tiles are rounded
+    /// to pixels).
+    const TOUCH: f32 = 1.5;
+    let line = if (a.right() - b.left()).abs() < TOUCH || (b.right() - a.left()).abs() < TOUCH {
+        let x = if (a.right() - b.left()).abs() < TOUCH {
+            a.right()
+        } else {
+            a.left()
+        };
+        let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
+        (top < bottom).then(|| [pos2(x, top), pos2(x, bottom)])
+    } else if (a.bottom() - b.top()).abs() < TOUCH || (b.bottom() - a.top()).abs() < TOUCH {
+        let y = if (a.bottom() - b.top()).abs() < TOUCH {
+            a.bottom()
+        } else {
+            a.top()
+        };
+        let (left, right) = (a.left().max(b.left()), a.right().min(b.right()));
+        (left < right).then(|| [pos2(left, y), pos2(right, y)])
+    } else {
+        None
+    };
+    let Some(line) = line else { return };
+    let p = ui.painter();
+    p.line_segment(line, Stroke::new(3.0, Color32::from_black_alpha(160)));
+    p.extend(egui::Shape::dashed_line(
+        &line,
+        Stroke::new(1.5, Color32::WHITE),
+        6.0,
+        4.0,
+    ));
 }
 
 /// A rectangle outlined in dashes.
@@ -989,10 +1035,24 @@ fn header(
         .filter(|t| t.mirror_of.as_ref() == Some(&m.key))
         .map(|t| t.number.to_string())
         .collect();
-    let mirror_label = (!mirrors.is_empty()).then(|| {
-        ui.painter().layout_no_wrap(
+    // "· JOINED @ 2" when it's joined with another into one screen.
+    let joined = seraphim_core::join::join_of(&app.joins, &m.key)
+        .and_then(|j| j.partner(&m.key))
+        .and_then(|k| app.monitors().iter().find(|o| &o.key == k))
+        .map(|o| o.number);
+    let mut parts = Vec::new();
+    if !mirrors.is_empty() {
+        parts.push(
             app.i18n
                 .t_args("mirror-at", &[("n", mirrors.join(", ").into())]),
+        );
+    }
+    if let Some(n) = joined {
+        parts.push(app.i18n.t_args("joined-with", &[("n", n.into())]));
+    }
+    let mirror_label = (!parts.is_empty()).then(|| {
+        ui.painter().layout_no_wrap(
+            parts.join(" · "),
             egui::FontId::new(10.5, theme::semibold()),
             theme::ACCENT,
         )
@@ -1032,10 +1092,12 @@ fn header(
             Id::unique(("mirror_label", &m.key)),
             Sense::hover(),
         )
-        .on_hover_text(
+        .on_hover_text(if mirrors.is_empty() {
+            app.i18n.t("join-tip")
+        } else {
             app.i18n
-                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())]),
-        );
+                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())])
+        });
     }
     let sg = truncated(
         ui,

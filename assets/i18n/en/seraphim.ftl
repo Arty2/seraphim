@@ -153,6 +153,7 @@ col-graphics-card = Graphics Card
 
 sec-connection = Connection
 sec-mode = Mode
+sec-display = Display
 sec-physical-size = Physical Size
 sec-color = Color
 sec-monitor-hw = Monitor
@@ -596,6 +597,14 @@ monitor-has-speakers-tip = Has speakers (not the current output)
 mirrored-on = Duplicated on { $n }
 mirror-at = DUPLICATE @ { $n }
 k-mirror = Duplicate
+k-join = Join With
+k-overlap = Overlap
+k-seam = Seam Line
+join-tip = Treat this monitor and the one beside it as one screen: windows maximize across both, and patterns, pictures, clocks and masks cover both. Only monitors that touch along a whole edge (the same height side by side, or the same width stacked) are listed. Windows still sees two monitors.
+join-none-tip = No monitor touches this one along a whole edge with the same height (side by side) or width (stacked).
+overlap-tip = For projectors that blend their edges: how much picture both show at the seam, in pixels or as a percentage of the two screens together. 0 for a plain join.
+seam-tip = A dashed line at the seam on the screens themselves (the canvas always shows it). Off by default, as the audience would see it.
+joined-with = JOINED @ { $n }
 mirror-none = None
 
 ## Changelog

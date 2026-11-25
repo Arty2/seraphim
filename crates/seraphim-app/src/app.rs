@@ -204,6 +204,12 @@ pub enum Command {
     StageScale(MonitorKey, u16),
     /// Mirror onto another monitor, or extend again with `None`.
     StageMirror(MonitorKey, Option<MonitorKey>),
+    /// Joins a monitor with another into one screen, or splits it (`None`).
+    Join(MonitorKey, Option<MonitorKey>),
+    /// A joined pair's overlap, pixels (projector edge blending).
+    SetOverlap(MonitorKey, u32),
+    /// A joined pair's seam line on the screens, on or off.
+    SetSeam(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
@@ -319,6 +325,9 @@ pub struct SeraphimApp {
     quit_after_save: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
+    /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
+    /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
+    pub joins: Vec<seraphim_core::join::Join>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -689,6 +698,7 @@ impl SeraphimApp {
             quit_confirmed: false,
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
+            joins: Vec::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -1327,6 +1337,19 @@ impl SeraphimApp {
             Command::StageRotation(key, r) => self.staging.edit(|s| s.set_rotation(&key, r)),
             Command::StageScale(key, pct) => self.staging.edit(|s| s.set_scale(&key, pct)),
             Command::StageHdr(key, on) => self.staging.edit(|s| s.set_hdr(&key, on)),
+            Command::Join(key, with) => self.set_join(ctx, &key, with),
+            Command::SetOverlap(key, px) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.overlap_px = px;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::SetSeam(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.seam = on;
+                }
+                self.joins_changed(ctx, &key);
+            }
             Command::StageMirror(key, of) => {
                 self.staging.edit(|s| s.stage_mirror(&key, of));
             }
@@ -2247,6 +2270,74 @@ impl SeraphimApp {
             .find(|p| p.name == self.settings.ui.profile)
     }
 
+    /// Joins `key` with `with` (splitting either from any other join first), or splits it.
+    fn set_join(&mut self, ctx: &Context, key: &MonitorKey, with: Option<MonitorKey>) {
+        let monitors = self.monitors();
+        let fits = with.as_ref().is_some_and(|w| {
+            let find = |k: &MonitorKey| monitors.iter().find(|m| &m.key == k);
+            find(key)
+                .zip(find(w))
+                .is_some_and(|(a, b)| seraphim_core::join::can_join(a, b).is_some())
+        });
+        if with.is_some() && !fits {
+            return;
+        }
+        let before: Vec<MonitorKey> = self
+            .joins
+            .iter()
+            .filter(|j| j.has(key) || with.as_ref().is_some_and(|w| j.has(w)))
+            .flat_map(|j| [j.a.clone(), j.b.clone()])
+            .collect();
+        self.joins
+            .retain(|j| !j.has(key) && !with.as_ref().is_some_and(|w| j.has(w)));
+        if let Some(w) = with {
+            tracing::info!("joined two monitors");
+            self.joins
+                .push(seraphim_core::join::Join::new(key.clone(), w));
+        } else {
+            tracing::info!("split a joined pair");
+        }
+        for k in before {
+            self.joins_changed(ctx, &k);
+        }
+        self.joins_changed(ctx, key);
+    }
+
+    /// Puts `joins` in place (a profile loaded, or at start).
+    fn set_joins(&mut self, joins: Vec<seraphim_core::join::Join>) {
+        self.joins = joins;
+        self.relayer = true;
+    }
+
+    /// After a join changed around `key`: its screens (and its partner's) are drawn
+    /// again, their mask bars put back, and the overlays re-stacked.
+    fn joins_changed(&mut self, ctx: &Context, key: &MonitorKey) {
+        let mut keys = vec![key.clone()];
+        keys.extend(
+            seraphim_core::join::join_of(&self.joins, key)
+                .and_then(|j| j.partner(key))
+                .cloned(),
+        );
+        let gdis: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| keys.contains(&m.key))
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        for g in gdis {
+            self.refresh_output(ctx, &g);
+            self.refresh_masks(&g);
+        }
+        self.restack(ctx);
+    }
+
+    /// The joined pair `key` belongs to, as it lies now (`None` when not joined, or the
+    /// pair doesn't touch or isn't all connected).
+    pub fn span_of(&self, key: &MonitorKey) -> Option<seraphim_core::join::Span> {
+        let j = seraphim_core::join::join_of(&self.joins, key)?;
+        seraphim_core::join::span(j, self.monitors())
+    }
+
     /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
     /// and makes it the active profile.
     /// Returns whether it saved.
@@ -2260,7 +2351,7 @@ impl SeraphimApp {
             },
             |p| p.stored,
         );
-        let mut p = Profile::from_current(name, self.monitors(), stored);
+        let mut p = Profile::from_current(name, self.monitors(), stored).with_joins(&self.joins);
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -2462,11 +2553,9 @@ impl SeraphimApp {
     /// [`needs_save`](Self::needs_save).
     pub fn unsaved(&self) -> Option<(String, usize)> {
         let p = self.active_profile()?;
-        let n = seraphim_core::profiles::differences(
-            p,
-            self.monitors(),
-            self.settings.profiles.match_by,
-        );
+        let by = self.settings.profiles.match_by;
+        let n = seraphim_core::profiles::differences(p, self.monitors(), by)
+            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by);
         Some((p.name.clone(), n))
     }
 
@@ -2484,7 +2573,9 @@ impl SeraphimApp {
             seraphim_core::profiles::match_monitors(p, self.monitors(), by)
                 .missing
                 .is_empty()
-                && seraphim_core::profiles::differences(p, self.monitors(), by) > 0
+                && seraphim_core::profiles::differences(p, self.monitors(), by)
+                    + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
+                    > 0
         })
     }
 
@@ -2681,11 +2772,14 @@ impl SeraphimApp {
         };
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
-        self.staged_profile = Some(name.to_owned());
+        // Joins are Seraphim's own: in effect at once, nothing to apply.
+        let joins = p.joins_for(monitors, by);
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
+        self.staged_profile = Some(name.to_owned());
+        self.set_joins(joins);
     }
 
     fn import_profiles(&mut self) {
@@ -3591,8 +3685,18 @@ impl SeraphimApp {
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
                 }
+                let first = !matches!(self.displays, Displays::Ready(_));
                 self.watch_ddc(&monitors);
                 self.displays = Displays::Ready(monitors);
+                if first {
+                    // The active profile's joins, as it was saved.
+                    let by = self.settings.profiles.match_by;
+                    let joins = self
+                        .active_profile()
+                        .map(|p| p.joins_for(self.monitors(), by))
+                        .unwrap_or_default();
+                    self.set_joins(joins);
+                }
                 self.restore_active_profile(&arrived);
             }
             Err(e) => {

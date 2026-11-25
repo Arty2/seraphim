@@ -44,20 +44,22 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .show(ui, |ui| {
                         let sections = match app.settings.ui.inspector_tab {
                             InspectorTab::Settings => {
-                                specs::settings_sections(&app.i18n, m, app.monitors())
+                                specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
                             }
                             InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
                         };
-                        if app.settings.ui.inspector_tab == InspectorTab::Settings {
-                            role_rows(ui, app, m, out);
-                        }
                         for s in &sections {
                             caps_heading(ui, &s.title);
                             let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
                             if s.id == "sec-physical-size" {
                                 physical_size(ui, app, m, out);
                             } else if editing && s.id == "sec-mode" {
-                                mode_editor(ui, app, m, out);
+                                // Duplicate and Join first, then the monitor's role.
+                                mode_rows(ui, app, m, out);
+                                ui.add_space(8.0);
+                                role_rows(ui, app, m, out);
+                            } else if editing && s.id == "sec-display" {
+                                display_editor(ui, app, m, out);
                             } else if editing && s.id == "sec-color" {
                                 for (i, (k, v)) in s.rows.iter().enumerate() {
                                     if i == 0 && m.color.hdr_supported {
@@ -525,9 +527,115 @@ fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
     );
 }
 
-/// Mode section with dropdowns that stage changes (PLAN.md §1 Editing). Scale is shown
-/// but not editable yet.
-fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+/// Mode: Duplicate (staged, applied with Apply) and Join With (Seraphim's own, at once),
+/// then, for a joined pair, its Overlap and Seam Line.
+fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    use crate::views::edit;
+    use seraphim_core::join;
+    let i18n = &app.i18n;
+    let Some(t) = app.staging.target(&m.key) else {
+        return;
+    };
+    const W: f32 = crate::widgets::VALUE_W;
+    let f = edit::fields(app, m, t);
+    edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
+        if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
+            out.push(edit::stage_mirror(&f, m, pick));
+        }
+    });
+    // Join With: None, and the monitors that touch this one along a whole edge (by their
+    // display numbers, as Duplicate lists them).
+    let partner = join::join_of(&app.joins, &m.key)
+        .and_then(|j| j.partner(&m.key))
+        .and_then(|k| app.monitors().iter().find(|o| &o.key == k));
+    let mut options: Vec<(Option<u32>, String)> = vec![(None, i18n.t("mirror-none"))];
+    options.extend(
+        app.monitors()
+            .iter()
+            .filter(|o| join::can_join(m, o).is_some())
+            .map(|o| {
+                (
+                    Some(o.number),
+                    format!("{} · {}", o.number, specs::title(o)),
+                )
+            }),
+    );
+    // A partner that no longer touches stays listed, so the join can still be split.
+    if let Some(o) = partner
+        && !options.iter().any(|(n, _)| *n == Some(o.number))
+    {
+        options.push((
+            Some(o.number),
+            format!("{} · {}", o.number, specs::title(o)),
+        ));
+    }
+    let tip = if options.len() > 1 {
+        i18n.t("join-tip")
+    } else {
+        i18n.t("join-none-tip")
+    };
+    edit_row(ui, &i18n.t("k-join"), false, |ui| {
+        ui.add_enabled_ui(options.len() > 1, |ui| {
+            if let Some(pick) = dropdown(ui, partner.map(|o| o.number), &options, W) {
+                let with = pick.and_then(|n| {
+                    app.monitors()
+                        .iter()
+                        .find(|o| o.number == n && o.mirror_of.is_none())
+                        .map(|o| o.key.clone())
+                });
+                out.push(Command::Join(m.key.clone(), with));
+            }
+        })
+        .response
+        .on_hover_text(tip);
+    });
+    let (Some(span), Some(other)) = (app.span_of(&m.key), partner) else {
+        return;
+    };
+    // Overlap: pixels, or a percentage of the two screens together.
+    edit_row(ui, &i18n.t("k-overlap"), false, |ui| {
+        let max = join::max_overlap(m, other, span.axis);
+        let mut pct = span.overlap_pct();
+        let pct_resp = ui
+            .add_sized(
+                vec2(72.0, 28.0),
+                egui::DragValue::new(&mut pct)
+                    .range(0.0..=50.0)
+                    .speed(0.1)
+                    .fixed_decimals(1)
+                    .suffix(" %"),
+            )
+            .on_hover_text(i18n.t("overlap-tip"));
+        if pct_resp.changed() {
+            let px = join::overlap_from_pct(m, other, span.axis, pct).min(max);
+            out.push(Command::SetOverlap(m.key.clone(), px));
+        }
+        let mut px = span.overlap_px;
+        let px_resp = ui
+            .add_sized(
+                vec2(84.0, 28.0),
+                egui::DragValue::new(&mut px)
+                    .range(0..=max)
+                    .speed(1.0)
+                    .suffix(" px"),
+            )
+            .on_hover_text(i18n.t("overlap-tip"));
+        if px_resp.changed() {
+            out.push(Command::SetOverlap(m.key.clone(), px));
+        }
+    });
+    let seam = join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam);
+    edit_row(ui, &i18n.t("k-seam"), false, |ui| {
+        let resp = crate::widgets::toggle(ui, seam, true).on_hover_text(i18n.t("seam-tip"));
+        if resp.clicked() {
+            out.push(Command::SetSeam(m.key.clone(), !seam));
+        }
+    });
+}
+
+/// Display section with dropdowns that stage changes (PLAN.md §1 Editing): resolution,
+/// refresh rate, orientation, scale.
+fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use crate::views::edit;
     use seraphim_core::model::format_hz;
     let i18n = &app.i18n;
@@ -594,11 +702,6 @@ fn mode_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comman
             .on_hover_text(i18n.t("scale-fixed-tip"));
         }
     }
-    edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
-        if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
-            out.push(edit::stage_mirror(&f, m, pick));
-        }
-    });
 }
 
 /// HDR on/off, staged.

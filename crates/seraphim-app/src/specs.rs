@@ -244,8 +244,14 @@ fn mode_text(w: u32, h: u32, mhz: u32) -> String {
     format!("{w} × {h} @ {}", format_hz(mhz))
 }
 
-/// Settings tab (read-only until M3 makes the mode editable).
-pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Section> {
+/// Settings tab: Mode (duplicate, join), Connection, Display, Physical Size, Color. The
+/// Inspector swaps the editable rows for controls.
+pub fn settings_sections(
+    i18n: &I18n,
+    m: &Monitor,
+    all: &[Monitor],
+    joins: &[seraphim_core::join::Join],
+) -> Vec<Section> {
     let unknown = || i18n.t("unknown");
     let mut conn = Section::new(i18n, "sec-connection");
     conn.row(
@@ -255,22 +261,22 @@ pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Secti
     );
     conn.row(i18n, "k-output", output_label(i18n, m.output));
 
-    let mut mode = Section::new(i18n, "sec-mode");
-    mode.row(
+    let mut display = Section::new(i18n, "sec-display");
+    display.row(
         i18n,
         "k-resolution",
         format!("{} × {}", m.mode.width, m.mode.height),
     );
     if let Some(n) = m.native_mode() {
-        mode.row(
+        display.row(
             i18n,
             "k-native-mode",
             mode_text(n.width, n.height, n.refresh_mhz),
         );
     }
-    mode.row(i18n, "k-refresh-rate", format_hz(m.mode.refresh_mhz));
-    mode.row(i18n, "k-orientation", orientation_label(i18n, m.rotation));
-    mode.row(
+    display.row(i18n, "k-refresh-rate", format_hz(m.mode.refresh_mhz));
+    display.row(i18n, "k-orientation", orientation_label(i18n, m.rotation));
+    display.row(
         i18n,
         "k-scale",
         m.scale_pct.map_or_else(unknown, |s| format!("{s} %")),
@@ -282,7 +288,29 @@ pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Secti
         || i18n.t("mirror-none"),
         |src| format!("{} · {}", src.number, title(src)),
     );
+    let mut mode = Section::new(i18n, "sec-mode");
     mode.row(i18n, "k-mirror", mirror);
+    let join = seraphim_core::join::join_of(joins, &m.key);
+    let partner = join
+        .and_then(|j| j.partner(&m.key))
+        .and_then(|k| all.iter().find(|o| &o.key == k));
+    mode.row(
+        i18n,
+        "k-join",
+        partner.map_or_else(
+            || i18n.t("mirror-none"),
+            |o| format!("{} · {}", o.number, title(o)),
+        ),
+    );
+    if let Some(span) = join.and_then(|j| seraphim_core::join::span(j, all))
+        && span.overlap_px > 0
+    {
+        mode.row(
+            i18n,
+            "k-overlap",
+            format!("{} px · {:.1} %", span.overlap_px, span.overlap_pct()),
+        );
+    }
 
     let mut size = Section::new(i18n, "sec-physical-size");
     match m.native_size_mm() {
@@ -315,7 +343,7 @@ pub fn settings_sections(i18n: &I18n, m: &Monitor, all: &[Monitor]) -> Vec<Secti
     {
         color.row(i18n, "k-sdr-brightness", format!("{n:.0} nits"));
     }
-    vec![conn, mode, size, color]
+    vec![mode, conn, display, size, color]
 }
 
 /// Specs tab: identity, panel, colour capability, connection and link.
