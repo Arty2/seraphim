@@ -1559,9 +1559,11 @@ fn dot_grid(ui: &Ui, rect: Rect) {
     let texture = match cached {
         Some((at, t)) if at == ppp => t,
         _ => {
+            let mut tile = dot_tile(ppp);
+            crate::icons::guard_transparent(&mut tile);
             let t = ctx.load_texture(
                 "canvas dot tile",
-                dot_tile(ppp),
+                tile,
                 egui::TextureOptions::NEAREST_REPEAT,
             );
             ctx.data_mut(|d| d.insert_temp(id, (ppp, t.clone())));

@@ -1724,12 +1724,14 @@ impl SeraphimApp {
                                 ((f64::from(w) * k).round() as u32).max(1),
                                 ((f64::from(h) * k).round() as u32).max(1),
                             );
+                            let mut preview = egui::ColorImage::from_rgba_unmultiplied(
+                                [thumb.width() as usize, thumb.height() as usize],
+                                thumb.as_raw(),
+                            );
+                            crate::icons::guard_transparent(&mut preview);
                             let texture = ctx.load_texture(
                                 "pattern image",
-                                egui::ColorImage::from_rgba_unmultiplied(
-                                    [thumb.width() as usize, thumb.height() as usize],
-                                    thumb.as_raw(),
-                                ),
+                                preview,
                                 egui::TextureOptions::LINEAR,
                             );
                             self.pattern_image = Some(PatternImage {
@@ -1750,7 +1752,8 @@ impl SeraphimApp {
                     self.reopen_patterns(ctx);
                 }
                 crate::media::Done::Thumb { name, image } => {
-                    let tex = image.map(|i| {
+                    let tex = image.map(|mut i| {
+                        crate::icons::guard_transparent(&mut i);
                         ctx.load_texture(format!("recent {name}"), i, egui::TextureOptions::LINEAR)
                     });
                     self.recent_thumbs.insert(name, tex);
