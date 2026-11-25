@@ -4878,7 +4878,7 @@ fn render_screen(
             let text = (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
                 text: c.message.clone(),
                 rect,
-                rgb: [0xa8, 0xa8, 0xa8],
+                rgb: seraphim_core::show::MESSAGE_RGB,
             });
             (text, fills)
         }

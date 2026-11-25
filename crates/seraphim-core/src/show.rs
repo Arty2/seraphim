@@ -620,6 +620,10 @@ impl Band {
     }
 }
 
+/// The message's colour under the clock: a light grey, so it reads below the digits
+/// without competing with them.
+pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
+
 /// The clock's digits as rectangles, large and centred in `area`.
 ///
 /// Seven-segment digits of one width (so nothing shifts as they change), colons as two
@@ -679,7 +683,11 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
             rgb,
         });
     }
-    let message = IRect::new(area.x, y + h + h / 4, area.w, (h / 3).max(12));
+    // Two thirds of the digits' height, kept inside the area (a long message is shrunk
+    // to its width where it's drawn).
+    let top = y + h + h / 4;
+    let tall = (h * 2 / 3).min(area.bottom() - top).max(12);
+    let message = IRect::new(area.x, top, area.w, tall);
     (out, message)
 }
 
@@ -994,6 +1002,33 @@ mod tests {
         let f = c.face(at(0, 9 * 3600 + 5 * 60));
         assert_eq!(f.digits, "09:05");
         assert_ne!(f.colon, c.face(at(0, 9 * 3600 + 5 * 60 + 1)).colon);
+    }
+
+    #[test]
+    fn the_message_line_sits_under_the_digits_inside_the_area() {
+        let face = Face {
+            digits: "15:00".into(),
+            plus: false,
+            band: Band::Normal,
+            colon: true,
+        };
+        for area in [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 0, 1080, 1920),
+            IRect::new(100, 50, 3840, 1600),
+            IRect::new(0, 0, 640, 200),
+        ] {
+            let (fills, msg) = clock_fills(&face, area);
+            let digits_bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap();
+            let digit_h = digits_bottom - fills.iter().map(|f| f.rect.y).min().unwrap();
+            assert!(msg.y >= digits_bottom, "{area:?}: under the digits");
+            assert!(msg.bottom() <= area.bottom(), "{area:?}: inside the area");
+            // About two thirds of the digits' height, unless the area ends first.
+            assert!(
+                msg.h >= digit_h / 2 || msg.bottom() == area.bottom(),
+                "{area:?}: {msg:?} too small for digits {digit_h} tall"
+            );
+        }
     }
 
     #[test]

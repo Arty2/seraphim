@@ -27,6 +27,8 @@
 - `seraphim-cli screenshot … --replace` saves over a file already there (without it, an existing file is still refused, exit 4); the old file is swapped only for a complete new picture
 - `seraphim-cli.exe` has the ꙮ icon and, in Properties → Details, its description, Seraphim as the product and the same version as `seraphim.exe`; both list English as their language
 - The Motion pattern has a white edge round the screen (as Outline's), so it also shows whether the whole picture reaches the sides; its swatch in the pattern window and on the tiles is a small moving loop
+- The message under the clock is twice as large, and a long one is made smaller to fit the screen's width instead of being cut off; it shows on the monitor's tile and in the widget too
+- The Outline swatch matches the pattern: the corner squares, and the circle touching the shorter sides
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed
@@ -54,6 +56,7 @@
 - The soundboard changed width with the volume
 - Seraphim could crash while Windows changed the displays (after Apply, turning a duplicate into an extended screen, plugging a monitor in or out): "Invalid monitor handle" in the windowing library, now patched
 - What wins on a screen holds on the real screen too: a blackout stays over a clock, timer, media or pattern started after it, and a pattern over the mask bars and the clock (the overlay windows were raised in the wrong order)
+- The message under the clock flashed off for a moment every second (the window drew the picture, then the text): it's drawn off-screen and shown in one go
 - The pattern window's pin kept the monitor it was opened for (usually the main one), not the one it showed when pinned
 - `seraphim-cli screenshot` left out the message under a clock (the screen showed it)
 - Settings → Shortcuts showed a missing-character box in "Widget ↔ Full Window"

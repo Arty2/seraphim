@@ -20,6 +20,9 @@ pub const SWATCH: f32 = 28.0;
 /// The Motion swatch's loop: steps a second (enough to read as movement, little redraw
 /// work), and steps in the loop (the lit cell walks across that many cells).
 const MOTION_PREVIEW_FPS: f64 = 8.0;
+/// The Outline corner squares' distance from the edges, as a share of their side: the
+/// pattern's 16 px on a 108 px square (a 1080-line screen).
+const OUTLINE_MARGIN_SHARE: f32 = 16.0 / 108.0;
 const MOTION_PREVIEW_FRAMES: u64 = 8;
 
 /// The swatch button; opens the picker.
@@ -180,12 +183,26 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             }
         }
         Some(Pattern::Outline) => {
+            // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both
+            // diagonals, the circle touching the shorter sides, and a square in each corner.
             solid(Color32::BLACK);
             let s = Stroke::new(1.0, Color32::WHITE);
             painter.rect_stroke(r, CornerRadius::ZERO, s, StrokeKind::Inside);
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
-            painter.circle_stroke(r.center(), r.width().min(r.height()) / 2.0 - 2.0, s);
+            let short = r.width().min(r.height());
+            painter.circle_stroke(r.center(), short / 2.0 - 0.5, s);
+            let side = (short / 10.0).round().max(3.0);
+            let margin = (side * OUTLINE_MARGIN_SHARE).round().max(1.0);
+            for (x, y) in [
+                (r.left() + margin, r.top() + margin),
+                (r.right() - margin - side, r.top() + margin),
+                (r.left() + margin, r.bottom() - margin - side),
+                (r.right() - margin - side, r.bottom() - margin - side),
+            ] {
+                let sq = Rect::from_min_size(pos2(x, y), vec2(side, side));
+                painter.rect_stroke(sq, CornerRadius::ZERO, s, StrokeKind::Inside);
+            }
         }
         Some(Pattern::Motion) => {
             // A small loop, not the real thing: the edge, the lit ticker cell stepping

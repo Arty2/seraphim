@@ -286,6 +286,12 @@ Apply for these (see "Apply" below for that).
 - [ ] **Motion**: a white edge on all four sides of the screen, the bar never touching it;
       in the pattern window (and on the tile) the Motion swatch moves: a cell stepping
       along the top, a bar sweeping across.
+- [ ] **Clock message**: a countdown with a message: the message stays steady (no
+      flicker as the seconds change, over a video too), about two thirds the digits'
+      height; a long one (a full sentence) gets smaller to fit, not cut off. The
+      monitor's tile and the widget show the message too.
+- [ ] **Outline swatch**: the pattern window's Outline swatch looks like the screen: edge,
+      diagonals, circle touching the top and bottom, four corner squares.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →
