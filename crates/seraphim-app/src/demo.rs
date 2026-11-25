@@ -692,7 +692,7 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
 }
 
-/// A dark player: a pixel-art picture (green hills under a blue sky with clouds), then
+/// A dark player: a picture (a green hill under a blue sky with clouds), then
 /// a progress line and its button.
 fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
@@ -720,81 +720,57 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     }
 }
 
-/// The size of a "pixel" in the pixel-art picture, in drawing pixels.
-const ART_PX: i32 = 3;
-
-/// A green valley in pixel art: a sky in bands of blue, blocky clouds, a far hill and a
-/// near one with a lighter crest, all on a coarse grid of [`ART_PX`].
+/// A rolling green hill under a blue sky with a few soft clouds, as Windows XP's
+/// default wallpaper: the sky deep blue at the top and pale at the horizon, the grass
+/// bright on the hill's crest and darker towards the bottom.
 fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
-    const SKY: [[u8; 3]; 4] = [
-        [0x2a, 0x6c, 0xd6],
-        [0x3d, 0x82, 0xe0],
-        [0x5a, 0x9c, 0xea],
-        [0x80, 0xb8, 0xf2],
-    ];
-    const FAR: [u8; 3] = [0x5e, 0xa8, 0x3a];
-    const NEAR: [u8; 3] = [0x3f, 0x8f, 0x22];
-    const CREST: [u8; 3] = [0x8c, 0xcc, 0x4a];
-    const SHADE: [u8; 3] = [0x2f, 0x74, 0x18];
-    const CLOUD: [u8; 3] = [0xf6, 0xf8, 0xfc];
-    const CLOUD_SHADE: [u8; 3] = [0xd6, 0xe2, 0xf2];
+    const SKY_TOP: [u8; 3] = [0x1c, 0x5a, 0xc8];
+    const SKY_LOW: [u8; 3] = [0x9c, 0xc8, 0xf2];
+    const GRASS_TOP: [u8; 3] = [0x78, 0xc0, 0x34];
+    const GRASS_LOW: [u8; 3] = [0x2e, 0x7c, 0x16];
+    const CLOUD: [u8; 3] = [0xfa, 0xfc, 0xff];
     let (w, h) = (x1 - x0, y1 - y0);
-    if w < ART_PX * 4 || h < ART_PX * 4 {
+    if w < 8 || h < 8 {
         return;
     }
-    let (cols, rows) = (w / ART_PX, h / ART_PX);
-    let block = |c: &mut Canvas, col: i32, row: i32, colour: [u8; 3]| {
-        // Inside the picture only (a cloud on a narrow picture reaches past its edge).
-        if col < 0 || row < 0 || col >= cols || row >= rows {
-            return;
-        }
-        let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
-        c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
+    let mix = |a: [u8; 3], b: [u8; 3], t: f32| -> [u8; 3] {
+        let t = t.clamp(0.0, 1.0);
+        [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t) as u8)
     };
-    // The hills' tops, in rows from the top: rounded domes, the far one peaking to the
-    // right, the near one, larger, to the left.
-    let dome = |col: i32, peak: f32, top: f32, fall: f32| {
-        let t = col as f32 / cols as f32 - peak;
-        (rows as f32 * (top + fall * t * t)).round() as i32
-    };
-    // Where the sky's four bands end, as a share of the height.
-    let horizon = rows * 3 / 5;
-    for col in 0..cols {
-        let far = dome(col, 0.78, 0.48, 0.9);
-        let near = dome(col, 0.3, 0.58, 1.1);
-        for row in 0..rows {
-            let colour = if row >= near {
-                // The near hill: a lighter crest, then grass, darker towards the bottom.
-                match row - near {
-                    0 => CREST,
-                    // Tufts of darker grass, scattered.
-                    _ if (col * 7 + row * 3) % 11 == 0 => SHADE,
-                    _ => NEAR,
-                }
-            } else if row >= far {
-                FAR
+    // The hill's top at `x` (0–1 across), as a share of the height: one broad dome,
+    // highest left of centre, falling gently to the right.
+    let crest = |t: f32| 0.62 - 0.2 * (-((t - 0.38) / 0.42).powi(2)).exp();
+    // Soft clouds: (centre x, centre y, half width, half height), as shares of the size.
+    let clouds = [
+        (0.22, 0.16, 0.16, 0.06),
+        (0.7, 0.24, 0.2, 0.07),
+        (0.48, 0.1, 0.09, 0.04),
+    ];
+    for x in 0..w {
+        let t = x as f32 / w as f32;
+        let top = (crest(t) * h as f32) as i32;
+        for y in 0..h {
+            let v = y as f32 / h as f32;
+            let colour = if y >= top {
+                // Grass: brightest on the crest, darker towards the bottom.
+                mix(
+                    GRASS_TOP,
+                    GRASS_LOW,
+                    (y - top) as f32 / (h - top).max(1) as f32,
+                )
             } else {
-                // The sky in four even bands, each first row dithered with the one above.
-                let n = SKY.len() as i32;
-                let band = (row * n / horizon.max(1)).min(n - 1);
-                let first = band > 0 && (row - 1) * n / horizon.max(1) < band;
-                let b = if first && (row + col) % 2 == 0 {
-                    band - 1
-                } else {
-                    band
-                };
-                SKY[b as usize]
+                let sky = mix(SKY_TOP, SKY_LOW, v / crest(t));
+                // Each cloud fades out from its middle.
+                let cover = clouds
+                    .iter()
+                    .map(|&(cx, cy, rx, ry)| {
+                        let d = ((t - cx) / rx).powi(2) + ((v - cy) / ry).powi(2);
+                        (1.0 - d).max(0.0)
+                    })
+                    .fold(0.0f32, f32::max);
+                mix(sky, CLOUD, cover * 1.6)
             };
-            block(c, col, row, colour);
-        }
-    }
-    // Two blocky clouds: rows of blocks, widest in the middle, shaded underneath.
-    for (cx, cy, size) in [(cols / 4, rows / 6, 4), (cols * 2 / 3, rows / 4, 3)] {
-        for (dy, half) in [(0, size / 2), (1, size), (2, size + 1), (3, size)] {
-            let colour = if dy == 3 { CLOUD_SHADE } else { CLOUD };
-            for dx in -half..=half {
-                block(c, cx + dx, cy + dy, colour);
-            }
+            c.fill(x0 + x, y0 + y, x0 + x + 1, y0 + y + 1, colour);
         }
     }
 }

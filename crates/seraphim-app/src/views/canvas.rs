@@ -637,22 +637,30 @@ fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floatin
     }
 }
 
-/// The duplicate's cable: down from under its badge, across with rounded bends (as the
-/// audio cable), and down into the top of the source's badge. Drawn before the tiles, so
-/// tiles and number badges cover it.
+/// The duplicate's cable: one smooth curve from under its badge down into the top of the
+/// source's badge, leaving and arriving straight down. Drawn before the tiles, so tiles
+/// and number badges cover its ends.
 fn cable(ui: &Ui, f: &Floating) {
     let (start, end) = (f.from, f.to);
-    let p = ui.painter();
-    let stroke = Stroke::new(2.5, theme::ACCENT);
-    p.add(egui::Shape::line(super::audio::s_curve(start, end), stroke));
-    for c in [pos2(start.x, start.y + 3.0), pos2(end.x, end.y - 3.0)] {
-        p.rect_filled(
-            Rect::from_center_size(c, vec2(8.0, 8.0)),
-            CornerRadius::same(1),
-            theme::ACCENT,
-        );
-    }
+    // The handles reach half the drop down from the start and up from the end, so the
+    // curve is an even S between the two whatever the sideways distance.
+    let reach = ((end.y - start.y) / 2.0).max(CABLE_MIN_REACH);
+    let curve = egui::epaint::CubicBezierShape::from_points_stroke(
+        [
+            start,
+            pos2(start.x, start.y + reach),
+            pos2(end.x, end.y - reach),
+            end,
+        ],
+        false,
+        Color32::TRANSPARENT,
+        Stroke::new(2.5, theme::ACCENT),
+    );
+    ui.painter().add(curve);
 }
+
+/// The least the cable's handles reach, so a short drop still curves rather than kinks.
+const CABLE_MIN_REACH: f32 = 24.0;
 
 /// A floating duplicate header's width, when there's room: about a tile header's.
 const FLOAT_W: f32 = 320.0;
