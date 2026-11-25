@@ -13,8 +13,8 @@
 
     -Mode Real
         Uses the real Seraphim on this PC's monitors (starting it if it isn't running).
-        It uses screens that show nothing and aren't marked for the audience (with a
-        single monitor, or none free, the ones there are, after asking),
+        It picks the screens least in use (not for the audience, nothing on them; with a
+        single monitor, the one there is), without asking,
         shows patterns, blackouts and a countdown on them for a few seconds each, and puts
         every screen it touched back as it was at the end, even when a check fails or the
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
@@ -32,9 +32,10 @@
     and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
-    A failed check doesn't stop the run or fail it: every check runs, and the report says
-    which failed. Exit code: 0 when the run finished (see results.md for failed checks),
-    2 when it couldn't start.
+    Nothing fails the run as a whole: a failed check, a missing seraphim.exe or an app
+    that doesn't answer is a failed line in the report, the checks that can still run
+    do, and the report, logs and zip are always made. Exit code: always 0; results.md
+    says what failed.
 
 .PARAMETER Mode
     Demo or Real.
@@ -48,7 +49,7 @@
     folder.
 
 .PARAMETER Yes
-    Real mode: don't ask before showing anything on the monitors.
+    Kept for older command lines; the run never asks.
 
 .EXAMPLE
     .\seraphim-demo-test.ps1
@@ -89,12 +90,8 @@ function Find-Bin {
 }
 
 $BinDir = Find-Bin
-if (-not $BinDir) {
-    Write-Error "seraphim.exe and seraphim-cli.exe not found; pass -Bin <folder>."
-    exit 2
-}
-$App = Join-Path $BinDir 'seraphim.exe'
-$Cli = Join-Path $BinDir 'seraphim-cli.exe'
+$App = if ($BinDir) { Join-Path $BinDir 'seraphim.exe' } else { $null }
+$Cli = if ($BinDir) { Join-Path $BinDir 'seraphim-cli.exe' } else { $null }
 if (-not $Out) {
     $Out = Join-Path $PSScriptRoot ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
@@ -112,6 +109,7 @@ $DemoPids = New-Object System.Collections.Generic.List[int]
 # the JSON reply (or $null) and the error text.
 function Invoke-Cli {
     param([string[]]$Words)
+    if (-not $Cli) { return [pscustomobject]@{ Code = -1; Json = $null; Error = 'seraphim-cli.exe not found' } }
     $all = @()
     if ($Demo) { $all += '--demo' }
     $all += $Words
@@ -258,53 +256,58 @@ function Wait-ForApp {
     return $false
 }
 
-if ($Demo) {
-    $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
-    $DemoPids.Add($Started.Id)
-} elseif (-not (Get-State)) {
-    $Started = Start-Process -FilePath $App -PassThru
+# Whatever goes wrong from here is a failed check in the report, never the end of the
+# run: the checks that can still run do, and the report, logs and zip are always made.
+$CanRun = $true
+$Before = $null
+$AppProcess = $null
+Check 'seraphim.exe and seraphim-cli.exe are found' {
+    if ($BinDir) { $true } else { 'not found; pass -Bin <folder>' }
 }
-if (-not (Wait-ForApp)) {
-    Write-Error "Seraphim didn't answer within $StartTimeoutSec s."
-    if ($Started) { Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue }
-    exit 2
-}
-$AppProcess = if ($Started) { $Started } else { Get-Process -Name 'seraphim' | Select-Object -First 1 }
+if (-not $BinDir) { $CanRun = $false }
 
-$Before = Get-State
-$Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.json')
+if ($CanRun) {
+    $startError = $null
+    try {
+        if ($Demo) {
+            $Started = Start-Process -FilePath $App -ArgumentList '--demo' -PassThru
+            $DemoPids.Add($Started.Id)
+        } elseif (-not (Get-State)) {
+            $Started = Start-Process -FilePath $App -PassThru
+        }
+    } catch {
+        $startError = $_.Exception.Message
+    }
+    Check 'seraphim.exe starts' { if ($startError) { $startError } else { $true } }
+    $answered = (-not $startError) -and (Wait-ForApp)
+    Check "Seraphim answers within $StartTimeoutSec s" { if ($answered) { $true } else { 'no answer' } }
+    if ($answered) {
+        $AppProcess = if ($Started) { $Started } else { Get-Process -Name 'seraphim' | Select-Object -First 1 }
+        $Before = Get-State
+        $Before | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Out 'state-before.json')
+    } else {
+        $CanRun = $false
+    }
+}
 
-# The screens the checks use. Demo: any. Real: only ones showing nothing, not for the
-# audience, so nothing on stage changes.
-$Free = @($Before.screens | Where-Object {
-    $Demo -or (-not $_.audience -and -not $_.blackout -and -not $_.pattern -and -not $_.media -and -not $_.clock -and -not $_.mask)
-})
-# None free (a single monitor, or every one for the audience or showing something): the
-# run still goes ahead on the screens there are, non-audience ones first, and puts them
-# back as they were at the end like any other. The question below says so.
-$Borrowed = $false
-if ($Free.Count -eq 0) {
-    $Borrowed = $true
-    # Least in use first: not for the audience, then no clock (a running countdown can't
-    # be put back as it was), then the rest.
-    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { [int][bool]$_.clock } })
-}
-if ($Free.Count -eq 0) {
-    Write-Error 'Seraphim reports no screens to test on.'
-    exit 2
-}
-$A = [int]$Free[0].number
-$B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
-
-if (-not $Demo -and -not $Yes) {
-    $what = if ($Borrowed) {
-        ' No screen is free (each is for the audience or shows something): these will be used anyway and put back as they were (a countdown running there would be replaced).'
-    } else { '' }
-    $answer = Read-Host ("Real mode shows patterns, blackouts and a countdown on monitor(s) {0} for a few seconds each, then puts them back.{1} Continue? [y/N]" -f (($A, $B | Select-Object -Unique) -join ', '), $what)
-    if ($answer -notmatch '^[yY]') { Write-Host 'Stopped; nothing was changed.'; exit 2 }
-}
-if ($Borrowed) {
-    Write-Host "No free screen: testing on monitor(s) $((($A, $B | Select-Object -Unique) -join ', ')), restored at the end."
+# The screens the checks use: the least in use first (not for the audience, then nothing
+# on them), so with a single monitor, or none free, the run still goes ahead on the
+# screens there are. Every one touched is put back as it was at the end.
+$A = 0
+$B = 0
+if ($CanRun) {
+    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask }
+    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
+    Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
+    if ($Free.Count -gt 0) {
+        $A = [int]$Free[0].number
+        $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
+        if (-not $Demo) {
+            Write-Host ("Testing on monitor(s) {0}: patterns, blackouts and a countdown for a few seconds each, then each is put back as it was." -f (($A, $B | Select-Object -Unique) -join ', '))
+        }
+    } else {
+        $CanRun = $false
+    }
 }
 
 # Puts every screen the checks touched back as it was.
@@ -320,6 +323,7 @@ function Restore-Screens {
 
 # --- The checks -------------------------------------------------------------------------
 
+if ($CanRun) {
 try {
     Check 'CLI answers with its version' {
         $r = Invoke-Cli @('version')
@@ -439,6 +443,10 @@ try {
         $kept = (Get-Content $file -Raw).Trim() -eq 'x'
         if ($r.Code -eq 4 -and $kept) { $true } else { "exit $($r.Code), kept $kept" }
     }
+} catch {
+    # Something outside a check went wrong: noted, and the run carries on to its report.
+    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Why = $_.Exception.Message; Shot = $null })
+    Write-Host "[FAIL] the checks ran to the end - $($_.Exception.Message)"
 } finally {
     Restore-Screens
     $After = Get-State
@@ -457,6 +465,7 @@ Check 'every screen touched is back as it was' {
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
     }
     $true
+}
 }
 
 # Demo: close it, then let the app save its own views (it walks them and quits).

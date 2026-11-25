@@ -215,14 +215,15 @@ saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
 - `.\seraphim-real-test.ps1` (or `.\seraphim-demo-test.ps1 -Mode Real`) runs it on the real
-  Seraphim and monitors. It uses screens that show nothing and aren't for the audience
-  (with a single monitor, or none free, the ones there are, least in use first), asks first, and puts every
+  Seraphim and monitors. It uses the screens least in use (not for the audience, nothing
+  on them; with a single monitor, the one there is), without asking, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
 Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` in the script's
 folder, or `-Out <folder>`): the report, a log of every CLI call, the state before and
-after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). A failed
-check doesn't stop or fail the run: every check runs and the report marks the failed ones
-(the exit code is 0 once the run finishes, 2 if it couldn't start). At the end it zips
+after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
+fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
+answer is a failed line in the report, the rest still runs, and the report and zip are
+always made (exit code 0). At the end it zips
 the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
 prints what to collect:
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
