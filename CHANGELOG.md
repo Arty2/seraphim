@@ -22,6 +22,8 @@
 - A custom mask shape typed beside the presets (1.85:1, 21:9 …), applied with Enter
 - A None pattern, first among the patterns
 - The message under the clock is sent with Enter or Send; the button reads Hide while the message is on the screen
+- A duplicate set to extend (Duplicate → None) shows its tile where it will go with the picture dimmed, as it still shows the screen it copies until Apply; its preview isn't interactive meanwhile
+- Identify on a duplicate set to extend draws a small map of the arrangement under its number, its own place filled, reading "Extends here after Apply"
 - In demo mode: Apply puts the staged setup in place (windows and the primary's desktop icons go along); the soundboard plays; Identify marks the tiles; Find My Mouse works; made-up windows maximize and restore, go borderless, and come to the front from a monitor's menu
 
 ### Changed
@@ -46,6 +48,10 @@
 - A tiny custom mask shape (0.001:0.001) could crash the app
 - Holding a tile's eye now completes the fade (the ring stopped short)
 - The soundboard changed width with the volume
+- `seraphim-cli screenshot` left out the message under a clock (the screen showed it)
+- Settings → Shortcuts showed a missing-character box in "Widget ↔ Full Window"
+- The test scripts' report showed "Â·" for "·" in its heading line (Windows PowerShell 5.1)
+- Demo mode logs a blackout going on, as it logs one going off
 
 ## v0.2.0 · 2026-11-24
 

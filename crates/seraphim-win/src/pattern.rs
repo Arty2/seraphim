@@ -62,6 +62,54 @@ pub struct Frame {
     pub next_in: Option<Duration>,
 }
 
+impl Frame {
+    /// Draws the text into `pixels` (`width` × `height`), as the window draws it over them.
+    ///
+    /// The window draws the clock's message with GDI after the pixels, so a copy of
+    /// `pixels` alone (a screenshot) would miss it. Does nothing when there's no text or
+    /// the drawing surface can't be made.
+    pub fn flatten_text(&mut self, width: u32, height: u32) {
+        let Some(t) = self.text.as_ref().filter(|t| !t.text.is_empty()) else {
+            return;
+        };
+        let len = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || self.pixels.len() != len {
+            return;
+        }
+        // SAFETY: a memory DC and a DIB section of exactly `len` bytes, made, used and
+        // deleted here; `bits` is only read or written while the DIB exists.
+        unsafe {
+            let mem = CreateCompatibleDC(None);
+            if mem.is_invalid() {
+                return;
+            }
+            let info = bitmap_info(width, height);
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                let _ = DeleteDC(mem);
+                return;
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(dib.into());
+                let _ = DeleteDC(mem);
+                return;
+            }
+            let old = SelectObject(mem, dib.into());
+            std::ptr::copy_nonoverlapping(self.pixels.as_ptr(), bits.cast::<u8>(), len);
+            draw_text(mem, t);
+            // GDI flushes before the bits are read back.
+            let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+            std::ptr::copy_nonoverlapping(bits.cast::<u8>(), self.pixels.as_mut_ptr(), len);
+            SelectObject(mem, old);
+            let _ = DeleteObject(dib.into());
+            let _ = DeleteDC(mem);
+        }
+        // GDI text leaves alpha at 0 where it drew: the picture is opaque.
+        self.pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    }
+}
+
 /// A line of text centred in a rectangle (screen pixels, from the window's corner).
 #[derive(Debug)]
 pub struct Text {

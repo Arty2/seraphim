@@ -524,7 +524,10 @@ $failed = @($Results | Where-Object { -not $_.Ok })
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Seraphim test ($Mode)")
 [void]$md.AppendLine('')
-[void]$md.AppendLine(("{0} · {1} · {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
+# A middle dot made from its code: Windows PowerShell 5.1 reads a script without a BOM as
+# ANSI, so non-ASCII text in this file would come out garbled. Keep the file ASCII.
+$dot = [char]0xB7
+[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
 [void]$md.AppendLine('')
 [void]$md.AppendLine('| | Check | Note | Screenshot |')
 [void]$md.AppendLine('| --- | --- | --- | --- |')

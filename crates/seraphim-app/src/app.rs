@@ -405,7 +405,7 @@ pub struct SeraphimApp {
     hwnd: Option<Hwnd>,
     /// Whether the window had focus last frame, to restack the overlays when it gains it.
     was_focused: bool,
-    /// When Esc was last pressed, for Esc twice (widget ⇄ full window).
+    /// When Esc was last pressed, for Esc twice (widget ↔ full window).
     last_escape: Option<std::time::Instant>,
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
@@ -1001,6 +1001,9 @@ impl SeraphimApp {
             Command::Identify if self.is_demo() => self.identify_demo = true,
             Command::Identify => {
                 let monitors = self.monitors();
+                // Screens staged to stop duplicating still show the desktop they copy:
+                // their label carries a map of where they'll go instead.
+                let mut maps = self.staging.extend_maps(monitors);
                 let labels = monitors
                     .iter()
                     .enumerate()
@@ -1015,9 +1018,17 @@ impl SeraphimApp {
                         rect.x += before * step * seraphim_win::overlay::LABEL_WIDTH;
                         // The nickname over the model, or the model over the resolution.
                         let model = m.model();
-                        let (title, subtitle) = match &m.nickname {
-                            Some(nick) => (nick.clone(), model),
-                            None => (model, format!("{} × {}", m.mode.width, m.mode.height)),
+                        let map = maps
+                            .iter()
+                            .position(|e| e.own == m.number)
+                            .map(|i| maps.swap_remove(i).screens);
+                        let title = m.nickname.clone().unwrap_or_else(|| model.clone());
+                        let subtitle = if map.is_some() {
+                            self.i18n.t("identify-extends")
+                        } else if m.nickname.is_some() {
+                            model
+                        } else {
+                            format!("{} × {}", m.mode.width, m.mode.height)
                         };
                         seraphim_win::overlay::Label {
                             number: m.number,
@@ -1026,6 +1037,7 @@ impl SeraphimApp {
                             rect,
                             scale_pct: scale,
                             border: before == 0,
+                            map,
                         }
                     })
                     .collect();
@@ -3091,6 +3103,7 @@ impl SeraphimApp {
                 return;
             };
             if self.is_demo() {
+                tracing::info!(screen = %gdi, demo = true, "blackout on");
                 self.blackouts.insert(gdi.clone(), None);
             } else {
                 match seraphim_win::overlay::Blackout::open(rect) {
@@ -4455,8 +4468,8 @@ impl SeraphimApp {
         })
     }
 
-    /// `screenshot`: one screen as its output window draws it (a blackout is black; a
-    /// video, drawn by its player, isn't in it). Drawn now; the returned job saves it as
+    /// `screenshot`: one screen as its output window draws it, the clock's message too (a
+    /// blackout is black; a video, drawn by its player, isn't in it). Drawn now; the returned job saves it as
     /// a new PNG at `path` (off the UI thread: encoding a big screen takes a while).
     ///
     /// # Errors
@@ -4493,7 +4506,10 @@ impl SeraphimApp {
             b
         } else {
             let state = self.output_state(&screen);
-            render_screen(&state, screen.pattern, w, h).pixels
+            let mut frame = render_screen(&state, screen.pattern, w, h);
+            // The clock's message, which the window draws over the pixels.
+            frame.flatten_text(w, h);
+            frame.pixels
         };
         let path = path.to_path_buf();
         Ok(move || {

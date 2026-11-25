@@ -189,6 +189,10 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
   gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
   header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+  A mirror staged to extend gets its tile back in its staged place, its preview (still the
+  source's picture) dimmed and not interactive until Apply; Identify adds a map of the
+  staged arrangement under its label (`Staging::extend_maps`), since its own number can't
+  stand on a desktop of its own yet.
 - **Fonts:** Segoe UI Variable / Segoe UI from `C:\Windows\Fonts`; Inter isn't bundled
   (Windows 11 24H2+ always ships them, and egui's own fonts cover the rare miss).
 

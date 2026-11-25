@@ -2,7 +2,9 @@
 //!
 //! Identify shows each monitor's number in a large square in its top-left corner, its
 //! nickname and model beside it, and a border around the screen's edge, until it's turned
-//! off: topmost, click-through, never activated, and hidden from capture.
+//! off: topmost, click-through, never activated, and hidden from capture. A screen staged to
+//! stop duplicating still shows the desktop it copies, so its label adds a small map of the
+//! arrangement it will join, its own place filled.
 
 use std::sync::Once;
 
@@ -11,8 +13,8 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
     DEFAULT_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-    DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect, OUT_DEFAULT_PRECIS,
-    PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect, FrameRect, HDC,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -40,6 +42,11 @@ const GREY: COLORREF = COLORREF(0x00A8_A8A8);
 /// Accent #4589ff as COLORREF (0x00BBGGRR).
 const ACCENT: COLORREF = COLORREF(0x00FF_8945);
 const WHITE: COLORREF = COLORREF(0x00FF_FFFF);
+/// The other screens' fill on an arrangement map: a step lighter than the panel.
+const MAP_OTHER: COLORREF = COLORREF(0x0034_3434);
+/// An arrangement map's height, in squares: tall enough for a few rows of screens to read,
+/// short enough to stay a label in the corner.
+const MAP_HEIGHT_PCT: i32 = 150;
 
 /// One monitor to label.
 #[derive(Debug, Clone)]
@@ -54,6 +61,9 @@ pub struct Label {
     pub scale_pct: u16,
     /// Draw the border around the screen (once per screen: duplicates share one).
     pub border: bool,
+    /// For a screen staged to stop duplicating: every screen that would extend (number,
+    /// desktop rectangle), drawn as a map under the label with this one filled.
+    pub map: Option<Vec<(u32, IRect)>>,
 }
 
 /// The numbers on show; dropping it takes them down.
@@ -164,9 +174,13 @@ fn run_identify(labels: &[Label]) {
                 WS_POPUP,
                 l.rect.x + margin,
                 l.rect.y + margin,
-                // The number's square, then the names beside it.
+                // The number's square, then the names beside it; the map below.
                 size * LABEL_WIDTH,
-                size,
+                if l.map.is_some() {
+                    size + size * MAP_HEIGHT_PCT / 100
+                } else {
+                    size
+                },
                 None,
                 None,
                 Some(instance.into()),
@@ -216,7 +230,23 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         }
         // SAFETY: set in `run_identify` to a `Label` that outlives the window.
         let label = &*(data as *const Label);
-        let side = rc.bottom - rc.top;
+        let side = (rc.right - rc.left) / LABEL_WIDTH;
+        if let Some(screens) = &label.map {
+            paint_map(
+                hdc,
+                RECT {
+                    top: rc.top + side,
+                    ..rc
+                },
+                side,
+                label.number,
+                screens,
+            );
+        }
+        let rc = RECT {
+            bottom: rc.top + side,
+            ..rc
+        };
         let square = RECT {
             right: rc.left + side,
             ..rc
@@ -302,6 +332,108 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         let _ = EndPaint(hwnd, &ps);
     }
     LRESULT(0)
+}
+
+/// Paints the arrangement `screens` would make, fitted into `area` on the panel's grey:
+/// `own` filled in the accent, the others a lighter grey, each with its number.
+///
+/// # Safety
+/// `hdc` is a device context being painted (between `BeginPaint` and `EndPaint`).
+unsafe fn paint_map(hdc: HDC, area: RECT, side: i32, own: u32, screens: &[(u32, IRect)]) {
+    // SAFETY: GDI calls on the caller's painting `hdc`; every object made here is
+    // deselected and deleted before returning.
+    unsafe {
+        let panel = CreateSolidBrush(PANEL);
+        FillRect(hdc, &area, panel);
+        let _ = DeleteObject(panel.into());
+        let to_rect = |r: [i32; 4]| RECT {
+            left: r[0],
+            top: r[1],
+            right: r[2],
+            bottom: r[3],
+        };
+        let inner = [area.left, area.top, area.right, area.bottom];
+        let pad = side / 8;
+        let Some(fitted) = fit_map(screens, inner, pad) else {
+            return;
+        };
+        let accent = CreateSolidBrush(ACCENT);
+        let other = CreateSolidBrush(MAP_OTHER);
+        let edge = CreateSolidBrush(GREY);
+        let font = CreateFontW(
+            -(side * 30 / 100),
+            0,
+            0,
+            0,
+            FW_SEMIBOLD.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            DEFAULT_QUALITY,
+            FF_DONTCARE.0 as u32,
+            w!("Segoe UI Variable Display"),
+        );
+        let old = SelectObject(hdc, font.into());
+        SetBkMode(hdc, TRANSPARENT);
+        for (number, r) in fitted {
+            let mut rect = to_rect(r);
+            let mine = number == own;
+            FillRect(hdc, &rect, if mine { accent } else { other });
+            FrameRect(hdc, &rect, if mine { accent } else { edge });
+            SetTextColor(hdc, if mine { WHITE } else { GREY });
+            let mut text: Vec<u16> = number.to_string().encode_utf16().collect();
+            DrawTextW(
+                hdc,
+                &mut text,
+                &mut rect,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+        }
+        SelectObject(hdc, old);
+        for o in [accent, other, edge] {
+            let _ = DeleteObject(o.into());
+        }
+        let _ = DeleteObject(font.into());
+    }
+}
+
+/// Scales `screens` (desktop pixels) to fit `area` (`[left, top, right, bottom]`) less
+/// `pad` on every side, centred, keeping their proportions; each rectangle loses a pixel
+/// at its right and bottom so neighbours stay apart. None when there's nothing to fit.
+fn fit_map(screens: &[(u32, IRect)], area: [i32; 4], pad: i32) -> Option<Vec<(u32, [i32; 4])>> {
+    let left = screens.iter().map(|(_, r)| r.x).min()?;
+    let top = screens.iter().map(|(_, r)| r.y).min()?;
+    let right = screens.iter().map(|(_, r)| r.right()).max()?;
+    let bottom = screens.iter().map(|(_, r)| r.bottom()).max()?;
+    let (bw, bh) = (f64::from(right - left), f64::from(bottom - top));
+    let aw = f64::from(area[2] - area[0] - 2 * pad);
+    let ah = f64::from(area[3] - area[1] - 2 * pad);
+    if bw <= 0.0 || bh <= 0.0 || aw <= 0.0 || ah <= 0.0 {
+        return None;
+    }
+    let k = (aw / bw).min(ah / bh);
+    let ox = f64::from(area[0]) + (f64::from(area[2] - area[0]) - bw * k) / 2.0;
+    let oy = f64::from(area[1]) + (f64::from(area[3] - area[1]) - bh * k) / 2.0;
+    let at = |v: i32, o: f64, from: i32| (o + f64::from(v - from) * k).round() as i32;
+    Some(
+        screens
+            .iter()
+            .map(|(n, r)| {
+                (
+                    *n,
+                    [
+                        at(r.x, ox, left),
+                        at(r.y, oy, top),
+                        at(r.right(), ox, left) - 1,
+                        at(r.bottom(), oy, top) - 1,
+                    ],
+                )
+            })
+            .collect(),
+    )
 }
 
 /// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor.
@@ -543,5 +675,48 @@ pub fn task_manager_open() -> bool {
 impl std::fmt::Debug for Blackout {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Blackout").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fitted_map_stays_inside_its_area_and_keeps_neighbours_apart() {
+        // A wide screen, a portrait one left of it and higher, a laptop below.
+        let screens = [
+            (1, IRect::new(0, 0, 3840, 2160)),
+            (2, IRect::new(-1440, -200, 1440, 2560)),
+            (3, IRect::new(800, 2160, 2256, 1504)),
+        ];
+        let area = [10, 200, 730, 470];
+        let pad = 22;
+        let fitted = fit_map(&screens, area, pad).expect("screens to fit");
+        for (_, r) in &fitted {
+            assert!(
+                r[0] >= area[0] + pad && r[2] <= area[2] - pad,
+                "{r:?} wider than area"
+            );
+            assert!(
+                r[1] >= area[1] + pad && r[3] <= area[3] - pad,
+                "{r:?} taller than area"
+            );
+            assert!(r[0] < r[2] && r[1] < r[3], "{r:?} empty");
+        }
+        let at = |n: u32| fitted.iter().find(|(m, _)| *m == n).unwrap().1;
+        // Touching on the desktop, a gap on the map; the arrangement keeps its order.
+        assert!(at(2)[2] < at(1)[0]);
+        assert!(at(1)[3] < at(3)[1]);
+        assert!(at(2)[1] < at(1)[1]);
+    }
+
+    #[test]
+    fn nothing_to_fit_draws_no_map() {
+        assert_eq!(fit_map(&[], [0, 0, 100, 100], 4), None);
+        assert_eq!(
+            fit_map(&[(1, IRect::new(0, 0, 10, 10))], [0, 0, 8, 8], 4),
+            None
+        );
     }
 }

@@ -782,6 +782,29 @@ impl Staging {
             .collect()
     }
 
+    /// Where each screen staged to stop duplicating would sit once it extends.
+    ///
+    /// Until Apply such a screen still shows the desktop it copies, so its own number
+    /// can't stand on a place of its own; Identify draws this map on it instead. One map
+    /// per such screen, every map the same arrangement of all screens that would extend.
+    pub fn extend_maps(&self, current: &[Monitor]) -> Vec<ExtendMap> {
+        let staged = self.overlay(current);
+        let screens: Vec<(u32, IRect)> = staged
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| (m.number, m.rect))
+            .collect();
+        current
+            .iter()
+            .zip(&staged)
+            .filter(|(now, then)| now.mirror_of.is_some() && then.mirror_of.is_none())
+            .map(|(now, _)| ExtendMap {
+                own: now.number,
+                screens: screens.clone(),
+            })
+            .collect()
+    }
+
     /// Stages what a profile stores for the monitors it knows that are connected.
     /// Monitors it doesn't mention keep their staged settings, moved clear if the
     /// profile's layout lands on them. Returns how many profile displays are missing.
@@ -944,6 +967,16 @@ impl Staging {
             self.move_to(&key, r.x, r.y);
         }
     }
+}
+
+/// A screen staged to go from duplicating to extending, and the arrangement it joins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtendMap {
+    /// The screen's number.
+    pub own: u32,
+    /// Every screen that would extend once applied (this one too): number and desktop
+    /// rectangle, in physical pixels.
+    pub screens: Vec<(u32, IRect)>,
 }
 
 #[cfg(test)]
@@ -1510,5 +1543,40 @@ mod tests {
         );
         let (ra, rc) = (s.target(&a).unwrap().rect, s.target(&c).unwrap().rect);
         assert_eq!((rc.x, rc.y), (ra.x, ra.y), "the mirror sits on its source");
+    }
+
+    #[test]
+    fn extend_maps_cover_only_screens_staged_from_duplicate_to_extend() {
+        // Now: 2 duplicates 1; 3 is extended.
+        let mut cur = vec![
+            mon(1, 0, 1920, 1080),
+            mon(2, 0, 1920, 1080),
+            mon(3, 1920, 1920, 1080),
+        ];
+        cur[1].mirror_of = Some(1);
+        let mut s = Staging::new(&cur);
+        assert!(
+            s.extend_maps(&cur).is_empty(),
+            "nothing staged, nothing to map"
+        );
+
+        assert!(s.stage_mirror(&cur[1].key, None));
+        let maps = s.extend_maps(&cur);
+        assert_eq!(maps.len(), 1);
+        assert_eq!(maps[0].own, 2);
+        let numbers: Vec<u32> = maps[0].screens.iter().map(|(n, _)| *n).collect();
+        assert_eq!(numbers, vec![1, 2, 3]);
+        // The map places screen 2 where it's staged, clear of the others.
+        let rect = |n: u32| maps[0].screens.iter().find(|(m, _)| *m == n).unwrap().1;
+        assert_eq!(rect(2), s.target(&cur[1].key).unwrap().rect);
+        assert!(!rect(2).overlaps(&rect(1)) && !rect(2).overlaps(&rect(3)));
+    }
+
+    #[test]
+    fn a_screen_staged_to_duplicate_gets_no_extend_map() {
+        let cur = setup();
+        let mut s = Staging::new(&cur);
+        assert!(s.stage_mirror(&cur[1].key, Some(cur[0].key.clone())));
+        assert!(s.extend_maps(&cur).is_empty());
     }
 }

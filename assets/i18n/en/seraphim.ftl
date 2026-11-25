@@ -46,6 +46,8 @@ quit = Quit
 identify = Identify
 identify-tip = Identify displays: their numbers stay on the screens until you click again
 identify-off-tip = Stop identifying displays
+# Under the name on a duplicate staged to extend, over a map of where it goes.
+identify-extends = Extends here after Apply
 profile-placeholder = Profile
 profile-tip = Profiles
 save = Save
@@ -381,7 +383,7 @@ sc-timer-start = Start / Pause the Countdown Under the Pointer
 sc-timer-reset = Reset It
 sc-timer-adjust = +10, −5, +1, −1 Minutes
 sc-pin = Pin on Top
-sc-widget-esc = Widget ⇄ Full Window
+sc-widget-esc = Widget ↔ Full Window
 sc-widget-toggle = Widget Mode and Back
 sc-quit = Quit (asks first when something's unsaved)
 sc-quit-click = Quit from the Widget or Close Button, Whatever It's Set To

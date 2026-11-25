@@ -230,6 +230,42 @@ prints what to collect:
   looked wrong).
 Then go through the sections below for what it can't reach.
 
+### Where testing stands (runs of 2026-11-25, build 65f7ca6)
+Both scripts passed every check: demo 31 of 31, real 29 of 29 (one screen duplicating
+another, so the real run had a single desktop to test on). The logs had no errors; the only
+warning was the screenshot that must not replace a file (expected). Seen in the
+screenshots: the grid is 1 px and even, the outline and colour bars are right, the
+countdown is centred.
+
+Found and fixed since: the clock's message was missing from `screenshot` (the screen showed
+it; the check only read the state), a missing-character box in Settings → Shortcuts
+("Widget ↔ Full Window"), and "Â·" in the report's heading.
+
+**Still only by hand** (nothing automated reaches these): the six "Checks by eye" in
+`results.md` (crossfades, video, the soundboard, fades on a projector and in a screen
+recording, 100 / 125 / 150 % scaling, Find My Mouse and shortcuts with another app in
+front), the new items just below, and the lists after them. On a PC with a single desktop,
+the audience check and anything across two screens (sending windows, mouse between
+screens, Identify side by side) need a second extended screen.
+
+### New since 65f7ca6 (test these first)
+Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Nothing is
+applied: Apply is off in these builds.
+- [ ] **Duplicate set to extend**: select the duplicate (its header above the source),
+      Inspector → Duplicate → None. Its tile appears beside the others with the source's
+      picture **dimmed** (greyer than a blackout's black), and clicking or dragging windows
+      on that preview does nothing; the header and specs still move it. Duplicate back to
+      the source: the tile folds back into a header, no dimming left anywhere.
+- [ ] **Identify while staged**: with the duplicate still set to None, click Identify. Its
+      label reads "Extends here after Apply" with a map under it: every screen that would
+      extend, numbered, its own place in the accent colour, in the same arrangement as the
+      canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Screenshot of a message**: run the demo script again; `screen-*-countdown-message.png`
+      shows "Q&A next" under 15:00, centred and grey.
+- [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
+      (no box); the log has no "No font has" line.
+- [ ] **Report heading**: `results.md` reads "date · folder · N of N checks passed".
+
 ### New in v0.2.0 (test these first)
 What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
 where in the rest of the checklist its details are.
@@ -309,7 +345,7 @@ where in the rest of the checklist its details are.
 - [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
       FPS line falls), and picks up at once when something moves.
 - [ ] **Widget**: buttons never cover previews; the FPS menu; the resize grip; Esc twice
-      switches widget ⇄ full window; the widget's own outline on its previews.
+      switches widget ↔ full window; the widget's own outline on its previews.
 - [ ] **Settings**: About first, with the changelog and Check for Updates; the version
       number opens it. Large section titles with a line; the nav's top border.
 - [ ] **Identify**: nickname and model beside the number, and a border round each screen.
@@ -510,7 +546,8 @@ request #3, in rough order of risk.
 - [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
       specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
 - [ ] Duplicate → another monitor: the tile collapses to a floating header over that one.
-      Back to None: it gets its tile again.
+      Back to None: it gets its tile again. A screen duplicating now and set to None shows
+      its picture dimmed until Apply (it still copies its source).
 - [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale offers the steps Windows allows for that monitor and stages the pick; a custom
       scale shows without a dropdown.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.

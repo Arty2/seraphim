@@ -487,6 +487,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
 const AUDIO_ROW_LEFT: f32 = 200.0;
 /// The dark band behind labels drawn over a preview: dark enough for TEXT2 on any picture.
 const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
+/// The tile's own fill laid over the preview of a duplicate staged to extend: the picture
+/// it still copies fades back (about a third shows), so the tile reads as not applied yet
+/// and stays apart from a blackout's black. Lower alpha shows more of the picture.
+const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
+    BOX_FILL.r() * 2 / 3,
+    BOX_FILL.g() * 2 / 3,
+    BOX_FILL.b() * 2 / 3,
+    170,
+);
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
 /// Space between the eye button and the header's right end.
@@ -735,7 +744,10 @@ fn tile(
     // A staged rotation or resize reshapes the tile: then points on the screen don't map
     // straight onto it (the self marker and Find My Mouse ring skip it).
     let turns = ((m.rotation.degrees() + 360 - now.rotation.degrees()) / 90) % 4;
-    let same_shape = turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
+    // A duplicate staged to extend still shows the screen it copies until Apply: its
+    // preview is dimmed, and points on it don't map to its own desktop yet.
+    let unmirrored = now.mirror_of.is_some() && m.mirror_of.is_none();
+    let same_shape = !unmirrored && turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
     if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| preview) {
         // A staged rotation turns the current picture into the new shape.
         rotated_image(p, tex.id(), inner, turns as usize);
@@ -752,6 +764,9 @@ fn tile(
     if app.is_blacked_out(&m.gdi_name) {
         ui.painter()
             .rect_filled(inner, CornerRadius::ZERO, Color32::from_black_alpha(170));
+    } else if unmirrored {
+        ui.painter()
+            .rect_filled(inner, CornerRadius::ZERO, STAGED_EXTEND_DIM);
     }
     // Labels drawn over the preview get a dark band behind them, to stay readable.
     let backdrop = LABEL_BACKDROP;
@@ -799,7 +814,10 @@ fn tile(
     }
     // Interactive mode takes the preview area (added after, so it gets the pointer there);
     // the header and specs still drag the monitor.
-    let resp = if preview && app.interactive_active() && app.previews.texture(&m.gdi_name).is_some()
+    let resp = if preview
+        && !unmirrored
+        && app.interactive_active()
+        && app.previews.texture(&m.gdi_name).is_some()
     {
         interactive(ui, app, now, r.shrink(2.0), ia_map, false, out);
         // Labels inside the tile sit over the preview: they keep moving the monitor, as
