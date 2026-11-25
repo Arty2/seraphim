@@ -1057,11 +1057,26 @@ pub fn field(text: &mut String) -> egui::TextEdit<'_> {
 /// `color` tints the ★ and ☐ (not an audience screen's red).
 pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color: Color32) {
     if audience {
-        let r = rect.width().min(rect.height()) / 2.0 - 0.75;
+        /// The ring's line, and the gap left between it and the star's points.
+        const RING: f32 = 1.5;
+        const GAP: f32 = 1.0;
+        /// Carbon's ★ in its 32-unit box: the points reach this far from the star's
+        /// centre, which sits this far down (lower than the box's middle, as a star's
+        /// two feet are closer to its centre than its top point).
+        const STAR_RADIUS: f32 = 15.48 / 32.0;
+        const STAR_CENTRE_Y: f32 = 17.48 / 32.0;
+        let c = rect.center();
+        let r = rect.width().min(rect.height()) / 2.0 - RING / 2.0;
         ui.painter()
-            .circle_stroke(rect.center(), r, Stroke::new(1.5, theme::DANGER));
+            .circle_stroke(c, r, Stroke::new(RING, theme::DANGER));
         if primary {
-            Icon::StarFilled.paint(ui, rect.shrink(rect.width() * 0.26), theme::DANGER);
+            // As big as fits inside the ring with a small gap, its centre on the ring's.
+            let side = (r - RING / 2.0 - GAP) / STAR_RADIUS;
+            let star = Rect::from_min_size(
+                egui::pos2(c.x - side / 2.0, c.y - side * STAR_CENTRE_Y),
+                Vec2::splat(side),
+            );
+            Icon::StarFilled.paint(ui, star, theme::DANGER);
         }
     } else if primary {
         Icon::StarFilled.paint(ui, rect, color);
