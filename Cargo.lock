@@ -3389,6 +3389,7 @@ dependencies = [
  "seraphim-win",
  "serde",
  "serde_json",
+ "winresource",
 ]
 
 [[package]]

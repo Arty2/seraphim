@@ -267,6 +267,10 @@ applied: Apply is off in these builds.
 - [ ] **Screenshot --replace**: the scripts' new check passes ("a screenshot with
       --replace replaces a file"); neither `already-here.png` nor `replace-me.png` is left
       in the run's folder.
+- [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →
+      Details: product "Seraphim", the same file and product version on both (as
+      `seraphim-cli --version`), a description, copyright, language English (United
+      States); `seraphim-cli.exe` shows the ꙮ icon in Explorer.
 - [ ] **Report heading**: `results.md` reads "date · folder · N of N checks passed".
 
 ### New in v0.2.0 (test these first)
