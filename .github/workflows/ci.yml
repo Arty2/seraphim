@@ -7,6 +7,9 @@ name: CI
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
 #     (v0.2.0-alpha.1) publishes a pre-release, for testing.
+# Apply (changing the displays) is compiled in only when asked: a tag with `-apply` in
+# its suffix (v0.2.1-apply.1, always a pre-release) or "Run workflow" with Apply ticked.
+# Those builds are named `…-apply` and their release says so. Never on by default.
 # Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
@@ -19,6 +22,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Build with Apply (changes displays; for testing only)
+        type: boolean
+        default: false
 
 # New commits on a pull request cancel its older run. Nothing else cancels a run, so a
 # manual build or a release is never cut short (e.g. by someone adding another label).
@@ -83,7 +91,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }}
+      # Apply only when asked (see the top of this file); APPLY tells the later steps.
+      - name: Build
+        shell: pwsh
+        run: |
+          $tagApply = "${{ github.ref_type }}" -eq 'tag' -and "${{ github.ref_name }}" -like 'v*-*apply*'
+          $apply = $tagApply -or "${{ inputs.apply }}" -eq 'true'
+          $features = if ($apply) { @('--features', 'seraphim-app/apply') } else { @() }
+          "APPLY=$($apply.ToString().ToLower())" >> $env:GITHUB_ENV
+          cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }} @features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
       # through its main views and saves a PNG of each. Never fails the build: a runner
@@ -142,6 +159,8 @@ jobs:
         shell: pwsh
         run: |
           $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
+          # A manual Apply build says so in its name (an Apply tag already does).
+          if ($env:APPLY -eq 'true' -and $version -notlike '*apply*') { $version += '-apply' }
           $name = "seraphim-$version-windows-${{ matrix.arch }}"
           $dir = "stage/$name"
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
@@ -253,6 +272,16 @@ jobs:
             echo
             echo 'Check a download in PowerShell: `Get-FileHash .\<file>.zip -Algorithm SHA256`, or with `sha256sum -c SHA256SUMS.txt`.'
           } > notes.md
+          case "${{ github.ref_name }}" in
+            v*-*apply*)
+              {
+                echo
+                echo '> [!WARNING]'
+                echo '> **Apply is switched on in this build: it changes your display settings.** For testing only.'
+                echo '> Every change asks you to keep it, and goes back by itself after the countdown if you do not answer.'
+                echo '> Read TESTING.md, "Apply", before pressing Apply.'
+              } >> notes.md ;;
+          esac
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub release
         env:

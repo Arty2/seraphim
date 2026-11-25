@@ -1,15 +1,20 @@
 # Testing Seraphim
 
-This guide is for testing the build of `main` (with pull request #3 merged): one exe made
-by GitHub Actions, tried on a real Windows 11 24H2 PC.
+This guide is for testing a build made by GitHub Actions on a real Windows 11 24H2 PC.
+It lists only what still needs a person: what the test scripts check (section 4,
+"Automated run") isn't repeated here.
 
 Everything is built and checked by the compiler and clippy for Windows, the logic in
-`seraphim-core` is unit-tested, and CI runs the app's tests and demo-mode screenshots on
-Windows, but **none of it has been tried on real monitors yet**. That's what this is for.
+`seraphim-core` is unit-tested, CI runs the app's tests and demo-mode screenshots on
+Windows, and the test scripts have passed on a real PC (2026-11-25). Changing displays
+(Apply) has **never been tried on real monitors**.
 
 What the build can and can't change on your PC:
-- **Displays: nothing.** Editing only *stages* changes; **Apply is switched off** (compiled
-  out unless built with `--features apply`; don't, until the rest checks out).
+- **Displays:** in a normal build, nothing: editing only *stages* changes and Apply is
+  switched off. In an **Apply build** (a release or download named `…-apply`, e.g.
+  `v0.2.1-apply.1`), Apply changes the display settings, scale and, over DDC/CI, the
+  monitors' brightness and contrast; each Apply asks you to keep it and goes back by
+  itself after 15 s otherwise. Start with section 4, "Apply".
 - **Audio:** volume, mute and the default sound output, and, while Seraphim's window is in
   front, the keyboard's volume keys.
 - **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
@@ -228,7 +233,15 @@ the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's fol
 prints what to collect:
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
-Then go through the sections below for what it can't reach.
+
+What the scripts check, so the lists below leave it out: Seraphim starts and answers;
+`version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
+grid, colour bars and outline patterns (screenshots) and pattern off; an unknown pattern,
+monitor, profile or command is refused with the right exit code; audience on and off
+(demo); a countdown starts, pauses, resets, shows a message, counts to a time, turns into
+the clock and goes off; a screenshot never replaces a file unless `--replace`; every
+screen touched is put back; and in demo mode a screenshot of each view. Then go through
+the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)
 Both scripts passed every check: demo 31 of 31, real 29 of 29 (one screen duplicating
@@ -249,8 +262,8 @@ the audience check and anything across two screens (sending windows, mouse betwe
 screens, Identify side by side) need a second extended screen.
 
 ### New since 65f7ca6 (test these first)
-Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Nothing is
-applied: Apply is off in these builds.
+Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Don't press
+Apply for these (see "Apply" below for that).
 - [ ] **Duplicate set to extend**: select the duplicate (its header above the source),
       Inspector → Duplicate → None. Its tile appears beside the others with the source's
       picture **dimmed** (greyer than a blackout's black), and clicking or dragging windows
@@ -260,18 +273,46 @@ applied: Apply is off in these builds.
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
-- [ ] **Screenshot of a message**: run the demo script again; `screen-*-countdown-message.png`
-      shows "Q&A next" under 15:00, centred and grey.
 - [ ] **Shortcuts**: Settings → Shortcuts reads "Widget ↔ Full Window" with a real arrow
       (no box); the log has no "No font has" line.
-- [ ] **Screenshot --replace**: the scripts' new check passes ("a screenshot with
-      --replace replaces a file"); neither `already-here.png` nor `replace-me.png` is left
-      in the run's folder.
 - [ ] **Exe details**: right-click `seraphim.exe` and `seraphim-cli.exe` → Properties →
       Details: product "Seraphim", the same file and product version on both (as
       `seraphim-cli --version`), a description, copyright, language English (United
       States); `seraphim-cli.exe` shows the ꙮ icon in Explorer.
-- [ ] **Report heading**: `results.md` reads "date · folder · N of N checks passed".
+
+### Apply (Apply builds only; never tried on real monitors)
+Before you start: note your setup (Windows Settings → Display: each screen's resolution,
+refresh, scale, orientation, arrangement, duplicates), close anything important, and have
+Win+P at hand. If a screen goes dark and doesn't come back, wait 15 s (it reverts), or press
+Win+P → PC screen only, or Win+Ctrl+Shift+B (restarts the graphics driver). Send the log
+(`%LOCALAPPDATA%\Seraphim\logs`) after each surprise.
+- [ ] **No Apply-off hint**: Apply's tooltip is "Apply the staged changes…", not "Applying
+      is switched off".
+- [ ] **One small change first**: move a non-primary screen a little, Apply: it moves, the
+      Keep dialog counts down from 15 s; wait it out: it goes back by itself. Again, Keep:
+      it stays; History lists it with the time.
+- [ ] **Revert**: Apply, then Revert at once: back as it was. Esc in the dialog reverts too.
+- [ ] **Each kind of change**, one at a time, Kept then undone from History: refresh rate,
+      resolution (a smaller one, then native), orientation (portrait and back), scale
+      (Windows Settings → Display shows the same %), primary display, HDR on / off on an
+      HDR screen.
+- [ ] **Duplicate and extend**: duplicate one screen onto another, Apply: both show the same
+      desktop; the canvas folds it into a header. Then Duplicate → None (its tile shows
+      dimmed until Apply), Apply: it extends where the tile was; Identify after shows its
+      own number on it.
+- [ ] **Audience screen**: mark a screen as audience, stage a change to it, Apply: Seraphim
+      asks first ("Change an audience screen?").
+- [ ] **Windows follow**: windows on a screen that moves stay on it; nothing ends up off
+      every screen.
+- [ ] **Quit during the countdown**: Apply, then quit Seraphim before answering: the old
+      setup comes back.
+- [ ] **Profiles**: save a profile, change the setup, load it, Apply: the saved setup comes
+      back. Unplug and replug a monitor of the active profile: the profile's setup is
+      applied by itself (no countdown) and History lists it, so Undo can take it back.
+- [ ] **Refusals**: something Windows won't take (a duplicate across two graphics cards, if
+      you have two): an error says why, and nothing changes.
+- [ ] **Brightness and contrast** (DDC/CI monitors): the Inspector's sliders change the
+      monitor (its own menu agrees); a laptop screen or TV says "Not available".
 
 ### New in v0.2.0 (test these first)
 What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
@@ -343,10 +384,10 @@ where in the rest of the checklist its details are.
       the Fade Time; again to fade back.
 - [ ] **Restart**: with a countdown running, a mask and a blackout, quit and start again:
       all back, the countdown carried on.
-- [ ] **seraphim-cli control**: with Seraphim running, `seraphim-cli blackout 2`,
-      `seraphim-cli timer audience start 5m`, `seraphim-cli pattern 1 grid`,
-      `seraphim-cli pattern 1 off`, `seraphim-cli profile load Desk`; without it running,
-      exit code 3. From another user's session it must not reach yours.
+- [ ] **seraphim-cli control** (the scripts cover blackout, patterns, timers, screenshots
+      and the error codes): `seraphim-cli timer audience start 5m` on an audience screen,
+      `seraphim-cli profile load <a saved profile>`; from another user's session it must
+      not reach yours.
 - [ ] **Find My Mouse** (*Find My Mouse*): shake works by default; Double-Tap Ctrl
       Left/Right/Off works together with shake; the ring is a circle with a crosshair.
 - [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
@@ -538,7 +579,7 @@ request #3, in rough order of risk.
       `images\`.
 - [ ] Identify's global shortcut works too.
 
-### Editing (staged only — nothing is applied)
+### Editing (staged; Apply is in "Apply" above)
 - [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
       show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
       it still ends touching, without alignment.
@@ -563,7 +604,7 @@ request #3, in rough order of risk.
 - [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
       (logged), others stay.
 
-### History (needs an Apply build to fill; otherwise just check it's empty)
+### History (fills only in an Apply build)
 - [ ] History button opens the list; empty says so. Esc or a click outside closes it.
 - [ ] With entries (Apply build only): time, description, Undo → the old setup is staged
       and the Staged list opens. Ctrl+Z does the same for the newest.
@@ -647,7 +688,6 @@ request #3, in rough order of risk.
       "built" and the date, and the build; it has a HOW TO USE section.
 - [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five monitors, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
-- [ ] `seraphim.exe --screenshots C:\temp\shots`: fourteen PNGs appear (including the Find My Mouse ring and the usage readout), then it quits.
 
 ### Blackout
 - [ ] Eye on a canvas header (or inspector, table, widget): that monitor goes black; clicks

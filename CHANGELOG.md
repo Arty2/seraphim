@@ -42,6 +42,7 @@
 - The widget's previews use its whole area; its buttons show over them while hovered
 - The changelog in Settings → About folds open with a click, taller
 - The Inspector's toolbar button lines up with the Inspector; the floating pattern window has only Close in its title bar and a dock icon of its own; docked, it's wide enough for its scroll bar
+- Test builds with Apply switched on are published as pre-releases named `…-apply` (Apply changes the displays, with the 15-second keep-or-revert); every other build still only stages changes
 - The test scripts put their folder and zip in the script's folder; a failed check is reported, not a failed run; nothing fails a run as a whole (a missing app or one that doesn't answer is a failed line too, and the report and zip are always made); the real-monitor test doesn't ask first, and runs with a single monitor or when every screen is for the audience, putting them back
 
 ### Fixed
