@@ -888,15 +888,6 @@ fn header(
         out.push(Command::ToggleAudience(m.key.clone()));
     }
     let audience = app.is_audience(&m.key);
-    if audience {
-        // A people mark on the number box's bottom-right corner (the top right is the
-        // dock or adapter notch's).
-        let mark =
-            Rect::from_center_size(badge.right_bottom() + vec2(-2.0, -2.0), vec2(16.0, 16.0));
-        ui.painter()
-            .circle_filled(mark.center(), 8.0, theme::DANGER);
-        Icon::Events.paint(ui, mark.shrink(3.0), Color32::WHITE);
-    }
     let badge_resp = badge_resp.on_hover_text(if audience {
         app.i18n.t("audience-on-tip")
     } else {
@@ -930,26 +921,38 @@ fn header(
         pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
     );
-    let (icon, color, tip) = if m.primary {
-        (Icon::StarFilled, theme::TEXT, app.i18n.t("primary-tip"))
+    let (color, tip) = if m.primary {
+        (theme::TEXT, app.i18n.t("primary-tip"))
     } else {
-        (Icon::Checkbox, theme::TEXT3, app.i18n.t("make-primary-tip"))
+        (theme::TEXT3, app.i18n.t("make-primary-tip"))
     };
-    // ☐ stages this monitor as primary (mirrors can't be).
+    let tip = format!(
+        "{tip}\n{}",
+        app.i18n.t(if audience {
+            "audience-hold-off-tip"
+        } else {
+            "audience-hold-tip"
+        })
+    );
+    // ☐ stages this monitor as primary (mirrors can't be); held for a second, ☐ or ★
+    // marks it as an audience screen, or not.
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
-    let sense = if can_stage {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let resp = ui.interact(marker, Id::unique(("marker", &m.key)), sense);
+    let resp = ui.interact(
+        marker,
+        Id::unique(("marker", &m.key)),
+        Sense::click_and_drag(),
+    );
     let color = if can_stage && resp.hovered() {
         theme::TEXT
     } else {
         color
     };
-    icon.paint(ui, marker, color);
-    if resp.on_hover_text(tip).clicked() {
+    crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
+    let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
+    let resp = resp.on_hover_text(tip);
+    if held {
+        out.push(Command::ToggleAudience(m.key.clone()));
+    } else if can_stage && resp.clicked() {
         out.push(Command::StagePrimary(m.key.clone()));
     }
 

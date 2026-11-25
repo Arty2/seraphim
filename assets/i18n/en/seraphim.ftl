@@ -548,8 +548,10 @@ fit-cover = Cover
 
 speakerless-tip = This monitor says it has no speakers: the sound may go nowhere.
 audio = Audio
-audience-tip = Mark as a screen the audience sees (or double-click its number)
-audience-on-tip = The audience sees this screen; click (or double-click its number) to unmark
+audience-tip = Mark as a screen the audience sees: double-click its number, or hold its ☐ or ★
+audience-on-tip = The audience sees this screen; double-click its number, or hold its mark, to unmark
+audience-hold-tip = Hold to mark it as a screen the audience sees
+audience-hold-off-tip = An audience screen; hold to unmark
 panic-all-tip = Black out every screen (hold to fade)
 panic-audience-tip = Black out the audience screens (hold to fade)
 panic-off-tip = Show every screen (hold to fade)

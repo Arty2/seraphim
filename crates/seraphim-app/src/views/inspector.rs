@@ -139,11 +139,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         pos2(left, badge.top() + 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),
     );
-    if m.primary {
-        Icon::StarFilled.paint(ui, marker, theme::TEXT);
-    } else {
-        Icon::Checkbox.paint(ui, marker, theme::TEXT3);
-    }
+    let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
+    crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
     let title_font = egui::FontId::new(15.0, theme::semibold());
     let title_left = marker.right() + 6.0;
