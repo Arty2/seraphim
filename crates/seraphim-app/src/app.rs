@@ -175,6 +175,8 @@ pub enum Command {
     SetVideoLoop(bool),
     /// A video plays without sound.
     SetVideoMuted(bool),
+    /// A video's own volume, percent (0–200).
+    SetVideoVolume(u32),
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
     /// The soundboard's volume, percent.
@@ -1473,6 +1475,11 @@ impl SeraphimApp {
                 self.settings.test_pattern.video_muted = on;
                 self.reopen_patterns(ctx);
             }
+            Command::SetVideoVolume(pct) => {
+                self.settings.test_pattern.video_volume_pct =
+                    pct.min(*seraphim_core::settings::VIDEO_VOLUME.end());
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageScale(pct) => {
                 self.settings.test_pattern.scale_pct = pct.clamp(
                     *seraphim_core::settings::IMAGE_SCALE.start(),
@@ -2071,6 +2078,8 @@ impl SeraphimApp {
             scale: f64::from(t.scale_pct) / 100.0,
             looping: t.video_loop,
             muted: t.video_muted,
+            volume_pct: t.video_volume_pct,
+            fade_ms: t.fade_ms,
         })
     }
 

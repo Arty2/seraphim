@@ -261,6 +261,17 @@ front), the new items just below, and the lists after them. On a PC with a singl
 the audience check and anything across two screens (sending windows, mouse between
 screens, Identify side by side) need a second extended screen.
 
+### New in v0.3.0 (test these first)
+- [ ] **Video volume**: play a video with sound (Mute off). The % field beside Mute: 50 %
+      quieter, 150 % and 200 % louder than the file (with mpv), each change fading over the
+      Fade Time, no clicks; dragging the field follows smoothly. Without mpv (Windows'
+      player) 150 % plays as 100 %. Restart: the level is kept.
+- [ ] **No mpv controls**: with mpv, move the mouse over a playing video, click it, press
+      keys and the keyboard's media keys: no controls bar, seek bar, text or stats appear;
+      Space and ← → still do Seraphim's play / pause and seek.
+- [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
+      for about three seconds, then fades; nothing in the corners is covered.
+
 ### New since 65f7ca6 (test these first)
 Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Don't press
 Apply for these (see "Apply" below for that).

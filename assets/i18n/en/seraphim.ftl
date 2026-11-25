@@ -493,6 +493,7 @@ typed-bad = { $typed } — minutes (up to 3 digits) or a time (4 digits)
 pw-stop-tip = Stop: the screen fades to black, then the video comes off it
 pw-loop-tip = Loop (videos)
 pw-mute-tip = Mute (videos)
+pw-video-volume-tip = The video's own volume: 100 % as it is, up to 200 % for a quiet one (with mpv; Windows' own player stops at 100 %). Changes fade over the Fade Time.
 pw-play-tip = Play the video (Space on its screen)
 pw-pause-tip = Pause the video (Space on its screen; ← → seek, with Shift further)
 fit-stretch = Stretch

@@ -582,6 +582,21 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         {
             out.push(Command::SetVideoMuted(!tp.video_muted));
         }
+        // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
+        // over the Fade Time. As tall as the buttons.
+        let mut vol = tp.video_volume_pct;
+        let r = ui
+            .add_enabled(
+                is_video,
+                egui::DragValue::new(&mut vol)
+                    .range(seraphim_core::settings::VIDEO_VOLUME)
+                    .speed(1.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text(t("pw-video-volume-tip"));
+        if r.changed() {
+            out.push(Command::SetVideoVolume(vol));
+        }
     });
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;

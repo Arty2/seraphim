@@ -271,7 +271,13 @@ pub struct TestPatternSettings {
     pub video_loop: bool,
     /// A video plays without sound.
     pub video_muted: bool,
+    /// A video's own volume, percent ([`VIDEO_VOLUME`]): above 100 boosts a quiet one
+    /// (mpv only; Windows' player stops at 100).
+    pub video_volume_pct: u32,
 }
+
+/// A video's volume, percent: silent to twice its own level (mpv's `--volume-max`).
+pub const VIDEO_VOLUME: std::ops::RangeInclusive<u32> = 0..=200;
 
 /// The picture's scale, percent: from a tenth to ten times its fitted size.
 pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
@@ -315,6 +321,7 @@ impl Default for TestPatternSettings {
             scale_pct: 100,
             video_loop: true,
             video_muted: true,
+            video_volume_pct: 100,
         }
     }
 }
@@ -724,6 +731,12 @@ impl Settings {
             "test_pattern",
             "video_muted",
             &mut self.test_pattern.video_muted,
+        );
+        v.range(
+            "test_pattern",
+            "video_volume_pct",
+            &mut self.test_pattern.video_volume_pct,
+            VIDEO_VOLUME,
         );
     }
 
@@ -1635,6 +1648,7 @@ mod tests {
             scale_pct: 150,
             video_loop: false,
             video_muted: false,
+            video_volume_pct: 160,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

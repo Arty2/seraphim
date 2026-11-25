@@ -132,20 +132,34 @@ pub fn mpv_fit(fit: ImageFit, scale: f64) -> [(&'static str, serde_json::Value);
     ]
 }
 
+/// How mpv starts playing a video: its fit and size, looping, sound, and whether it
+/// waits paused.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MpvStart {
+    pub fit: ImageFit,
+    /// 1.0 as fitted.
+    pub scale: f64,
+    pub looping: bool,
+    pub muted: bool,
+    pub paused: bool,
+    /// Percent of the video's own level, up to [`VOLUME_MAX`].
+    pub volume_pct: u32,
+}
+
 /// What mpv is started with to draw inside window `wid`, answering on `pipe`.
 ///
 /// No window of its own, no on-screen display or keys, the pointer hidden, the last
 /// frame kept at the end, and the user's own mpv settings left out so it behaves the
 /// same everywhere.
-pub fn mpv_args(
-    wid: isize,
-    pipe: &str,
-    fit: ImageFit,
-    scale: f64,
-    looping: bool,
-    muted: bool,
-    paused: bool,
-) -> Vec<String> {
+pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
+    let MpvStart {
+        fit,
+        scale,
+        looping,
+        muted,
+        paused,
+        volume_pct,
+    } = *start;
     let yes = |b: bool| if b { "yes" } else { "no" };
     let mut args = vec![
         "--no-config".to_owned(),
@@ -155,15 +169,27 @@ pub fn mpv_args(
         "--idle=no".to_owned(),
         "--force-window=yes".to_owned(),
         "--keep-open=yes".to_owned(),
+        // Nothing of mpv's own over the picture, and nothing it reacts to: Seraphim has
+        // the controls (play, pause, stop, seek, volume). Its controls bar off, no
+        // scripts of the user's, no on-screen text or bars, no keys (so its stats and
+        // console can't open), mouse or media keys. Only options every mpv in use
+        // knows: one it doesn't stops it from starting.
         "--osc=no".to_owned(),
+        "--load-scripts=no".to_owned(),
         "--osd-level=0".to_owned(),
+        "--osd-bar=no".to_owned(),
+        "--osd-on-seek=no".to_owned(),
         "--input-default-bindings=no".to_owned(),
         "--input-vo-keyboard=no".to_owned(),
+        "--input-cursor=no".to_owned(),
+        "--input-media-keys=no".to_owned(),
         "--cursor-autohide=always".to_owned(),
         "--hwdec=auto-safe".to_owned(),
         format!("--loop-file={}", if looping { "inf" } else { "no" }),
         format!("--mute={}", yes(muted)),
         format!("--pause={}", yes(paused)),
+        format!("--volume-max={}", VOLUME_MAX),
+        format!("--volume={}", volume_pct.min(VOLUME_MAX)),
     ];
     for (name, value) in mpv_fit(fit, scale) {
         let v = match value {
@@ -173,6 +199,21 @@ pub fn mpv_args(
         args.push(format!("--{name}={v}"));
     }
     args
+}
+
+/// The loudest a video plays, percent of its own level: mpv's `--volume-max` (its own
+/// limit too), the top of Settings' video volume.
+pub const VOLUME_MAX: u32 = 200;
+
+/// A volume fade's level `elapsed_ms` into a fade of `over_ms` from `from` to `to`
+/// (percent), eased in and out as the system volume's fades are.
+pub fn volume_at(from: u32, to: u32, elapsed_ms: u32, over_ms: u32) -> u32 {
+    if over_ms == 0 || elapsed_ms >= over_ms {
+        return to;
+    }
+    let t = elapsed_ms as f64 / over_ms as f64;
+    let eased = t * t * (3.0 - 2.0 * t);
+    (f64::from(from) + (f64::from(to) - f64::from(from)) * eased).round() as u32
 }
 
 /// One line for mpv's control pipe: a command and its arguments.
@@ -297,8 +338,30 @@ mod tests {
     }
 
     #[test]
+    fn a_volume_fade_eases_from_one_level_to_the_other() {
+        assert_eq!(volume_at(100, 200, 0, 1000), 100);
+        assert_eq!(volume_at(100, 200, 500, 1000), 150, "halfway, halfway");
+        assert_eq!(volume_at(100, 200, 1000, 1000), 200);
+        assert_eq!(volume_at(100, 200, 5000, 1000), 200, "and stays");
+        assert_eq!(volume_at(80, 0, 0, 0), 0, "no fade time: at once");
+        // Gentle at the ends: the first tenth moves less than a tenth of the way.
+        assert!(volume_at(0, 200, 100, 1000) < 20);
+        // Steady: never back on itself.
+        let steps: Vec<u32> = (0..=20).map(|i| volume_at(200, 40, i * 50, 1000)).collect();
+        assert!(steps.windows(2).all(|w| w[1] <= w[0]), "{steps:?}");
+    }
+
+    #[test]
     fn mpv_words() {
-        let args = mpv_args(1234, r"\\.\pipe\x", ImageFit::Cover, 2.0, true, true, true);
+        let start = MpvStart {
+            fit: ImageFit::Cover,
+            scale: 2.0,
+            looping: true,
+            muted: true,
+            paused: true,
+            volume_pct: 150,
+        };
+        let args = mpv_args(1234, r"\\.\pipe\x", &start);
         for want in [
             "--wid=1234",
             r"--input-ipc-server=\\.\pipe\x",
@@ -308,10 +371,30 @@ mod tests {
             "--panscan=1.0",
             "--video-zoom=1.0",
             "--pause=yes",
+            "--volume=150",
+            "--volume-max=200",
+            // Nothing of mpv's own shows or reacts.
+            "--osc=no",
+            "--load-scripts=no",
+            "--osd-level=0",
+            "--input-default-bindings=no",
+            "--input-cursor=no",
         ] {
             assert!(args.iter().any(|a| a == want), "{want} in {args:?}");
         }
-        let args = mpv_args(1, "p", ImageFit::Stretch, 1.0, false, false, false);
+        let args = mpv_args(
+            1,
+            "p",
+            &MpvStart {
+                fit: ImageFit::Stretch,
+                scale: 1.0,
+                looping: false,
+                muted: false,
+                paused: false,
+                volume_pct: 999,
+            },
+        );
+        assert!(args.iter().any(|a| a == "--volume=200"), "capped");
         assert!(args.iter().any(|a| a == "--keepaspect=no"));
         assert!(args.iter().any(|a| a == "--loop-file=no"));
         assert!(args.iter().any(|a| a == "--video-zoom=0.0"));

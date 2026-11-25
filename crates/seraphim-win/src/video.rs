@@ -53,6 +53,9 @@ const END_POLL: Duration = Duration::from_millis(500);
 const QUIT_WAIT: Duration = Duration::from_millis(500);
 /// Media Foundation's time unit: 100 ns.
 const TICKS_PER_SEC: f64 = 10_000_000.0;
+/// The loudest Windows' player goes, percent: its volume stops at the video's own level
+/// (boosting needs mpv).
+const MF_VOLUME_MAX: u32 = 100;
 /// No console window for mpv (`CREATE_NO_WINDOW`).
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -69,6 +72,10 @@ pub struct VideoSpec {
     pub looping: bool,
     /// Plays without sound.
     pub muted: bool,
+    /// Its volume, percent of its own level (0–200; Windows' player stops at 100).
+    pub volume_pct: u32,
+    /// How long a volume change fades over, ms (Settings' Fade Time).
+    pub fade_ms: u32,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -78,6 +85,7 @@ impl std::fmt::Debug for VideoSpec {
             .field("scale", &self.scale)
             .field("looping", &self.looping)
             .field("muted", &self.muted)
+            .field("volume_pct", &self.volume_pct)
             .finish_non_exhaustive()
     }
 }
@@ -156,7 +164,27 @@ pub struct Video {
     /// Where it was asked to start, seconds (for the Windows player if mpv gives up).
     start: f64,
     player: Player,
+    /// A volume fade under way: ([`Fade`]), stepped on mpv's own thread or, for
+    /// Windows' player (which must be called from this thread), on [`Video::tick`].
+    fade: Option<Fade>,
+    /// The volume it plays at now, percent (where a new fade starts from).
+    level: Arc<AtomicU32>,
+    /// Bumped by every new fade, so an older one still running for mpv stops.
+    fade_gen: Arc<AtomicU64>,
 }
+
+/// A volume fade from one level to another, percent.
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    from: u32,
+    to: u32,
+    start: Instant,
+    ms: u32,
+}
+
+/// Between steps of a volume fade sent to mpv, ms: smooth to the ear (about 50 a
+/// second); a fade's steps go no faster than mpv takes them.
+const FADE_STEP_MS: u64 = 20;
 
 enum Player {
     Mpv(Mpv),
@@ -206,6 +234,7 @@ impl Video {
             }
         };
         // Each player was started paused or playing already.
+        let level = Arc::new(AtomicU32::new(spec.volume_pct));
         Ok(Self {
             host,
             screen: (w, h),
@@ -213,6 +242,9 @@ impl Video {
             paused,
             start,
             player,
+            fade: None,
+            level,
+            fade_gen: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -271,6 +303,15 @@ impl Video {
                 if old.muted != spec.muted {
                     m.send(core_video::mpv_set("mute", spec.muted.into()));
                 }
+                if old.volume_pct != spec.volume_pct {
+                    let fade = Fade {
+                        from: self.level.load(Ordering::Relaxed),
+                        to: spec.volume_pct.min(core_video::VOLUME_MAX),
+                        start: Instant::now(),
+                        ms: spec.fade_ms,
+                    };
+                    m.fade_volume(fade, &self.level, &self.fade_gen);
+                }
                 if old.fit != spec.fit || old.scale != spec.scale {
                     for (name, value) in core_video::mpv_fit(spec.fit, spec.scale) {
                         m.send(core_video::mpv_set(name, value));
@@ -281,6 +322,15 @@ impl Video {
                 if old.muted != spec.muted {
                     // SAFETY: plain COM call on this thread's player.
                     let _ = unsafe { m.player.SetMute(spec.muted) };
+                }
+                if old.volume_pct != spec.volume_pct {
+                    // Stepped on each tick (this thread's player).
+                    self.fade = Some(Fade {
+                        from: self.level.load(Ordering::Relaxed),
+                        to: spec.volume_pct.min(MF_VOLUME_MAX),
+                        start: Instant::now(),
+                        ms: spec.fade_ms,
+                    });
                 }
                 m.place(self.host, self.screen, spec);
             }
@@ -310,11 +360,26 @@ impl Video {
     /// known and started over at the end when it loops; a player that never started is
     /// replaced (mpv by Windows) or given up.
     pub fn tick(&mut self) -> Tick {
+        self.step_fade();
         let tick = self.tick_player();
         if tick == Tick::Ended {
             self.paused = true;
         }
         tick
+    }
+
+    /// One step of a volume fade on Windows' player (mpv fades on its own thread).
+    fn step_fade(&mut self) {
+        let (Some(f), Player::Windows(m)) = (self.fade, &self.player) else {
+            return;
+        };
+        let elapsed = u32::try_from(f.start.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let v = core_video::volume_at(f.from, f.to, elapsed, f.ms);
+        m.set_volume(v);
+        self.level.store(v, Ordering::Relaxed);
+        if v == f.to {
+            self.fade = None;
+        }
     }
 
     fn tick_player(&mut self) -> Tick {
@@ -467,11 +532,14 @@ impl Mpv {
         let args = core_video::mpv_args(
             host.0 as isize,
             &pipe,
-            spec.fit,
-            spec.scale,
-            spec.looping,
-            spec.muted,
-            paused,
+            &core_video::MpvStart {
+                fit: spec.fit,
+                scale: spec.scale,
+                looping: spec.looping,
+                muted: spec.muted,
+                paused,
+                volume_pct: spec.volume_pct,
+            },
         );
         let mut process = Command::new(exe)
             .args(args)
@@ -509,6 +577,42 @@ impl Mpv {
     fn send(&self, line: String) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(line);
+        }
+    }
+
+    /// Fades mpv's volume on a thread of its own, a step every [`FADE_STEP_MS`], keeping
+    /// `level` current; a newer fade (a bumped `generation`) stops this one where it is.
+    fn fade_volume(&self, fade: Fade, level: &Arc<AtomicU32>, generation: &Arc<AtomicU64>) {
+        let Some(tx) = self.tx.clone() else {
+            return;
+        };
+        let mine = generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let (shown, generation) = (Arc::clone(level), Arc::clone(generation));
+        let spawned = std::thread::Builder::new()
+            .name("mpv-volume".into())
+            .spawn(move || {
+                loop {
+                    if generation.load(Ordering::Relaxed) != mine {
+                        return;
+                    }
+                    let elapsed =
+                        u32::try_from(fade.start.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    let v = core_video::volume_at(fade.from, fade.to, elapsed, fade.ms);
+                    if tx.send(core_video::mpv_set("volume", v.into())).is_err() {
+                        return;
+                    }
+                    shown.store(v, Ordering::Relaxed);
+                    if v == fade.to {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(FADE_STEP_MS));
+                }
+            });
+        if let Err(e) = spawned {
+            // No fade: straight to the new level.
+            tracing::warn!(error = %e, "video: volume fade thread");
+            self.send(core_video::mpv_set("volume", fade.to.into()));
+            level.store(fade.to, Ordering::Relaxed);
         }
     }
 
@@ -703,8 +807,16 @@ impl Mf {
                 .player
                 .SetAspectRatioMode(MFVideoARMode_PreservePicture.0 as u32);
         }
+        mf.set_volume(spec.volume_pct);
         tracing::info!("video: playing with Windows");
         Ok(mf)
+    }
+
+    /// Its volume, percent (above [`MF_VOLUME_MAX`] plays as that: it can't boost).
+    fn set_volume(&self, pct: u32) {
+        let v = pct.min(MF_VOLUME_MAX) as f32 / 100.0;
+        // SAFETY: plain COM call on this thread's player.
+        let _ = unsafe { self.player.SetVolume(v) };
     }
 
     fn release(com: bool, mf: bool) {

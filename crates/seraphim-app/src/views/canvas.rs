@@ -1127,8 +1127,9 @@ fn header(
     }
 }
 
-/// How long the Interactive tip shows, and the last part of it spent fading out.
-const HINT_SHOW: f64 = 5.0;
+/// How long the Interactive tip shows (seconds: brief, as it sits mid-canvas), and the
+/// last part of it spent fading out.
+const HINT_SHOW: f64 = 3.0;
 const HINT_FADE: f64 = 1.0;
 
 /// The gestures in one line, top-left of the canvas, for a few seconds after Interactive
@@ -1146,12 +1147,21 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    ui.painter().text(
-        pos2(rect.left() + 14.0, rect.top() + 14.0),
-        Align2::LEFT_TOP,
-        app.i18n.t("hint-interactive"),
-        theme::small(),
-        theme::TEXT3.gamma_multiply(alpha),
+    // In the middle of the canvas, on a dark pill: clear of the panic eye and the
+    // corners' buttons, and readable over any preview.
+    let g = ui
+        .painter()
+        .layout_no_wrap(app.i18n.t("hint-interactive"), theme::body(), theme::TEXT);
+    let pill = Rect::from_center_size(rect.center(), g.size() + vec2(28.0, 14.0));
+    ui.painter().rect_filled(
+        pill,
+        CornerRadius::same(theme::MENU_RADIUS),
+        LABEL_BACKDROP.gamma_multiply(alpha),
+    );
+    ui.painter().galley(
+        pill.center() - g.size() / 2.0,
+        g,
+        theme::TEXT.gamma_multiply(alpha),
     );
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(50));
