@@ -180,6 +180,17 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     out
 }
 
+/// A screen's work area in demo mode: all of it but the taskbar along the bottom, where a
+/// maximized made-up window goes.
+pub fn work_area(screen: seraphim_core::model::IRect) -> seraphim_core::model::IRect {
+    // The taskbar is drawn TASKBAR_H tall on a desktop drawn DESKTOP_W wide.
+    let bar = (TASKBAR_H as f32 * screen.w as f32 / DESKTOP_W as f32).round() as i32;
+    seraphim_core::model::IRect::new(screen.x, screen.y, screen.w, (screen.h - bar).max(1))
+}
+
+/// How wide each made-up desktop is drawn, pixels; its height follows the screen's shape.
+const DESKTOP_W: i32 = 640;
+
 /// Draws every made-up desktop again with its windows where they are now, after one was
 /// moved, sent, brought here or focused: the previews then match the window outlines.
 pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
@@ -317,7 +328,7 @@ impl Canvas {
 /// A made-up desktop after Windows 11: a solid wallpaper, its windows (`windows` is
 /// front first, in desktop pixels), each drawn as its kind of app, and the taskbar.
 fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
-    let w = 640i32;
+    let w = DESKTOP_W;
     let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
         .round()
         .max(1.0) as i32;
@@ -364,6 +375,7 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
             Kind::from_hwnd(win.hwnd),
             [*x0, *y0, *x1, *y1],
             i == 0,
+            win.borderless,
         );
         c.clip = None;
     }
@@ -444,10 +456,20 @@ const TASKBAR_STEP: i32 = 15;
 const TRAY_CLOCK_W: i32 = 16;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
-/// maximize, close), and the app's page.
-fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bool) {
+/// maximize, close), and the app's page. Borderless: the page alone, edge to edge.
+fn draw_window(
+    c: &mut Canvas,
+    kind: Kind,
+    [x0, y0, x1, y1]: [i32; 4],
+    front: bool,
+    borderless: bool,
+) {
     use win11::{FRAME, INK, INK_SOFT, PAGE, TITLE_BACK, TITLE_FRONT};
     c.fill(x0, y0, x1, y1, PAGE);
+    if borderless {
+        app_page(c, kind, [x0, y0, x1, y1], [x0, y0, x1]);
+        return;
+    }
     let bar = if front { TITLE_FRONT } else { TITLE_BACK };
     let ink = if front { INK } else { INK_SOFT };
     c.fill(x0, y0, x1, y0 + TITLE_H, bar);
@@ -462,16 +484,12 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
     c.frame(max_x - 2, by - 2, max_x + 3, by + 3, ink);
     let min_x = x1 - 28;
     c.fill(min_x - 2, by, min_x + 3, by + 1, ink);
-    let page = [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1];
-    match kind {
-        Kind::Browser => browser(c, page, [x0, y0, x1]),
-        Kind::CodeEditor => code_editor(c, page),
-        Kind::Spreadsheet => spreadsheet(c, page),
-        Kind::Notepad => notepad(c, page),
-        Kind::MediaPlayer => media_player(c, page),
-        Kind::Seraphim => seraphim(c, page),
-        Kind::Explorer => explorer(c, page),
-    }
+    app_page(
+        c,
+        kind,
+        [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1],
+        [x0, y0, x1],
+    );
     // The app's icon at the title's left (the browser's tabs take that place).
     if kind != Kind::Browser {
         c.fill(x0 + 4, y0 + 3, x0 + 10, y0 + 9, kind.colour());
@@ -479,6 +497,19 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
         c.fill(x0 + 14, by, x0 + 14 + ((x1 - x0) / 3).min(46), by + 1, ink);
     }
     c.frame(x0, y0, x1, y1, FRAME);
+}
+
+/// What the app shows in `page`; `title` is the window's top edge (a browser's tabs).
+fn app_page(c: &mut Canvas, kind: Kind, page: [i32; 4], title: [i32; 3]) {
+    match kind {
+        Kind::Browser => browser(c, page, title),
+        Kind::CodeEditor => code_editor(c, page),
+        Kind::Spreadsheet => spreadsheet(c, page),
+        Kind::Notepad => notepad(c, page),
+        Kind::MediaPlayer => media_player(c, page),
+        Kind::Seraphim => seraphim(c, page),
+        Kind::Explorer => explorer(c, page),
+    }
 }
 
 /// Lines of "text": short bars of `colour`, `gap` px apart, their lengths from a fixed

@@ -22,10 +22,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetPropW, GetWindowLongW,
-    GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_BOTTOM,
-    HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SC_CLOSE, SW_MAXIMIZE,
-    SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetPropW,
+    GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SC_CLOSE,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_SYSCOMMAND,
     WS_EX_TOOLWINDOW,
 };
@@ -229,6 +229,8 @@ pub fn focus(hwnd: isize) {
         if !SetForegroundWindow(h(hwnd)).as_bool() {
             tracing::warn!("couldn't focus a window (it may need administrator rights)");
         }
+        // In front too, should Windows only flash its taskbar button.
+        let _ = BringWindowToTop(h(hwnd));
     }
 }
 

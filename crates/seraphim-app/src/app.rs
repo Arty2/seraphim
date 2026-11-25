@@ -349,6 +349,8 @@ pub struct SeraphimApp {
     undo_into_history: usize,
     /// The pattern window, while it's open.
     pub pattern_window: Option<PatternWindowState>,
+    /// Demo mode: each maximized made-up window's place before, to restore it to.
+    demo_restore: std::collections::HashMap<isize, IRect>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
@@ -704,6 +706,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            demo_restore: std::collections::HashMap::new(),
             confirm: None,
             history_open: false,
             staged_profile: None,
@@ -1339,6 +1342,9 @@ impl SeraphimApp {
                     self.staged_open = true;
                 }
             }
+            // The demo's monitors are made up: Apply puts the staged setup in place at
+            // once, and their windows (and the primary's icons) go along.
+            Command::Apply if self.is_demo() => self.demo_apply(ctx),
             #[cfg(feature = "apply")]
             Command::Apply if self.confirm.is_some() => {}
             #[cfg(feature = "apply")]
@@ -2160,29 +2166,88 @@ impl SeraphimApp {
     }
 
     /// Demo mode: a window command on the made-up windows.
+    /// Demo mode's Apply: the staged setup becomes the made-up monitors' own, each one's
+    /// windows moved and sized along with it.
+    fn demo_apply(&mut self, ctx: &Context) {
+        let current = self.monitors().to_vec();
+        let applied = self.staging.overlay(&current);
+        for w in &mut self.windows {
+            let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
+            let Some((from, to)) = current
+                .iter()
+                .zip(&applied)
+                .find(|(c, _)| c.mirror_of.is_none() && c.rect.contains(centre.0, centre.1))
+                .map(|(c, a)| (c.rect, a.rect))
+            else {
+                continue;
+            };
+            if from != to {
+                w.rect = if w.maximized {
+                    crate::demo::work_area(to)
+                } else {
+                    seraphim_core::layout::bring_window(w.rect, from, to)
+                };
+            }
+        }
+        self.demo_restore.clear();
+        tracing::info!("demo: staged setup applied to the made-up monitors");
+        self.staging = seraphim_core::staging::Staging::new(&applied);
+        self.displays = Displays::Ready(applied);
+        crate::demo::redraw(self, ctx);
+    }
+
     fn demo_window(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) {
         use seraphim_win::winlist::WindowCommand;
         let Some(i) = self.windows.iter().position(|w| w.hwnd == hwnd) else {
             return;
         };
+        // A double-click on a maximized window restores it, as Windows' own does.
+        let cmd = match cmd {
+            WindowCommand::Maximize if self.windows[i].maximized => WindowCommand::Restore,
+            c => c,
+        };
         match cmd {
-            WindowCommand::BringToFront | WindowCommand::Keys(_) => {
-                let w = self.windows.remove(i);
-                self.windows.insert(0, w);
-            }
+            WindowCommand::BringToFront | WindowCommand::Keys(_) => {}
             WindowCommand::SendToBack => {
                 let w = self.windows.remove(i);
                 self.windows.push(w);
+                self.demo_redraw = true;
+                return;
             }
             WindowCommand::Minimize | WindowCommand::Close => {
                 self.windows.remove(i);
+                self.demo_restore.remove(&hwnd);
+                self.demo_redraw = true;
+                return;
             }
             WindowCommand::Borderless => {
                 self.windows[i].borderless = !self.windows[i].borderless;
             }
-            WindowCommand::Maximize => self.windows[i].maximized = true,
-            WindowCommand::Restore => self.windows[i].maximized = false,
+            WindowCommand::Maximize => {
+                let w = &self.windows[i];
+                let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
+                let screen = self
+                    .monitors()
+                    .iter()
+                    .filter(|m| m.mirror_of.is_none())
+                    .find(|m| m.rect.contains(centre.0, centre.1))
+                    .map(|m| m.rect);
+                if let Some(screen) = screen {
+                    self.demo_restore.insert(hwnd, self.windows[i].rect);
+                    self.windows[i].rect = crate::demo::work_area(screen);
+                    self.windows[i].maximized = true;
+                }
+            }
+            WindowCommand::Restore => {
+                if let Some(r) = self.demo_restore.remove(&hwnd) {
+                    self.windows[i].rect = r;
+                }
+                self.windows[i].maximized = false;
+            }
         }
+        // Whatever was done to it, it's in front now (as Windows activates it).
+        let w = self.windows.remove(i);
+        self.windows.insert(0, w);
         self.demo_redraw = true;
     }
 
