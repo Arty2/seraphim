@@ -522,7 +522,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         {
             out.push(Command::ChoosePatternImage);
         }
-        if Btn::icon(Icon::FolderOpen)
+        if Btn::icon(Icon::Folder)
             .tip(&t("pattern-reveal"))
             .enabled(chosen)
             .show(ui)
