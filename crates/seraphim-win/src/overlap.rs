@@ -7,15 +7,15 @@
 //! own desktop moved over, its far strip left out (the projectors give it up for the
 //! blend). Apps run once, where Windows put them; only their picture is copied.
 //!
-//! Both screens are captured with Windows.Graphics.Capture at full size. Each new frame
-//! is copied on the GPU into its place in one staging texture the size of the following
-//! screen, read back, and painted into the window. The window is click-through, never
-//! activated and excluded from capture, so it never copies itself; Seraphim's own windows
-//! (patterns, clock, media) are excluded too and stay drawn above it.
+//! All on the GPU: both screens are captured with Windows.Graphics.Capture at full size;
+//! each new frame's part is copied into a canvas texture the size of the following
+//! screen, the canvas into a DirectComposition swap chain, and presented. Nothing is read
+//! back to the CPU. The window is click-through, never activated and excluded from
+//! capture, so it never copies itself; Seraphim's own windows (patterns, clock, media)
+//! are excluded too and stay drawn above it.
 
-use std::cell::RefCell;
+use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use seraphim_core::model::IRect;
@@ -27,14 +27,19 @@ use windows::Graphics::Capture::{
 use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, ID3D11Texture2D,
+    D3D11_BOX, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect,
-    MONITOR_DEFAULTTONULL, MonitorFromPoint, PAINTSTRUCT, SetDIBitsToDevice,
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
+};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess;
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
@@ -42,16 +47,13 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LWA_ALPHA, MSG, PostMessageW,
     PostQuitMessage, RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_ERASEBKGND, WM_PAINT, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SetWindowDisplayAffinity, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_DESTROY,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{IInspectable, Interface, factory, w};
 
 use crate::capture::{FORMAT, Gpu, lock};
-
-/// Posted to the window when a new frame is in its picture.
-const WM_FRAME: u32 = WM_APP + 11;
 
 /// One joined pair's overlapped desktop: where the two screens are, and the copies to make
 /// (`seraphim_core::join::Span::desktop_copies`).
@@ -78,24 +80,20 @@ impl std::fmt::Debug for OverlapDesktop {
     }
 }
 
-/// The following screen's picture, painted by its window and written by the capture
-/// handlers (top-down BGRA).
-struct Picture {
-    pixels: Mutex<Vec<u8>>,
-    width: u32,
-    height: u32,
-}
-
-thread_local! {
-    /// The window thread's picture, for its WM_PAINT.
-    static PICTURE: RefCell<Option<Arc<Picture>>> = const { RefCell::new(None) };
+/// What the frames are drawn into, kept by the desktop's own [`Gpu`] (used only under its
+/// context's lock): the whole picture, kept between frames as each screen updates only
+/// its part, and the swap chain the window shows.
+pub(crate) struct Surface {
+    canvas: ID3D11Texture2D,
+    swap_chain: IDXGISwapChain1,
 }
 
 impl OverlapDesktop {
     /// Starts capturing both screens and shows the shifted copy over the following one.
     ///
     /// # Errors
-    /// When the thread, the window, the GPU device or either capture can't start.
+    /// When the thread, the window, the GPU device, the swap chain or either capture
+    /// can't start.
     pub fn start(spec: OverlapSpec) -> std::io::Result<Self> {
         let (tx, rx) = channel::<Result<isize, String>>();
         let thread = std::thread::Builder::new()
@@ -143,7 +141,16 @@ impl Drop for OverlapDesktop {
     }
 }
 
-/// The window thread: the window, both captures, then its message loop until closed.
+/// The composition objects showing the swap chain in the window, kept alive on the
+/// window's thread for as long as it shows.
+struct Composition {
+    _device: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    _visual: IDCompositionVisual,
+}
+
+/// The window thread: the window, its swap chain, both captures, then its message loop
+/// until closed.
 fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String>>) {
     // SAFETY: initialises WinRT for this thread only (the frame handlers run on the
     // thread pool).
@@ -158,24 +165,18 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
             return;
         }
     };
-    let (w, h) = (spec.follow.w.max(1) as u32, spec.follow.h.max(1) as u32);
-    let picture = Arc::new(Picture {
-        pixels: Mutex::new(vec![0; (w * h * 4) as usize]),
-        width: w,
-        height: h,
-    });
-    PICTURE.with(|p| *p.borrow_mut() = Some(Arc::clone(&picture)));
     let Some(hwnd) = create_window(spec.follow) else {
         let _ = started.send(Err("window not created".into()));
         return;
     };
-    match staging_texture(&gpu, w, h) {
-        Ok(t) => *lock(&gpu.staging) = Some(t),
+    let (w, h) = (spec.follow.w.max(1) as u32, spec.follow.h.max(1) as u32);
+    let _composition = match show_swap_chain(&gpu, hwnd, w, h) {
+        Ok(c) => c,
         Err(e) => {
-            let _ = started.send(Err(format!("staging texture: {e}")));
+            let _ = started.send(Err(format!("swap chain: {e}")));
             return;
         }
-    }
+    };
     // The same one-time permission the previews ask for: without it Windows draws a
     // yellow border round each captured screen.
     let borderless =
@@ -187,10 +188,9 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
     for (screen, copy) in [(spec.lead, spec.copies[0]), (spec.follow, spec.copies[1])] {
         let job = Job {
             gpu: Arc::clone(&gpu),
-            picture: Arc::clone(&picture),
-            hwnd: hwnd.0 as isize,
             from: copy.0,
             to: copy.1,
+            size: (w, h),
         };
         match start_capture(screen, borderless, job) {
             Ok(s) => sessions.push(s),
@@ -214,7 +214,83 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
     for (s, p) in &sessions {
         close(s, p);
     }
-    PICTURE.with(|p| *p.borrow_mut() = None);
+    *lock(&gpu.overlap) = None;
+}
+
+/// Makes the canvas and the swap chain, shows the swap chain in `hwnd` through
+/// DirectComposition, and presents the (black) canvas once.
+fn show_swap_chain(gpu: &Gpu, hwnd: HWND, w: u32, h: u32) -> windows::core::Result<Composition> {
+    let dxgi: IDXGIDevice = gpu.device.cast()?;
+    // SAFETY: plain COM calls on our device and its adapter; the descs are valid for the
+    // calls and the out-pointer is an Option.
+    unsafe {
+        let adapter: IDXGIAdapter = dxgi.GetAdapter()?;
+        let factory: IDXGIFactory2 = adapter.GetParent()?;
+        let desc = DXGI_SWAP_CHAIN_DESC1 {
+            Width: w,
+            Height: h,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            Stereo: false.into(),
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            Scaling: DXGI_SCALING_STRETCH,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+            // Opaque: the copy covers the screen.
+            AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+            Flags: 0,
+        };
+        let swap_chain = factory.CreateSwapChainForComposition(&gpu.device, &desc, None)?;
+        let canvas_desc = D3D11_TEXTURE2D_DESC {
+            Width: w,
+            Height: h,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: 0,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let mut canvas = None;
+        gpu.device
+            .CreateTexture2D(&canvas_desc, None, Some(&mut canvas))?;
+        let canvas = canvas.ok_or_else(windows::core::Error::empty)?;
+        let device: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
+        let target = device.CreateTargetForHwnd(hwnd, true)?;
+        let visual = device.CreateVisual()?;
+        visual.SetContent(&swap_chain)?;
+        target.SetRoot(&visual)?;
+        device.Commit()?;
+        let surface = Surface { canvas, swap_chain };
+        present(gpu, &surface)?;
+        *lock(&gpu.overlap) = Some(surface);
+        Ok(Composition {
+            _device: device,
+            _target: target,
+            _visual: visual,
+        })
+    }
+}
+
+/// Copies the canvas into the swap chain's back buffer and shows it.
+fn present(gpu: &Gpu, s: &Surface) -> windows::core::Result<()> {
+    let ctx = lock(&gpu.context);
+    // SAFETY: plain COM calls on our own device's objects, under the context's lock.
+    unsafe {
+        let back: ID3D11Texture2D = s.swap_chain.GetBuffer(0)?;
+        ctx.CopyResource(&back, &s.canvas);
+        // Not waiting for the vertical blank: DirectComposition shows it on the next one
+        // anyway, and a wait here would hold the other screen's frames back.
+        s.swap_chain.Present(0, DXGI_PRESENT(0)).ok()
+    }
 }
 
 fn close(session: &GraphicsCaptureSession, pool: &Direct3D11CaptureFramePool) {
@@ -224,14 +300,14 @@ fn close(session: &GraphicsCaptureSession, pool: &Direct3D11CaptureFramePool) {
 
 /// What one screen's frames are copied into: its part of the following screen's picture.
 struct Job {
-    /// This desktop's own device, holding the staging texture the size of the picture.
+    /// This desktop's own device, holding its [`Surface`].
     gpu: Arc<Gpu>,
-    picture: Arc<Picture>,
-    hwnd: isize,
     /// Where on the captured screen, in its own pixels.
     from: IRect,
     /// Where in the following screen's picture.
     to: IRect,
+    /// The picture's size, pixels.
+    size: (u32, u32),
 }
 
 fn start_capture(
@@ -268,17 +344,8 @@ fn start_capture(
             let frame = pool.TryGetNextFrame()?;
             let copied = copy_frame(&job, &frame);
             let _ = frame.Close();
-            match copied {
-                // SAFETY: posting to our own window; harmless if it's gone.
-                Ok(()) => unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(job.hwnd as *mut std::ffi::c_void)),
-                        WM_FRAME,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                },
-                Err(e) => tracing::debug!(error = %e, "overlapped desktop: frame skipped"),
+            if let Err(e) = copied {
+                tracing::debug!(error = %e, "overlapped desktop: frame skipped");
             }
             Ok(())
         }),
@@ -287,8 +354,8 @@ fn start_capture(
     Ok((session, pool))
 }
 
-/// Copies a frame's part into place on the GPU, then reads that part back into the
-/// picture.
+/// Copies a frame's part into place in the canvas and presents the canvas: all on the
+/// GPU.
 fn copy_frame(
     job: &Job,
     frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
@@ -301,7 +368,7 @@ fn copy_frame(
     unsafe { texture.GetDesc(&mut desc) };
     // Clipped to the frame (a screen mid-resize) and to the picture.
     let (fw, fh) = (desc.Width as i32, desc.Height as i32);
-    let (pw, ph) = (job.picture.width as i32, job.picture.height as i32);
+    let (pw, ph) = (job.size.0 as i32, job.size.1 as i32);
     let w = job.from.w.min(fw - job.from.x).min(pw - job.to.x);
     let h = job.from.h.min(fh - job.from.y).min(ph - job.to.y);
     if w <= 0 || h <= 0 || job.from.x < 0 || job.from.y < 0 {
@@ -315,64 +382,28 @@ fn copy_frame(
         bottom: (job.from.y + h) as u32,
         back: 1,
     };
-    let ctx = lock(&job.gpu.context);
-    let staging_slot = lock(&job.gpu.staging);
-    let Some(staging) = staging_slot.as_ref() else {
+    let surface = lock(&job.gpu.overlap);
+    let Some(s) = surface.as_ref() else {
         return Ok(());
     };
-    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-    // SAFETY: both textures are on our device, the box lies within the source, and the
-    // destination point plus the box's size within the staging texture (clipped above);
-    // the mapped memory is read only between Map and Unmap.
-    unsafe {
-        ctx.CopySubresourceRegion(
-            staging,
-            0,
-            job.to.x as u32,
-            job.to.y as u32,
-            0,
-            &texture,
-            0,
-            Some(&src),
-        );
-        ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-        let mut pixels = lock(&job.picture.pixels);
-        let row = (w * 4) as usize;
-        for y in 0..h {
-            let line = (job.to.y + y) as usize;
-            let from = mapped
-                .pData
-                .cast::<u8>()
-                .add(line * mapped.RowPitch as usize + job.to.x as usize * 4);
-            let at = (line * pw as usize + job.to.x as usize) * 4;
-            std::ptr::copy_nonoverlapping(from, pixels[at..at + row].as_mut_ptr(), row);
+    {
+        let ctx = lock(&job.gpu.context);
+        // SAFETY: both textures are on our device, the same format; the box lies within
+        // the frame and lands within the canvas (clipped above).
+        unsafe {
+            ctx.CopySubresourceRegion(
+                &s.canvas,
+                0,
+                job.to.x as u32,
+                job.to.y as u32,
+                0,
+                &texture,
+                0,
+                Some(&src),
+            );
         }
-        drop(pixels);
-        ctx.Unmap(staging, 0)
-    };
-    Ok(())
-}
-
-fn staging_texture(gpu: &Gpu, w: u32, h: u32) -> windows::core::Result<ID3D11Texture2D> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: w,
-        Height: h,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_STAGING,
-        BindFlags: 0,
-        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-        MiscFlags: 0,
-    };
-    let mut tex = None;
-    // SAFETY: a valid desc and out-pointer.
-    unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut tex))? };
-    tex.ok_or_else(windows::core::Error::empty)
+    }
+    present(&job.gpu, s)
 }
 
 fn create_window(rect: IRect) -> Option<HWND> {
@@ -391,9 +422,14 @@ fn create_window(rect: IRect) -> Option<HWND> {
             RegisterClassExW(&class);
         });
         let hwnd = CreateWindowExW(
-            // Click-through (layered + transparent), never activated; Seraphim stacks it
-            // under its other overlays.
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            // Click-through (layered + transparent), never activated, no GDI surface of
+            // its own (DirectComposition draws it); Seraphim stacks it under its other
+            // overlays.
+            WS_EX_LAYERED
+                | WS_EX_TRANSPARENT
+                | WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE
+                | WS_EX_NOREDIRECTIONBITMAP,
             w!("SeraphimOverlapDesktop"),
             w!("Seraphim overlapped desktop"),
             WS_POPUP,
@@ -418,59 +454,12 @@ fn create_window(rect: IRect) -> Option<HWND> {
 
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
-        WM_FRAME => {
-            // SAFETY: our own window, on this thread.
-            let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            // SAFETY: standard WM_PAINT; the picture's buffer is width × height × 4 and
-            // held locked for the call.
-            unsafe {
-                let mut ps = PAINTSTRUCT::default();
-                let hdc = BeginPaint(hwnd, &mut ps);
-                PICTURE.with(|p| {
-                    if let Some(p) = p.borrow().as_ref() {
-                        let pixels = lock(&p.pixels);
-                        let info = BITMAPINFO {
-                            bmiHeader: BITMAPINFOHEADER {
-                                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                                biWidth: p.width as i32,
-                                biHeight: -(p.height as i32),
-                                biPlanes: 1,
-                                biBitCount: 32,
-                                biCompression: BI_RGB.0,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        };
-                        SetDIBitsToDevice(
-                            hdc,
-                            0,
-                            0,
-                            p.width,
-                            p.height,
-                            0,
-                            0,
-                            0,
-                            p.height,
-                            pixels.as_ptr().cast(),
-                            &info,
-                            DIB_RGB_COLORS,
-                        );
-                    }
-                });
-                let _ = EndPaint(hwnd, &ps);
-            }
-            LRESULT(0)
-        }
-        WM_ERASEBKGND => LRESULT(1),
         WM_DESTROY => {
             // SAFETY: ends this thread's message loop.
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
-        // SAFETY: default handling (WM_CLOSE destroys the window).
+        // SAFETY: default handling (painting is DirectComposition's; WM_CLOSE destroys).
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }

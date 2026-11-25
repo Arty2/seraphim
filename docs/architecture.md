@@ -206,9 +206,10 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). Video and the Motion pattern stay per screen.
   **Overlap Desktop** (`win/overlap.rs`): the following screen of an overlapping pair is
   covered by a click-through, capture-excluded window showing both screens captured at
-  full size (Windows.Graphics.Capture, `Span::desktop_copies` for the regions), copied on
-  the GPU into one staging texture and painted; stacked under Seraphim's own overlays
-  (`Overlay::Desktop`).
+  full size (Windows.Graphics.Capture, `Span::desktop_copies` for the regions). All on
+  the GPU: each frame's part is copied into a canvas texture, the canvas into a
+  DirectComposition swap chain, and presented; nothing is read back. Stacked under
+  Seraphim's own overlays (`Overlay::Desktop`).
 - **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
   timer and media. `show::compose` draws in that order, and `restack` raises the overlay
   windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or

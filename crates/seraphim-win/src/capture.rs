@@ -297,9 +297,9 @@ pub(crate) struct Gpu {
     pub(crate) device: ID3D11Device,
     pub(crate) context: Mutex<ID3D11DeviceContext>,
     pub(crate) winrt: IDirect3DDevice,
-    /// A CPU-readable texture for one whole picture, for a user that keeps one (the
-    /// overlapped desktop, `crate::overlap`); the previews keep their own.
-    pub(crate) staging: Mutex<Option<ID3D11Texture2D>>,
+    /// The overlapped desktop's canvas and swap chain (`crate::overlap`), when this
+    /// device is one's; the previews' devices leave it empty.
+    pub(crate) overlap: Mutex<Option<crate::overlap::Surface>>,
 }
 
 // SAFETY: ID3D11Device is free-threaded; the immediate context is only used under
@@ -342,7 +342,7 @@ impl Gpu {
             device,
             context: Mutex::new(context),
             winrt,
-            staging: Mutex::new(None),
+            overlap: Mutex::new(None),
         })
     }
 }
