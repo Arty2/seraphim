@@ -11,6 +11,7 @@
 - The pattern window's Timer section, simplified: OFF, one field for the length or the time (15 is minutes; 1830 or 18:30 a time to count down to) and Set; Reset, a Timer / Clock toggle showing which is on, and Start / Pause; then Black (fade the screen to black at zero), Warning (the chime when it turns orange) and End Sound (the Three Bells at zero), all off by default
 - The pattern window's title is just its monitor: the number in brackets and the nickname, as [ 2 ] Left Dell
 - OFF buttons for Media and Masks
+- Hold Shift as you drop a window on an audience screen to skip the question (when Settings → Show → Ask Before Moving a Window onto an Audience Screen is on)
 - The Inspector's Settings tab starts with Role: Primary Display and Audience Screen toggles, the same as the ☐ / ★ before a monitor's name
 - An audience screen's mark is a red ring with a disc inside in place of the ☐ before its title (the ★ inside it for the primary), instead of a mark on its number; hold or double-click the ☐ or ★ to mark a screen as an audience one, or not (double-clicking its number still works)
 - A monitor's number box has its top-right corner cut off (was bottom right), and only when it's surely behind a dock or adapter (USB graphics, or a converted signal); DisplayPort over USB-C no longer counts, as a plain USB-C cable looks the same. Hovering the number still says what's in between

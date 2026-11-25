@@ -985,6 +985,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-widget-toggle", "Ctrl+W"),
     ("sc-quit", "Ctrl+Shift+W"),
     ("sc-quit-click", "Ctrl+Shift+Click"),
+    ("sc-send-unasked", "Shift+Drop"),
     ("sc-sounds", "Ctrl+1 … Ctrl+0"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),

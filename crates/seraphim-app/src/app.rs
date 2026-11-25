@@ -91,10 +91,12 @@ pub enum Command {
         dy: i32,
     },
     /// Interactive mode: a window dropped on another monitor goes to `rect` there (its
-    /// visible bounds, sized for that monitor).
+    /// visible bounds, sized for that monitor). `unasked`: no question before an audience
+    /// screen (dropped with Shift held, or the question already answered).
     SendWindow {
         hwnd: isize,
         rect: IRect,
+        unasked: bool,
     },
     /// Brings every other monitor's windows to the monitor with this desktop rectangle,
     /// each at its relative place, its size kept (shrunk to fit if need be).
@@ -896,10 +898,13 @@ impl SeraphimApp {
             }
             // A question is waiting: nothing else that would need one goes ahead meanwhile.
             Command::SendWindow { .. } if self.confirm.is_some() => {}
-            Command::SendWindow { hwnd, rect }
-                if self.settings.safety.warn_audience_drop
-                    && self.confirm.is_none()
-                    && self.lands_on_audience(rect) =>
+            Command::SendWindow {
+                hwnd,
+                rect,
+                unasked: false,
+            } if self.settings.safety.warn_audience_drop
+                && self.confirm.is_none()
+                && self.lands_on_audience(rect) =>
             {
                 self.confirm = Some(Confirm::Send { hwnd, rect });
             }
@@ -908,17 +913,21 @@ impl SeraphimApp {
                 match asked {
                     Some(Confirm::Send { hwnd, rect }) if go => {
                         // Through the normal path, with the question answered.
-                        let warn = self.settings.safety.warn_audience_drop;
-                        self.settings.safety.warn_audience_drop = false;
-                        self.dispatch(ctx, Command::SendWindow { hwnd, rect });
-                        self.settings.safety.warn_audience_drop = warn;
+                        self.dispatch(
+                            ctx,
+                            Command::SendWindow {
+                                hwnd,
+                                rect,
+                                unasked: true,
+                            },
+                        );
                     }
                     #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => self.apply_staged(true),
                     _ => {}
                 }
             }
-            Command::SendWindow { hwnd, rect } => {
+            Command::SendWindow { hwnd, rect, .. } => {
                 if self.is_demo() {
                     if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
                         w.rect = rect;

@@ -1220,9 +1220,11 @@ pub(crate) fn interactive(
             // window there, sized for it; the same one just moves it.
             let screen = |p: (i32, i32)| map.iter().map(|(_, m)| *m).find(|m| contains(m, p));
             match (screen(d.grab), screen(d.last)) {
+                // Shift held at the drop: no question, even onto an audience screen.
                 (Some(from), Some(to)) if from != to => out.push(Command::SendWindow {
                     hwnd: d.hwnd,
                     rect: seraphim_core::layout::send_window(d.rect, d.grab, d.last, from, to),
+                    unasked: ui.input(|i| i.modifiers.shift),
                 }),
                 _ if dx != 0 || dy != 0 => out.push(Command::MoveWindow {
                     hwnd: d.hwnd,
