@@ -85,3 +85,34 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     unsafe { GetCursorPos(&mut p) }.ok()?;
     Some((p.x, p.y))
 }
+
+/// The notification area's icon size in pixels at the system's DPI (16 at 100 %, 24 at
+/// 150 %), so a tray icon can be drawn at exactly that size, never scaled.
+pub fn tray_icon_px() -> u32 {
+    use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
+    use windows::Win32::UI::WindowsAndMessaging::SM_CXSMICON;
+    // SAFETY: plain queries with no pointers.
+    let px = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) };
+    u32::try_from(px).ok().filter(|p| *p > 0).unwrap_or(16)
+}
+
+/// Whether the taskbar is light (Settings → Personalization → Colors → Windows mode).
+pub fn light_taskbar() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `value` and `size` are valid for a DWORD read.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    r.is_ok() && value != 0
+}

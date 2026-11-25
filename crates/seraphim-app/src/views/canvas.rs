@@ -1601,11 +1601,8 @@ fn dot_tile(ppp: f32) -> egui::ColorImage {
     egui::ColorImage::new([n, n], pixels)
 }
 
-/// Seraphim's own window drawn as an outline with ꙮ in its middle.
-///
-/// Hidden from capture (Settings → Window & Tray), the preview shows what's behind it, so
-/// the marker is black or white to stand out from that. Otherwise the preview holds
-/// Seraphim itself, which would repeat inside itself without end: the marker covers it.
+/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill: black
+/// or white to stand out from what the preview shows there.
 pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
         return;
@@ -1619,11 +1616,8 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         ),
         vec2(w.w as f32 * sx, w.h as f32 * sy),
     );
-    // In demo mode the drawn desktop is there to see: the marker contrasts with it.
-    let covered = !app.settings.window.hide_from_capture && !app.is_demo();
-    let (fg, shadow) = if covered {
-        (theme::TEXT3, Color32::TRANSPARENT)
-    } else if app.previews.light_under_self(&m.gdi_name) {
+    // No fill: the outline and ꙮ, black or white to stand out from what's under them.
+    let (fg, shadow) = if app.previews.light_under_self(&m.gdi_name) {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -1635,9 +1629,6 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         )
     };
     let p = ui.painter().with_clip_rect(r);
-    if covered {
-        p.rect_filled(mapped, CornerRadius::ZERO, theme::BG);
-    }
     p.rect_stroke(
         mapped,
         CornerRadius::ZERO,
