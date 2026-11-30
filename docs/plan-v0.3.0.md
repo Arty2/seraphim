@@ -80,10 +80,10 @@ Numbers are for reference in review (they say nothing about order).
 
 ## C. Bottom bar
 
-- **C1** Order: Undo, History, Redo.
+- **C1** Order: Undo, Redo, History.
 - **C2** The Staged counter keeps its width: room for two digits in the circle.
 - **C3** Staged + Apply together as wide as the Inspector, right above it; Undo /
-  History / Redo just left of the Inspector's left edge.
+  Redo / History just left of the Inspector's left edge.
 - **C4** No profile yet: the profile dropdown says "Manage Profiles", not "Profile".
 - **C5** After Apply, Undo / Redo keep their history (today Apply clears it). Bug.
 - **C6** Keep-or-revert dialog: **Revert** first and the default button, then Keep

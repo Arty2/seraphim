@@ -102,7 +102,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::DiscardStaged);
                     }
-                    // Undo / Redo: staged edits first, then applied changes (History).
+                    // Undo · Redo · History, left to right (this row is laid out right to
+                    // left). Undo / Redo: staged edits first, then applied changes.
+                    let history = Btn::icon(Icon::RecentlyViewed)
+                        .tip(&t("history"))
+                        .on(app.history_open)
+                        .show(ui);
+                    if history.clicked() {
+                        out.push(Command::OpenHistory(!app.history_open));
+                    }
+                    history_list(ui, app, &history, out);
+                    if Btn::icon(Icon::Redo)
+                        .tip(&t("redo-step-tip"))
+                        .enabled(app.staging.can_redo())
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::Redo);
+                    }
                     let can_undo = app.staging.can_undo() || !app.history.is_empty();
                     if Btn::icon(Icon::Undo)
                         .tip(&t("undo-step-tip"))
@@ -112,22 +129,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::Undo);
                     }
-                    if Btn::icon(Icon::Redo)
-                        .tip(&t("redo-step-tip"))
-                        .enabled(app.staging.can_redo())
-                        .show(ui)
-                        .clicked()
-                    {
-                        out.push(Command::Redo);
-                    }
-                    let history = Btn::icon(Icon::RecentlyViewed)
-                        .tip(&t("history"))
-                        .on(app.history_open)
-                        .show(ui);
-                    if history.clicked() {
-                        out.push(Command::OpenHistory(!app.history_open));
-                    }
-                    history_list(ui, app, &history, out);
                     ui.add_space(8.0);
                     status_here(ui);
                 });
