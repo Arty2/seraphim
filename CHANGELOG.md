@@ -7,6 +7,7 @@
 - A countdown that fades the screen to black at zero (Black) stops at 0:00 instead of going on into overtime
 - Overtime's + sits right beside the digits and never off the screen's edge (the digits leave room for it)
 - Settings → Show: the countdown's Start / Pause and Reset shortcut fields showed the same example keys, so they looked like one shortcut; each has its own now, and the same keys in both are refused
+- Settings → Debug: Copy didn't copy (the report's text took the click). It's a labelled button above the report now, and says Copied with a check mark for a moment
 - Reverting an applied change (or letting the countdown run out) leaves what was applied in Staged, to change and apply again, instead of dropping it
 
 ### Added

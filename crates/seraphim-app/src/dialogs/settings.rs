@@ -1311,7 +1311,8 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-/// Read-only debug report with a Copy button at the field's top right.
+/// Read-only debug report, with a labelled Copy button above it (outside the text, which
+/// would otherwise take the click for selecting) that says Copied for a moment after.
 fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.label(
         RichText::new(app.i18n.t("debug-sub"))
@@ -1320,16 +1321,15 @@ fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
     ui.add_space(8.0);
     let report = debug::report(app, ui.ctx());
-    let field = Frame::new()
+    if copy_button(ui, app, "debug_report_copied") {
+        out.push(Command::CopyText(report.clone()));
+    }
+    ui.add_space(4.0);
+    Frame::new()
         .fill(Color32::from_rgb(0x1a, 0x1a, 0x1a))
         .stroke(Stroke::new(1.0, theme::LINE))
         .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin {
-            left: 10,
-            right: 44,
-            top: 8,
-            bottom: 8,
-        })
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             // A `&str` buffer makes the TextEdit read-only but still selectable.
@@ -1342,22 +1342,39 @@ fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .desired_rows(16),
             );
         });
-    let corner = Rect::from_min_size(
-        pos2(
-            field.response.rect.right() - 6.0 - 34.0,
-            field.response.rect.top() + 6.0,
-        ),
-        vec2(34.0, 34.0),
-    );
+}
+
+/// How long a Copy button says Copied after a click, seconds.
+const COPIED_SECS: f64 = 1.5;
+
+/// A right-aligned Copy button that shows a check mark and "Copied" for
+/// [`COPIED_SECS`] after a click; `id` keeps each button's moment apart. Returns whether
+/// it was clicked.
+fn copy_button(ui: &mut Ui, app: &SeraphimApp, id: &str) -> bool {
+    let key = egui::Id::unique(id);
+    let now = ui.input(|i| i.time);
+    let since: Option<f64> = ui.ctx().data(|d| d.get_temp(key));
+    let copied = since.is_some_and(|t| now - t < COPIED_SECS);
+    let label = if copied {
+        app.i18n.t("copied")
+    } else {
+        app.i18n.t("copy")
+    };
+    let icon = if copied { Icon::Checkmark } else { Icon::Copy };
     let clicked = ui
-        .scope_builder(UiBuilder::new().max_rect(corner), |ui| {
-            Btn::icon(Icon::Copy)
+        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            Btn::new(icon, &label)
                 .tip(&app.i18n.t("debug-copy-tip"))
                 .show(ui)
                 .clicked()
         })
         .inner;
     if clicked {
-        out.push(Command::CopyText(report));
+        ui.ctx().data_mut(|d| d.insert_temp(key, now));
     }
+    if copied {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS));
+    }
+    clicked
 }
