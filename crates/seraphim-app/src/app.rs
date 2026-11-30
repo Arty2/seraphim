@@ -1745,6 +1745,16 @@ impl SeraphimApp {
             }
             if fade {
                 for g in zero {
+                    // No overtime: the count stops at 0:00 (paused there) as the screen
+                    // fades to black.
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| {
+                            if let Some(c) = &mut s.clock {
+                                c.paused_at = c.ends_at;
+                            }
+                        });
+                        self.refresh_output(ctx, &g);
+                    }
                     if !self.is_blacked_out(&g) {
                         self.fade_blackout(ctx, g);
                     }

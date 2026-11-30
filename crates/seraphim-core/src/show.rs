@@ -624,6 +624,10 @@ impl Band {
 /// without competing with them.
 pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
 
+/// Room left free on each side of the digits for overtime's `+`, in digit heights: the
+/// `+` (3/8) and its gap. Less would let a long countdown's `+` run off the screen.
+const PLUS_ROOM: f32 = 0.5;
+
 /// The clock's digits as rectangles, large and centred in `area`.
 ///
 /// Seven-segment digits of one width (so nothing shifts as they change), colons as two
@@ -636,8 +640,9 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     let chars: Vec<char> = face.digits.chars().collect();
     let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
     let colons = chars.len() as i32 - digits;
-    // In units of the digit height: a digit is 0.5 wide plus 0.25 gap; a colon 0.3.
-    let units_w = digits as f32 * 0.75 + colons as f32 * 0.3;
+    // In units of the digit height: a digit is 0.5 wide plus 0.25 gap; a colon 0.3; and
+    // room on each side for overtime's + (0.5 with its gap), so it's never off screen.
+    let units_w = digits as f32 * 0.75 + colons as f32 * 0.3 + 2.0 * PLUS_ROOM;
     let by_width = (area.w as f32 * 0.8 / units_w.max(1.0)) as i32;
     let by_height = area.h * 45 / 100;
     let h = by_width.min(by_height).max(8);
@@ -672,7 +677,8 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     }
     if face.plus {
         let s = w * 3 / 4;
-        let px = x0 - gap - s;
+        // Right beside the first digit (a stroke's width away), inside the area.
+        let px = (x0 - s - t * 2).max(area.x);
         let py = y + (h - s) / 2;
         out.push(Fill {
             rect: IRect::new(px, py + (s - t) / 2, s, t),
@@ -1027,6 +1033,41 @@ mod tests {
             assert!(
                 msg.h >= digit_h / 2 || msg.bottom() == area.bottom(),
                 "{area:?}: {msg:?} too small for digits {digit_h} tall"
+            );
+        }
+    }
+
+    #[test]
+    fn overtimes_plus_stays_on_screen_beside_the_digits() {
+        let face = Face {
+            digits: "88:88".into(),
+            plus: true,
+            band: Band::Over,
+            colon: true,
+        };
+        for area in [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 0, 1080, 1920),
+            IRect::new(0, 0, 640, 480),
+        ] {
+            let (fills, _) = clock_fills(&face, area);
+            let left = fills.iter().map(|f| f.rect.x).min().unwrap();
+            let right = fills.iter().map(|f| f.rect.right()).max().unwrap();
+            assert!(
+                left >= area.x && right <= area.right(),
+                "{area:?}: on screen"
+            );
+            // The + is the leftmost shape; the first digit starts close after it.
+            let plus = fills.iter().min_by_key(|f| f.rect.x).unwrap().rect;
+            let first_digit = fills
+                .iter()
+                .filter(|f| f.rect.x > plus.right())
+                .map(|f| f.rect.x)
+                .min()
+                .unwrap();
+            assert!(
+                first_digit - plus.right() < plus.w,
+                "{area:?}: the + sits right by the digits"
             );
         }
     }
