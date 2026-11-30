@@ -236,8 +236,9 @@ Numbers are for reference in review (they say nothing about order).
 
 ## O. Settings
 
-- **O1** Search in the left pane, the magnifier inside the field. Reset Defaults as
-  wide as the pane (same padding both sides), with a second confirmation.
+- **O1** Search in the left pane, the magnifier inside the field. Reset Defaults at the
+  pane's foot, as wide as it: the same margin left, right and below; with a second
+  confirmation.
 - **O2** About: Check for Updates on the Changelog's line, at the right; "Checking…"
   inside the button, which keeps its width; "Up to Date" when there's nothing new.
   Clicking the version in the title bar opens Settings at the changelog, unfolded.

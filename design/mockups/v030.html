@@ -147,7 +147,7 @@ const behind=(w,h)=>`<div style="position:absolute;inset:0;display:flex;flex-dir
 const settingsShell=(page,body)=>`<div class="modal" style="left:110px;top:70px;width:820px;height:560px">
   <div class="mhead">${ic('settings','i')} Settings<div style="flex:1"></div><span style="color:var(--tx2);display:flex">${ic('close')}</span></div>
   <div style="display:flex;flex:1;min-height:0">
-   <div class="nav" style="width:200px;border-right:1px solid var(--ln);padding:8px 0;display:flex;flex-direction:column">
+   <div class="nav" style="width:200px;border-right:1px solid var(--ln);padding:8px 0 0;display:flex;flex-direction:column">
     <div class="field" style="gap:8px;color:var(--tx3);height:32px;margin:2px 8px 8px">${ic('search')} Search settings</div>
     ${[['information','About'],['application','Window & Tray'],['image','Preview'],['grid','Canvas'],['events','Show'],['security','Safety'],['template','Profiles'],['keyboard','Shortcuts'],['cursor--1','Mouse'],['debug','Debug']].map(([i,n])=>`<div class="n ${n==page?'on':''}">${ic(i)} ${n}</div>`).join('')}
     <div style="flex:1"></div><div class="b" style="margin:8px">${ic('reset')} Reset Defaults…</div>
