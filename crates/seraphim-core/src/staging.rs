@@ -219,8 +219,8 @@ impl Staging {
         !self.redo.is_empty()
     }
 
-    /// Drops every Undo and Redo step: after an Apply, the steps were applied, and the
-    /// History list takes over.
+    /// Drops every Undo and Redo step (when a monitor arrives or leaves: earlier steps
+    /// would name screens that aren't there).
     pub fn forget_steps(&mut self) {
         self.undo.clear();
         self.redo.clear();
@@ -338,10 +338,40 @@ impl Staging {
         self.flatten_mirrors();
         self.now = Self::now_scales(current);
         self.sync_placed();
-        // Earlier states may name monitors that left or sit where Windows no longer has
-        // them: start the steps over.
-        self.forget_steps();
+        // The same monitors (an Apply, a mode change): Undo and Redo keep their steps,
+        // moved as Windows moved its coordinates. A monitor that arrived or left: start
+        // them over, as earlier states would name screens that aren't there.
+        let keys = |ms: &[Monitor]| {
+            let mut k: Vec<String> = ms.iter().map(|m| m.key.id()).collect();
+            k.sort_unstable();
+            k
+        };
+        if keys(previous) == keys(current) {
+            let (dx, dy) = frame_move.unwrap_or((0, 0));
+            for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
+                for t in &mut step.target {
+                    t.rect.x += dx;
+                    t.rect.y += dy;
+                    if let Some(m) = current.iter().find(|m| m.key == t.key) {
+                        t.number = m.number;
+                    }
+                }
+                for (_, at) in &mut step.placed {
+                    at.0 += dx;
+                    at.1 += dy;
+                }
+            }
+        } else {
+            self.forget_steps();
+        }
         dropped
+    }
+
+    /// Takes over `old`'s Undo and Redo steps (a setup rebuilt for the same monitors,
+    /// as demo mode's Apply does).
+    pub fn keep_steps_from(&mut self, old: Staging) {
+        self.undo = old.undo;
+        self.redo = old.redo;
     }
 
     /// Keeps mirroring one level deep: a monitor whose source is itself mirroring follows
@@ -1105,6 +1135,29 @@ mod tests {
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert!(changes[0].reshapes());
         assert!(crate::layout::touches(&cur[0].rect, &t.rect));
+    }
+
+    #[test]
+    fn applying_keeps_undo_and_redo() {
+        let cur = setup();
+        let k2 = cur[1].key.clone();
+        let mut s = Staging::new(&cur);
+        s.edit(|s| s.set_position(&k2, 1920, 300));
+        assert!(s.can_undo());
+        // Applied: Windows now has monitor 2 where it was staged.
+        let mut applied = cur.clone();
+        applied[1].rect.y = 300;
+        s.reconcile(&cur, &applied);
+        assert!(s.changes(&applied).is_empty(), "nothing left to apply");
+        assert!(s.can_undo(), "the step survives the Apply");
+        // Undo stages the setup from before: monitor 2 back where it was.
+        assert!(s.undo());
+        assert_eq!(s.target(&k2).unwrap().rect.y, 0);
+        assert!(s.redo());
+        assert_eq!(s.target(&k2).unwrap().rect.y, 300);
+        // A monitor leaving starts the steps over.
+        s.reconcile(&applied, &applied[..1]);
+        assert!(!s.can_undo() && !s.can_redo());
     }
 
     #[test]

@@ -2,6 +2,10 @@
 
 ## v0.3.0 · unreleased
 
+### Fixed
+- Apply no longer empties Undo and Redo: after applying, Undo stages the setup from before (they still start over when a monitor is plugged in or out)
+- Reverting an applied change (or letting the countdown run out) leaves what was applied in Staged, to change and apply again, instead of dropping it
+
 ### Added
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well
 - Overlap Desktop, for joined projectors with an overlap (Inspector → Mode): the desktop and apps overlap too. The second projector shows a live copy of the desktop moved over by the overlap, its first strip repeating the first projector's last; apps run once, no windows are duplicated. Its far strip isn't shown (the projectors give it up for the blend), and windows maximized across the pair stop short of it

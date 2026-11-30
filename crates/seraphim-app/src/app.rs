@@ -242,6 +242,8 @@ pub enum Command {
 pub struct Pending {
     snapshot: seraphim_win::apply::Snapshot,
     before: Vec<seraphim_core::staging::MonitorSetup>,
+    /// What was applied: staged again if it's reverted, so nothing staged is lost.
+    applied: Vec<seraphim_core::staging::MonitorSetup>,
     pub deadline: std::time::Instant,
     pub description: String,
 }
@@ -331,6 +333,8 @@ pub struct SeraphimApp {
     quit_after_save: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
+    /// A reverted Apply's setup, staged again after the next display reading.
+    restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
@@ -713,6 +717,7 @@ impl SeraphimApp {
             quit_confirmed: false,
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
+            restage: None,
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
@@ -2711,7 +2716,10 @@ impl SeraphimApp {
             }
         }
         tracing::info!("demo: staged setup applied to the made-up monitors");
+        // Undo and Redo keep their steps, as after a real Apply.
+        let old = std::mem::take(&mut self.staging);
         self.staging = seraphim_core::staging::Staging::new(&applied);
+        self.staging.keep_steps_from(old);
         self.displays = Displays::Ready(applied);
         crate::demo::redraw(self, ctx);
     }
@@ -2923,6 +2931,7 @@ impl SeraphimApp {
                     before: seraphim_core::staging::Staging::new(&monitors)
                         .targets()
                         .to_vec(),
+                    applied: self.staging.targets().to_vec(),
                     deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
                     description: self.staged_description(&changes),
                 });
@@ -2997,8 +3006,11 @@ impl SeraphimApp {
     #[cfg(feature = "apply")]
     fn revert_applied(&mut self) {
         if let Some(p) = self.pending.take() {
+            // Staged again once Windows reports the old setup back (the display change
+            // that follows the revert would otherwise leave nothing staged).
+            self.restage = Some(p.applied.clone());
             match seraphim_win::apply::restore(&p.snapshot) {
-                Ok(()) => tracing::info!("reverted"),
+                Ok(()) => tracing::info!("reverted; the applied changes stay staged"),
                 Err(e) => {
                     tracing::error!("revert: {e}");
                     self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
@@ -3986,6 +3998,11 @@ impl SeraphimApp {
                     self.set_joins(joins);
                 }
                 self.restore_active_profile(&arrived);
+                // A reverted Apply: what was applied goes back into Staged.
+                if let Some(setup) = self.restage.take() {
+                    let missing = self.staging.edit(|s| s.stage_setup(&setup));
+                    tracing::info!(missing, "reverted changes staged again");
+                }
             }
             Err(e) => {
                 tracing::error!("reading displays: {e}");
