@@ -54,6 +54,29 @@ svg.i2{width:16px;height:16px;fill:currentColor;flex:none}
 .panel2{background:var(--bg2);border:1px solid #3a3a3a;border-radius:9px;box-shadow:0 18px 50px rgba(0,0,0,.55);overflow:hidden;position:relative}
 .ptb{height:44px;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--ln);background:var(--bg3)}
 .psec{padding:6px 12px 10px;border-bottom:1px solid var(--ln)}
+
+/* Chrome as in the app (test screenshots of 2026-11-25) */
+.tb{display:flex;align-items:center;gap:8px;height:48px;padding:0 6px 0 14px;background:var(--bg2);border-bottom:1px solid var(--ln)}
+.logo{display:flex;align-items:center;gap:8px;font:400 14px "Segoe UI";letter-spacing:.18em;color:#ddd;margin-right:14px}
+.logo small{letter-spacing:0;color:var(--tx3);font-size:11.5px}
+.wc{width:40px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}
+.sbcol{width:50px;border-left:1px solid var(--ln);background:var(--bg2);display:flex;flex-direction:column;align-items:center;padding-top:6px}
+.slot{position:relative;width:38px;height:38px;margin-bottom:12px;display:flex;align-items:center;justify-content:center;color:var(--tx)}
+.slot.e{color:var(--tx3)}
+.slot small{position:absolute;right:-1px;bottom:-3px;font-size:9px;color:var(--tx3)}
+.bb{height:58px;border-top:1px solid var(--ln);background:var(--bg2);display:flex;align-items:center;gap:8px;padding:0 12px}
+.b.dash{border-style:dashed;background:transparent}
+.nb{width:30px;height:30px;border-radius:3px;background:#3a3a3a;border:1px solid #4a4a4a;color:#fff;font:700 15px "Segoe UI";display:flex;align-items:center;justify-content:center;flex:none}
+.nb.sel{background:var(--acc);border-color:var(--acc);color:#fff}
+.psq30{width:30px;height:30px;border:1px solid #555;box-sizing:border-box;flex:none;position:relative;overflow:hidden;background:#000}
+.tabs{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--ln);height:38px;margin:10px -14px 0;padding:0 14px}
+.tabs span{height:100%;display:flex;align-items:center;color:var(--tx2)}
+.tabs span.on{color:#fff;border-bottom:2px solid var(--acc)}
+.row{display:flex;justify-content:space-between;height:36px;align-items:center}
+.row>span:first-child{color:var(--tx2)}
+.sl2 div{line-height:1}
+.sl2 .rg{flex:none;margin-top:0}
+.sl2 .t{display:block;line-height:12px;height:12px}
 </style></head>
 <body>
 <div id="root"></div>
@@ -66,6 +89,38 @@ const bell=ic('notification');
 const R=document.getElementById('root');
 const desk=(c1,c2)=>`linear-gradient(160deg,${c1},${c2})`;
 
+
+const smpte=`linear-gradient(90deg,#666 0 12.5%,#bfbfbf 12.5% 23.2%,#bfbf00 23.2% 33.9%,#00bfbf 33.9% 44.6%,#00bf00 44.6% 55.4%,#bf00bf 55.4% 66.1%,#bf0000 66.1% 76.8%,#0000bf 76.8% 87.5%,#666 87.5%) 0 0/100% 58% no-repeat,linear-gradient(90deg,#0ff 0 12.5%,#fff 12.5% 23.2%,#bfbfbf 23.2% 87.5%,#00f 87.5%) 0 58%/100% 9% no-repeat,linear-gradient(90deg,#ff0 0 12.5%,#000 12.5%,#fff 87.5%,#f00 87.5%) 0 67%/100% 9% no-repeat,linear-gradient(90deg,#262626 0 12.5%,#000 12.5% 28.6%,#fff 28.6% 42.9%,#000 42.9% 87.5%,#262626 87.5%) 0 100%/100% 25% no-repeat`;
+const outline=`<div style="position:absolute;inset:1px;border:1px solid #fff"></div><div style="position:absolute;inset:0;background:linear-gradient(to top right,transparent 49%,#fff 50%,transparent 51%),linear-gradient(to bottom right,transparent 49%,#fff 50%,transparent 51%)"></div><div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:#ff4040"></div><div style="position:absolute;top:50%;left:0;right:0;height:1px;background:#ff4040"></div>`;
+const toolbar=(tab=false)=>`<div class="tb"><div class="logo">${ic('seraphim','i')} SERAPHIM <small>v0.3.0</small></div>
+  ${tab?`<div class="b">${ic('table--split')} Tabular</div><div class="b on">${ic('image')} Preview</div>`:`<div class="b">${ic('container-software')} Graphical</div><div class="b on">${ic('image')} Preview</div><div class="b">${ic('cursor--1')} Interactive</div>`}
+  <div class="b" style="min-width:150px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
+  <span style="color:var(--warn);display:flex">${ic('settings','i')}</span>
+  <div style="flex:1"></div><div class="b on" style="width:34px;padding:0">${ic('right-panel--open')}</div><div style="width:40px"></div>
+  <span class="wc">${ic('subtract')}</span><span class="wc">${ic('square--outline')}</span><span class="wc">${ic('shrink-screen')}</span></div>`;
+const soundcol=(filled=[4])=>`<div class="sbcol">
+  <div class="slot">${ic('notification','i')}<small>1</small></div><div class="slot">${ic('bullhorn','i')}<small>2</small></div><div class="slot">${ic('notification--new','i')}<small>3</small></div>
+  ${[4,5,6,7,8,9,0].map(n=>filled.includes(n)?`<div class="slot">${ic('document--audio','i')}<small>${n}</small></div>`:`<div class="slot e">${ic('add--alt','i')}<small>${n}</small></div>`).join('')}
+  <div style="flex:1"></div><div style="font-size:11.5px;color:var(--tx);margin-bottom:14px">80 %</div></div>`;
+const bottombar=()=>`<div class="bb">
+  <div class="b">${ic('data--reference')} Identify</div>
+  <div class="b" style="min-width:200px;justify-content:space-between;color:var(--tx3)">${ic('template')} Manage Profiles ${ic('chevron--down')}</div>
+  <div class="b">${ic('save')} Save</div><div class="b" style="width:34px;padding:0">${ic('add')}</div>
+  <div style="flex:1"></div>
+  <div class="b" style="width:34px;padding:0">${ic('undo')}</div><div class="b" style="width:34px;padding:0">${ic('recently-viewed')}</div><div class="b" style="width:34px;padding:0;color:var(--tx3)">${ic('redo')}</div>
+  <div style="width:${INSP}px;display:flex;gap:8px;margin-left:4px">
+   <div class="b" style="flex:1;justify-content:space-between">${ic('list--checked')} Staged <span style="min-width:24px;height:20px;border-radius:10px;background:var(--acc);color:#002;font-weight:700;display:flex;align-items:center;justify-content:center">3</span></div>
+   <div class="b" style="flex:1;background:var(--acc);color:#002;font-weight:600;border-color:var(--acc)">${ic('checkmark')} Apply</div>
+  </div></div>`;
+const INSP=296;
+// A canvas tile with its header above (the app's layout): number, marker, title / subtitle, eye, then the pattern square (as big as the number box) right of the eye.
+function tile2(o){
+ return `<div style="position:absolute;left:${o.x}px;top:${o.y-44}px;width:${o.w-12}px;display:flex;align-items:center;gap:8px;white-space:nowrap">
+   <div class="nb ${o.sel?'sel':''}" style="${o.bo?'background:#000;border-color:#000':''}">${o.n}</div>${o.mk}
+   <div style="min-width:0;overflow:hidden"><div class="ttl">${o.title}</div><div class="sub">${o.sub}</div></div><div style="flex:1"></div>
+   <span class="eye" style="display:flex">${ic(o.bo?'view--off':'view','i')}</span>${o.psq||''}</div>
+  <div style="position:absolute;left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px;box-sizing:border-box;border:${o.aud?'3px solid var(--red)':o.sel?'2px solid var(--acc)':o.bo?'2px solid #000':'2px solid #4a4a4a'};background:${o.bg};overflow:hidden">${o.inner||''}${o.bo?'<div style="position:absolute;inset:0;background:#000b"></div>':''}</div>`;}
+
 function tile(o){ // o:{x,y,w,h,n,title,sub,mk,sel,aud,bo,bg,inner,head:'above'}
  const hy=-40;
  return `<div class="tile ${o.sel?'sel':''} ${o.aud?'aud':''} ${o.bo?'bo':''}" style="left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px">
@@ -74,83 +129,65 @@ function tile(o){ // o:{x,y,w,h,n,title,sub,mk,sel,aud,bo,bg,inner,head:'above'}
    <div style="flex:1"></div>${o.psq||''}<span class="eye">${ic('view','i')}</span></div></div>`;}
 
 const screens={
-canvas(){return `<div class="cap">v0.3.0 · Canvas, bottom bar, audio <small>(B1–B11, C1–C4, D1–D3, O13–O14, A1)</small></div>
-<div class="win2" style="width:1180px;height:720px">
- <div style="display:flex;align-items:center;gap:8px;height:50px;padding:0 8px 0 14px;background:var(--bg2);border-bottom:1px solid var(--ln)">
-  <div style="display:flex;gap:8px;align-items:center;font-weight:600;margin-right:8px">${ic('oculi','i')} SERAPHIM <span style="color:var(--tx3);font-weight:400">v0.3.0</span></div>
-  <div class="b">${ic('container-software')} Graphical</div><div class="b on">${ic('image')} Preview</div><div class="b">${ic('cursor--1')} Interactive</div>
-  <div class="b" style="min-width:150px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
-  <span style="color:var(--warn);display:flex">${ic('settings','i')}</span>
-  <div style="flex:1"></div>
- </div>
- <div style="display:flex;height:610px">
+canvas(){return `<div class="cap">v0.3.0 · Canvas, bottom bar, audio <small>(B1–B11, C1–C4, D1–D3, O13–O14, A1) · drawn on the app as it is (test of 2026-11-25)</small></div>
+<div class="win2" style="width:1180px;height:720px;display:flex;flex-direction:column">
+ ${toolbar()}
+ <div style="display:flex;flex:1;min-height:0">
   <div style="flex:1;position:relative;background:radial-gradient(circle,#2c2c2c 1px,transparent 1px) 0 0/16px 16px,#181818">
-   ${tile({x:60,y:56,w:280,h:158,n:1,title:'U27 4K',sub:'Dell · 27″ · DisplayPort',mk:'<span class="mk star">★</span>',sel:1,psq:'<span class="psq">'+ic('time','i2')+'</span>',
-     inner:'<div class="clock transl" style="top:52px">14:58</div>'})}
-   ${tile({x:338,y:56,w:280,h:158,n:2,title:'WIDE 34',sub:'LG · 34″ · HDMI',mk:'<span class="mk aud"></span>',aud:1,bg:desk('#2e5a3a','#163020')})}
-   <div class="tile bo" style="left:60px;top:212px;width:280px;height:158px"><div class="pic" style="background:${desk('#5a3a2e','#30160f')}"><div style="position:absolute;inset:0;background:#000b"></div></div>
-    <div class="head" style="top:auto;bottom:-40px"><div class="nbox">3</div><span class="mk"></span><div><div class="ttl">EPSON L</div><div class="sub">Projector · JOINED @ 4</div></div><div style="flex:1"></div><span class="eye">${ic('view--off','i')}</span></div></div>
-   <div class="tile" style="left:350px;top:212px;width:280px;height:158px"><div class="pic" style="background:${desk('#4a2e5a','#24163a')}"></div>
-    <div class="head" style="top:auto;bottom:-40px"><div class="nbox">4</div><span class="mk"></span><div><div class="ttl">EPSON R</div><div class="sub">Projector · JOINED @ 3 · gap 40 px</div></div><div style="flex:1"></div><span class="eye">${ic('view','i')}</span></div></div>
-   <div style="position:absolute;left:340px;top:212px;width:10px;height:158px;background:repeating-linear-gradient(45deg,#666 0 3px,transparent 3px 7px)"></div>
-   ${note('B6/B8','larger eye; pattern square beside it',660,64)}
-   ${note('B3','○ plain · ◉ audience · ★ primary; double-click = audience, long press = primary',660,104)}
-   ${note('B2','touching tiles share one border (1 & 2, 1 & 3)',660,172)}
-   ${note('B9','overlays translucent on previews (the clock on 1)',660,222)}
-   ${note('B7','blacked out (3): black outline + black number box',660,272)}
-   ${note('B1','joined 3 + 4 with a 40 px gap: drawn to scale',660,322)}
-   ${note('B10/B11','duplicates float near their source; previews on/off keep places',660,372)}
-   <div style="position:absolute;left:16px;bottom:16px;display:flex;gap:8px;align-items:center">
-    <div class="b">${ic('grid')} Pixels</div>
-    <span class="k3" style="margin:0 4px 0 160px">Audio</span>
-    <div class="b" style="min-width:190px;justify-content:space-between">${ic('screen')} 2 · WIDE 34 ${ic('chevron--down')}</div>
+   <div class="b" style="position:absolute;left:12px;top:12px;width:34px;padding:0">${ic('view')}</div>
+   ${tile2({x:30,y:110,w:285,h:160,n:1,title:'U27 4K',sub:'Dell · 27″ · DisplayPort',mk:'<span class="mk star">★</span>',sel:1,bg:desk('#2b4a6a','#18304a'),
+     psq:`<span class="psq30" style="display:flex;align-items:center;justify-content:center;color:#ddd">${ic('time')}</span>`,inner:'<div class="clock transl" style="top:52px">14:58</div>'})}
+   ${tile2({x:315,y:110,w:285,h:160,n:2,title:'WIDE 34',sub:'LG · 34″ · HDMI',mk:'<span class="mk aud"></span>',aud:1,bg:desk('#2e5a3a','#163020'),
+     psq:`<span class="psq30" style="background:${smpte}"></span>`})}
+   ${tile2({x:30,y:320,w:285,h:160,n:3,title:'EPSON L',sub:'Projector · JOINED @ 4',mk:'<span class="mk"></span>',bo:1,bg:desk('#5a3a2e','#30160f')})}
+   ${tile2({x:325,y:320,w:275,h:160,n:4,title:'EPSON R',sub:'Projector · JOINED @ 3 · gap 40 px',mk:'<span class="mk"></span>',bg:desk('#4a2e5a','#24163a')})}
+   <div style="position:absolute;left:315px;top:320px;width:10px;height:160px;background:repeating-linear-gradient(45deg,#666 0 3px,transparent 3px 7px)"></div>
+   ${note('B6/B8','pattern square as big as the number box, right of the eye (only while a pattern, clock or mask is on)',614,40).replace('max-width:330px','max-width:200px')}
+   ${note('B3','○ plain · ◉ audience · ★ primary; double-click = audience, long press = primary',614,150).replace('max-width:330px','max-width:200px')}
+   ${note('B7','blacked out (3): black outline + black number box',614,240).replace('max-width:330px','max-width:200px')}
+   ${note('B1','joined 3 + 4 with a 40 px gap: drawn to scale',614,340).replace('max-width:330px','max-width:200px')}
+   ${note('B17','selected number box: accent (cyan); red is for audience',30,500)}
+   <div style="position:absolute;left:12px;bottom:12px;right:12px;display:flex;gap:8px;align-items:center">
+    <div class="b">${ic('grid')} Pixels</div><div style="flex:1"></div>
+    <span class="k3" style="margin:0 4px">Audio</span>
+    <div class="b" style="min-width:170px;justify-content:space-between">${ic('screen')} 2 · WIDE 34 ${ic('chevron--down')}</div>
     <div class="combo"><span class="v">65 %</span><span class="c">${ic('chevron--down')}</span></div>
-    <div class="b">${ic('volume--up--filled')}</div>
+    <div class="b" style="width:34px;padding:0">${ic('volume--up--filled')}</div>
    </div>
-   <div class="pop" style="left:484px;top:416px;width:96px">
-    <div class="it">0 %</div><div class="it">25 %</div><div class="it">50 %</div><div class="it h">75 %</div><div class="it">100 %</div></div>
-   ${note('D1/D2','output · volume combo (drag, type, ▾ presets; double-click = 100 %) · mute',600,436)}
-   ${note('O13/O14','toolbar: measured FPS, ~ = adaptive; gear in the warning colour',660,0)}
-   ${note('C1–C4','bottom bar: Manage Profiles; Undo · History · Redo; 2-digit counter; Staged + Apply = Inspector width',600,500)}
+   ${note('D1/D2','output · volume combo (drag, type, ▾ presets; double-click = 100 %) · mute',330,540)}
   </div>
-  <div style="width:310px;border-left:1px solid var(--ln);background:var(--bg2);padding:12px 14px;position:relative">
-   <div style="display:flex;gap:8px;align-items:center"><div class="nbox" style="background:var(--acc);border-color:var(--acc)">1</div><span class="mk star">★</span><div><div class="ttl">U27 4K</div><div class="sub">Dell U27 4K · 27″</div></div><div style="flex:1"></div><span class="psq">${ic('time','i2')}</span></div>
+  <div style="width:${INSP}px;border-left:1px solid var(--ln);background:var(--bg2);padding:12px 14px;position:relative;box-sizing:border-box">
+   <div style="display:flex;gap:8px;align-items:center"><div class="nb sel">1</div><span class="mk star">★</span><div><div class="ttl" style="display:flex;align-items:center;gap:5px">U27 4K <span style="color:var(--tx3);display:flex">${ic('text--wrap')}</span></div><div class="sub" style="display:flex;align-items:center;gap:4px">Dell U27 4K · 27″ ${ic('launch')}</div></div><div style="flex:1"></div>
+    <span class="eye" style="display:flex">${ic('view','i')}</span><span class="psq30" style="display:flex;align-items:center;justify-content:center;color:#ddd">${ic('time')}</span></div>
+   <div class="tabs"><span class="on">Settings</span><span>Specs</span><div style="flex:1"></div><span style="gap:6px">${ic('copy')} Copy</span></div>
    <div class="k3">Mode</div>
-   <div style="display:flex;justify-content:space-between;height:30px;align-items:center"><span style="color:var(--tx2)">Duplicate</span><div class="dd">None ${ic('chevron--down')}</div></div>
-   <div style="display:flex;justify-content:space-between;height:30px;align-items:center"><span style="color:var(--tx2)">Join With</span><div class="dd">None ${ic('chevron--down')}</div></div>
+   <div class="row"><span>Duplicate</span><div class="dd">None ${ic('chevron--down')}</div></div>
+   <div class="row"><span>Join With</span><div class="dd">None ${ic('chevron--down')}</div></div>
    <div class="k3">Role</div>
-   <div style="display:flex;justify-content:space-between;height:30px;align-items:center"><span style="color:var(--tx2)">Primary Display</span><div class="tog on"></div></div>
-   <div style="display:flex;justify-content:space-between;height:30px;align-items:center"><span style="color:var(--tx2)">Audience Screen</span><div class="tog"></div></div>
+   <div class="row"><span>Primary Display</span><div class="tog on"></div></div>
+   <div class="row"><span>Audience Screen</span><div class="tog"></div></div>
    <div class="k3">Display</div>
-   <div style="display:flex;justify-content:space-between;height:30px;align-items:center;position:relative"><span style="color:var(--tx2)">Resolution</span><div class="dd" style="border-color:var(--acc)">3840 × 2160 * ${ic('chevron--down')}</div>
-    <div class="pop" style="right:0;top:30px;width:132px"><div class="it h">3840 × 2160 *</div><div class="it">2560 × 1440</div><div class="it">1920 × 1080</div><div class="it">1280 × 720</div></div></div>
-   ${note('L1/A2','* = native; menu only as wide as needed',14,440).replace('max-width:330px','max-width:280px')}
+   <div class="row" style="position:relative"><span>Resolution</span><div class="dd" style="border-color:var(--acc)">3840 × 2160 * ${ic('chevron--down')}</div>
+    <div class="pop" style="right:0;top:34px;width:132px"><div class="it h">3840 × 2160 *</div><div class="it">2560 × 1440</div><div class="it">1920 × 1080</div><div class="it">1280 × 720</div></div></div>
+   ${note('L1/A2','* = native; menu only as wide as needed',14,520).replace('max-width:330px','max-width:260px')}
   </div>
+  ${soundcol([4])}
  </div>
- <div style="height:60px;border-top:1px solid var(--ln);background:var(--bg2);display:flex;align-items:center;gap:8px;padding:0 12px">
-  <div class="b">${ic('data--reference')} Identify</div>
-  <div class="b" style="min-width:210px;justify-content:space-between;color:var(--tx3)">${ic('template')} Manage Profiles ${ic('chevron--down')}</div>
-  <div class="b">${ic('save')} Save</div>
-  <div style="flex:1"></div>
-  <div class="b" style="width:34px">${ic('undo')}</div><div class="b" style="width:34px">${ic('recently-viewed')}</div><div class="b" style="width:34px">${ic('redo')}</div>
-  <div style="width:298px;display:flex;gap:8px;margin-left:4px">
-   <div class="b" style="flex:1;justify-content:space-between">${ic('list--checked')} Staged <span style="min-width:24px;height:20px;border-radius:10px;background:var(--acc);color:#002;font-weight:700;display:flex;align-items:center;justify-content:center">3</span></div>
-   <div class="b" style="flex:1;background:var(--acc);color:#002;font-weight:600;border-color:var(--acc)">${ic('checkmark')} Apply</div>
-  </div>
- </div>
+ ${bottombar()}
 </div>`},
 
 fps(){return `<div class="cap">Frame rate menu <small>(O14)</small></div><div style="position:relative;width:360px;height:300px">
  <div class="b" style="width:170px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
  <div class="pop" style="left:0;top:36px;width:170px"><div class="it h">${ic('checkmark')} 30 FPS ~ adaptive</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS ~ adaptive</div><div class="sep"></div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 10 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 30 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS</div></div></div>`},
 
-patterns(){return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
+patterns(){const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">STAGE</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">LIVE</span></div></div>`;
+return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
 <div class="panel2" style="width:310px">
- <div class="ptb"><div class="nbox" style="width:24px;height:24px;font-size:13px">2</div><span class="mk aud"></span><span class="ttl">WIDE 34</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div>
+ <div class="ptb"><div class="nb" style="width:24px;height:24px;font-size:13px">2</div><span class="mk aud"></span><span class="ttl">WIDE 34</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div>
   <span class="b q" style="padding:0 4px;color:var(--acc)">${ic('pin--filled')}</span><span class="b q" style="padding:0 4px">${ic('pop-in')}</span><span class="b q" style="padding:0 4px">${ic('close')}</span></div>
- <div class="psec" style="padding-top:10px"><div class="grid" style="grid-template-columns:1fr 1fr"><div class="b">${ic('close')} Clear All</div><div class="b">${ic('view--off')} Blackout</div></div></div>
+ <div class="psec" style="padding-top:10px"><div class="grid" style="grid-template-columns:1fr 1fr"><div class="b"><span class="rg"></span> Stage All</div><div class="b">${ic('view--off')} Black</div></div></div>
  <div class="psec"><div class="k3">Timer</div>
-  <div class="sl2"><div class="st"><span class="rg"></span>STAGING</div><div class="lv on"><span class="rg d"></span>LIVE</div></div>
+  ${S2(1)}
   <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1">15</div><div class="b" style="width:70px">Set</div></div>
   <div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><div class="b">${rewind} Reset</div><div class="b on">${ic('timer')} Timer</div><div class="b">${ic('play')} Start</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:6px"><div class="b">−1</div><div class="b">+1</div><div class="b">−5</div><div class="b">+10</div></div>
@@ -158,8 +195,8 @@ patterns(){return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H
   <div style="display:flex;gap:6px;margin-top:6px"><div class="field" style="flex:1;color:var(--tx3)">Message</div><div class="b" style="width:70px">Send</div></div>
  </div>
  <div class="psec"><div class="k3">Media</div>
-  <div class="sl2"><div class="st on"><span class="rg"></span>STAGING</div><div class="lv"><span class="rg d"></span>LIVE</div></div>
-  <div class="grid" style="grid-template-columns:1fr auto;margin-top:8px"><div class="b">${ic('folder--open')} File…</div><div class="b">${ic('folder')}</div></div>
+  ${S2(0)}
+  <div class="grid" style="grid-template-columns:1fr auto;margin-top:8px"><div class="b">${ic('folder--add')} File…</div><div class="b">${ic('folder')}</div></div>
   <div class="thumb" style="height:150px;margin-top:6px;background:linear-gradient(#5aa0e6 0 55%,#4f9a3a 55%)"><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;background:#0007;border-radius:50%;padding:8px;display:flex">${ic('play','i')}</div><span class="vi">${ic('video')}</span><div style="position:absolute;left:6px;top:4px;font:600 10px Segoe UI;color:#fff;background:#0008;padding:1px 5px;border-radius:3px">STAGE</div></div>
   <div style="font-size:11.5px;color:var(--tx2);margin-top:4px">valley-loop.mp4</div>
   <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('play')}</div><div class="b"><svg class="i2" viewBox="0 0 32 32"><rect x="8" y="8" width="16" height="16"/></svg></div><div class="b on">${ic('repeat')}</div><div class="b">${ic('volume--mute')}</div><div class="combo" style="flex:1"><span class="v" style="flex:1">100 %</span><span class="c">${ic('chevron--down')}</span></div></div>
@@ -170,25 +207,26 @@ patterns(){return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H
   <div style="display:flex;gap:5px;margin-top:8px"><div class="b" style="flex:1;justify-content:space-between">${ic('video')} USB Camera ${ic('chevron--down')}</div><div class="b">Stage</div></div>
  </div>
  <div class="psec"><div class="k3">Masks</div>
-  <div class="sl2"><div class="st on"><span class="rg"></span>STAGING</div><div class="lv"><span class="rg d"></span>LIVE</div></div>
+  ${S2(0)}
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px"><div class="b">16:9</div><div class="b">1.85:1</div><div class="b on">2.39:1</div><div class="field" style="justify-content:center;color:var(--tx3)">4:3</div></div></div>
  <div class="psec" style="border:0"><div class="k3">Patterns</div>
-  <div class="grid" style="grid-template-columns:repeat(4,1fr)">
-   ${['OFF','Colour Bars','White','Black','Grey 50 %','Grid','Outline','Motion'].map((n,i)=>`<div><div class="thumb" style="height:34px;background:${['transparent','linear-gradient(90deg,#c0c0c0 0 14%,#c0c000 14% 28%,#00c0c0 28% 42%,#00c000 42% 57%,#c000c0 57% 71%,#c00000 71% 85%,#0000c0 85%)','#fff','#000','#808080','#000','#000','#000'][i]}">${i==0?'<div style="position:absolute;inset:0;background:linear-gradient(to top right,transparent 49%,#777 50%,transparent 51%)"></div>':''}</div><div style="font-size:10.5px;text-align:center;color:var(--tx2);margin-top:3px">${n}</div></div>`).join('')}
+  ${S2(0)}
+  <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
+   ${[['OFF','transparent'],['Colour Bars',smpte],['White','#fff'],['Black','#000'],['Grey 50 %','#808080'],['Grid','repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 9px),repeating-linear-gradient(#fff 0 1px,#000 1px 9px)'],['Outline','#000'],['Motion','#000']].map(([n,bg],i)=>`<div><div class="thumb" style="height:34px;background:${bg}">${i==0?'<div style="position:absolute;inset:0;background:linear-gradient(to top right,transparent 49%,#777 50%,transparent 51%)"></div>':''}${n=='Outline'?outline:''}${n=='Motion'?'<div style="position:absolute;inset:1px;border:1px solid #fff"></div><div style="position:absolute;left:30%;top:45%;width:8px;height:12px;background:#fff"></div>':''}</div><div style="font-size:10.5px;text-align:center;color:var(--tx2);margin-top:3px">${n}</div></div>`).join('')}
   </div></div>
 </div>
 <div style="position:relative;width:520px;font:12.5px Segoe UI;color:#fff;line-height:1.5">
  <p style="background:#0008;padding:12px;border-radius:8px">
- <b>F1</b> own title bar: number, audience mark, title, monitor switcher ▾, Pin, Dock, Close.<br>
- <b>F3</b> Clear All · Blackout, half width each.<br>
- <b>F4</b> STAGING | LIVE switch per section (Live = audience red, disk in ring); editing a section never puts it Live.<br>
+ <b>F1</b> own title bar: number, audience mark, title, monitor switcher ▾, Pin (always on top; the panel follows the selected monitor), Dock, Close.<br>
+ <b>F3</b> Stage All (takes everything on this screen off Live, back to Stage) · Black (as the panic eye, for this screen), half width each.<br>
+ <b>F4</b> STAGE | LIVE switch per section, Patterns too (Live = audience red, disk in ring; ring and label centred on one line); editing a section never puts it Live.<br>
  <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = fast-backward. <b>G4</b> Set / Send / buttons on one grid.<br>
  <b>G5/G6</b> Finale (was End Sound), Overtime (was Black), Warning sound; Finale in the middle (G10: End key).<br>
  <b>H1</b> the big tile is the STAGE (what goes live next); small tiles below stage it.<br>
- <b>H2</b> File… · show in folder above; Play · Stop (plain square) · Loop · Mute · volume combo below; then fit + % filling the row; X / Y offset (double-click = centred).<br>
+ <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (plain square) · Loop · Mute · volume combo below; then fit + % filling the row; X / Y offset (double-click = centred).<br>
  <b>H3</b> video icon on video thumbnails; click the stage's middle = play / pause.<br>
  <b>H5</b> camera: device ▾ + Stage. <b>I1</b> custom ratio field same size as the presets.<br>
- <b>J1</b> patterns kept: OFF, Colour Bars, White, Black, Grey 50 %, Grid, Outline, Motion.</p></div></div>`},
+ <b>J1/J2</b> patterns: OFF, Colour Bars (SMPTE RP 219), White, Black, Grey 50 %, Grid, Outline (red crosshair; the overlap ramp on joined projectors), Motion.</p></div></div>`},
 
 wide(){return `<div class="cap">Patterns panel wider than tall: sections side by side <small>(F7)</small></div>
 <div class="panel2" style="width:1100px"><div class="ptb"><div class="nbox" style="width:24px;height:24px;font-size:13px">1</div><span class="mk star">★</span><span class="ttl">U27 4K</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div><span class="b q">${ic('pin')}</span><span class="b q">${ic('pop-in')}</span><span class="b q">${ic('close')}</span></div>
@@ -215,16 +253,32 @@ menu(){return `<div class="cap">Window menu on a preview <small>(B14)</small></d
   <div class="it">${ic('copy')} Restore</div><div class="it">${ic('subtract')} Minimize</div><div class="it">${ic('close')} Close</div></div>
  <div style="position:absolute;left:290px;top:0;width:400px;color:#fff;font:12.5px Segoe UI;background:#0008;padding:12px;border-radius:8px;line-height:1.5">
   One <b>Restore</b> <i>or</i> <b>Maximize</b> item by the window's state (this one is maximized; Restore uses the two-squares icon, Maximize the app's own).<br>
-  Keystrokes without the word "Send" (question 3).<br><b>Always on Top</b> pins the window.<br>Double-click on the preview maximizes / restores without bringing it to the front (B15).</div></div>`},
+  Keystroke items show only their keys (F11, Shift+F5), no label.<br><b>Always on Top</b> pins the window.<br>Double-click on the preview maximizes / restores without bringing it to the front (B15).</div></div>`},
 
-tabular(){return `<div class="cap">Tabular view <small>(M1–M7)</small></div><div class="win2" style="width:1180px;height:330px;padding:0">
- <div style="display:grid;grid-template-columns:40px 30px 150px 36px 180px 120px 110px 70px 90px 90px 110px 120px;align-items:center;font:12.5px Segoe UI;color:var(--tx2);border-bottom:1px solid var(--ln);height:34px;padding:0 10px;overflow:hidden">
-  <span>#</span><span></span><span>Preview</span><span></span><span>Name</span><span>Model</span><span>Resolution</span><span>Hz</span><span>Scale</span><span>Orientation</span><span>Duplicate</span><span>Sound</span></div>
- ${[[1,'<span class="mk star">★</span>','U27 4K','DELL U27',ic('time','i2')],[2,'<span class="mk aud"></span>','WIDE 34','LG WIDE 34',''],[3,'<span class="mk"></span>','PD27','BenQ PD27','']].map(r=>`<div style="display:grid;grid-template-columns:40px 30px 150px 36px 180px 120px 110px 70px 90px 90px 110px 120px;align-items:center;font:12.5px Segoe UI;color:var(--tx);height:72px;padding:0 10px;border-bottom:1px solid var(--ln)">
-  <div class="nbox">${r[0]}</div><div>${r[1]}</div><div class="thumb" style="width:120px;height:62px;background:${desk('#2b4a6a','#18304a')}">${r[4]?'<div class="clock transl" style="top:14px;font-size:20px">14:58</div>':''}</div><div class="psq">${r[4]}</div>
-  <div><div class="field" style="height:26px">${r[2]}</div></div><div style="color:var(--tx2)">${r[3]}</div><div>3840 × 2160</div><div>60</div><div>150 %</div><div>Landscape</div><div>—</div><div style="display:flex;align-items:center;gap:6px">${ic('volume--up')} Speakers</div></div>`).join('')}
- <div style="height:10px;margin:6px 10px;background:#2a2a2a;border-radius:5px"><div style="width:70%;height:100%;background:#555;border-radius:5px"></div></div>
- ${note('M1','number first',10,290)}${note('M2','primary + audience in one column',140,290)}${note('M4/M5','pattern square; previews show overlays',420,290)}${note('M6','name editable in place',720,290)}${note('M7','horizontal scroll',940,290)}
+tabular(){const cols='34px 40px 150px 34px 190px 74px 120px 70px 60px 110px 90px 70px 110px';
+ const head=['ID','',`<span style="display:flex;justify-content:center">${ic('events')}</span>`,'Preview','','Name','Duplicate','Model','Brand','Size','Resolution','Refresh','Scale','Orientation'];
+ const rows=[[1,'<span class="mk star">★</span>','U27 4K','U27 4K','Dell','27″','3840 × 2160','60 Hz','150 %','Landscape',1,0],[2,'<span class="mk aud"></span>','WIDE 34','WIDE 34','LG','34.1″','3440 × 1440','120 Hz','100 %','Landscape',0,1],[3,'<span class="mk"></span>','PD27','PD27','BenQ','27″','2560 × 1440','74.97 Hz','100 %','Landscape',0,0]];
+ const grid=`display:grid;grid-template-columns:34px 40px 130px 40px 180px 80px 110px 60px 60px 120px 100px 70px 100px;align-items:center;column-gap:8px`;
+ return `<div class="cap">Tabular view <small>(M1–M7) · drawn on the app as it is (test of 2026-11-25)</small></div><div class="win2" style="width:1180px;height:470px;display:flex;flex-direction:column">
+ ${toolbar(true)}
+ <div style="display:flex;flex:1;min-height:0"><div style="flex:1;overflow:hidden;position:relative">
+ <div style="${grid};font:12.5px Segoe UI;color:var(--tx2);height:38px;padding:0 12px">
+  <span>ID</span><span style="display:flex;justify-content:center;gap:4px">★ ◉</span><span style="display:flex">${ic('image')}</span><span></span><span>Name</span><span>Duplicate</span><span>Model</span><span>Brand</span><span>Size</span><span>Resolution</span><span>Refresh</span><span>Scale</span><span>Orientation</span></div>
+ ${rows.map((r,k)=>`<div style="${grid};font:12.5px Segoe UI;color:var(--tx);height:70px;padding:0 12px;${k==1?'background:#232323':''}">
+  <div class="nb ${k==0?'sel':''}" style="width:26px;height:26px;font-size:13px">${r[0]}</div>
+  <div style="display:flex;justify-content:center;align-items:center">${r[1]}</div>
+  <div class="thumb" style="width:120px;height:62px;background:${desk('#2b4a6a','#18304a')};border:${r[11]?'2px solid var(--red)':'1px solid var(--ln)'}">${r[10]?'<div class="transl" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 20px Segoe UI;color:#fff;letter-spacing:1px">14:58</div>':''}</div>
+  <div style="display:flex;justify-content:center">${r[10]?`<span class="psq30" style="width:26px;height:26px;display:flex;align-items:center;justify-content:center;color:#ddd">${ic('time')}</span>`:''}</div>
+  <div>${k==1?`<div style="display:inline-block;border-bottom:1px solid var(--acc);font:600 14px Segoe UI;color:#fff;padding-bottom:1px">Stage Le<span style="border-left:1px solid #fff;margin-left:1px"></span></div>`:`<span style="display:flex;align-items:center;gap:5px;font:600 14px Segoe UI">${r[2]} <span style="color:var(--tx3);display:flex">${ic('text--wrap')}</span></span>`}</div>
+  <div style="color:var(--tx2)">— ${ic('chevron--down')}</div><div style="color:var(--tx2);display:flex;align-items:center;gap:4px">${r[3]} ${ic('launch')}</div><div style="color:var(--tx2)">${r[4]}</div><div style="color:var(--tx2)">${r[5]}</div>
+  <div style="font-weight:600">${r[6]} ${ic('chevron--down')}</div><div>${r[7]}</div><div>${r[8]}</div><div>${r[9]} ${ic('chevron--down')}</div></div>`).join('')}
+ <div style="position:absolute;left:12px;right:12px;bottom:46px;height:8px;background:#2a2a2a;border-radius:4px"><div style="width:70%;height:100%;background:#555;border-radius:4px"></div></div>
+ <div style="position:absolute;left:12px;right:12px;bottom:6px;display:flex;gap:8px;align-items:center;justify-content:flex-end">
+  <span class="k3" style="margin:0 4px">Audio</span><div class="b" style="min-width:170px;justify-content:space-between">${ic('screen')} 2 · WIDE 34 ${ic('chevron--down')}</div>
+  <div class="combo"><span class="v">65 %</span><span class="c">${ic('chevron--down')}</span></div><div class="b" style="width:34px;padding:0">${ic('volume--up--filled')}</div></div>
+ ${note('M1','number first',12,250)}${note('M2','primary + audience in one column, centred',120,250)}${note('M4/M5','pattern square; previews show overlays',12,280)}${note('M6','name edited in place as in the Inspector: no box, an accent underline (row 2); the text--wrap icon starts it',290,280).replace('max-width:330px','max-width:420px')}${note('M7','horizontal scroll',740,280)}
+ </div>${soundcol([4])}</div>
+ ${bottombar()}
 </div>`},
 
 identify(){return `<div class="cap">Identify on a screen <small>(N1)</small></div><div style="width:900px;height:300px;background:${desk('#2b4a6a','#18304a')};position:relative;border:6px solid var(--red)">
@@ -261,11 +315,13 @@ revert(){return `<div class="cap">Keep or revert <small>(C6)</small></div><div c
  <div style="font:600 16px Segoe UI">Keep these display settings?</div><div style="color:var(--tx2);margin:8px 0 18px">Going back to the previous settings in 12 s. What you staged stays in Staged.</div>
  <div style="display:flex;gap:8px;justify-content:flex-end"><div class="b" style="background:var(--acc);color:#002;border-color:var(--acc);font-weight:600;outline:2px solid #fff4;outline-offset:2px">Revert</div><div class="b">Keep Changes</div></div></div>`},
 
-soundboard(){return `<div class="cap">Soundboard <small>(E1–E2, D1)</small></div><div class="panel2" style="width:96px;padding:8px;display:flex;flex-direction:column;gap:6px;align-items:center;height:520px">
- <div class="b q" style="flex-direction:column;height:52px">${bell}<small>1</small></div><div class="b q" style="flex-direction:column;height:52px">${ic('notification--new')}<small>2</small></div><div class="b q" style="flex-direction:column;height:52px">${ic('music')}<small>3</small></div>
- ${[4,5,6,7,8,9].map(n=>`<div class="b" style="flex-direction:column;height:52px;width:72px;border-style:dashed;color:var(--tx3)">${ic('folder--open')}<small>${n}</small></div>`).join('')}
- <div style="flex:1"></div><div class="combo" style="width:80px"><span class="v" style="flex:1">80 %</span><span class="c">${ic('chevron--down')}</span></div>
- ${note('E1','empty slot = Choose (folder icon) → file dialog',90,170)}${note('E2','Ctrl+1…9 only; scrolls when more',90,430)}</div>`},
+soundboard(){return `<div class="cap">Soundboard <small>(E1–E2) · as in the app</small></div><div style="display:flex;gap:20px;align-items:flex-start"><div class="panel2" style="height:560px;display:flex">${soundcol([4,5])}</div>
+ <div style="width:300px;font:12.5px Segoe UI;color:#fff;line-height:1.5;background:#0008;padding:12px;border-radius:8px">
+ <b>1–3</b> the built-in Bell, Chime and Three Bells (their own icons).<br>
+ <b>Filled</b> (4, 5): Carbon <i>document--audio</i>.<br>
+ <b>Empty</b> (6 … 0): Carbon <i>add--alt</i>, no background or border; a click opens the file dialog (E1); a dashed outline only while a file is dragged over.<br>
+ <b>E2</b> Ctrl+1 … 9, 0; scrolls when there are more.<br>
+ The files are <code>sounds\\01 Bell.wav</code> … <code>10 …</code> beside the app.</div></div>`},
 
 debug(){return `<div class="cap">Settings → Debug <small>(O12, L4)</small></div><div class="panel2" style="width:640px;padding:16px">
  <div style="display:flex;align-items:center;margin-bottom:6px"><div class="k3" style="margin:0">Report</div><div style="flex:1"></div><div class="b">${ic('checkmark')} Copied</div></div>

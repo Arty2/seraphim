@@ -38,6 +38,8 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
   its users are scripts and agents reading JSON. Visual tokens come from
   `theme.rs`, shared controls from `widgets.rs`.
 - UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
+- Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
+  (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
 
 ## Rust style

@@ -38,8 +38,8 @@ Numbers are for reference in review (they say nothing about order).
 - **B6** The blackout eye over a tile: larger; no background when hovered.
 - **B7** Blackout on a monitor: its tile outline black, and its number box black
   (background and border); accent when it's selected.
-- **B8** A small pattern square to the right of the blackout eye (as in the Inspector
-  header): shows what's on the screen (pattern, clock / timer icon, media picture or
+- **B8** A pattern square to the right of the blackout eye, as big as the number box
+  (as in the Inspector header): shows what's on the screen (pattern, clock / timer icon, media picture or
   video thumbnail; not masks for now). Click opens the patterns panel.
 - **B9** Overlays on a tile preview (pattern, clock, media, mask) are see-through, as the
   blackout is, so the windows behind show. Setting: Overlays on Previews: Translucent
@@ -90,8 +90,9 @@ Numbers are for reference in review (they say nothing about order).
 
 ## E. Soundboard
 
-- **E1** An empty slot is a Choose button (the same icon as Media's folder button), not
-  a note placeholder; clicking it opens a file dialog.
+- **E1** An empty slot shows Carbon *add--alt*, no background or border; clicking it
+  opens a file dialog. A filled slot shows *document--audio* (the built-in three keep
+  their own icons).
 - **E2** Shortcuts Ctrl+1 … Ctrl+9 only (no Ctrl+0). More slots can be added; the
   soundboard scrolls when they don't fit.
 
@@ -100,9 +101,10 @@ Numbers are for reference in review (they say nothing about order).
 - **F1** Our own title bar: monitor number and title (as elsewhere), a small dropdown
   to switch to another monitor, then Pin and Dock, then Close.
 - **F2** Pin = always on top (sticky); the panel always follows the selected monitor.
-- **F3** A first row: **Clear All** (takes every overlay off this screen) and
-  **Blackout**, each half the width.
-- **F4** Each section (Timer, Media, Masks) has a full-width **Staging | Live** switch
+- **F3** A first row: **Stage All** (takes everything on this screen off Live, back to
+  Stage) and **Black** (as the panic eye, for this screen), each half the width.
+- **F4** Each section (Timer, Media, Masks, Patterns) has a full-width **Stage | Live**
+  switch (ring or disk centred on the label's line)
   instead of OFF: Staging in the accent colour with a ring before it, Live in the
   audience red with a disk-in-ring. Changing a section's settings never puts it Live by
   itself.
@@ -196,11 +198,12 @@ Numbers are for reference in review (they say nothing about order).
 
 - **M1** The number column first.
 - **M2** One column for primary and audience, drawn as on the canvas (circle, disk,
-  star).
+  star), centred in it.
 - **M3** The sound icon centred vertically.
 - **M4** A square pattern preview right of the preview tile (as B8).
 - **M5** Previews as on the canvas: overlays, blackout, Seraphim's outline.
-- **M6** Nickname editable in place, as on the canvas.
+- **M6** Nickname edited in place as in the Inspector header: no box, the title's font,
+  an accent underline; the *text--wrap* icon after the name starts it.
 - **M7** Scrolls sideways when the columns don't fit.
 
 ## N. Identify

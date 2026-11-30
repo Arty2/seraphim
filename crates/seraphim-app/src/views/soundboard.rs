@@ -105,8 +105,8 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Some(Sound::Bell) => Icon::Notification,
                 Some(Sound::Chime) => Icon::Bullhorn,
                 Some(Sound::ThreeBells) => Icon::NotificationNew,
-                Some(Sound::File(_)) => Icon::Music,
-                None => Icon::MusicAdd,
+                Some(Sound::File(_)) => Icon::DocumentAudio,
+                None => Icon::AddAlt,
             };
             let color = if sound.is_some() {
                 theme::TEXT

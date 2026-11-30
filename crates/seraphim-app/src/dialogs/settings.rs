@@ -565,10 +565,7 @@ fn page(
                         Btn::new(Icon::DocumentImport, &t("import"))
                             .enabled(false)
                             .show(ui);
-                        if Btn::new(Icon::FolderOpen, &t("open-folder"))
-                            .show(ui)
-                            .clicked()
-                        {
+                        if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
                             let _ = std::fs::create_dir_all(&app.startup.dirs.root);
                             out.push(Command::Open(folder.clone()));
                         }
