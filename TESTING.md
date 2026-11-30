@@ -285,6 +285,31 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
 
+- [ ] **Blackout wins** (K1): on a screen, start a pattern, a timer and a video, then
+      black it out. Click the screen and press ← → and Space there: the black stays on
+      top. Turn the blackout off: everything under it shows again.
+- [ ] **Fade-out over Seraphim** (K3): put Seraphim's window on a screen, black it out,
+      then hold the eye to fade it back: Seraphim stays visible the whole time, no black
+      flash over it.
+- [ ] **Masks over the taskbar** (I2): a mask on the screen with the taskbar; click
+      another app, then the taskbar, then the Start button: within a second the mask's
+      bar is over the taskbar again (say if it stays under).
+- [ ] **Fit / Cover** (H7): a wide picture as media on a 16:9 screen; switch Tile,
+      Stretch, Fit and Cover. The large picture in the pattern window, the tile and the
+      screen agree each time; Fit shows bars, Cover crops. The % size does the same in
+      all three. Same with a video (screen only).
+- [ ] **Video on the tile** (H8): load a video from the pattern window and show it as
+      media: the tile's preview shows it playing. Pause: the still stays. Media off: the
+      desktop again. (Screen sharing apps now see the video too; say if that's unwanted.)
+- [ ] **Patterns pane** (F6): docked and floating, scroll to the end: the last row of
+      patterns and their names show whole, with room under them.
+- [ ] **Previews toggle** (B11): switch Preview off and on: the monitors stay exactly
+      where they were (labels move inside the tiles and back).
+- [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
+      to mark it as audience: red border; again: it's unmarked. Say if it can't be.
+- [ ] **Fade Time** (O6): Settings → Show: Fade Time's description wraps short of its
+      dropdown, nothing under it; other rows look as before.
+
 ### New since 65f7ca6 (test these first)
 Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Don't press
 Apply for these (see "Apply" below for that).

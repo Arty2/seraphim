@@ -40,9 +40,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE,
     SetCursor, SetForegroundWindow, SetTimer, SetWindowDisplayAffinity, ShowWindow,
     TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW,
-    WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
+    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -1040,6 +1040,24 @@ fn video_messages(hwnd: HWND) {
     if resync {
         sync_video(hwnd);
         sync_overlay(hwnd);
+        sync_capture(hwnd);
+    }
+}
+
+/// While a video plays, the window can be captured, so Seraphim's own previews (and the
+/// tile on its canvas) show the video, which it can't draw itself. Otherwise it's left
+/// out of captures like Seraphim's other windows (it draws those layers itself).
+fn sync_capture(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::WDA_NONE;
+    let playing = STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.video.is_some()));
+    let affinity = if playing {
+        WDA_NONE
+    } else {
+        WDA_EXCLUDEFROMCAPTURE
+    };
+    // SAFETY: plain Win32 call on this thread's own window.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, affinity) } {
+        tracing::warn!(error = %e, "output window capture affinity");
     }
 }
 
@@ -1110,6 +1128,21 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             // SAFETY: plain Win32 call.
             unsafe { SetCursor(None) };
             LRESULT(1)
+        }
+        WM_WINDOWPOSCHANGING => {
+            use windows::Win32::UI::WindowsAndMessaging::{SWP_NOZORDER, WINDOWPOS};
+            // Clicked or focused, Windows would raise the window to the top of the
+            // topmost band, over the blackouts. Seraphim alone orders it (below a window
+            // or to HWND_TOPMOST), so a raise to plain HWND_TOP is ignored.
+            // SAFETY: lparam points to the WINDOWPOS for this message.
+            if let Some(pos) = unsafe { (lparam.0 as *mut WINDOWPOS).as_mut() }
+                && pos.flags & SWP_NOZORDER == Default::default()
+                && pos.hwndInsertAfter.0.is_null()
+            {
+                pos.flags |= SWP_NOZORDER;
+            }
+            // SAFETY: default handling for everything else.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_KEYDOWN => {
             let key = wparam.0 as u16;

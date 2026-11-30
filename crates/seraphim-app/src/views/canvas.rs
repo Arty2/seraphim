@@ -176,20 +176,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (world, 1.2)
         }
     };
-    let bands = if preview {
-        Bands {
-            header: f64::from(HEADER_H + HEADER_GAP),
-            footer: f64::from(SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0),
-            margin: 28.0,
-            max_scale,
-        }
-    } else {
-        Bands {
-            header: 0.0,
-            footer: 0.0,
-            margin: 28.0,
-            max_scale,
-        }
+    // The same room for labels whether previews are on or not (then they sit inside the
+    // tiles), so switching previews leaves the monitors exactly where they were.
+    let bands = Bands {
+        header: f64::from(HEADER_H + HEADER_GAP),
+        footer: f64::from(SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0),
+        margin: 28.0,
+        max_scale,
     };
     // Keep the bottom strip (Pixels / Physical, audio controls) clear, and room above
     // the tiles for floating mirror headers.
@@ -733,7 +726,11 @@ fn floating_header(
     out: &mut Vec<Command>,
 ) {
     let selected = app.selected.as_ref() == Some(&m.key);
-    let border = if selected {
+    // An audience screen's red (tally) border, as on the tiles.
+    let audience = app.is_audience(&m.key);
+    let border = if audience {
+        theme::DANGER
+    } else if selected {
         theme::ACCENT
     } else {
         theme::LINE2
@@ -743,7 +740,7 @@ fn floating_header(
     ui.painter().rect_stroke(
         f.tile,
         CornerRadius::ZERO,
-        Stroke::new(2.0, border),
+        Stroke::new(if audience { 3.0 } else { 2.0 }, border),
         StrokeKind::Inside,
     );
     let resp = ui.interact(f.tile, Id::unique(("mirror", &m.key)), Sense::click());

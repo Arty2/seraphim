@@ -437,3 +437,11 @@ pub fn set_taskbar_button(h: Hwnd, shown: bool) {
         }
     }
 }
+
+/// The window in the foreground (the one the user works in), if any.
+pub fn foreground() -> Option<Hwnd> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: plain Win32 call without arguments.
+    let h = unsafe { GetForegroundWindow() };
+    (!h.0.is_null()).then_some(Hwnd(h.0 as isize))
+}

@@ -12,6 +12,15 @@
 - The Specs tab shows the size the monitor reports, not one set in the Inspector
 - Quitting asked to save the setup every time while no profile was saved, even with nothing changed: it asks only when something would be lost (changes staged but not applied, or joined monitors)
 - Reverting an applied change (or letting the countdown run out) leaves what was applied in Staged, to change and apply again, instead of dropping it
+- A blackout stays over its screen's pattern, media and timer even after the screen's window is clicked or gets the keyboard (Windows raised it over the black)
+- Fading a blackout out on the screen Seraphim's window is on no longer flashes black over Seraphim (it left the top band before the black had gone)
+- Masks, blackouts and patterns stay over the taskbar: when another window comes to the front (the taskbar raises itself then), Seraphim puts them back on top
+- Media: the large picture in the pattern window, and the picture on the tiles, show the fit (Tile, Stretch, Fit, Cover) and size the screen uses, in the screen's shape; before, they always fitted, so Fit and Cover looked the same
+- A video shown as media appears on its tile's preview: its window can be captured while the video plays (so screen sharing sees it too, as the audience does)
+- The pattern window's last row of patterns was cut off when scrolled to the end
+- Switching previews on and off leaves the monitors exactly where they were (the canvas kept room for the labels only with previews on)
+- A duplicate marked as an audience screen has the red border too, as the tiles do
+- Settings: a description longer than its row (Show → Fade Time) ran under its control; it wraps short of it, and the row grows
 
 ### Added
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well

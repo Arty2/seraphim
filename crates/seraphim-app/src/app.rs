@@ -350,8 +350,12 @@ pub struct SeraphimApp {
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
-    /// Blackouts fading out, closed once their fade is over.
-    fading_out: Vec<(std::time::Instant, seraphim_win::overlay::Blackout)>,
+    /// Blackouts fading out (with their monitor's GDI name), closed once their fade is
+    /// over. Until then Seraphim stays above them, or it would flash black.
+    fading_out: Vec<(std::time::Instant, String, seraphim_win::overlay::Blackout)>,
+    /// The foreground window last frame. When it changes the taskbar may have raised
+    /// itself over the overlays, so they're put back on top.
+    last_foreground: Option<seraphim_win::Hwnd>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -732,6 +736,7 @@ impl SeraphimApp {
             demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
+            last_foreground: None,
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -3524,7 +3529,7 @@ impl SeraphimApp {
         if let Some(b) = self.blackouts.remove(&gdi) {
             if let Some(b) = b {
                 b.fade(0, ms);
-                self.fading_out.push((till, b));
+                self.fading_out.push((till, gdi.clone(), b));
             }
             tracing::info!(screen = %gdi, "blackout fading off");
         } else {
@@ -3759,6 +3764,10 @@ impl SeraphimApp {
             .values()
             .flatten()
             .map(|b| (Overlay::Blackout, b.hwnd()));
+        let fading = self
+            .fading_out
+            .iter()
+            .map(|(_, _, b)| (Overlay::Blackout, b.hwnd()));
         let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
         let desktops = self.overlapped.iter().map(|d| (Overlay::Desktop, d.hwnd()));
         let overlays = overlay_layers(
@@ -3766,6 +3775,7 @@ impl SeraphimApp {
                 .chain(outputs)
                 .chain(masks)
                 .chain(seams)
+                .chain(fading)
                 .chain(blackouts),
         );
         // Each goes to the top of the band in turn: the last one ends highest.
@@ -3776,6 +3786,25 @@ impl SeraphimApp {
                 None => seraphim_win::shell::set_topmost(h, true),
             }
         }
+    }
+
+    /// Puts the overlays back over the taskbar, which raises itself when another window
+    /// comes to the front. Checked about once a second while any overlay is up.
+    fn keep_overlays_up(&mut self, ctx: &Context) {
+        let any = !self.blackouts.is_empty()
+            || self.masks.values().any(|v| !v.is_empty())
+            || !self.outputs.is_empty()
+            || !self.seams.is_empty();
+        if !any || self.is_demo() {
+            self.last_foreground = None;
+            return;
+        }
+        let front = seraphim_win::shell::foreground();
+        if front != self.last_foreground {
+            self.last_foreground = front;
+            self.restack(ctx);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
     }
 
     /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
@@ -3800,6 +3829,7 @@ impl SeraphimApp {
         self.monitors().iter().any(|m| {
             let g = &m.gdi_name;
             (self.blackouts.contains_key(g)
+                || self.fading_out.iter().any(|(_, f, _)| f == g)
                 || self.masks.get(g).is_some_and(|v| !v.is_empty())
                 || self.outputs.contains_key(g))
                 && (m.rect.x..m.rect.right()).contains(&cx)
@@ -4346,7 +4376,13 @@ impl eframe::App for SeraphimApp {
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
-        self.fading_out.retain(|(till, _)| *till > now);
+        let fading = self.fading_out.len();
+        self.fading_out.retain(|(till, _, _)| *till > now);
+        if self.fading_out.len() != fading {
+            // Seraphim may leave the topmost band now the black is gone.
+            self.restack(ctx);
+        }
+        self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.save_show();

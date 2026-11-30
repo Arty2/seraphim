@@ -192,6 +192,9 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
     media_section(ui, app, m, &screen, out);
     mask_section(ui, app, m, &screen, out);
     pattern_section(ui, app, m, &screen, out);
+    // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
+    // (or the selected tile's outline, drawn outside it).
+    ui.add_space(2.0 * PAD);
 }
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
@@ -423,7 +426,11 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     ui.painter()
         .rect_filled(big, egui::CornerRadius::ZERO, theme::BG);
     match image {
-        Some(i) => fit_image(ui, big, &i.texture),
+        Some(i) => {
+            let tp = &app.settings.test_pattern;
+            let scale = tp.scale_pct as f32 / 100.0;
+            screen_image(ui, big, (m.rect.w, m.rect.h), &i.texture, tp.fit, scale);
+        }
         None if video.is_some() => {
             let icon = Rect::from_center_size(big.center(), vec2(VIDEO_ICON, VIDEO_ICON));
             let glyph = if app.video_paused {
@@ -643,6 +650,38 @@ fn fit_image(ui: &Ui, r: Rect, tex: &egui::TextureHandle) {
     ui.painter().image(
         tex.id(),
         at,
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
+}
+
+/// `tex` as screen `size` will show it, with its fit and scale: the screen's shape
+/// fitted in `r` (black around), the picture laid on it and cut to it. Tile shows one
+/// copy, fitted.
+fn screen_image(
+    ui: &Ui,
+    r: Rect,
+    size: (i32, i32),
+    tex: &egui::TextureHandle,
+    fit: ImageFit,
+    scale: f32,
+) {
+    let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
+    let k = (r.width() / sw).min(r.height() / sh);
+    let screen = Rect::from_center_size(r.center(), vec2(sw * k, sh * k));
+    ui.painter()
+        .rect_filled(screen, egui::CornerRadius::ZERO, egui::Color32::BLACK);
+    let [w, h] = tex.size();
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let (x, y) = (screen.width() / w, screen.height() / h);
+    let drawn = match fit {
+        ImageFit::Stretch => screen.size(),
+        ImageFit::Cover => vec2(w, h) * x.max(y),
+        ImageFit::Fit | ImageFit::Tile => vec2(w, h) * x.min(y),
+    } * scale;
+    ui.painter().with_clip_rect(screen).image(
+        tex.id(),
+        Rect::from_center_size(screen.center(), drawn),
         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         egui::Color32::WHITE,
     );

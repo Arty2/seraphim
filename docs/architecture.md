@@ -215,7 +215,14 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 - **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
   timer and media. `show::compose` draws in that order, and `restack` raises the overlay
   windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or
-  mask change.
+  mask change, and again whenever the foreground window changes (the taskbar raises
+  itself then). An output window ignores Windows' own raise when it's clicked or
+  focused (`WM_WINDOWPOSCHANGING`), so only `restack` orders it. Blackouts fading out
+  stay in the order, and keep Seraphim above them, until they close.
+- **Output windows and capture:** left out of captures like Seraphim's other windows (the
+  canvas draws their layers itself, `views::layers`), except while a video plays in one:
+  Seraphim can't draw the video, so the window is captured and the tile's preview shows
+  it.
 - **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
   read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
   `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the

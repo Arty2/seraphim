@@ -932,42 +932,49 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
     if !matches_search(ui, label, sub) {
         return;
     }
-    let h = if sub.is_some() { 48.0 } else { 40.0 };
+    // The text wraps short of the control (its width from the last frame), so a long
+    // line never runs under it; the row grows for a second line.
+    let width_id = egui::Id::unique(("settings_row_control_w", label));
+    let control_w: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(CONTROL_W);
+    let text_w = (ui.available_width() - control_w - ROW_TEXT_GAP).max(80.0);
+    let wrapped = |text: &str, font: egui::FontId, color| {
+        ui.painter().layout(text.to_owned(), font, color, text_w)
+    };
+    let label_g = wrapped(label, theme::body(), theme::TEXT);
+    let sub_g = sub.map(|s| wrapped(s, theme::small(), theme::TEXT3));
+    let text_h = label_g.size().y + sub_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let h = (if sub.is_some() { 48.0_f32 } else { 40.0 }).max(text_h + 16.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
-    let label_y = if sub.is_some() {
-        rect.center().y - 8.0
-    } else {
-        rect.center().y
-    };
-    p.text(
-        pos2(rect.left(), label_y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
-    if let Some(sub) = sub {
-        p.text(
-            pos2(rect.left(), rect.center().y + 9.0),
-            Align2::LEFT_CENTER,
-            sub,
-            theme::small(),
-            theme::TEXT3,
-        );
+    let top = rect.center().y - text_h / 2.0;
+    let sub_top = top + label_g.size().y + 2.0;
+    p.galley(pos2(rect.left(), top), label_g, theme::TEXT);
+    if let Some(g) = sub_g {
+        p.galley(pos2(rect.left(), sub_top), g, theme::TEXT3);
     }
     p.hline(
         rect.x_range(),
         rect.bottom() - 0.5,
         Stroke::new(1.0, ROW_LINE),
     );
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::right_to_left(Align::Center)),
-        control,
-    );
+    let used = ui
+        .scope_builder(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(Layout::right_to_left(Align::Center)),
+            control,
+        )
+        .response
+        .rect;
+    let w = (rect.right() - used.left()).max(0.0);
+    if (w - control_w).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(width_id, w));
+        ui.ctx().request_repaint();
+    }
 }
+
+/// Space between a row's text and its control.
+const ROW_TEXT_GAP: f32 = 16.0;
 
 fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     row(ui, label, sub, |ui| {

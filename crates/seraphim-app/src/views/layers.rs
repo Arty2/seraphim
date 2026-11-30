@@ -5,6 +5,7 @@
 
 use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use seraphim_core::model::{IRect, Monitor};
+use seraphim_core::settings::ImageFit;
 
 use crate::app::SeraphimApp;
 
@@ -42,21 +43,38 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             vec2(ir.w as f32 * sx, ir.h as f32 * sy),
         )
     };
-    if screen.media.is_some() || screen.clock.is_some() {
+    // A video plays in the output window, which capture then includes: the preview
+    // under this already shows it.
+    let video =
+        screen.media.is_some() && app.pattern_image.is_none() && app.pattern_video.is_some();
+    if (screen.media.is_some() || screen.clock.is_some()) && !video {
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
     }
     if screen.media.is_some()
         && let Some(img) = &app.pattern_image
     {
-        // This tile's share of the picture (all of it when not joined).
-        let uv = Rect::from_min_max(
-            pos2(slice.x as f32 / w as f32, slice.y as f32 / h as f32),
-            pos2(
-                slice.right() as f32 / w as f32,
-                slice.bottom() as f32 / h as f32,
-            ),
+        // Laid on the whole picture (a joined pair's) with its fit and scale, as the
+        // output window does; this tile shows its own slice of that.
+        let tp = &app.settings.test_pattern;
+        let [iw, ih] = img.texture.size();
+        let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
+        let (fx, fy) = (w as f32 / iw, h as f32 / ih);
+        let size = match tp.fit {
+            ImageFit::Stretch => vec2(w as f32, h as f32),
+            ImageFit::Cover => vec2(iw, ih) * fx.max(fy),
+            ImageFit::Fit | ImageFit::Tile => vec2(iw, ih) * fx.min(fy),
+        } * (tp.scale_pct as f32 / 100.0);
+        let (sx, sy) = (
+            r.width() / slice.w.max(1) as f32,
+            r.height() / slice.h.max(1) as f32,
         );
-        p.image(img.texture.id(), r, uv, Color32::WHITE);
+        let min = pos2(
+            r.left() + ((w as f32 - size.x) / 2.0 - slice.x as f32) * sx,
+            r.top() + ((h as f32 - size.y) / 2.0 - slice.y as f32) * sy,
+        );
+        let at = Rect::from_min_size(min, vec2(size.x * sx, size.y * sy));
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        p.image(img.texture.id(), at, uv, Color32::WHITE);
     }
     if let Some(c) = &screen.clock {
         let area = screen
