@@ -37,6 +37,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The window menu's Borderless has its own icon (a panel open at the top)
 - Soundboard: an empty slot shows a plus in a circle, a slot with your sound a sound file icon
 - Seraphim's own window on its tile: while it can be captured (Hide from Screen Captures off, the default), its place is covered, with just its outline and ꙮ, instead of showing the window itself (and the canvas inside it)
 - The patterns are OFF, Colour Bars, White, Black (new), Grey 50 %, Grid, Outline and Motion. Red, Green, Blue, the two gradients and Image are gone (a picture shows as media); a screen left on one comes back with no pattern

@@ -1446,7 +1446,7 @@ fn window_menu(
     let tint = w.borderless.then_some(theme::BORDERLESS);
     if crate::widgets::menu_row_tinted(
         ui,
-        Some(Icon::FitToScreen),
+        Some(Icon::OpenPanelTop),
         &t("win-borderless"),
         None,
         !w.elevated,

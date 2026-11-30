@@ -70,6 +70,10 @@ Numbers are for reference in review (they say nothing about order).
 - **B17** Selected monitor's number box: the same colour as the audience screen border
   Answered: the accent (cyan), as the selected border; red stays for audience screens.
 
+- **B18** A **Show** button (Carbon *fit-to-screen*) in the canvas's top-right corner:
+  opens the Show panel for the selected monitor. Borderless, in the window menu, now
+  uses *open-panel--top* (it used *fit-to-screen*).
+
 ## C. Bottom bar
 
 - **C1** Order: Undo, History, Redo.
