@@ -546,7 +546,13 @@ pub mod motion {
         /// Shown in the digits: measured refresh rate, Hz, and missed frames.
         pub hz: u32,
         pub missed: u32,
+        /// The start of a second: the bar's band flashes white while a click plays, so
+        /// a delay between picture and sound shows.
+        pub flash: bool,
     }
+
+    /// How long the flash lasts at the start of each second: a few frames.
+    pub const FLASH_SECS: f64 = 0.05;
 
     /// A rectangle to fill with a colour (RGB).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -617,6 +623,7 @@ pub mod motion {
             bar,
             hz,
             missed,
+            flash: t.fract() < FLASH_SECS,
         }
     }
 
@@ -637,11 +644,22 @@ pub mod motion {
                     rect: p.cell,
                     rgb: BLACK,
                 });
+                // After a flash its whole band goes black again.
                 out.push(Fill {
-                    rect: p.bar,
+                    rect: if p.flash && !now.flash {
+                        bar_band
+                    } else {
+                        p.bar
+                    },
                     rgb: BLACK,
                 });
             }
+        }
+        if now.flash {
+            out.push(Fill {
+                rect: bar_band,
+                rgb: WHITE,
+            });
         }
         out.push(Fill {
             rect: now.cell,
@@ -785,6 +803,29 @@ pub mod motion {
         }
 
         #[test]
+        fn each_second_starts_with_a_flash_of_the_bar_band() {
+            let (_, band, _) = bands(1920, 1080);
+            let on = layout(60, 3.01, 60, 0, 1920, 1080);
+            let off = layout(64, 3.07, 60, 0, 1920, 1080);
+            assert!(on.flash && !off.flash);
+            let white = Fill {
+                rect: band,
+                rgb: WHITE,
+            };
+            assert!(fills(Some(&off), &on, 1920, 1080).contains(&white));
+            // After it, the whole band goes black before the bar is drawn again.
+            let after = fills(Some(&on), &off, 1920, 1080);
+            assert!(after.contains(&Fill {
+                rect: band,
+                rgb: BLACK
+            }));
+            assert!(after.contains(&Fill {
+                rect: off.bar,
+                rgb: WHITE
+            }));
+        }
+
+        #[test]
         fn the_still_picture_has_the_bar_in_the_middle() {
             let bar = layout(0, MIDDLE_SECS, 0, 0, 1920, 1080).bar;
             let centre = bar.x + bar.w / 2;
@@ -793,13 +834,13 @@ pub mod motion {
 
         #[test]
         fn fills_clear_the_old_and_draw_the_new() {
-            let a = layout(0, 0.0, 60, 0, 1920, 1080);
+            let a = layout(0, 0.5, 60, 0, 1920, 1080);
             let first = fills(None, &a, 1920, 1080);
             assert!(
                 first.iter().filter(|f| f.rgb == BLACK).count() >= 3,
                 "bands cleared"
             );
-            let b = layout(1, 0.02, 60, 0, 1920, 1080);
+            let b = layout(1, 0.52, 60, 0, 1920, 1080);
             let next = fills(Some(&a), &b, 1920, 1080);
             assert!(next.contains(&Fill {
                 rect: a.cell,
@@ -829,7 +870,7 @@ pub mod motion {
             for (w, h) in [(1080, 1920), (1920, 1080), (600, 2400)] {
                 let m = Motion {
                     missed: 8888,
-                    ..layout(0, 0.0, 888, 0, w, h)
+                    ..layout(0, 0.5, 888, 0, w, h)
                 };
                 let rects: Vec<IRect> = fills(None, &m, w, h)
                     .into_iter()

@@ -41,6 +41,8 @@
 - Timer: no OFF (the switch does that); Reset with a skip-back icon; −1 +1 −5 +10 minutes; Heads Up (was Warning), Ending (was End Sound) and one button for zero, Overtime by default or Fade Out (was Black)
 - Media: File… and Show in Folder above the picture; Stop outlined; the volume, then Mute (red when muted, the moving levels while a video plays with sound); clicking a playing video's picture pauses it; no "Nothing chosen yet"
 - Masks: no OFF; the presets and your own shape the same width
+- The Show panel, floating and stretched wider than tall: its four sections side by side
+- Motion also checks sound against picture: at the start of each second the bar's band flashes white and a click plays, so a delay between the projector and the speakers shows (by eye, or filmed with a phone)
 - Media: X and Y move the picture or video from the centre, in the screen's pixels (double-click: centred); the % size goes back to 100 % with a double-click, as the volume does
 - Countdowns: a paused one turns yellow with PAUSED under it; above the digits, the bullhorn while Heads Up is still to come and the bells while Ending is (orange once warned; gone in overtime), on the screen and the tile. Shorter countdowns warn later: at 0:30 for up to a minute, 1:00 for up to two, 2:00 for up to ten, 5:00 for longer
 - Timer keys, over a monitor's tile or its Show panel: Insert puts the cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home switches Timer and Clock, End turns Ending on or off, Page Down Heads Up, Delete fades the screen to black or back; in the panel, Enter starts or pauses once set

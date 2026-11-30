@@ -472,6 +472,8 @@ struct MotionLoop {
     long_run: u64,
     long_missed: u64,
     prev: Option<motion::Motion>,
+    /// The click played with each flash (a WAV kept here while it plays).
+    click: Vec<u8>,
 }
 
 impl MotionLoop {
@@ -486,7 +488,22 @@ impl MotionLoop {
             long_run: 0,
             long_missed: 0,
             prev: None,
+            click: seraphim_core::sounds::click_wav(),
         }
+    }
+
+    /// Plays the click, at once (the flash's frame is being drawn).
+    fn click(&self) {
+        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+        // SAFETY: the WAV lives in `self`, which outlives the sound (dropping the loop
+        // stops it first).
+        let _ = unsafe {
+            PlaySoundW(
+                windows::core::PCWSTR(self.click.as_ptr().cast()),
+                None,
+                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+            )
+        };
     }
 
     fn frame(&mut self, hwnd: HWND, w: u32, h: u32) {
@@ -531,6 +548,10 @@ impl MotionLoop {
         };
         let t = (now - self.start).as_secs_f64();
         let m = motion::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
+        // A flash starts: the click with it, so a delay between them shows.
+        if m.flash && !self.prev.is_some_and(|p| p.flash) {
+            self.click();
+        }
         let fills = motion::fills(self.prev.as_ref(), &m, w, h);
         self.prev = Some(m);
         // SAFETY: our own window's DC, released before returning; brushes deleted.
@@ -552,6 +573,15 @@ impl MotionLoop {
             }
             ReleaseDC(Some(hwnd), dc);
         }
+    }
+}
+
+impl Drop for MotionLoop {
+    fn drop(&mut self) {
+        use windows::Win32::Media::Audio::{PlaySoundW, SND_PURGE};
+        // Stops a click still playing before its WAV goes.
+        // SAFETY: plain call; no sound named.
+        let _ = unsafe { PlaySoundW(windows::core::PCWSTR::null(), None, SND_PURGE) };
     }
 }
 

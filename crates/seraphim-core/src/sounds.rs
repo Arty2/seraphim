@@ -78,6 +78,19 @@ pub fn built_in(slot: usize) -> Option<Sound> {
     }
 }
 
+/// A short click as a WAV, for the Motion pattern's sound / picture check: a few
+/// milliseconds of a high tone, sharp at the start so its moment is exact.
+pub fn click_wav() -> Vec<u8> {
+    let n = (0.012 * RATE as f32) as usize;
+    let samples: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            (t * 2_000.0 * std::f32::consts::TAU).sin() * (-t * 400.0).exp() * PEAK
+        })
+        .collect();
+    wav(&samples)
+}
+
 /// The button (0-based) a file in the sounds folder is for.
 ///
 /// Its name starts with the button's number, two digits, then a space (`05 Applause.mp3` is the fifth button,
@@ -454,5 +467,13 @@ mod tests {
             Some("applause (3).mp3")
         );
         assert_eq!(free_name("x.wav", |_| true), None);
+    }
+
+    #[test]
+    fn the_click_is_a_short_wav() {
+        let w = click_wav();
+        assert_eq!(&w[..4], b"RIFF");
+        // 12 ms of 16-bit mono at 44.1 kHz, plus the header.
+        assert!(w.len() < 2_000, "{}", w.len());
     }
 }

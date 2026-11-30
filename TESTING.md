@@ -355,6 +355,12 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Motion sync**: Motion on a projector with sound through its speakers: each
+      second the middle band flashes and a click plays; filmed at 120/240 fps with a
+      phone, count the frames between the flash and the click (say how many, and the
+      setup). Change the pattern: no click left playing.
+- [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
+      sections side by side under the title bar and Stage · Black · Live.
 - [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
       tile and the panel's picture; Y −100: up; double-click either: centred. The same
       with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).

@@ -17,6 +17,13 @@ use crate::widgets::{Btn, Kind, caps_heading};
 
 /// The content's width: four pattern tiles across.
 const WIDTH: f32 = 4.0 * 76.0;
+/// Draws one of the panel's sections.
+type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>);
+
+/// Between the sections when they stand side by side.
+const COLUMN_GAP: f32 = 24.0;
+/// The four sections side by side.
+const WIDE_W: f32 = 4.0 * WIDTH + 3.0 * COLUMN_GAP;
 /// Padding around it.
 const PAD: f32 = 14.0;
 /// Room for the scroll bar beside the content, so it never covers or clips it.
@@ -69,7 +76,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::ScrollArea::vertical()
                 .id_salt("patterns_dock_scroll")
                 .auto_shrink(false)
-                .show(ui, |ui| body(ui, app, &m, out));
+                .show(ui, |ui| body(ui, app, &m, false, out));
         });
     escape_closes(ui, out);
 }
@@ -108,10 +115,14 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         .inner_margin(egui::Margin::same(PAD as i8)),
                 )
                 .show(ui, |ui| {
+                    // Wider than tall, with room for four columns (the floating panel
+                    // stretched out): the sections side by side.
+                    let size = ui.available_size();
+                    let wide = size.x >= WIDE_W && size.x > size.y;
                     egui::ScrollArea::vertical()
                         .id_salt("patterns_float_scroll")
                         .auto_shrink(false)
-                        .show(ui, |ui| body(ui, app, &m, out));
+                        .show(ui, |ui| body(ui, app, &m, wide, out));
                 });
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
@@ -130,10 +141,10 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 }
 
 /// The title bar (the monitor, a switcher, pin, dock, close), the Stage · Black · Live
-/// row, and the four sections. With the pointer over it (and no field typed in), the
+/// row, and the four sections (side by side when `wide`). With the pointer over it (and no field typed in), the
 /// timer keys work on its monitor ([`timer_keys`]), and Enter starts or pauses.
-fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    ui.set_width(WIDTH);
+fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, wide: bool, out: &mut Vec<Command>) {
+    ui.set_width(if wide { WIDE_W } else { WIDTH });
     if !ui.ctx().egui_wants_keyboard_input() && ui.ui_contains_pointer() {
         timer_keys(ui.ctx(), app, m, out);
         let has_clock = app.show.screen(&m.key.id()).clock.is_some();
@@ -141,15 +152,33 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             edit(out, m, ScreenEdit::StartPause);
         }
     }
-    title_bar(ui, app, m, out);
-    ui.add_space(8.0);
+    ui.scope(|ui| {
+        ui.set_max_width(WIDTH);
+        title_bar(ui, app, m, out);
+        ui.add_space(8.0);
+    });
     let screen = app.show.screen(&m.key.id());
-    top_row(ui, app, m, &screen, out);
+    ui.scope(|ui| {
+        ui.set_max_width(WIDTH);
+        top_row(ui, app, m, &screen, out);
+    });
     ui.add_space(4.0);
-    clock_section(ui, app, m, &screen, out);
-    media_section(ui, app, m, &screen, out);
-    mask_section(ui, app, m, &screen, out);
-    pattern_section(ui, app, m, &screen, out);
+    let sections: [SectionFn; 4] = [clock_section, media_section, mask_section, pattern_section];
+    if wide {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+            for section in sections {
+                ui.vertical(|ui| {
+                    ui.set_width(WIDTH);
+                    section(ui, app, m, &screen, out);
+                });
+            }
+        });
+    } else {
+        for section in sections {
+            section(ui, app, m, &screen, out);
+        }
+    }
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(2.0 * PAD);
