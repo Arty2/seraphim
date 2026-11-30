@@ -253,12 +253,12 @@ screen(){const sc=(lbl,dig,col,msg,icons,plus)=>`<div><div class="cap">${lbl}</d
 menu(){return `<div class="cap">Window menu on a preview <small>(B14)</small></div><div style="position:relative;width:700px;height:380px">
  <div class="pop" style="left:0;top:0;width:250px">
   <div class="it">${ic('arrow--up')} Bring to Front</div><div class="it">${ic('arrow--down')} Send to Back</div><div class="it">${ic('pin')} Always on Top</div><div class="sep"></div>
-  <div class="it"><span style="color:var(--acc);display:flex">${ic('checkbox--checked')}</span> Maximize</div><div class="it"><span style="color:var(--tx3);display:flex">${ic('checkbox')}</span> F11</div><div class="it"><span style="color:var(--tx3);display:flex">${ic('checkbox')}</span> Shift+F5</div><div class="sep"></div>
+  <div class="it"><span style="color:var(--acc);display:flex">${ic('radio-button--checked')}</span> Maximize</div><div class="it"><span style="color:var(--tx3);display:flex">${ic('radio-button')}</span> F11</div><div class="it"><span style="color:var(--tx3);display:flex">${ic('radio-button')}</span> Shift+F5</div><div class="sep"></div>
   <div class="it" style="color:#b993ff">${ic('open-panel--top')} Borderless</div><div class="sep"></div>
   <div class="it">${ic('copy')} Restore</div><div class="it">${ic('subtract')} Minimize</div><div class="it">${ic('close')} Close</div></div>
  <div style="position:absolute;left:290px;top:0;width:400px;color:#fff;font:12.5px Segoe UI;background:#0008;padding:12px;border-radius:8px;line-height:1.5">
   One <b>Restore</b> <i>or</i> <b>Maximize</b> item by the window's state (this one is maximized; Restore uses the two-squares icon, Maximize the app's own).<br>
-  Keystroke items show only their keys (F11, Shift+F5), no label.<br>The box before each (Carbon checkbox / checkbox--checked) picks what a double-click on the preview does; the item itself runs it.<br><b>Always on Top</b> pins the window.<br>Double-click on the preview maximizes / restores without bringing it to the front (B15).</div></div>`},
+  Keystroke items show only their keys (F11, Shift+F5), no label.<br>The radio button before each (Carbon radio-button / radio-button--checked) picks what a double-click on the preview does; the item itself runs it.<br><b>Always on Top</b> pins the window.<br>Double-click on the preview maximizes / restores without bringing it to the front (B15).</div></div>`},
 
 tabular(){const cols='34px 40px 150px 34px 190px 74px 120px 70px 60px 110px 90px 70px 110px';
  const head=['ID','',`<span style="display:flex;justify-content:center">${ic('events')}</span>`,'Preview','','Name','Duplicate','Model','Brand','Size','Resolution','Refresh','Scale','Orientation'];

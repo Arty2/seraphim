@@ -537,11 +537,11 @@ pub fn menu_check_row(
         )
         .on_hover_text(check_tip);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
-    // Carbon's open and checked checkboxes: accent when checked.
+    // Carbon's radio buttons (one choice of several): accent when chosen.
     let (icon, color) = if checked {
-        (Icon::CheckboxChecked, theme::ACCENT)
+        (Icon::RadioButtonChecked, theme::ACCENT)
     } else {
-        (Icon::Checkbox, theme::TEXT3)
+        (Icon::RadioButton, theme::TEXT3)
     };
     icon.paint(ui, check, color.gamma_multiply(a));
     let boxed = check_resp.clicked();
