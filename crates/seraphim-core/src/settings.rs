@@ -364,8 +364,23 @@ impl Settings {
 
 /// Longest nickname kept.
 pub const NICKNAME_MAX: usize = 40;
-/// Accepted physical sizes, mm per side.
-pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
+/// Accepted physical sizes, mm per side: from a small display (3 cm) to a large
+/// projection screen (10 m wide, about 450″ across). A smaller top refused real
+/// projection screens.
+pub const SIZE_MM: RangeInclusive<f64> = 30.0..=10_000.0;
+
+/// A physical size (mm) scaled down, keeping its shape, so neither side passes
+/// [`SIZE_MM`]'s top, and up so neither falls under its bottom.
+pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
+    let (lo, hi) = (*SIZE_MM.start(), *SIZE_MM.end());
+    if w <= 0.0 || h <= 0.0 {
+        return (w.clamp(lo, hi), h.clamp(lo, hi));
+    }
+    let down = (hi / w.max(h)).min(1.0);
+    let (w, h) = (w * down, h * down);
+    let up = (lo / w.min(h)).max(1.0);
+    ((w * up).min(hi), (h * up).min(hi))
+}
 
 /// Settings → Preview.
 #[derive(Debug, Clone, PartialEq)]
@@ -1522,6 +1537,21 @@ mod tests {
 
     fn read(text: &str) -> (Settings, Vec<Fix>) {
         Settings::from_toml(text).expect("valid TOML")
+    }
+
+    #[test]
+    fn sizes_are_fitted_keeping_their_shape() {
+        // A 150″ 16:9 projection screen is taken as it is.
+        let screen = (3320.0, 1868.0);
+        assert_eq!(fit_size_mm(screen), screen);
+        // Past the top: scaled down, same shape.
+        let (w, h) = fit_size_mm((20_000.0, 10_000.0));
+        assert_eq!(w, 10_000.0);
+        assert!((w / h - 2.0).abs() < 1e-9);
+        // Under the bottom: scaled up.
+        let (w, h) = fit_size_mm((10.0, 20.0));
+        assert_eq!(w, 30.0);
+        assert!((h / w - 2.0).abs() < 1e-9);
     }
 
     #[test]

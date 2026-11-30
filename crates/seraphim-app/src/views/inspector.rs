@@ -437,14 +437,21 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
     // Some(None) = back to EDID; Some(Some(size)) = new override.
     let mut change: Option<Option<(f64, f64)>> = None;
 
-    let drag = |ui: &mut Ui, v: &mut f64| {
+    // Each field takes what the size range allows (inches across, or cm per side).
+    let (lo, hi) = (
+        *seraphim_core::settings::SIZE_MM.start(),
+        *seraphim_core::settings::SIZE_MM.end(),
+    );
+    let diag_range = (lo / 25.4)..=(hi * (1.0 + 1.0 / (aspect * aspect)).sqrt() / 25.4);
+    let cm_range = (lo / 10.0)..=(hi / 10.0);
+    let drag = |ui: &mut Ui, v: &mut f64, range: &std::ops::RangeInclusive<f64>| {
         ui.visuals_mut().override_text_color = Some(color);
         ui.add_sized(
             vec2(58.0, 24.0),
             egui::DragValue::new(v)
                 .speed(0.1)
                 .fixed_decimals(1)
-                .range(1.0..=300.0),
+                .range(range.clone()),
         )
         .changed()
     };
@@ -467,7 +474,15 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
 
     let r = row(ui, &t("k-diagonal-in"));
     ui.scope_builder(right(r), |ui| {
+        // Right to left: the field, then (left of it) the reset to the reported size.
+        let mut diag = (w_mm * w_mm + h_mm * h_mm).sqrt() / 25.4;
+        if drag(ui, &mut diag, &diag_range) {
+            // Same aspect ratio: w = d / √(1 + 1/a²), h = w / a.
+            let w = diag * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
+            change = Some(Some((w, w / aspect)));
+        }
         if overridden {
+            ui.add_space(4.0);
             let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             Icon::Reset.paint(
                 ui,
@@ -481,24 +496,17 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
             if resp.on_hover_text(t("size-reset-tip")).clicked() {
                 change = Some(None);
             }
-            ui.add_space(4.0);
-        }
-        let mut diag = (w_mm * w_mm + h_mm * h_mm).sqrt() / 25.4;
-        if drag(ui, &mut diag) {
-            // Same aspect ratio: w = d / √(1 + 1/a²), h = w / a.
-            let w = diag * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
-            change = Some(Some((w, w / aspect)));
         }
     });
     let r = row(ui, &t("k-width-height-cm"));
     ui.scope_builder(right(r), |ui| {
         let (mut w_cm, mut h_cm) = (w_mm / 10.0, h_mm / 10.0);
-        if drag(ui, &mut h_cm) {
+        if drag(ui, &mut h_cm, &cm_range) {
             change = Some(Some((h_cm * 10.0 * aspect, h_cm * 10.0)));
         }
         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
         Icon::Link.paint(ui, r.shrink(2.0), theme::TEXT3);
-        if drag(ui, &mut w_cm) {
+        if drag(ui, &mut w_cm, &cm_range) {
             change = Some(Some((w_cm * 10.0, w_cm * 10.0 / aspect)));
         }
     });

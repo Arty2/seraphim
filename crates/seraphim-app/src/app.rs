@@ -1512,14 +1512,10 @@ impl SeraphimApp {
                 self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
-                // A size out of range is ignored; only `None` goes back to EDID.
-                let in_range = |(w, h): (f64, f64)| {
-                    seraphim_core::settings::SIZE_MM.contains(&w)
-                        && seraphim_core::settings::SIZE_MM.contains(&h)
-                };
-                if size.is_some_and(|s| !in_range(s)) {
-                    return;
-                }
+                // Fitted into the accepted range, keeping its shape (it used to be
+                // dropped, which looked like the field refusing the value); `None` goes
+                // back to EDID.
+                let size = size.map(seraphim_core::settings::fit_size_mm);
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
