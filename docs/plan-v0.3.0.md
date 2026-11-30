@@ -271,21 +271,19 @@ built in.
 
 ---
 
-## Questions
+## Questions (answered)
 
-1. **A1** Accent setting: Cyan, Windows' accent, or a third choice?
-2. **A3** "The halo should be smooth. It now appears D3": jagged / blocky?
-3. **B14** "should not have sent just shortcuts": drop the word "Send" from the keystroke
-   items, or drop the keystroke items from the menu?
-4. **B17** Selected monitor's number box "the same colour as the audience screen border":
-   red when selected, or something else?
-5. **F2** Pin: always on top, and no longer tied to one monitor?
-6. **F11** "The copy at the tab 0": which control?
-7. **H6** YouTube: mpv + yt-dlp only (mpv is optional today), or should Seraphim bundle
-   something?
-8. **J1** Answered: as suggested, with Outline and Blend Check combined.
-9. **J2** Answered: SMPTE RP 219.
-10. "duplicate videos cannot be unselected also when they are audience facing. The
-    outline or border should be red like the other ones": I read it as *duplicate
-    monitors* (the floating headers) can't be unmarked as audience, and should have the
-    red border like other audience monitors. Right?
+1. **A1** Cyan (default) or Windows' accent: two choices, no custom colour.
+2. **A3** The halo is jagged / stepped: make its edge a smooth falloff.
+3. **B14** Keystroke items show only the keys (e.g. "F5"), no label.
+4. **B17** The selected number box takes the accent (cyan), as the selected border; red
+   stays for audience screens.
+5. **F2** Pin = always on top; the panel always follows the selected monitor.
+6. **F11** The first tab in a tab row has extra space before it (padding and margin):
+   only one.
+7. **H6** URLs offered only when mpv and yt-dlp are found; otherwise say what to
+   install. Nothing bundled.
+8. **J1** As suggested, with Outline and Blend Check combined. Done.
+9. **J2** SMPTE RP 219. Done.
+10. **Q10** Duplicate monitors, as read. Done.
+11. Sounds and patterns folders stay beside the app.
