@@ -355,6 +355,9 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
+      tile and the panel's picture; Y −100: up; double-click either: centred. The same
+      with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).
 - [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bullhorn and
       the bells above the digits (on the tile too); at 2:00 orange, the bullhorn gone,
       the bells orange; past zero (Overtime) both gone. Pause: digits yellow and PAUSED

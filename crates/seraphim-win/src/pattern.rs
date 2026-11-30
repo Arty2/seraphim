@@ -862,12 +862,14 @@ fn take_still(hwnd: HWND) {
             if !same {
                 return None;
             }
-            let (fit, scale) = st
+            let (fit, scale, offset) = st
                 .video_spec
                 .as_ref()
-                .map_or((Default::default(), 1.0), |v| (v.fit, v.scale));
-            let rect = seraphim_core::video::video_rect(
-                p.width, p.height, st.width, st.height, fit, scale,
+                .map_or((Default::default(), 1.0, (0, 0)), |v| {
+                    (v.fit, v.scale, v.offset)
+                });
+            let rect = seraphim_core::video::video_rect_at(
+                p.width, p.height, st.width, st.height, fit, scale, offset,
             );
             let mut bgra = p.rgba;
             for px in bgra.chunks_exact_mut(4) {
@@ -914,8 +916,14 @@ fn sync_video(hwnd: HWND) {
         if keep_still {
             // Placed again for the fit and size asked for now.
             if let (Some(k), Some(spec)) = (st.still.as_mut(), wants.as_ref()) {
-                k.rect = seraphim_core::video::video_rect(
-                    k.width, k.height, st.width, st.height, spec.fit, spec.scale,
+                k.rect = seraphim_core::video::video_rect_at(
+                    k.width,
+                    k.height,
+                    st.width,
+                    st.height,
+                    spec.fit,
+                    spec.scale,
+                    spec.offset,
                 );
             }
             return Some((None, None, true, st.width, st.height, None));

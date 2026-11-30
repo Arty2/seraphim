@@ -276,7 +276,14 @@ pub struct TestPatternSettings {
     /// A video's own volume, percent ([`VIDEO_VOLUME`]): above 100 boosts a quiet one
     /// (mpv only; Windows' player stops at 100).
     pub video_volume_pct: u32,
+    /// The picture's offset from the centre, screen pixels (right, down), within
+    /// [`MEDIA_OFFSET`].
+    pub offset_x: i32,
+    pub offset_y: i32,
 }
+
+/// How far the picture can be moved from the centre, pixels either way.
+pub const MEDIA_OFFSET: std::ops::RangeInclusive<i32> = -16_000..=16_000;
 
 /// A video's volume, percent: silent to twice its own level (mpv's `--volume-max`).
 pub const VIDEO_VOLUME: std::ops::RangeInclusive<u32> = 0..=200;
@@ -324,6 +331,8 @@ impl Default for TestPatternSettings {
             video_loop: true,
             video_muted: true,
             video_volume_pct: 100,
+            offset_x: 0,
+            offset_y: 0,
         }
     }
 }
@@ -754,6 +763,18 @@ impl Settings {
             "video_volume_pct",
             &mut self.test_pattern.video_volume_pct,
             VIDEO_VOLUME,
+        );
+        v.signed(
+            "test_pattern",
+            "offset_x",
+            &mut self.test_pattern.offset_x,
+            MEDIA_OFFSET,
+        );
+        v.signed(
+            "test_pattern",
+            "offset_y",
+            &mut self.test_pattern.offset_y,
+            MEDIA_OFFSET,
         );
     }
 
@@ -1277,6 +1298,14 @@ trait Visitor {
         v: &mut u32,
         range: RangeInclusive<u32>,
     );
+    /// A whole number that can be negative, within `range`.
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        range: RangeInclusive<i32>,
+    );
     /// One of a fixed list of numbers; other values snap to the nearest.
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]);
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
@@ -1353,6 +1382,27 @@ impl Visitor for Reader<'_> {
             return;
         };
         let clamped = raw.clamp(i64::from(*range.start()), i64::from(*range.end())) as u32;
+        if i64::from(clamped) != raw {
+            self.fix(
+                section,
+                key,
+                format!("{raw} is out of range; clamped to {clamped}"),
+            );
+        }
+        *v = clamped;
+    }
+
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        range: RangeInclusive<i32>,
+    ) {
+        let Some(raw) = self.integer(section, key) else {
+            return;
+        };
+        let clamped = raw.clamp(i64::from(*range.start()), i64::from(*range.end())) as i32;
         if i64::from(clamped) != raw {
             self.fix(
                 section,
@@ -1519,6 +1569,16 @@ impl Visitor for Writer {
         key: &'static str,
         v: &mut u32,
         _: RangeInclusive<u32>,
+    ) {
+        self.put(section, key, Value::Integer(i64::from(*v)));
+    }
+
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        _: RangeInclusive<i32>,
     ) {
         self.put(section, key, Value::Integer(i64::from(*v)));
     }
@@ -1732,6 +1792,8 @@ mod tests {
             video_loop: false,
             video_muted: false,
             video_volume_pct: 160,
+            offset_x: -120,
+            offset_y: 40,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

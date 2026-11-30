@@ -63,9 +63,10 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             r.width() / slice.w.max(1) as f32,
             r.height() / slice.h.max(1) as f32,
         );
+        let (ox, oy) = (tp.offset_x as f32, tp.offset_y as f32);
         let min = pos2(
-            r.left() + ((w as f32 - size.x) / 2.0 - slice.x as f32) * sx,
-            r.top() + ((h as f32 - size.y) / 2.0 - slice.y as f32) * sy,
+            r.left() + ((w as f32 - size.x) / 2.0 + ox - slice.x as f32) * sx,
+            r.top() + ((h as f32 - size.y) / 2.0 + oy - slice.y as f32) * sy,
         );
         let at = Rect::from_min_size(min, vec2(size.x * sx, size.y * sy));
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

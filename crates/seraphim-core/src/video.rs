@@ -105,6 +105,20 @@ pub fn video_rect(vw: u32, vh: u32, w: u32, h: u32, fit: ImageFit, scale: f64) -
     )
 }
 
+/// [`video_rect`] moved `offset` screen pixels (right, down) from the centre.
+pub fn video_rect_at(
+    vw: u32,
+    vh: u32,
+    w: u32,
+    h: u32,
+    fit: ImageFit,
+    scale: f64,
+    offset: (i32, i32),
+) -> IRect {
+    let r = video_rect(vw, vh, w, h, fit, scale);
+    IRect::new(r.x + offset.0, r.y + offset.1, r.w, r.h)
+}
+
 /// The playing position after a seek of `delta` seconds from `pos`, kept inside the
 /// video (`duration`, when known).
 pub fn seek_target(pos: f64, delta: f64, duration: Option<f64>) -> f64 {

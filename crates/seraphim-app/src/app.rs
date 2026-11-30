@@ -194,6 +194,8 @@ pub enum Command {
     SetImageFit(seraphim_core::settings::ImageFit),
     /// The picture's size, percent of its fit.
     SetImageScale(u32),
+    /// Moves the media picture from the centre, screen pixels (right, down).
+    SetMediaOffset(i32, i32),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -1527,6 +1529,12 @@ impl SeraphimApp {
                 );
                 self.reopen_patterns(ctx);
             }
+            Command::SetMediaOffset(x, y) => {
+                let r = seraphim_core::settings::MEDIA_OFFSET;
+                self.settings.test_pattern.offset_x = x.clamp(*r.start(), *r.end());
+                self.settings.test_pattern.offset_y = y.clamp(*r.start(), *r.end());
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageFit(fit) => {
                 self.settings.test_pattern.fit = fit;
                 self.reopen_patterns(ctx);
@@ -1592,6 +1600,10 @@ impl SeraphimApp {
             animation,
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
+            offset: (
+                self.settings.test_pattern.offset_x,
+                self.settings.test_pattern.offset_y,
+            ),
             span,
             svgs: std::sync::Arc::clone(&self.folders.svgs),
             cues: Cues {
@@ -2163,6 +2175,7 @@ impl SeraphimApp {
             muted: t.video_muted,
             volume_pct: t.video_volume_pct,
             fade_ms: t.fade_ms,
+            offset: (t.offset_x, t.offset_y),
         })
     }
 
@@ -5341,6 +5354,8 @@ struct OutputState {
     fit: seraphim_core::settings::ImageFit,
     /// The picture's scale, 1.0 as fitted.
     scale: f64,
+    /// The picture moved from the centre, screen pixels.
+    offset: (i32, i32),
     /// For a joined screen: the pair's picture and the part this screen shows.
     span: Option<SpanCut>,
     /// The patterns drawn from files (`patterns\` beside the app).
@@ -5367,7 +5382,9 @@ struct SpanCut {
 /// Whether two output states show the same picture (the same decoded pixels).
 fn same_picture(a: &OutputState, b: &OutputState) -> bool {
     match (&a.image, &b.image) {
-        (Some((x, ..)), Some((y, ..))) => std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit,
+        (Some((x, ..)), Some((y, ..))) => {
+            std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit && a.offset == b.offset
+        }
         (None, None) => true,
         _ => false,
     }
@@ -5419,7 +5436,7 @@ fn render_whole(
     w: u32,
     h: u32,
 ) -> seraphim_win::pattern::Frame {
-    use seraphim_core::patterns::{Pattern, compose_image_scaled};
+    use seraphim_core::patterns::{Pattern, compose_image_placed};
     let mut screen = st.screen.clone();
     screen.pattern = p;
     screen.blackout = false;
@@ -5453,11 +5470,9 @@ fn render_whole(
         };
     }
     let shows_media = screen.media.is_some() && picture.is_some();
-    let media = screen
-        .media
-        .as_ref()
-        .and(picture)
-        .map(|(rgba, iw, ih)| compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale));
+    let media = screen.media.as_ref().and(picture).map(|(rgba, iw, ih)| {
+        compose_image_placed(rgba, iw, ih, w, h, st.fit, st.scale, st.offset)
+    });
     let now = seraphim_win::os::now();
     let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));

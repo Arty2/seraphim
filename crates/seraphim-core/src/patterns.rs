@@ -327,6 +327,26 @@ pub fn compose_image_scaled(
     fit: ImageFit,
     scale: f64,
 ) -> Vec<u8> {
+    compose_image_placed(src, sw, sh, w, h, fit, scale, (0, 0))
+}
+
+/// [`compose_image_scaled`], moved `offset` screen pixels (right, down) from the
+/// centre; what's uncovered is black.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a picture, its size, the screen's, and how it's placed: one call site per use"
+)]
+pub fn compose_image_placed(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    w: u32,
+    h: u32,
+    fit: ImageFit,
+    scale: f64,
+    offset: (i32, i32),
+) -> Vec<u8> {
+    let (dx, dy) = (f64::from(offset.0), f64::from(offset.1));
     let scale = crate::video::clamp_scale(scale);
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
@@ -346,7 +366,7 @@ pub fn compose_image_scaled(
         ImageFit::Tile => {
             // From the middle outwards: one copy centred, the rest around it.
             let start = |len: usize, s: usize| len as f64 / 2.0 - s as f64 * scale / 2.0;
-            let (ox, oy) = (start(w, sw), start(h, sh));
+            let (ox, oy) = (start(w, sw) + dx, start(h, sh) + dy);
             let at = |d: usize, o: f64, s: usize| {
                 (((d as f64 - o) / scale).floor() as isize).rem_euclid(s as isize) as usize
             };
@@ -358,14 +378,23 @@ pub fn compose_image_scaled(
             }
         }
         ImageFit::Stretch => {
+            let (ox, oy) = (offset.0 as isize, offset.1 as isize);
             for y in 0..h {
+                let ty = y as isize - oy;
+                if ty < 0 || ty >= h as isize {
+                    continue;
+                }
                 for x in 0..w {
+                    let tx = x as isize - ox;
+                    if tx < 0 || tx >= w as isize {
+                        continue;
+                    }
                     copy(
                         &mut out,
                         x,
                         y,
-                        (x * sw / w).min(sw - 1),
-                        (y * sh / h).min(sh - 1),
+                        (tx as usize * sw / w).min(sw - 1),
+                        (ty as usize * sh / h).min(sh - 1),
                     );
                 }
             }
@@ -378,7 +407,7 @@ pub fn compose_image_scaled(
                 sx.max(sy)
             } * scale;
             let (dw, dh) = (sw as f64 * s, sh as f64 * s);
-            let (ox, oy) = ((w as f64 - dw) / 2.0, (h as f64 - dh) / 2.0);
+            let (ox, oy) = ((w as f64 - dw) / 2.0 + dx, (h as f64 - dh) / 2.0 + dy);
             for y in 0..h {
                 let fy = (y as f64 - oy) / s;
                 if fy < 0.0 || fy >= sh as f64 {
@@ -1031,6 +1060,26 @@ mod tests {
         assert_eq!(
             px(&compose_image(&[1, 2], 2, 2, 2, 2, ImageFit::Fit), 2, 1, 1),
             [0, 0, 0, 255]
+        );
+    }
+
+    #[test]
+    fn an_offset_moves_the_picture() {
+        // 1×1 white on a 4×4 screen, fitted (fills it); moved 2 right: the left half black.
+        let white = [255u8, 255, 255, 255];
+        let moved = compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Stretch, 1.0, (2, 0));
+        assert_eq!(px(&moved, 4, 0, 0)[0], 0);
+        assert_eq!(px(&moved, 4, 3, 0)[0], 255);
+        let fitted = compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Fit, 1.0, (0, -2));
+        assert_eq!(
+            px(&fitted, 4, 0, 3)[0],
+            0,
+            "moved up: the bottom rows black"
+        );
+        assert_eq!(px(&fitted, 4, 0, 0)[0], 255);
+        assert_eq!(
+            compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0, (0, 0)),
+            compose_image_scaled(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0)
         );
     }
 }

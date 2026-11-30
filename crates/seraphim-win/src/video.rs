@@ -76,6 +76,8 @@ pub struct VideoSpec {
     pub volume_pct: u32,
     /// How long a volume change fades over, ms (Settings' Fade Time).
     pub fade_ms: u32,
+    /// Moved from the centre, screen pixels (right, down).
+    pub offset: (i32, i32),
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -86,6 +88,7 @@ impl std::fmt::Debug for VideoSpec {
             .field("looping", &self.looping)
             .field("muted", &self.muted)
             .field("volume_pct", &self.volume_pct)
+            .field("offset", &self.offset)
             .finish_non_exhaustive()
     }
 }
@@ -233,6 +236,10 @@ impl Video {
                 }
             }
         };
+        // mpv draws in the whole host: an offset moves the host.
+        if matches!(player, Player::Mpv(_)) {
+            place_host(host, (w, h), spec.offset);
+        }
         // Each player was started paused or playing already.
         let level = Arc::new(AtomicU32::new(spec.volume_pct));
         Ok(Self {
@@ -316,6 +323,9 @@ impl Video {
                     for (name, value) in core_video::mpv_fit(spec.fit, spec.scale) {
                         m.send(core_video::mpv_set(name, value));
                     }
+                }
+                if old.offset != spec.offset {
+                    place_host(self.host, self.screen, spec.offset);
                 }
             }
             Player::Windows(m) => {
@@ -428,6 +438,22 @@ impl Drop for Video {
 
 /// The child window a video draws into: black, disabled (clicks never take the focus),
 /// no pointer.
+/// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
+/// the video moves with it, and the window it's in cuts it at the screen's edge.
+fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
+    // SAFETY: our own child window.
+    let _ = unsafe {
+        MoveWindow(
+            host,
+            offset.0,
+            offset.1,
+            screen.0 as i32,
+            screen.1 as i32,
+            true,
+        )
+    };
+}
+
 fn create_host(parent: HWND, w: u32, h: u32) -> Option<HWND> {
     // SAFETY: class registration and window creation on this thread.
     unsafe {
@@ -863,7 +889,15 @@ impl Mf {
         let Some((vw, vh)) = self.size() else {
             return;
         };
-        let r = core_video::video_rect(vw, vh, screen.0, screen.1, spec.fit, spec.scale);
+        let r = core_video::video_rect_at(
+            vw,
+            vh,
+            screen.0,
+            screen.1,
+            spec.fit,
+            spec.scale,
+            spec.offset,
+        );
         // SAFETY: our own child window and this thread's player.
         unsafe {
             let _ = MoveWindow(host, r.x, r.y, r.w, r.h, true);

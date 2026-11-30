@@ -721,7 +721,16 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         Some(i) => {
             let tp = &app.settings.test_pattern;
             let scale = tp.scale_pct as f32 / 100.0;
-            screen_image(ui, big, (m.rect.w, m.rect.h), &i.texture, tp.fit, scale);
+            let offset = (tp.offset_x, tp.offset_y);
+            screen_image(
+                ui,
+                big,
+                (m.rect.w, m.rect.h),
+                &i.texture,
+                tp.fit,
+                scale,
+                offset,
+            );
         }
         None if video.is_some() => {
             let icon = Rect::from_center_size(big.center(), vec2(VIDEO_ICON, VIDEO_ICON));
@@ -915,6 +924,36 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         if r.changed() {
             out.push(Command::SetImageScale(pct));
         }
+        if r.double_clicked() {
+            out.push(Command::SetImageScale(100));
+        }
+    });
+    // X / Y: moved from the centre, screen pixels; a double-click centres it again.
+    ui.horizontal(|ui| {
+        let tp = &app.settings.test_pattern;
+        let (mut x, mut y) = (tp.offset_x, tp.offset_y);
+        let field_w = (WIDTH - 2.0 * 14.0 - 3.0 * ui.spacing().item_spacing.x) / 2.0;
+        let mut changed = false;
+        let mut centre = false;
+        for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
+            ui.label(RichText::new(axis).font(theme::small()).color(theme::TEXT2));
+            let r = ui
+                .add_sized(
+                    vec2(field_w, theme::BUTTON_H),
+                    egui::DragValue::new(v)
+                        .range(seraphim_core::settings::MEDIA_OFFSET)
+                        .speed(1.0)
+                        .suffix(" px"),
+                )
+                .on_hover_text(t("pw-offset-tip"));
+            changed |= r.changed();
+            centre |= r.double_clicked();
+        }
+        if centre {
+            out.push(Command::SetMediaOffset(0, 0));
+        } else if changed {
+            out.push(Command::SetMediaOffset(x, y));
+        }
     });
     ui.add_space(6.0);
 }
@@ -997,6 +1036,7 @@ fn screen_image(
     tex: &egui::TextureHandle,
     fit: ImageFit,
     scale: f32,
+    offset: (i32, i32),
 ) {
     let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let k = (r.width() / sw).min(r.height() / sh);
@@ -1013,7 +1053,10 @@ fn screen_image(
     } * scale;
     ui.painter().with_clip_rect(screen).image(
         tex.id(),
-        Rect::from_center_size(screen.center(), drawn),
+        Rect::from_center_size(
+            screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
+            drawn,
+        ),
         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         egui::Color32::WHITE,
     );
