@@ -13,12 +13,11 @@ Numbers are for reference in review (they say nothing about order).
 ## A. Look and feel, everywhere
 
 - **A1** Accent colour **cyan** (Carbon Cyan 40, `#33b1ff`), with a setting: Cyan
-  (default) or Windows' accent colour. (The message was cut off after "or": a third
-  choice? **?**)
+  (default) or Windows' accent colour; no third choice.
 - **A2** Dropdown menus open as wide as their widest item, at least as wide as the
   dropdown (today they're often far wider). Everywhere.
 - **A3** The text halo (title and subtitle over previews) smooth, not stepped/blocky.
-  **?** ("It now appears D3": I read it as jagged.)
+  (It's jagged / stepped today.)
 - **A4** No halo backdrop behind a tile's title and subtitle when the tile has no
   preview.
 - **A5** Settings text in plain English (Wikipedia's plain-English style): a pass over
@@ -57,7 +56,7 @@ Numbers are for reference in review (they say nothing about order).
   - one Maximize **or** Restore item, by the window's state;
   - Restore's icon like a "copy" / two overlapping squares; Maximize the app's own
     maximize icon;
-  - the keystroke items without the word "Send" (just "F11", "Shift+F5") **?**;
+  - the keystroke items as just their keys ("F11", "Shift+F5"), no label;
   - **Always on Top** (pin) for that window.
 - **B15** Double-clicking a window on a preview maximizes / restores it without bringing
   it to the front.
@@ -65,7 +64,7 @@ Numbers are for reference in review (they say nothing about order).
   *behind* Seraphim. If Seraphim is maximized there, the window comes in front but
   restored (not maximized), so Seraphim is never hidden by accident.
 - **B17** Selected monitor's number box: the same colour as the audience screen border
-  **?** (red for every selection? or "the same shade of accent as…"?).
+  Answered: the accent (cyan), as the selected border; red stays for audience screens.
 
 ## C. Bottom bar
 
@@ -100,9 +99,7 @@ Numbers are for reference in review (they say nothing about order).
 
 - **F1** Our own title bar: monitor number and title (as elsewhere), a small dropdown
   to switch to another monitor, then Pin and Dock, then Close.
-- **F2** Pin: the panel stays on top (sticky), whichever monitor is selected… **?** (it
-  reads "should just make it sticky, be on top, not be in the current monitor": Pin
-  = always on top, no longer "stays on this monitor"?)
+- **F2** Pin = always on top (sticky); the panel always follows the selected monitor.
 - **F3** A first row: **Clear All** (takes every overlay off this screen) and
   **Blackout**, each half the width.
 - **F4** Each section (Timer, Media, Masks) has a full-width **Staging | Live** switch
@@ -117,9 +114,8 @@ Numbers are for reference in review (they say nothing about order).
   pattern grid keeps OFF).
 - **F10** Clicking the active pattern or media again fades it out; choosing media fades
   it in (as patterns do).
-- **F11** The close-button gap ("the copy at the tab 0 … has both a padding and a
-  margin"): **?** I read it as the × in the panel's top-right corner sitting too far
-  in; it gets only the margin.
+- **F11** The first tab in a tab row has both a padding and a margin before it: only
+  one.
 
 ### Timer
 
@@ -157,7 +153,7 @@ Numbers are for reference in review (they say nothing about order).
 - **H5** Camera: a row with a device dropdown and Stage.
 - **H6** YouTube (and other web video) by URL: drag a link onto a media tile (or onto a
   screen's tile) to stage it; played by mpv, which streams it with yt-dlp. Without mpv
-  it isn't offered. **?** (embedding a web player instead would need a browser engine)
+  it isn't offered (mpv and yt-dlp aren't bundled; Seraphim says what to install).
 - **H7** Fit and Cover do what they say (bug: today they look the same / wrong).
 - **H8** A video loaded from the panel shows on the tile previews (bug).
 - **H9** Showing a picture as media: the canvas draws the picture itself, sharp, instead
@@ -287,3 +283,5 @@ built in.
 9. **J2** SMPTE RP 219. Done.
 10. **Q10** Duplicate monitors, as read. Done.
 11. Sounds and patterns folders stay beside the app.
+12. A playing video stays visible to screen capture (so the tiles show it; sharing apps
+    see it too).
