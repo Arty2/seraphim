@@ -2851,14 +2851,17 @@ impl SeraphimApp {
         Some((p.name.clone(), n))
     }
 
-    /// Whether quitting should ask to save: nothing is saved yet, or the active profile's
-    /// monitors are all here and something differs. Never in demo mode.
+    /// Whether quitting should ask to save: nothing is saved yet and something would be
+    /// lost (staged changes, joins), or the active profile's monitors are all here and
+    /// something differs. Never in demo mode.
     fn needs_save(&self) -> bool {
         if self.is_demo() || self.monitors().is_empty() {
             return false;
         }
+        // No profile saved yet: only when there's something to lose (changes staged but
+        // not applied, or monitors joined), not every time Seraphim closes.
         if self.profiles.is_empty() {
-            return true;
+            return !self.staging.changes(self.monitors()).is_empty() || !self.joins.is_empty();
         }
         let by = self.settings.profiles.match_by;
         self.active_profile().is_some_and(|p| {

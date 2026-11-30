@@ -10,6 +10,7 @@
 - Settings → Debug: Copy didn't copy (the report's text took the click). It's a labelled button above the report now, and says Copied with a check mark for a moment
 - A monitor's diagonal or size set in the Inspector was ignored past 3 m wide (about 135″), so projection screens couldn't be entered: sizes up to 10 m (about 450″) are taken, and a value past the limits is fitted rather than dropped. The reset button sits left of the field
 - The Specs tab shows the size the monitor reports, not one set in the Inspector
+- Quitting asked to save the setup every time while no profile was saved, even with nothing changed: it asks only when something would be lost (changes staged but not applied, or joined monitors)
 - Reverting an applied change (or letting the countdown run out) leaves what was applied in Staged, to change and apply again, instead of dropping it
 
 ### Added
