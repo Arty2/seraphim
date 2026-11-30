@@ -1330,16 +1330,16 @@ impl SeraphimApp {
                 }
             }
             Command::OpenPatternWindow(target) => {
+                let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
                 self.pattern_window = target.map(|k| PatternWindowState {
-                    pinned_to: None,
+                    on_top,
                     last: Some(k),
                 });
             }
             Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
             Command::PinPatternWindow(pin) => {
-                let selected = self.selected.clone();
                 if let Some(w) = &mut self.pattern_window {
-                    w.pin(pin, selected.as_ref());
+                    w.on_top = pin;
                 }
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
@@ -1539,7 +1539,7 @@ impl SeraphimApp {
     /// The test pattern showing on a monitor, if any.
     pub fn pattern_on(&self, gdi_name: &str) -> Option<seraphim_core::patterns::Pattern> {
         self.screen_id(gdi_name)
-            .and_then(|id| self.show.screen(&id).pattern)
+            .and_then(|id| self.show.live(&id).pattern)
     }
 
     /// Shows a test pattern on a monitor (or none), over its other layers.
@@ -1552,7 +1552,7 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(&gdi_name) else {
             return;
         };
-        let before = self.show.screen(&id);
+        let before = self.show.live(&id);
         self.show.update(&id, |s| s.pattern = pattern);
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
@@ -1595,7 +1595,7 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(gdi_name) else {
             return;
         };
-        let screen = self.show.screen(&id);
+        let screen = self.show.live(&id);
         if !screen.takes_input() || self.is_demo() {
             // Dropping the handle closes the window.
             self.outputs.remove(gdi_name);
@@ -1694,7 +1694,7 @@ impl SeraphimApp {
         else {
             return;
         };
-        let Some(mask) = self.show.screen(&m.key.id()).mask else {
+        let Some(mask) = self.show.live(&m.key.id()).mask else {
             return;
         };
         if self.is_demo() {
@@ -1738,7 +1738,7 @@ impl SeraphimApp {
             let mut warned = false;
             let mut zero: Vec<String> = Vec::new();
             for m in self.monitors() {
-                if let Some(c) = self.show.screen(&m.key.id()).clock {
+                if let Some(c) = self.show.live(&m.key.id()).clock {
                     warned |= c.reached_warning(from, now.unix);
                     if c.reached_zero(from, now.unix) {
                         zero.push(m.gdi_name.clone());
@@ -1846,7 +1846,7 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(gdi_name) else {
             return;
         };
-        let before = self.show.screen(&id);
+        let before = self.show.live(&id);
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
         if self.show.screen(&id).mask != before.mask {
@@ -1875,12 +1875,13 @@ impl SeraphimApp {
         };
         let (pid, pgdi) = partner;
         let from = self.show.screen(&key.id());
-        let before = self.show.screen(&pid);
+        let before = self.show.live(&pid);
         self.show.update(&pid, |p| {
             p.pattern = from.pattern;
             p.media.clone_from(&from.media);
             p.clock.clone_from(&from.clock);
             p.mask = from.mask;
+            p.staged = from.staged;
         });
         self.refresh_output(ctx, &pgdi);
         if self.show.screen(&pid).mask != before.mask {
@@ -3637,7 +3638,7 @@ impl SeraphimApp {
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
-            .map(|m| (m.gdi_name.clone(), self.show.screen(&m.key.id())))
+            .map(|m| (m.gdi_name.clone(), self.show.live(&m.key.id())))
             .filter(|(_, s)| !s.is_clear())
             .collect();
         for (gdi, screen) in screens {
@@ -3832,7 +3833,7 @@ impl SeraphimApp {
         before: &seraphim_core::show::Screen,
         id: &str,
     ) {
-        let after = self.show.screen(id);
+        let after = self.show.live(id);
         if after.pattern != before.pattern || after.mask != before.mask {
             self.restack(ctx);
         }
@@ -4853,7 +4854,10 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // A script acts on the screen: the section goes Live.
                 for g in gdis {
+                    let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
+                    self.dispatch(ctx, Command::Screen(g.clone(), live));
                     self.show_pattern(ctx, g, pattern);
                 }
                 Reply::ok()
@@ -4907,6 +4911,13 @@ impl SeraphimApp {
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
                     Timer::Off => vec![ScreenEdit::Clock(None)],
                 };
+                // A script acts on the screen: the timer goes Live.
+                let edits: Vec<ScreenEdit> = std::iter::once(ScreenEdit::Stage(
+                    seraphim_core::show::Section::Timer,
+                    false,
+                ))
+                .chain(edits)
+                .collect();
                 for g in gdis {
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
@@ -5018,7 +5029,7 @@ impl SeraphimApp {
             .find(|m| &m.gdi_name == gdi)
             .ok_or_else(|| Reply::not_found("no such screen"))?;
         let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
-        let screen = self.show.screen(&m.key.id());
+        let screen = self.show.live(&m.key.id());
         let bgra = if self.is_blacked_out(gdi) {
             let mut b = vec![0u8; (w * h * 4) as usize];
             b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
@@ -5106,26 +5117,16 @@ impl SeraphimApp {
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternWindowState {
-    /// Pinned: it stays on this monitor whatever is selected.
-    pub pinned_to: Option<MonitorKey>,
-    /// The monitor it was opened for.
+    /// Pinned: the floating panel stays above other windows.
+    pub on_top: bool,
+    /// The monitor it was opened for (shown while none is selected).
     pub last: Option<MonitorKey>,
 }
 
 impl PatternWindowState {
-    /// The monitor it works on: its pinned one, else the selected one, else the one it
-    /// was opened for.
+    /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
-        self.pinned_to.as_ref().or(selected).or(self.last.as_ref())
-    }
-
-    /// Pins it to the monitor it shows now (with `selected` selected), or unpins it.
-    pub fn pin(&mut self, pin: bool, selected: Option<&MonitorKey>) {
-        self.pinned_to = if pin {
-            self.target(selected).cloned()
-        } else {
-            None
-        };
+        selected.or(self.last.as_ref())
     }
 }
 
@@ -5175,25 +5176,16 @@ mod pattern_window_tests {
     }
 
     #[test]
-    fn pin_keeps_the_monitor_shown_when_pinned() {
-        // Opened for 1, then 2 selected: it shows 2, and pinning keeps 2.
-        let mut w = PatternWindowState {
-            pinned_to: None,
+    fn the_panel_follows_the_selection() {
+        // Opened for 1, then 2 selected: it shows 2; with nothing selected, 1. Pinning
+        // only keeps it on top.
+        let w = PatternWindowState {
+            on_top: true,
             last: Some(key(1)),
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));
-        w.pin(true, Some(&two));
-        assert_eq!(w.pinned_to, Some(two.clone()));
-        // Selecting another monitor doesn't move it.
-        let three = key(3);
-        assert_eq!(w.target(Some(&three)), Some(&two));
-        // Unpinned, it follows the selection again.
-        w.pin(false, Some(&three));
-        assert_eq!(w.target(Some(&three)), Some(&three));
-        // Nothing selected: the one it was opened for.
-        w.pin(true, None);
-        assert_eq!(w.pinned_to, Some(key(1)));
+        assert_eq!(w.target(None), Some(&key(1)));
     }
 }
 
@@ -5214,6 +5206,10 @@ pub enum ScreenEdit {
     Mask(Option<seraphim_core::show::Mask>),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
+    /// Hold a section on Stage (true) or put it Live.
+    Stage(seraphim_core::show::Section, bool),
+    /// Every section on Stage, or every one Live.
+    StageAll(bool),
 }
 
 impl ScreenEdit {
@@ -5267,6 +5263,8 @@ impl ScreenEdit {
                 }
             }
             ScreenEdit::Mask(m) => s.mask = *m,
+            ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
+            ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),

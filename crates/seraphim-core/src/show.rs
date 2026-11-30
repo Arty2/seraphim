@@ -443,16 +443,112 @@ pub struct Screen {
     pub clock: Option<Clock>,
     #[serde(default)]
     pub mask: Option<Mask>,
+    /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
+    #[serde(default, skip_serializing_if = "Staged::is_none")]
+    pub staged: Staged,
+}
+
+/// A section of a screen's layers, as the Show panel has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Timer,
+    Media,
+    Mask,
+    Pattern,
+}
+
+impl Section {
+    pub const ALL: [Section; 4] = [
+        Section::Timer,
+        Section::Media,
+        Section::Mask,
+        Section::Pattern,
+    ];
+}
+
+/// Which of a screen's sections are on Stage (true) rather than Live.
+///
+/// A staged section keeps its settings and is edited as usual, but the screen doesn't show it until it's
+/// put Live. New sections are Live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Staged {
+    #[serde(default)]
+    pub timer: bool,
+    #[serde(default)]
+    pub media: bool,
+    #[serde(default)]
+    pub mask: bool,
+    #[serde(default)]
+    pub pattern: bool,
+}
+
+impl Staged {
+    /// Nothing on Stage: every section Live.
+    pub fn is_none(&self) -> bool {
+        *self == Staged::default()
+    }
+
+    pub fn get(&self, s: Section) -> bool {
+        match s {
+            Section::Timer => self.timer,
+            Section::Media => self.media,
+            Section::Mask => self.mask,
+            Section::Pattern => self.pattern,
+        }
+    }
+
+    pub fn set(&mut self, s: Section, staged: bool) {
+        match s {
+            Section::Timer => self.timer = staged,
+            Section::Media => self.media = staged,
+            Section::Mask => self.mask = staged,
+            Section::Pattern => self.pattern = staged,
+        }
+    }
+
+    /// Every section on Stage, or every one Live.
+    pub fn all(staged: bool) -> Staged {
+        Staged {
+            timer: staged,
+            media: staged,
+            mask: staged,
+            pattern: staged,
+        }
+    }
 }
 
 impl Screen {
-    /// Nothing on it: the desktop shows.
+    /// What the screen shows: its layers without the sections held on Stage.
+    pub fn live(&self) -> Screen {
+        let st = self.staged;
+        Screen {
+            blackout: self.blackout,
+            pattern: self.pattern.filter(|_| !st.pattern),
+            media: self.media.clone().filter(|_| !st.media),
+            clock: self.clock.clone().filter(|_| !st.timer),
+            mask: self.mask.filter(|_| !st.mask),
+            staged: Staged::default(),
+        }
+    }
+
+    /// Whether a section has something set (shown or held on Stage).
+    pub fn has(&self, s: Section) -> bool {
+        match s {
+            Section::Timer => self.clock.is_some(),
+            Section::Media => self.media.is_some(),
+            Section::Mask => self.mask.is_some(),
+            Section::Pattern => self.pattern.is_some(),
+        }
+    }
+
+    /// Nothing on it, and nothing held on Stage: the desktop shows.
     pub fn is_clear(&self) -> bool {
         !self.blackout
             && self.pattern.is_none()
             && self.media.is_none()
             && self.clock.is_none()
             && self.mask.is_none()
+            && self.staged.is_none()
     }
 
     /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
@@ -505,6 +601,11 @@ impl Show {
     /// A screen's layers (clear if it has none).
     pub fn screen(&self, id: &str) -> Screen {
         self.screens.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What screen `id` shows: its layers without the sections held on Stage.
+    pub fn live(&self, id: &str) -> Screen {
+        self.screen(id).live()
     }
 
     /// Changes a screen's layers; a screen left clear isn't kept.
@@ -1211,5 +1312,31 @@ mod tests {
                 || dir.join("show.json.bad").exists()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staged_sections_stay_off_the_screen() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            ..Default::default()
+        };
+        assert_eq!(s.live(), s, "new sections are Live");
+        s.staged.set(Section::Pattern, true);
+        s.staged.set(Section::Timer, true);
+        let live = s.live();
+        assert_eq!(live.pattern, None);
+        assert_eq!(live.clock, None);
+        assert_eq!(live.mask, Some(Mask::Aspect { w: 16, h: 9 }));
+        assert!(live.staged.is_none());
+        // Kept as set, to put Live later; saved and read back.
+        assert!(s.has(Section::Pattern) && s.staged.get(Section::Pattern));
+        let back: Screen = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        // Nothing on Stage isn't written (older files read the same).
+        let plain = Screen::default();
+        assert!(!serde_json::to_string(&plain).unwrap().contains("staged"));
+        assert!(Staged::all(true).get(Section::Media));
     }
 }

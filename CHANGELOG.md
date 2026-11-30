@@ -15,9 +15,9 @@
 - A blackout stays over its screen's pattern, media and timer even after the screen's window is clicked or gets the keyboard (Windows raised it over the black)
 - Fading a blackout out on the screen Seraphim's window is on no longer flashes black over Seraphim (it left the top band before the black had gone)
 - Masks, blackouts and patterns stay over the taskbar: when another window comes to the front (the taskbar raises itself then), Seraphim puts them back on top
-- Media: the large picture in the pattern window, and the picture on the tiles, show the fit (Tile, Stretch, Fit, Cover) and size the screen uses, in the screen's shape; before, they always fitted, so Fit and Cover looked the same
+- Media: the large picture in the Show panel, and the picture on the tiles, show the fit (Tile, Stretch, Fit, Cover) and size the screen uses, in the screen's shape; before, they always fitted, so Fit and Cover looked the same
 - A video shown as media appears on its tile's preview: its window can be captured while the video plays (so screen sharing sees it too, as the audience does)
-- The pattern window's last row of patterns was cut off when scrolled to the end
+- The Show panel's last row of patterns was cut off when scrolled to the end
 - Switching previews on and off leaves the monitors exactly where they were (the canvas kept room for the labels only with previews on)
 - A duplicate marked as an audience screen has the red border too, as the tiles do
 - Settings: a description longer than its row (Show → Fade Time) ran under its control; it wraps short of it, and the row grows
@@ -31,12 +31,16 @@
 
 ### Added
 - A `sounds\` folder beside the app is the soundboard: one file per button, numbered (`01 Bell.wav`, `02 Chime.wav`, `03 Three Bells.wav`, then `04 …` to `10 …` for Ctrl+4 … Ctrl+0). Replace a file, keeping its number, to switch that button's sound (the chime and three bells the countdown rings too). A sound dropped on a button is copied in under its number; the one it replaces moves to `sounds\replaced\`. The built-in sounds are written back if missing; sounds kept by an older version move in. Where the app's folder can't be written to, the folders go in the data folder instead
-- A `patterns\` folder beside the app: the patterns that are pictures (Colour Bars, White, Black, Grey 50 %) as SVG files, numbered in ← → order (`01 Colour Bars.svg` … `04 Grey 50.svg`), drawn stretched to each screen. Replace a file, keeping its number, to switch the pattern; the pattern window's previews show the file. Grid, Outline and Motion are drawn to the screen's exact pixels and stay built in (05–07, no file). Changes in either folder show within two seconds
+- A `patterns\` folder beside the app: the patterns that are pictures (Colour Bars, White, Black, Grey 50 %) as SVG files, numbered in ← → order (`01 Colour Bars.svg` … `04 Grey 50.svg`), drawn stretched to each screen. Replace a file, keeping its number, to switch the pattern; the Show panel's previews show the file. Grid, Outline and Motion are drawn to the screen's exact pixels and stay built in (05–07, no file). Changes in either folder show within two seconds
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well
 - Overlap Desktop, for joined projectors with an overlap (Inspector → Mode): the desktop and apps overlap too. The second projector shows a live copy of the desktop moved over by the overlap, its first strip repeating the first projector's last; apps run once, no windows are duplicated. Its far strip isn't shown (the projectors give it up for the blend), and windows maximized across the pair stop short of it
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The pattern window is the **Show panel**: its own title bar (the monitor, ▾ to pick another, Pin, Dock, Close), then Stage · Black · Live, and the Timer, Media, Masks and Patterns sections, each with a Stage | Live switch. A section on Stage keeps its settings without showing; editing it doesn't put it Live. Stage holds every section, Live puts them all back, Black fades the screen to black. Pin keeps the floating panel on top (it always follows the selected monitor). Scripts (`seraphim-cli pattern`, `timer`) put their section Live
+- Timer: no OFF (the switch does that); Reset with a skip-back icon; −1 +1 −5 +10 minutes; Heads Up (was Warning), Ending (was End Sound) and one button for zero, Overtime by default or Fade Out (was Black)
+- Media: File… and Show in Folder above the picture; Stop outlined; the volume, then Mute (red when muted, the moving levels while a video plays with sound); clicking a playing video's picture pauses it; no "Nothing chosen yet"
+- Masks: no OFF; the presets and your own shape the same width
 - Settings → About: the update button says Checking… while it checks and Up to Date, with a check mark, when there's nothing newer
 - Settings: the search field is at the top of the section list, the magnifier inside it
 - Bottom bar: Undo, Redo, then History, left to right

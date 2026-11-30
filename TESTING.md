@@ -298,10 +298,10 @@ screens, Identify side by side) need a second extended screen.
       another app, then the taskbar, then the Start button: within a second the mask's
       bar is over the taskbar again (say if it stays under).
 - [ ] **Fit / Cover** (H7): a wide picture as media on a 16:9 screen; switch Tile,
-      Stretch, Fit and Cover. The large picture in the pattern window, the tile and the
+      Stretch, Fit and Cover. The large picture in the Show panel, the tile and the
       screen agree each time; Fit shows bars, Cover crops. The % size does the same in
       all three. Same with a video (screen only).
-- [ ] **Video on the tile** (H8): load a video from the pattern window and show it as
+- [ ] **Video on the tile** (H8): load a video from the Show panel and show it as
       media: the tile's preview shows it playing. Pause: the still stays. Media off: the
       desktop again. (Screen sharing apps now see the video too; say if that's unwanted.)
 - [ ] **Patterns pane** (F6): docked and floating, scroll to the end: the last row of
@@ -316,13 +316,13 @@ screens, Identify side by side) need a second extended screen.
       rings it). Drop a sound on button 5: `05 <name>` appears; drop another on it: the
       first moves to `sounds\replaced\`. Sounds from before this version are still on
       their buttons.
-- [ ] **Patterns**: the pattern window lists OFF, Colour Bars, White, Black, Grey 50 %,
+- [ ] **Patterns**: the Show panel lists OFF, Colour Bars, White, Black, Grey 50 %,
       Grid, Outline, Motion; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).
 - [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg`, `02 White.svg`,
       `03 Black.svg`, `04 Grey 50.svg` (files from the earlier list are in
       `patterns\replaced\`). Edit `02 White.svg`'s fill to `#ff8800`:
-      within two seconds its tile in the pattern window turns orange, and a screen showing
+      within two seconds its tile in the Show panel turns orange, and a screen showing
       White redraws orange. Delete it and restart: White comes back.
 - [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
       (Identify's): it's refused with "already used"; Identify still works.
@@ -332,7 +332,7 @@ screens, Identify side by side) need a second extended screen.
       over tile 3: tile 3 lights up, and dropping shows it there. A sound dropped on a
       particular empty soundboard slot lands in that slot.
 - [ ] **Image in ← →**: open a Grid pattern on a screen, then choose a picture in the
-      pattern window; in the screen's window ← → reaches Image. With no picture, it
+      Show panel; in the screen's window ← → reaches Image. With no picture, it
       skips Image.
 - [ ] **Quick pause**: pause a video for a while, play it a few seconds, pause again:
       it stays at the second pause; Play goes on from there.
@@ -355,9 +355,19 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
-- [ ] **Pin the pattern window**: open it on one monitor, select another (it follows),
-      click Pin: it stays on the one it showed; select a third: it doesn't move. Unpin:
-      it follows again.
+- [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
+      picks another monitor (and selects it). Floating, Pin keeps it above other windows;
+      unpinned, other windows can cover it. Stage · Black · Live: Stage holds every
+      section on Stage (the screen shows none of them; the tile neither), Live puts them
+      back; each section's own Stage | Live switch does the same for it alone; editing a
+      staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
+      the screen to black and back. Timer: −1 +1 −5 +10 change the countdown; Heads Up,
+      Ending and Overtime / Fade Out (one button, Overtime by default) ring and act at
+      the warning and at zero; a staged timer doesn't ring. Media: File… and the folder
+      above the picture; Stop is outlined; the volume, then Mute (red when muted, moving
+      levels while a video plays with sound); clicking a playing video's picture pauses
+      it. Masks: the presets and your own shape the same width. `seraphim-cli pattern` and
+      `timer` put their section Live.
 - [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
       Extend, then unplug and replug a monitor (and, in an Apply build, Apply a duplicate
       turned into extend): Seraphim stays open; no crash report at the next start.
@@ -366,13 +376,13 @@ Apply for these (see "Apply" below for that).
       and media; a mask (2.39:1) added after doesn't cover the pattern. Pattern off: the
       countdown and media with the mask bars.
 - [ ] **Motion**: a white edge on all four sides of the screen, the bar never touching it;
-      in the pattern window (and on the tile) the Motion swatch moves: a cell stepping
+      in the Show panel (and on the tile) the Motion swatch moves: a cell stepping
       along the top, a bar sweeping across.
 - [ ] **Clock message**: a countdown with a message: the message stays steady (no
       flicker as the seconds change, over a video too), about two thirds the digits'
       height; a long one (a full sentence) gets smaller to fit, not cut off. The
       monitor's tile and the widget show the message too.
-- [ ] **Outline swatch**: the pattern window's Outline swatch looks like the screen: edge,
+- [ ] **Outline swatch**: the Show panel's Outline swatch looks like the screen: edge,
       diagonals, circle touching the top and bottom, four corner squares.
 - [ ] **Borderless**: right-click a window on a preview → Borderless: the menu item says
       just "Borderless"; open the menu again: icon and text purple. Hover that window in
@@ -404,7 +414,7 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
       half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.
-      Changing any of these from the other half's pattern window changes both.
+      Changing any of these from the other half's Show panel changes both.
 - [ ] **Overlap** (projectors that blend): Overlap 10 % (or the px field): the picture
       narrows, the strip at the seam shows on both projectors. Outline: the diagonals
       meet across the seam, the red crosshair is in the middle of the pair, a black-to-white
@@ -480,7 +490,7 @@ where in the rest of the checklist its details are.
       it stays where it is in the stack.
 - [ ] **Windows menu**: right-click a monitor's number, title or subtitle: Bring All Windows Here, Minimize
       All, Restore All (restores minimized windows on that monitor), the window list.
-- [ ] **Video**: choose an MP4 in the pattern window's Media section and click its tile:
+- [ ] **Video**: choose an MP4 in the Show panel's Media section and click its tile:
       it plays on the screen, looping and muted. Without mpv: Windows plays it (the log
       says "playing with Windows"); a WebM or MKV without its codec extension says it
       can't play, once. With `mpv.exe` on PATH: mpv plays both ("playing with mpv"), no
@@ -510,8 +520,7 @@ where in the rest of the checklist its details are.
       0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
       Time. Dragging the slider while muted unmutes. In `--demo`, every audio control
       works.
-- [ ] **Pattern window**: click a swatch. Move it; select other monitors (it follows;
-      pinned, it stays). Clock: the time with a blinking colon. Countdown 2 min: orange
+- [ ] **Show panel**: click a swatch. Move it; select other monitors (it follows). Clock: the time with a blinking colon. Countdown 2 min: orange
       at once, red + after zero. Countdown 15 min: orange at 5:00. Until 24:00 near
       midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
       screen leaves bars, click through them. Patterns: click again to take one away;

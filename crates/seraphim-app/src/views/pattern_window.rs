@@ -1,14 +1,14 @@
-//! The pattern window: what a screen shows, in four sections (Clock / Timer, Media,
-//! Masks, Patterns). Floating, it's a window of its own beside Seraphim's (default);
-//! docked, a pane right of the canvas, beside the Inspector. Its title names the monitor
-//! it works on, which follows the selected monitor unless pinned. It closes with × or
-//! Esc, and stays open while you work elsewhere.
+//! The Show panel: what a screen shows, in four sections (Timer, Media, Masks,
+//! Patterns), each held on Stage or put Live. Floating, it's a window of its own beside
+//! Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
+//! works on the selected monitor (its title bar picks another); pinned, it stays on top.
+//! It closes with × or Esc, and stays open while you work elsewhere.
 
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::settings::ImageFit;
-use seraphim_core::show::{ClockMode, MASK_PRESETS, Mask, Screen};
+use seraphim_core::show::{ClockMode, MASK_PRESETS, Mask, Screen, Section};
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
@@ -53,7 +53,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if app.pattern_window.is_none() || !app.settings.ui.patterns_docked {
         return;
     }
-    let Some((m, title)) = target(app) else {
+    let Some((m, _)) = target(app) else {
         out.push(Command::OpenPatternWindow(None));
         return;
     };
@@ -69,7 +69,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::ScrollArea::vertical()
                 .id_salt("patterns_dock_scroll")
                 .auto_shrink(false)
-                .show(ui, |ui| body(ui, app, &m, Some(&title), out));
+                .show(ui, |ui| body(ui, app, &m, out));
         });
     escape_closes(ui, out);
 }
@@ -91,12 +91,16 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_resizable(true)
         // Only close: the pane's own header has Dock (and Pin).
         .with_minimize_button(false)
-        .with_maximize_button(false);
+        .with_maximize_button(false)
+        .with_window_level(if app.pattern_window.as_ref().is_some_and(|w| w.on_top) {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        });
     ui.ctx().show_viewport_immediate(
         egui::ViewportId::from_hash_of("patterns"),
         builder,
-        |ui, class| {
-            let embedded = class == egui::ViewportClass::EmbeddedWindow;
+        |ui, _| {
             egui::CentralPanel::default()
                 .frame(
                     egui::Frame::new()
@@ -107,9 +111,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     egui::ScrollArea::vertical()
                         .id_salt("patterns_float_scroll")
                         .auto_shrink(false)
-                        .show(ui, |ui| {
-                            body(ui, app, &m, embedded.then_some(title.as_str()), out)
-                        });
+                        .show(ui, |ui| body(ui, app, &m, out));
                 });
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
@@ -127,37 +129,84 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The header (title when Seraphim draws it, pin, dock, close) and the four sections.
-fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &mut Vec<Command>) {
+/// The title bar (the monitor, a switcher, pin, dock, close), the Stage · Black · Live
+/// row, and the four sections.
+fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.set_width(WIDTH);
-    let pinned = app
-        .pattern_window
-        .as_ref()
-        .is_some_and(|w| w.pinned_to.is_some());
+    title_bar(ui, app, m, out);
+    ui.add_space(8.0);
+    let screen = app.show.screen(&m.key.id());
+    top_row(ui, app, m, &screen, out);
+    ui.add_space(4.0);
+    clock_section(ui, app, m, &screen, out);
+    media_section(ui, app, m, &screen, out);
+    mask_section(ui, app, m, &screen, out);
+    pattern_section(ui, app, m, &screen, out);
+    // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
+    // (or the selected tile's outline, drawn outside it).
+    ui.add_space(2.0 * PAD);
+}
+
+/// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
+/// floating panel stays on top), Dock / Float and Close.
+fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
     let docked = app.settings.ui.patterns_docked;
+    let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
     ui.horizontal(|ui| {
-        if let Some(t) = title {
-            ui.label(
-                RichText::new(t)
-                    .font(egui::FontId::new(13.5, theme::semibold()))
-                    .color(theme::TEXT),
-            );
-        }
+        let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+        crate::widgets::number_badge(
+            ui,
+            badge,
+            m.number,
+            egui::FontId::new(13.0, theme::semibold()),
+            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
+            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            false,
+        );
+        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, 24.0), egui::Sense::hover());
+        crate::widgets::monitor_marker(
+            ui,
+            Rect::from_center_size(mark.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+            m.primary,
+            app.is_audience(&m.key),
+            if m.primary { theme::TEXT } else { theme::TEXT3 },
+        );
+        ui.label(
+            RichText::new(crate::specs::title(m))
+                .font(egui::FontId::new(13.5, theme::semibold()))
+                .color(theme::TEXT),
+        );
+        // ▾: another monitor (it's selected, and the panel follows).
+        let pick = Btn::icon(Icon::ChevronDown)
+            .kind(Kind::Quiet)
+            .tip(&t("show-panel-pick-tip"))
+            .show(ui);
+        egui::Popup::menu(&pick)
+            .frame(crate::widgets::popup_frame())
+            .show(|ui| {
+                for other in app.monitors().iter().filter(|o| o.mirror_of.is_none()) {
+                    let label = format!("{} · {}", other.number, crate::specs::title(other));
+                    if crate::widgets::menu_row(ui, None, &label, None, true).clicked() {
+                        out.push(Command::Select(other.key.clone()));
+                        ui.close();
+                    }
+                }
+            });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if title.is_some()
-                && Btn::icon(Icon::Close)
-                    .kind(Kind::Quiet)
-                    .tip(&app.i18n.t("close"))
-                    .show(ui)
-                    .clicked()
+            if Btn::icon(Icon::Close)
+                .kind(Kind::Quiet)
+                .tip(&t("close"))
+                .show(ui)
+                .clicked()
             {
                 out.push(Command::OpenPatternWindow(None));
             }
             // Dock beside the Inspector, or float in a window of its own.
             let (icon, tip) = if docked {
-                (Icon::Popup, app.i18n.t("pattern-float-tip"))
+                (Icon::Popup, t("pattern-float-tip"))
             } else {
-                (Icon::PopIn, app.i18n.t("pattern-dock-tip"))
+                (Icon::PopIn, t("pattern-dock-tip"))
             };
             if Btn::icon(icon)
                 .kind(Kind::Quiet)
@@ -168,50 +217,181 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, title: Option<&str>, out: &
             {
                 out.push(Command::DockPatternWindow(!docked));
             }
-            // The pin keeps this monitor while another is selected.
-            let tip = if pinned {
-                app.i18n.t("pattern-unpin-tip")
-            } else {
-                app.i18n.t("pattern-pin-tip")
-            };
-            let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
-            if Btn::icon(icon)
-                .kind(Kind::Quiet)
-                .on(pinned)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::PinPatternWindow(!pinned));
+            // Pin: the floating panel stays above other windows.
+            if !docked {
+                let icon = if on_top { Icon::PinFilled } else { Icon::Pin };
+                if Btn::icon(icon)
+                    .kind(Kind::Quiet)
+                    .on(on_top)
+                    .tip(&t(if on_top {
+                        "pattern-unpin-tip"
+                    } else {
+                        "pattern-pin-tip"
+                    }))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::PinPatternWindow(!on_top));
+                }
             }
         });
     });
-    ui.add_space(4.0);
-    let screen = app.show.screen(&m.key.id());
-    clock_section(ui, app, m, &screen, out);
-    media_section(ui, app, m, &screen, out);
-    mask_section(ui, app, m, &screen, out);
-    pattern_section(ui, app, m, &screen, out);
-    // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
-    // (or the selected tile's outline, drawn outside it).
-    ui.add_space(2.0 * PAD);
 }
+
+/// Stage · Black · Live, a third each. Stage holds every section on Stage (lit while
+/// any is); Live puts them all Live (lit while any is); Black fades the screen to black,
+/// as the panic eye does for the audience's screens.
+fn top_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let third = (WIDTH - 2.0 * ui.spacing().item_spacing.x) / 3.0;
+    let any_staged = Section::ALL.iter().any(|x| s.staged.get(*x));
+    let any_live = Section::ALL.iter().any(|x| !s.staged.get(*x));
+    let black = app.is_blacked_out(&m.gdi_name);
+    ui.horizontal(|ui| {
+        if Btn::new(Icon::RadioButton, &t("show-stage"))
+            .on(any_staged)
+            .min_width(third)
+            .tip(&t("show-stage-all-tip"))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::StageAll(true));
+        }
+        if Btn::new(Icon::ViewOff, &t("show-black"))
+            .on(black)
+            .min_width(third)
+            .tip(&t(if black {
+                "show-black-on-tip"
+            } else {
+                "show-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::FadeBlackout(m.gdi_name.clone()));
+        }
+        if Btn::new(Icon::RadioButtonChecked, &t("show-live"))
+            .kind(if any_live { Kind::Danger } else { Kind::Normal })
+            .min_width(third)
+            .tip(&t("show-live-all-tip"))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::StageAll(false));
+        }
+    });
+}
+
+/// A section's Stage | Live switch, full width: Stage in the accent with a ring, Live in
+/// the audience red with a disk in a ring. Editing a section never changes it.
+fn stage_switch(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    section: Section,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let staged = s.staged.get(section);
+    let (r, _) = ui.allocate_exact_size(vec2(WIDTH, theme::BUTTON_H), egui::Sense::hover());
+    let p = ui.painter();
+    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+    p.rect_filled(r, radius, theme::BG2);
+    let halves = [
+        (
+            Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom())),
+            true,
+            Icon::RadioButton,
+            "show-stage",
+            "show-stage-tip",
+        ),
+        (
+            Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max),
+            false,
+            Icon::RadioButtonChecked,
+            "show-live",
+            "show-live-tip",
+        ),
+    ];
+    for (k, (half, stage, icon, label, tip)) in halves.into_iter().enumerate() {
+        let on = staged == stage;
+        let resp = ui
+            .interact(
+                half,
+                egui::Id::unique(("stage switch", m.gdi_name.as_str(), section as u8, k)),
+                egui::Sense::click(),
+            )
+            .on_hover_text(t(tip));
+        let (fill, color) = match (on, stage) {
+            (true, true) => (STAGE_FILL, theme::ACCENT),
+            (true, false) => (LIVE_FILL, LIVE_TEXT),
+            (false, _) if resp.hovered() => (theme::HOVER, theme::TEXT2),
+            (false, _) => (theme::BG2, theme::TEXT3),
+        };
+        let p = ui.painter();
+        p.rect_filled(half.shrink(1.0), radius, fill);
+        let text = p.layout_no_wrap(t(label), egui::FontId::new(12.5, theme::semibold()), color);
+        let w = theme::ICON_SMALL + 6.0 + text.size().x;
+        let left = half.center().x - w / 2.0;
+        // The ring and the label on one line, centred together.
+        icon.paint(
+            ui,
+            Rect::from_center_size(
+                egui::pos2(left + theme::ICON_SMALL / 2.0, half.center().y),
+                vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+            ),
+            color,
+        );
+        ui.painter().galley(
+            egui::pos2(
+                left + theme::ICON_SMALL + 6.0,
+                half.center().y - text.size().y / 2.0,
+            ),
+            text,
+            color,
+        );
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+            && !on
+        {
+            edit(out, m, ScreenEdit::Stage(section, stage));
+        }
+    }
+    ui.painter().rect_stroke(
+        r,
+        radius,
+        egui::Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    ui.add_space(6.0);
+}
+
+/// The Stage half while on: a dark accent.
+const STAGE_FILL: egui::Color32 = egui::Color32::from_rgb(0x0f, 0x24, 0x3a);
+/// The Live half while on: a dark red, its text a light red.
+const LIVE_FILL: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x12, 0x15);
+const LIVE_TEXT: egui::Color32 = egui::Color32::from_rgb(0xff, 0x6b, 0x72);
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
     out.push(Command::Screen(m.gdi_name.clone(), e));
 }
 
-/// The Timer: OFF, the typed length or time (`15` minutes, `1830` or `18:30` a time to
-/// count to) and Set; Reset, Timer / Clock (showing which is on) and Start / Pause; then
-/// what happens at the warning and at zero (Black, Warning, End Sound); the message.
+/// The Timer: its Stage | Live switch; the typed length or time (`15` minutes, `1830` or
+/// `18:30` a time to count to) and Set; Reset, Timer / Clock (showing which is on) and
+/// Start / Pause; −1 +1 −5 +10 minutes; Heads Up, Ending and what happens at zero; the
+/// message.
 fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-clock"));
+    stage_switch(ui, app, m, s, Section::Timer, out);
     let clock = s.clock.as_ref();
     let mode = clock.map(|c| c.mode);
     let countdown = mode.filter(|m| *m != ClockMode::Clock);
     let gap = ui.spacing().item_spacing.x;
     let third = (WIDTH - 2.0 * gap) / 3.0;
+    let quarter = (WIDTH - 3.0 * gap) / 4.0;
 
     // The last countdown here, for Timer after Clock.
     let last_key = egui::Id::unique(("last countdown", m.gdi_name.as_str()));
@@ -222,28 +402,18 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         .data(|d| d.get_temp(last_key))
         .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
 
-    // OFF · typed length or time · Set (Enter sets it too).
+    // Typed length or time · Set (Enter sets it too).
     let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let parsed = seraphim_core::show::parse_typed(&typed);
     ui.horizontal(|ui| {
-        let off_w = 52.0;
         let set_w = 64.0;
-        if Btn::text(&t("pw-off"))
-            .on(clock.is_none())
-            .min_width(off_w)
-            .show(ui)
-            .clicked()
-            && clock.is_some()
-        {
-            edit(out, m, ScreenEdit::Clock(None));
-        }
         let hint = countdown.map_or_else(|| t("pw-typed-hint"), typed_label);
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(hint)
                 .char_limit(TYPED_CHARS)
-                .desired_width(WIDTH - off_w - set_w - 2.0 * gap),
+                .desired_width(WIDTH - set_w - gap),
         );
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let set = Btn::text(&t("pw-set"))
@@ -270,7 +440,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
 
     // Reset · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
-        if Btn::new(Icon::Reset, &t("pw-reset"))
+        if Btn::new(Icon::SkipBack, &t("pw-reset"))
             .min_width(third)
             .enabled(countdown.is_some())
             .show(ui)
@@ -291,7 +461,8 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             .show(ui)
             .clicked()
         {
-            // Off, or the clock: the last countdown here comes on; a countdown: the clock.
+            // None yet, or the clock: the last countdown here comes on; a countdown: the
+            // clock.
             let next = if is_clock || clock.is_none() {
                 last
             } else {
@@ -315,43 +486,72 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
     });
 
-    // At the warning and at zero: one setting each for every countdown, off by default.
-    let snd = &app.settings.sounds;
+    // −1 +1 −5 +10 minutes.
     ui.horizontal(|ui| {
-        let toggles = [
-            (
-                snd.fade_at_zero,
-                "pw-black",
-                "pw-fade-on-tip",
-                "pw-fade-off-tip",
-            ),
-            (
-                snd.chime_at_warning,
-                "pw-warning",
-                "pw-chime-on-tip",
-                "pw-chime-off-tip",
-            ),
-            (
-                snd.bells_at_zero,
-                "pw-end-sound",
-                "pw-bells-on-tip",
-                "pw-bells-off-tip",
-            ),
-        ];
-        for (k, (on, label, on_tip, off_tip)) in toggles.into_iter().enumerate() {
-            if Btn::text(&t(label))
-                .on(on)
-                .min_width(third)
-                .tip(&t(if on { on_tip } else { off_tip }))
+        for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
+            if Btn::text(label)
+                .min_width(quarter)
+                .enabled(countdown.is_some())
+                .tip(&app.i18n.t_args(
+                    if secs > 0 {
+                        "pw-more-tip"
+                    } else {
+                        "pw-less-tip"
+                    },
+                    &[("min", (secs.abs() / 60).into())],
+                ))
                 .show(ui)
                 .clicked()
             {
-                out.push(match k {
-                    0 => Command::SetFadeAtZero(!on),
-                    1 => Command::SetChimeAtWarning(!on),
-                    _ => Command::SetBellsAtZero(!on),
-                });
+                edit(out, m, ScreenEdit::Adjust(secs));
             }
+        }
+    });
+
+    // Heads Up (the chime at the warning) · Ending (the three bells at zero) · at zero,
+    // Overtime (counts on) or Fade Out (to black). One setting each for every countdown.
+    let snd = &app.settings.sounds;
+    ui.horizontal(|ui| {
+        let heads_up = snd.chime_at_warning;
+        if Btn::new(Icon::Bullhorn, &t("pw-heads-up"))
+            .on(heads_up)
+            .min_width(third)
+            .tip(&t(if heads_up {
+                "pw-chime-on-tip"
+            } else {
+                "pw-chime-off-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetChimeAtWarning(!heads_up));
+        }
+        let ending = snd.bells_at_zero;
+        if Btn::new(Icon::NotificationNew, &t("pw-ending"))
+            .on(ending)
+            .min_width(third)
+            .tip(&t(if ending {
+                "pw-bells-on-tip"
+            } else {
+                "pw-bells-off-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetBellsAtZero(!ending));
+        }
+        let fade = snd.fade_at_zero;
+        if Btn::text(&t(if fade { "pw-fade-out" } else { "pw-overtime" }))
+            .min_width(third)
+            .tip(&t(if fade {
+                "pw-fade-on-tip"
+            } else {
+                "pw-overtime-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetFadeAtZero(!fade));
         }
     });
     if let Some(c) = clock {
@@ -416,10 +616,31 @@ fn message_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, shown: &str, out: &m
 fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-media"));
+    stage_switch(ui, app, m, s, Section::Media, out);
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
     let chosen = image.is_some() || video.is_some();
     let on = s.media.is_some();
+
+    // File… · Show in Folder, above the stage.
+    ui.horizontal(|ui| {
+        let folder_w = theme::BUTTON_H;
+        if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
+            .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::ChoosePatternImage);
+        }
+        if Btn::icon(Icon::Folder)
+            .tip(&t("pattern-reveal"))
+            .enabled(chosen)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::RevealMedia);
+        }
+    });
 
     // The current one, as wide as the section.
     let (big, resp) = ui.allocate_exact_size(vec2(WIDTH, WIDTH * 9.0 / 16.0), egui::Sense::click());
@@ -452,7 +673,13 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             }))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.clicked() {
-            edit(out, m, ScreenEdit::Media(!on));
+            // A video on its screen: the middle plays and pauses it; otherwise the click
+            // puts the picture on (or takes it off).
+            if on && video.is_some() {
+                out.push(Command::ToggleVideoPause);
+            } else {
+                edit(out, m, ScreenEdit::Media(!on));
+            }
         }
     }
     // Its name, and a picture's size.
@@ -464,18 +691,15 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             i.height
         ),
         (None, Some(v)) => seraphim_core::show::short_name(&file_name(v), VIDEO_NAME_CHARS),
-        (None, None) => t("pw-media-none"),
+        (None, None) => String::new(),
     };
-    ui.horizontal(|ui| {
-        if Btn::text(&t("pw-off")).on(!on).show(ui).clicked() && on {
-            edit(out, m, ScreenEdit::Media(false));
-        }
+    if chosen {
         ui.label(
             RichText::new(name_line)
                 .font(theme::small())
                 .color(theme::TEXT2),
         );
-    });
+    }
     ui.add_space(4.0);
 
     // The ones chosen before, newest first; empty places as placeholders.
@@ -523,20 +747,6 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     ui.add_space(6.0);
 
     ui.horizontal(|ui| {
-        if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::ChoosePatternImage);
-        }
-        if Btn::icon(Icon::Folder)
-            .tip(&t("pattern-reveal"))
-            .enabled(chosen)
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::RevealMedia);
-        }
         // Play / Pause, Loop and Mute are for videos; pictures have none.
         let tp = &app.settings.test_pattern;
         let is_video = video.is_some();
@@ -563,7 +773,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 edit(out, m, ScreenEdit::Media(true));
             }
         }
-        if Btn::icon(Icon::StopFilled)
+        if Btn::icon(Icon::Stop)
             .tip(&t("pw-stop-tip"))
             .enabled(is_video && on)
             .show(ui)
@@ -580,30 +790,33 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         {
             out.push(Command::SetVideoLoop(!tp.video_loop));
         }
-        if Btn::icon(Icon::VolumeMute)
-            .tip(&t("pw-mute-tip"))
-            .on(is_video && tp.video_muted)
-            .enabled(is_video)
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::SetVideoMuted(!tp.video_muted));
-        }
         // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
-        // over the Fade Time. As tall as the buttons.
+        // over the Fade Time. Then Mute: red while muted, the moving levels while the
+        // video plays with sound, as on the canvas.
         let mut vol = tp.video_volume_pct;
+        let mute_w = theme::BUTTON_H;
         let r = ui
-            .add_enabled(
-                is_video,
-                egui::DragValue::new(&mut vol)
-                    .range(seraphim_core::settings::VIDEO_VOLUME)
-                    .speed(1.0)
-                    .suffix(" %"),
-            )
+            .add_enabled_ui(is_video, |ui| {
+                ui.add_sized(
+                    vec2(
+                        (ui.available_width() - mute_w - ui.spacing().item_spacing.x).max(40.0),
+                        theme::BUTTON_H,
+                    ),
+                    egui::DragValue::new(&mut vol)
+                        .range(seraphim_core::settings::VIDEO_VOLUME)
+                        .speed(1.0)
+                        .suffix(" %"),
+                )
+            })
+            .inner
             .on_hover_text(t("pw-video-volume-tip"));
         if r.changed() {
             out.push(Command::SetVideoVolume(vol));
         }
+        if r.double_clicked() {
+            out.push(Command::SetVideoVolume(100));
+        }
+        mute_button(ui, app, is_video, playing, out);
     });
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;
@@ -633,6 +846,54 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
     });
     ui.add_space(6.0);
+}
+
+/// Mute for the media's video, as on the canvas: the speaker, red and struck through
+/// while muted, the moving levels while the video plays with sound.
+fn mute_button(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    enabled: bool,
+    playing: bool,
+    out: &mut Vec<Command>,
+) {
+    let muted = app.settings.test_pattern.video_muted;
+    let (r, resp) =
+        ui.allocate_exact_size(vec2(theme::BUTTON_H, theme::BUTTON_H), egui::Sense::click());
+    let resp = resp.on_hover_text(app.i18n.t("pw-mute-tip"));
+    let p = ui.painter();
+    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+    let fill = if enabled && resp.hovered() {
+        theme::HOVER
+    } else {
+        theme::BG3
+    };
+    p.rect_filled(r, radius, fill);
+    p.rect_stroke(
+        r,
+        radius,
+        egui::Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let icon = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
+    if muted {
+        Icon::VolumeMute.paint(ui, icon, theme::DANGER.gamma_multiply(a));
+    } else if enabled && playing {
+        let time = ui.input(|i| i.time);
+        super::audio::equalizer(ui.painter(), r.center(), theme::ACCENT, true, time);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+    } else {
+        Icon::VolumeUp.paint(ui, icon, theme::TEXT2.gamma_multiply(a));
+    }
+    if enabled
+        && resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    {
+        out.push(Command::SetVideoMuted(!muted));
+    }
 }
 
 /// The file name of a recent entry (a full path, or a name in `images\`).
@@ -714,15 +975,13 @@ fn frame(ui: &Ui, r: Rect, on: bool, hovered: bool) {
 fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-masks"));
+    stage_switch(ui, app, m, s, Section::Mask, out);
     let (sw, sh) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
-    ui.horizontal_wrapped(|ui| {
-        if Btn::text(&t("pw-off"))
-            .on(s.mask.is_none())
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::Mask(None));
-        }
+    // The presets and a field for your own, all the same width; a lit one, clicked,
+    // takes the mask away.
+    let n = MASK_PRESETS.len() as f32 + 1.0;
+    let each = (WIDTH - (n - 1.0) * ui.spacing().item_spacing.x) / n;
+    ui.horizontal(|ui| {
         for (w, h) in MASK_PRESETS {
             let mask = Mask::Aspect { w, h };
             let label = aspect_label(w, h);
@@ -735,6 +994,7 @@ fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &m
             };
             if Btn::text(&label)
                 .on(on)
+                .min_width(each)
                 .enabled(useful || on)
                 .tip(&tip)
                 .show(ui)
@@ -757,7 +1017,7 @@ fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &m
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(t("pw-mask-custom-hint"))
-                .desired_width(72.0)
+                .desired_width(each)
                 .text_color(if bad { theme::DANGER } else { theme::TEXT }),
         );
         let resp = resp.on_hover_text(t("pw-mask-custom-tip"));
@@ -793,6 +1053,7 @@ fn pattern_section(
 ) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-patterns"));
+    stage_switch(ui, app, m, s, Section::Pattern, out);
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
         .chain(Pattern::ALL.into_iter().map(Some))

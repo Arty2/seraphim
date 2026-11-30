@@ -343,7 +343,7 @@ sc-panic = Black Out the Audience Screens
 sc-blackout-here = Black Out the Screen Under the Pointer
 sc-clock-start = Start / Pause the Countdown
 sc-clock-reset = Reset the Countdown
-sc-clock-sub = On the pattern window's monitor. Ctrl, Alt or Win and a key; empty for none.
+sc-clock-sub = On the Show panel's monitor. Ctrl, Alt or Win and a key; empty for none.
 sc-clock-same = Start / Pause and Reset can't have the same keys: choose another for one of them.
 sc-not-a-shortcut = Not a shortcut: it needs Ctrl, Alt or Win and a key
 find-mouse = Find My Mouse
@@ -476,12 +476,21 @@ size-reset-tip = Back to the size the monitor reports
 
 ## Test patterns
 pattern-window-title = [ { $n } ] { $name }
-pattern-pin-tip = Keep this monitor while another is selected
-pattern-unpin-tip = Follow the selected monitor
+pattern-pin-tip = Keep the Show panel above other windows
+pattern-unpin-tip = Let other windows cover the Show panel
+show-panel-pick-tip = Another monitor (it's selected, and the panel follows)
+show-stage = Stage
+show-live = Live
+show-black = Black
+show-stage-tip = Hold this section on Stage: set it up without it showing
+show-live-tip = Put this section Live: the screen shows it
+show-stage-all-tip = Hold every section on Stage: the screen shows none of them
+show-live-all-tip = Put every section Live
+show-black-tip = Fade this screen to black
+show-black-on-tip = This screen is black: click to fade back
 pattern-dock-tip = Dock beside the Inspector
 pattern-float-tip = Float in a window of its own
 pw-clock = Timer
-pw-off = OFF
 pw-start = Start
 pw-pause = Pause
 pw-reset = Reset
@@ -523,27 +532,35 @@ pattern-motion = Motion
 pattern-no-image = No picture chosen
 pattern-choose = Choose…
 pattern-reveal = Show the picture or video in its folder
-pw-media-none = Nothing chosen yet
 pw-media-show-tip = Show it on the screen
 pw-media-hide-tip = Take it off the screen
 pw-mask-same-tip = The screen already has this shape
 pw-mask-custom-hint = 1.85:1
 pw-mask-custom-tip = A shape of your own (like 1.85:1 or 21:9); Enter applies it
-pw-bells-off-tip = Ring the three bells when the countdown reaches zero
+pw-bells-off-tip = Ending: ring the three bells when the countdown reaches zero
 pw-bells-on-tip = The three bells ring when the countdown reaches zero (click to stop that)
-pw-chime-off-tip = Ring the chime when the countdown turns orange
+pw-chime-off-tip = Heads Up: ring the chime when the countdown turns orange
 pw-chime-on-tip = The chime rings when the countdown turns orange (click to stop that)
-pw-fade-off-tip = Fade the screen to black when the countdown reaches zero
-pw-fade-on-tip = The screen fades to black when the countdown reaches zero (click to stop that)
+pw-fade-on-tip = At zero the screen fades to black and the count stops (click: count on in overtime instead)
 pw-set = Set
 pw-set-tip = Minutes (15), or a time to count down to (1830 or 18:30); Enter sets it too
 pw-mode-timer = Timer
 pw-mode-timer-tip = A countdown shows; click for the clock
 pw-mode-clock = Clock
 pw-mode-clock-tip = The clock shows; click for the countdown
-pw-black = Black
-pw-warning = Warning
-pw-end-sound = End Sound
+pw-heads-up = Heads Up
+pw-ending = Ending
+pw-overtime = Overtime
+pw-fade-out = Fade Out
+pw-overtime-tip = At zero the countdown goes on, in red (click: fade the screen to black instead)
+pw-more-tip = { $min ->
+    [one] One minute more
+   *[other] { $min } minutes more
+}
+pw-less-tip = { $min ->
+    [one] One minute less
+   *[other] { $min } minutes less
+}
 pw-message-send = Send
 pw-message-send-tip = Show this message under the numbers (Enter)
 pw-message-hide = Hide

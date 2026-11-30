@@ -11,7 +11,7 @@ use crate::app::SeraphimApp;
 
 /// Draws `m`'s layers over its preview in `r` (blackouts are dimmed by the caller).
 pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    let screen = app.show.screen(&m.key.id());
+    let screen = app.show.live(&m.key.id());
     if screen.is_clear() {
         return;
     }
