@@ -21,7 +21,6 @@
 - Switching previews on and off leaves the monitors exactly where they were (the canvas kept room for the labels only with previews on)
 - A duplicate marked as an audience screen has the red border too, as the tiles do
 - Settings: a description longer than its row (Show → Fade Time) ran under its control; it wraps short of it, and the row grows
-- Soundboard: a sound dropped with the same name as one already there (another slot's, or a built-in one) replaced it; it's kept as a numbered copy (`applause (2).mp3`)
 - Settings → Show: a countdown shortcut on another global shortcut's keys (Identify, the panic eye, …) is refused, as it couldn't work; before, one of the two silently didn't
 - `seraphim-cli timer … pause | reset | message` on a screen without a clock or countdown says so instead of answering done
 - A picture, video or sound dragged from Explorer went to the tile or slot the pointer was last over inside Seraphim, not the one it was dropped on (the window sees no pointer moves during such a drag); the highlight follows the drag too
@@ -31,6 +30,8 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- A `sounds\` folder beside the app is the soundboard: one file per button, numbered (`01 Bell.wav`, `02 Chime.wav`, `03 Three Bells.wav`, then `04 …` to `10 …` for Ctrl+4 … Ctrl+0). Replace a file, keeping its number, to switch that button's sound (the chime and three bells the countdown rings too). A sound dropped on a button is copied in under its number; the one it replaces moves to `sounds\replaced\`. The built-in sounds are written back if missing; sounds kept by an older version move in. Where the app's folder can't be written to, the folders go in the data folder instead
+- A `patterns\` folder beside the app: the patterns that are pictures (Colour Bars, White, Red, Green, Blue, Grey 50 %, the two gradients) as SVG files, numbered in ← → order (`01 Colour Bars.svg` … `08 Gradient Vertical.svg`), drawn stretched to each screen. Replace a file, keeping its number, to switch the pattern; the pattern window's previews show the file. Grid, Outline, Motion and Blend Check are drawn to the screen's exact pixels and stay built in. Changes in either folder show within two seconds
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well
 - Overlap Desktop, for joined projectors with an overlap (Inspector → Mode): the desktop and apps overlap too. The second projector shows a live copy of the desktop moved over by the overlap, its first strip repeating the first projector's last; apps run once, no windows are duplicated. Its far strip isn't shown (the projectors give it up for the blend), and windows maximized across the pair stop short of it
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time

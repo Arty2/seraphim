@@ -174,7 +174,7 @@ Numbers are for reference in review (they say nothing about order).
   for joined projectors with an overlap; keep it?)
 - **J2** Colour Bars: a standard chart (SMPTE RP 219 / EBU bars) **?** which one.
 - **J3** Patterns as editable files in the app's folder, drawn to fit any screen shape
-  (options below).
+  (options below). **Done** (`patterns\`, numbered SVGs; sounds likewise in `sounds\`).
 
 ## K. Blackout and fades
 

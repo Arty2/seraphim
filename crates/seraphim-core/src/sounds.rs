@@ -2,9 +2,11 @@
 //! the user's own sounds, played once each from the bar at the window's right (Ctrl+1 …
 //! Ctrl+9, Ctrl+0).
 //!
-//! The three built-in sounds are made here as WAV files (so nothing is bundled), and played
-//! by Windows like any other (`seraphim-win::sound`), which decodes whatever it supports:
-//! WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
+//! The buttons are the files in the `sounds\` folder beside the app, numbered by button
+//! (`01 Bell.wav` … `10 …`): replacing a file switches its sound. The three built-in
+//! sounds are made here as WAV files (so nothing is bundled) and written there when
+//! missing; Windows plays them like any other (`seraphim-win::sound`), decoding whatever
+//! it supports: WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
 
 /// How many buttons: the built-in sounds, then the user's slots, one per Ctrl+digit
 /// (Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth). Seven of the user's, as before the third
@@ -48,9 +50,9 @@ impl Sound {
     /// The file name it's played from in the sounds folder.
     pub fn file_name(&self) -> &str {
         match self {
-            Sound::Bell => "seraphim-bell.wav",
-            Sound::Chime => "seraphim-chime.wav",
-            Sound::ThreeBells => "seraphim-three-bells.wav",
+            Sound::Bell => "01 Bell.wav",
+            Sound::Chime => "02 Chime.wav",
+            Sound::ThreeBells => "03 Three Bells.wav",
             Sound::File(name) => name,
         }
     }
@@ -66,51 +68,97 @@ impl Sound {
     }
 }
 
-/// The buttons' sounds, in order: the built-in ones, then each user slot (empty: none).
-/// `custom` is the slots' file names joined by `|`.
-pub fn slots(custom: &str) -> Vec<Option<Sound>> {
-    let mine: Vec<&str> = custom.split('|').collect();
-    let mut out = Vec::with_capacity(SLOTS);
-    out.extend([
-        Some(Sound::Bell),
-        Some(Sound::Chime),
-        Some(Sound::ThreeBells),
-    ]);
-    out.extend((0..CUSTOM_SLOTS).map(|i| {
-        mine.get(i)
-            .filter(|n| !n.is_empty())
-            .map(|n| Sound::File((*n).to_owned()))
-    }));
-    out
-}
-
-/// `custom` with user slot `slot` (0-based among the user's) set to `name`.
-pub fn set_slot(custom: &str, slot: usize, name: &str) -> String {
-    let mut mine: Vec<String> = custom.split('|').map(str::to_owned).collect();
-    mine.resize(CUSTOM_SLOTS, String::new());
-    if let Some(s) = mine.get_mut(slot) {
-        name.clone_into(s);
+/// The built-in sound for button `slot` (0-based), if it's one of theirs.
+pub fn built_in(slot: usize) -> Option<Sound> {
+    match slot {
+        0 => Some(Sound::Bell),
+        1 => Some(Sound::Chime),
+        2 => Some(Sound::ThreeBells),
+        _ => None,
     }
-    mine.join("|")
 }
 
-/// How many numbered copies ([`free_name`]) are tried before giving up: far more sounds
-/// of one name than anyone keeps.
+/// The button (0-based) a file in the sounds folder is for.
+///
+/// Its name starts with the button's number, two digits, then a space (`05 Applause.mp3` is the fifth button,
+/// Ctrl+5). `None` for any other file, or one that isn't a sound.
+pub fn slot_of(file_name: &str) -> Option<usize> {
+    let (num, rest) = file_name.split_at_checked(2)?;
+    if !num.bytes().all(|b| b.is_ascii_digit()) || !rest.starts_with(' ') {
+        return None;
+    }
+    let ext = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
+    if !SOUND_TYPES.contains(&ext.as_str()) {
+        return None;
+    }
+    let n: usize = num.parse().ok()?;
+    (1..=SLOTS).contains(&n).then(|| n - 1)
+}
+
+/// `name` as button `slot`'s file: the button's number in front (`05 Applause.mp3`),
+/// replacing a number it had.
+pub fn numbered(slot: usize, name: &str) -> String {
+    let bare = name
+        .split_at_checked(3)
+        .filter(|(num, _)| {
+            num.len() == 3
+                && num.as_bytes()[..2].iter().all(u8::is_ascii_digit)
+                && num.ends_with(' ')
+        })
+        .map_or(name, |(_, rest)| rest);
+    format!("{:02} {bare}", slot + 1)
+}
+
+/// The name a button shows: its file's name without the number in front.
+pub fn display_name(file_name: &str) -> &str {
+    if slot_of(file_name).is_some() {
+        &file_name[3..]
+    } else {
+        file_name
+    }
+}
+
+/// The buttons' sounds, in order, from the files in the sounds folder (`files`).
+///
+/// Each button plays the first file numbered for it ([`slot_of`]). A built-in
+/// button with no file of its own plays its sound (written to the folder when first
+/// played); its own default file reads as the built-in sound.
+pub fn slots(files: &[String]) -> Vec<Option<Sound>> {
+    let mut sorted: Vec<&String> = files.iter().collect();
+    sorted.sort();
+    (0..SLOTS)
+        .map(|slot| {
+            let file = sorted.iter().find(|f| slot_of(f) == Some(slot));
+            match (file, built_in(slot)) {
+                (Some(f), Some(b)) if b.file_name() == f.as_str() => Some(b),
+                (Some(f), _) => Some(Sound::File((*f).clone())),
+                (None, b) => b,
+            }
+        })
+        .collect()
+}
+
+/// Settings from before the numbered folder kept the user's sounds by name, `|` between
+/// the slots: each kept sound's slot (0-based among all buttons) and file name, to move
+/// into the folder numbered.
+pub fn legacy_slots(custom: &str) -> Vec<(usize, String)> {
+    custom
+        .split('|')
+        .enumerate()
+        .filter(|(i, n)| !n.is_empty() && *i < CUSTOM_SLOTS)
+        .map(|(i, n)| (BUILT_IN + i, n.to_owned()))
+        .collect()
+}
+
+/// How many numbered copies ([`free_name`]) are tried before giving up.
 const MAX_COPIES: u32 = 1000;
 
-/// The name a dropped sound is kept under in the sounds folder, never replacing another.
+/// A name for a file set aside (a replaced sound moved to `replaced\`).
 ///
-/// `name` itself when free, else `name (2).mp3`, `name (3).mp3`, …; never a built-in
-/// sound's name. `taken` says whether a name is already used by a different sound.
-/// `None` when no name is free.
+/// Never replaces another: `name` itself when free, else `name (2).mp3`, `name (3).mp3`, …. `taken` says
+/// whether a name is used. `None` when none is free.
 pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
-    let built_in = |n: &str| {
-        [Sound::Bell, Sound::Chime, Sound::ThreeBells]
-            .iter()
-            .any(|s| s.file_name().eq_ignore_ascii_case(n))
-    };
-    let free = |n: &str| !built_in(n) && !taken(n);
-    if free(name) {
+    if !taken(name) {
         return Some(name.to_owned());
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -119,7 +167,7 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     };
     (2..=MAX_COPIES)
         .map(|i| format!("{stem} ({i}){ext}"))
-        .find(|n| free(n))
+        .find(|n| !taken(n))
 }
 
 /// A tone that rings and fades: `freq` Hz with a few overtones, `secs` long, decaying.
@@ -331,36 +379,79 @@ mod tests {
     }
 
     #[test]
-    fn slots_fill_and_change() {
-        let s = slots("");
+    fn the_folder_numbers_the_buttons() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // An empty folder: the built-in sounds, the rest empty.
+        let s = slots(&[]);
         assert_eq!(s.len(), SLOTS);
-        assert_eq!(s[0], Some(Sound::Bell));
-        assert_eq!(s[1], Some(Sound::Chime));
-        assert_eq!(s[2], Some(Sound::ThreeBells));
+        assert_eq!(
+            s[..BUILT_IN],
+            [
+                Some(Sound::Bell),
+                Some(Sound::Chime),
+                Some(Sound::ThreeBells)
+            ]
+        );
         assert!(s[BUILT_IN..].iter().all(Option::is_none));
-        let custom = set_slot("", 2, "applause.mp3");
-        let s = slots(&custom);
-        assert_eq!(s[BUILT_IN + 2], Some(Sound::File("applause.mp3".into())));
-        assert_eq!(s.iter().flatten().count(), BUILT_IN + 1);
+        // The defaults read as built in; a file numbered 05 is the fifth button; 10 the
+        // tenth (Ctrl+0); unnumbered files, other types and 11+ are left out.
+        let s = slots(&names(&[
+            "01 Bell.wav",
+            "05 Applause.mp3",
+            "10 Last.flac",
+            "notes.txt",
+            "06 readme.txt",
+            "11 Too Far.wav",
+            "Applause.mp3",
+        ]));
+        assert_eq!(s[0], Some(Sound::Bell));
+        assert_eq!(s[4], Some(Sound::File("05 Applause.mp3".into())));
+        assert_eq!(s[9], Some(Sound::File("10 Last.flac".into())));
+        assert_eq!(s.iter().flatten().count(), BUILT_IN + 2);
+        // A built-in replaced by another file plays that file; the first by name wins.
+        let s = slots(&names(&["02 Gong.mp3", "02 Another.wav"]));
+        assert_eq!(s[1], Some(Sound::File("02 Another.wav".into())));
     }
 
     #[test]
-    fn a_dropped_sound_never_replaces_another() {
+    fn numbers_in_names() {
+        assert_eq!(slot_of("05 Applause.MP3"), Some(4));
+        assert_eq!(slot_of("5 Applause.mp3"), None);
+        assert_eq!(slot_of("00 Zero.wav"), None);
+        assert_eq!(slot_of("05Applause.mp3"), None);
+        assert_eq!(numbered(4, "applause.mp3"), "05 applause.mp3");
+        assert_eq!(numbered(9, "07 applause.mp3"), "10 applause.mp3");
+        assert_eq!(display_name("05 Applause.mp3"), "Applause.mp3");
+        assert_eq!(display_name("Applause.mp3"), "Applause.mp3");
+        for slot in 0..BUILT_IN {
+            let b = built_in(slot).unwrap();
+            assert_eq!(slot_of(b.file_name()), Some(slot));
+        }
+    }
+
+    #[test]
+    fn old_settings_move_into_the_folder() {
+        assert_eq!(
+            legacy_slots("|applause.mp3||gong.wav"),
+            vec![
+                (BUILT_IN + 1, "applause.mp3".into()),
+                (BUILT_IN + 3, "gong.wav".into())
+            ]
+        );
+        assert!(legacy_slots("").is_empty());
+    }
+
+    #[test]
+    fn a_set_aside_sound_never_replaces_another() {
         let none = |_: &str| false;
         assert_eq!(
             free_name("applause.mp3", none).as_deref(),
             Some("applause.mp3")
         );
-        // Another sound of that name is there: a numbered copy.
         let taken = |n: &str| n == "applause.mp3" || n == "applause (2).mp3";
         assert_eq!(
             free_name("applause.mp3", taken).as_deref(),
             Some("applause (3).mp3")
-        );
-        // A built-in sound's name is never taken over.
-        assert_eq!(
-            free_name("Seraphim-Bell.wav", none).as_deref(),
-            Some("Seraphim-Bell (2).wav")
         );
         assert_eq!(free_name("x.wav", |_| true), None);
     }

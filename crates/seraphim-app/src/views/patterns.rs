@@ -107,9 +107,26 @@ pub(crate) fn tile(
     resp
 }
 
-/// Draws a miniature of a pattern (or the crossed "none" square) in `r`.
+/// Where the pattern files' previews are kept (egui temp data, by pattern name), made by
+/// the app when the files change.
+pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
+
+/// Draws a miniature of a pattern (or the crossed "none" square) in `r`: a pattern kept
+/// as a file from its file, so a replaced one shows as it is.
 pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&TextureHandle>) {
     let painter = ui.painter_at(r);
+    let files: Option<std::sync::Arc<std::collections::HashMap<&'static str, TextureHandle>>> = ui
+        .ctx()
+        .data(|d| d.get_temp(egui::Id::unique(FILE_PREVIEWS_KEY)));
+    if let Some(tex) = p.and_then(|p| files.as_ref()?.get(p.name()).cloned()) {
+        painter.image(
+            tex.id(),
+            r,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return;
+    }
     let solid = |c: Color32| {
         painter.rect_filled(r, CornerRadius::ZERO, c);
     };

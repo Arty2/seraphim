@@ -307,10 +307,16 @@ screens, Identify side by side) need a second extended screen.
       where they were (labels move inside the tiles and back).
 - [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
       to mark it as audience: red border; again: it's unmarked. Say if it can't be.
-- [ ] **Dropped sound names**: drop `a.mp3` from one folder on a soundboard slot, then a
-      different `a.mp3` from another folder on another slot: both play their own sound
-      (the second is kept as `a (2).mp3`). Drop a file named `seraphim-bell.wav`: the
-      built-in bell still rings as before.
+- [ ] **Sounds folder**: beside seraphim.exe, `sounds\` has `01 Bell.wav`, `02 Chime.wav`,
+      `03 Three Bells.wav`. Copy any MP3 in as `02 Gong.mp3` and delete `02 Chime.wav`:
+      within two seconds the second button plays the gong (and a countdown's warning
+      rings it). Drop a sound on button 5: `05 <name>` appears; drop another on it: the
+      first moves to `sounds\replaced\`. Sounds from before this version are still on
+      their buttons.
+- [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg` … `08 Gradient Vertical.svg`.
+      Colour Bars on a screen looks as before. Edit `02 White.svg`'s fill to `#ff8800`:
+      within two seconds its tile in the pattern window turns orange, and a screen showing
+      White redraws orange. Delete it and restart: White comes back.
 - [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
       (Identify's): it's refused with "already used"; Identify still works.
 - [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no

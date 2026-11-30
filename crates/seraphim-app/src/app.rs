@@ -411,8 +411,10 @@ pub struct SeraphimApp {
     pub identify_demo: bool,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
     sounds: Option<seraphim_win::sound::Sounds>,
-    /// Built-in sounds whose file in the sounds folder was checked (and written) this run.
-    built_in_sounds_ready: std::collections::HashSet<&'static str>,
+    /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
+    pub folders: crate::folders::Folders,
+    /// The pattern files' tile previews have been made (`watch_folders`).
+    pattern_previews_made: bool,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
@@ -481,7 +483,7 @@ pub struct SeraphimApp {
 impl SeraphimApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        settings: Settings,
+        mut settings: Settings,
         settings_path: PathBuf,
         mut startup: Startup,
         i18n: I18n,
@@ -548,6 +550,11 @@ impl SeraphimApp {
             // Refresh the Startup shortcut in case the exe moved (PLAN.md §11.3).
             seraphim_win::shell::set_autostart(true);
         }
+
+        // The soundboard and the pattern files, beside the app; sounds the settings kept
+        // by name (before the numbered folder) move in, and the list is let go.
+        let folders = crate::folders::Folders::open(&startup.dirs, &settings.sounds.custom);
+        settings.sounds.custom.clear();
 
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
@@ -763,7 +770,8 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
-            built_in_sounds_ready: std::collections::HashSet::new(),
+            folders,
+            pattern_previews_made: false,
             identify: None,
             identify_demo: false,
             above_overlays: false,
@@ -1578,6 +1586,7 @@ impl SeraphimApp {
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
             span,
+            svgs: std::sync::Arc::clone(&self.folders.svgs),
         }
     }
 
@@ -1882,6 +1891,43 @@ impl SeraphimApp {
         self.restack_if_changed(ctx, &before, &pid);
     }
 
+    /// The sounds and patterns folders looked at again; when a pattern file changed, its
+    /// tile previews are made again and the screens showing it drawn again.
+    fn watch_folders(&mut self, ctx: &Context) {
+        let first = !self.pattern_previews_made;
+        if !self.folders.rescan() && !first {
+            return;
+        }
+        self.pattern_previews_made = true;
+        let previews: std::collections::HashMap<&'static str, egui::TextureHandle> = self
+            .folders
+            .svgs
+            .iter()
+            .filter_map(|(p, svg)| {
+                let img = crate::folders::preview(svg, PATTERN_PREVIEW.0, PATTERN_PREVIEW.1)?;
+                let tex = ctx.load_texture(
+                    format!("pattern-file-{}", p.name()),
+                    img,
+                    egui::TextureOptions::NEAREST,
+                );
+                Some((p.name(), tex))
+            })
+            .collect();
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique(crate::views::patterns::FILE_PREVIEWS_KEY),
+                std::sync::Arc::new(previews),
+            );
+        });
+        if !first {
+            tracing::info!(patterns = self.folders.svgs.len(), "pattern files changed");
+            self.reopen_patterns(ctx);
+            for o in self.outputs.values() {
+                o.win.refresh();
+            }
+        }
+    }
+
     /// Open output windows pick up a new picture or fit.
     fn reopen_patterns(&mut self, ctx: &Context) {
         let open: Vec<String> = self.outputs.keys().cloned().collect();
@@ -2128,37 +2174,22 @@ impl SeraphimApp {
             .and_then(seraphim_win::sound::Sounds::playing)
     }
 
-    /// Plays soundboard button `i` once (a built-in sound's file is checked, and written,
-    /// the first time it plays in a run).
+    /// Plays soundboard button `i` once: its file in the sounds folder (a built-in sound's
+    /// written again if it was taken away).
     fn play_sound(&mut self, i: usize) {
-        let Some(Some(sound)) = seraphim_core::sounds::slots(&self.settings.sounds.custom)
+        let Some(Some(sound)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
             .nth(i)
         else {
             return;
         };
-        let dir = self.startup.dirs.sounds();
-        let path = dir.join(sound.file_name());
-        // A built-in sound is written again whenever it differs (a newer version's): made
-        // and compared once a run, not on every press.
-        let built_in = match &sound {
-            seraphim_core::sounds::Sound::Bell => Some("bell"),
-            seraphim_core::sounds::Sound::Chime => Some("chime"),
-            seraphim_core::sounds::Sound::ThreeBells => Some("three-bells"),
-            seraphim_core::sounds::Sound::File(_) => None,
-        };
-        if let Some(key) = built_in.filter(|k| !self.built_in_sounds_ready.contains(k))
+        let path = self.folders.sounds_dir.join(sound.file_name());
+        if !path.is_file()
             && let Some(wav) = sound.built_in_wav()
+            && let Err(e) = seraphim_core::settings::write_atomic(&path, &wav)
         {
-            if std::fs::read(&path).ok().as_deref() != Some(wav.as_slice()) {
-                let written = std::fs::create_dir_all(&dir)
-                    .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
-                if let Err(e) = written {
-                    tracing::error!(error = %e, "soundboard: writing a built-in sound");
-                    return;
-                }
-            }
-            self.built_in_sounds_ready.insert(key);
+            tracing::error!(error = %e, "soundboard: writing a built-in sound");
+            return;
         }
         if let Some(s) = &self.sounds {
             s.play(
@@ -2170,60 +2201,33 @@ impl SeraphimApp {
         }
     }
 
-    /// A sound file dropped on the soundboard: copied into the sounds folder, into the
-    /// user slot it was dropped on (or the first free one).
+    /// A sound file dropped on the soundboard: copied into the sounds folder for the user
+    /// button it was dropped on (or the first free one), numbered for it; what that button
+    /// played before is moved to `sounds\replaced\`.
     fn drop_sound(&mut self, ctx: &Context, path: &std::path::Path, at: Option<egui::Pos2>) {
-        use seraphim_core::sounds::{BUILT_IN, CUSTOM_SLOTS, set_slot, slots};
+        use seraphim_core::sounds::{BUILT_IN, slots};
         let rects: Vec<(usize, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::soundboard::SLOT_RECTS_KEY)))
             .unwrap_or_default();
-        let custom = &self.settings.sounds.custom;
         let on = at
             .and_then(|p| rects.iter().find(|(_, r)| r.contains(p)))
             .map(|(i, _)| *i)
-            .filter(|i| *i >= BUILT_IN)
-            .map(|i| i - BUILT_IN);
+            .filter(|i| *i >= BUILT_IN);
         let free = || {
-            slots(custom)
+            slots(&self.folders.sound_files)
                 .iter()
+                .enumerate()
                 .skip(BUILT_IN)
-                .position(Option::is_none)
+                .find(|(_, s)| s.is_none())
+                .map(|(i, _)| i)
         };
-        let Some(slot) = on.or_else(free).filter(|s| *s < CUSTOM_SLOTS) else {
+        let Some(slot) = on.or_else(free) else {
             tracing::info!("soundboard: no free slot for a dropped sound");
             return;
         };
-        let dir = self.startup.dirs.sounds();
-        let Some(dropped) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let in_folder = path.parent() == Some(dir.as_path());
-        // Never over another sound of the same name (another slot's, or a built-in one):
-        // a name used by a different file gets a numbered copy; the same file is reused.
-        let name = if in_folder {
-            Some(dropped)
-        } else {
-            seraphim_core::sounds::free_name(&dropped, |n| {
-                let there = dir.join(n);
-                there.exists() && std::fs::read(&there).ok() != std::fs::read(path).ok()
-            })
-        };
-        let Some(name) = name else {
-            tracing::info!("soundboard: no free name for a dropped sound");
-            return;
-        };
-        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-            let to = dir.join(&name);
-            if !in_folder && !to.exists() {
-                std::fs::copy(path, to)?;
-            }
-            Ok(())
-        });
-        if let Err(e) = copied {
+        if let Err(e) = self.folders.put_sound(slot, path) {
             tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
-            return;
         }
-        self.settings.sounds.custom = set_slot(&self.settings.sounds.custom, slot, &name);
     }
 
     /// Uses a picture or video from the recent list, where it is.
@@ -4393,6 +4397,7 @@ impl eframe::App for SeraphimApp {
             self.relayer_screens(ctx);
         }
         self.load_recent_thumbs(ctx);
+        self.watch_folders(ctx);
         self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
@@ -5310,6 +5315,9 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
     ))
 }
 
+/// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
+const PATTERN_PREVIEW: (u32, u32) = (136, 80);
+
 /// A screen's output window and what it draws from.
 struct Output {
     win: seraphim_win::pattern::PatternWindow,
@@ -5332,6 +5340,8 @@ struct OutputState {
     scale: f64,
     /// For a joined screen: the pair's picture and the part this screen shows.
     span: Option<SpanCut>,
+    /// The patterns drawn from files (`patterns\` beside the app).
+    svgs: crate::folders::Svgs,
 }
 
 /// A joined screen's share of the pair's picture.
@@ -5434,6 +5444,18 @@ fn render_whole(
             text: None,
             clock: Vec::new(),
             next_in,
+        };
+    }
+    // A pattern from its file covers everything else, as a built-in one does.
+    if let Some(pixels) = p
+        .and_then(|p| st.svgs.get(&p))
+        .and_then(|svg| crate::folders::render_svg(svg, w, h))
+    {
+        return seraphim_win::pattern::Frame {
+            pixels,
+            text: None,
+            clock: Vec::new(),
+            next_in: None,
         };
     }
     let shows_media = screen.media.is_some() && picture.is_some();

@@ -227,7 +227,9 @@ pub struct Settings {
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundSettings {
-    /// The user's slots' file names in the sounds folder, joined by `|` (empty: none).
+    /// Older versions' list of the user's sounds, by name, `|` between the slots. Read
+    /// once to move them into the numbered `sounds\` folder (the soundboard now), then
+    /// left empty.
     pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,

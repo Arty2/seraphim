@@ -10,6 +10,7 @@ mod debug;
 mod demo;
 mod dialogs;
 mod errors;
+mod folders;
 mod fonts;
 mod freeze;
 mod hotkeys;
@@ -285,6 +286,7 @@ fn demo_dirs() -> Option<DataDirs> {
     let root = std::env::temp_dir().join(format!("seraphim-demo-{}", std::process::id()));
     Some(DataDirs {
         logs: root.join("logs"),
+        app: root.clone(),
         root,
         portable: false,
     })

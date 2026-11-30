@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// One button per sound: no fill or outline, only a fill while hovered; an empty slot (and
 /// every user slot while a file is dragged) shows a dashed outline only then.
 fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let sounds = slots(&app.settings.sounds.custom);
+    let sounds = slots(&app.folders.sound_files);
     let playing = app.sound_playing();
     let time = ui.input(|i| i.time);
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
@@ -127,7 +127,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             Some(Sound::Bell) => app.i18n.t("sound-bell"),
             Some(Sound::Chime) => app.i18n.t("sound-chime"),
             Some(Sound::ThreeBells) => app.i18n.t("sound-three-bells"),
-            Some(Sound::File(n)) => n.clone(),
+            Some(Sound::File(n)) => seraphim_core::sounds::display_name(n).to_owned(),
             None => app.i18n.t("sound-empty"),
         };
         let tip = app.i18n.t_args(

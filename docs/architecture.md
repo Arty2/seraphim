@@ -219,6 +219,13 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   itself then). An output window ignores Windows' own raise when it's clicked or
   focused (`WM_WINDOWPOSCHANGING`), so only `restack` orders it. Blackouts fading out
   stay in the order, and keep Seraphim above them, until they close.
+- **Sounds and patterns folders:** `sounds\` and `patterns\` beside the exe
+  (`DataDirs::sounds` / `patterns`; the data folder when the exe's folder can't be
+  written). Files are numbered: a sound's number is its button (`core::sounds::slot_of`,
+  `slots`), a pattern's its place in ← → order (`core::pattern_files`). `app::folders`
+  writes the defaults where missing, moves older settings' sounds in, rescans every 2 s,
+  and keeps the SVGs in memory (`Svgs`, shared with the output windows' render, drawn with
+  resvg stretched to the screen) and their tile previews (egui temp data).
 - **Output windows and capture:** left out of captures like Seraphim's other windows (the
   canvas draws their layers itself, `views::layers`), except while a video plays in one:
   Seraphim can't draw the video, so the window is captured and the tile's preview shows
