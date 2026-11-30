@@ -343,6 +343,7 @@ sc-blackout-here = Black Out the Screen Under the Pointer
 sc-clock-start = Start / Pause the Countdown
 sc-clock-reset = Reset the Countdown
 sc-clock-sub = On the pattern window's monitor. Ctrl, Alt or Win and a key; empty for none.
+sc-clock-same = Start / Pause and Reset can't have the same keys: choose another for one of them.
 sc-not-a-shortcut = Not a shortcut: it needs Ctrl, Alt or Win and a key
 find-mouse = Find My Mouse
 find-mouse-sub = A ring on the previews where the pointer is (its shortcut is under Shortcuts). A click or any key hides it.

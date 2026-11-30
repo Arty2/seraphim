@@ -437,10 +437,14 @@ fn page(
                     &mut s.safety.warn_audience_drop,
                 );
 
-                // The countdown's: typed, unset by default.
-                for (id, slot) in [
-                    ("sc-clock-start", &mut s.shortcuts.clock_start),
-                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
+                // The countdown's: typed, unset by default. Each field shows its own example,
+                // and the same keys in both are refused (one key can't do both).
+                let start_keys = s.shortcuts.clock_start.trim().parse::<Shortcut>().ok();
+                let reset_keys = s.shortcuts.clock_reset.trim().parse::<Shortcut>().ok();
+                let same = start_keys.is_some() && start_keys == reset_keys;
+                for (id, slot, example) in [
+                    ("sc-clock-start", &mut s.shortcuts.clock_start, "Ctrl+Alt+S"),
+                    ("sc-clock-reset", &mut s.shortcuts.clock_reset, "Ctrl+Alt+R"),
                 ] {
                     let parsed = slot.trim().parse::<Shortcut>();
                     let bad = !slot.trim().is_empty() && parsed.is_err();
@@ -449,13 +453,15 @@ fn page(
                     } else if let Some(k) = parsed.as_ref().ok().filter(|k| k.is_in_app()) {
                         app.i18n
                             .t_args("shortcut-taken", &[("keys", k.to_string().into())])
+                    } else if same {
+                        t("sc-clock-same")
                     } else {
                         t("sc-clock-sub")
                     };
                     row(ui, &t(id), Some(&sub), |ui| {
                         ui.add(
                             crate::widgets::field(slot)
-                                .hint_text("Ctrl+Alt+S")
+                                .hint_text(example)
                                 .desired_width(CONTROL_W),
                         );
                     });

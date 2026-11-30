@@ -771,6 +771,15 @@ impl Settings {
                 ));
             }
         }
+        // One key can't both start and reset the countdown: Reset's is unset.
+        let start = k.clock_start.trim().parse::<Shortcut>().ok();
+        if start.is_some() && start == k.clock_reset.trim().parse::<Shortcut>().ok() {
+            k.clock_reset.clear();
+            fixes.push(Fix::new(
+                "shortcuts",
+                "the countdown's Start / Pause and Reset shortcuts were the same; Reset unset",
+            ));
+        }
         let k = &self.shortcuts;
         let all = [
             k.toggle_widget,
@@ -1558,6 +1567,15 @@ mod tests {
         let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
         assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
         assert_eq!(fixes.len(), 1);
+    }
+
+    #[test]
+    fn the_countdowns_two_shortcuts_cant_be_the_same() {
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+S\"\nclock_reset = \"ctrl+alt+s\"\n";
+        let (s, fixes) = Settings::from_toml(text).unwrap();
+        assert_eq!(s.shortcuts.clock_start, "Ctrl+Alt+S");
+        assert_eq!(s.shortcuts.clock_reset, "", "Reset's unset");
+        assert!(!fixes.is_empty());
     }
 
     #[test]
