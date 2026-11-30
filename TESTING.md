@@ -313,8 +313,14 @@ screens, Identify side by side) need a second extended screen.
       rings it). Drop a sound on button 5: `05 <name>` appears; drop another on it: the
       first moves to `sounds\replaced\`. Sounds from before this version are still on
       their buttons.
-- [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg` … `08 Gradient Vertical.svg`.
-      Colour Bars on a screen looks as before. Edit `02 White.svg`'s fill to `#ff8800`:
+- [ ] **Patterns**: the pattern window lists OFF, Colour Bars, White, Black, Grey 50 %,
+      Grid, Outline, Motion; ← → on a screen goes through them in that order. Colour
+      Bars are the SMPTE HD chart (75 % bars over three bottom rows, grey sides); Outline
+      has a red crosshair. A screen left on Red / a gradient comes back with no pattern,
+      one on Blend Check comes back on Outline.
+- [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg`, `02 White.svg`,
+      `03 Black.svg`, `04 Grey 50.svg` (files from the earlier list are in
+      `patterns\replaced\`). Edit `02 White.svg`'s fill to `#ff8800`:
       within two seconds its tile in the pattern window turns orange, and a screen showing
       White redraws orange. Delete it and restart: White comes back.
 - [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
@@ -389,14 +395,14 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       the preview): it covers both screens, not the taskbar; again: back where it was.
       Right-click a joined monitor's number → Bring All Windows Here: windows from other
       monitors land on the pair; Minimize All / Restore All take both halves.
-- [ ] **One picture**: Colour Bars, Gradient, Grid on one half: both halves show their
+- [ ] **One picture**: Colour Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
       half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.
       Changing any of these from the other half's pattern window changes both.
 - [ ] **Overlap** (projectors that blend): Overlap 10 % (or the px field): the picture
-      narrows, the strip at the seam shows on both projectors. Blend Check: grid lines
-      meet across the seam, the crosshair is in the middle of the pair, a black-to-white
+      narrows, the strip at the seam shows on both projectors. Outline: the diagonals
+      meet across the seam, the red crosshair is in the middle of the pair, a black-to-white
       ramp runs across the overlap on both projectors. `seraphim-cli screenshot` of each
       half shows its share, the ramp on both.
 - [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a

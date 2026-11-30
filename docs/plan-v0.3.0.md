@@ -170,9 +170,9 @@ Numbers are for reference in review (they say nothing about order).
 ### Patterns
 
 - **J1** Patterns kept: OFF, Colour Bars, White, Black, Grey 50 %, Grid, Outline,
-  Motion. (Red, Green, Blue, the two gradients and Blend Check go **?** Blend Check is
-  for joined projectors with an overlap; keep it?)
-- **J2** Colour Bars: a standard chart (SMPTE RP 219 / EBU bars) **?** which one.
+  Motion; Red, Green, Blue, the gradients and Image go, and Outline takes over Blend
+  Check (its crosshair and the overlap ramp). **Done.**
+- **J2** Colour Bars: SMPTE RP 219 HD bars. **Done.**
 - **J3** Patterns as editable files in the app's folder, drawn to fit any screen shape
   (options below). **Done** (`patterns\`, numbered SVGs; sounds likewise in `sounds\`).
 
@@ -282,8 +282,8 @@ built in.
 6. **F11** "The copy at the tab 0": which control?
 7. **H6** YouTube: mpv + yt-dlp only (mpv is optional today), or should Seraphim bundle
    something?
-8. **J1** Remove Red, Green, Blue, the gradients, Image as a pattern, and Blend Check?
-9. **J2** Which colour bars: SMPTE (HD, RP 219) or EBU 100 %?
+8. **J1** Answered: as suggested, with Outline and Blend Check combined.
+9. **J2** Answered: SMPTE RP 219.
 10. "duplicate videos cannot be unselected also when they are audience facing. The
     outline or border should be red like the other ones": I read it as *duplicate
     monitors* (the floating headers) can't be unmarked as audience, and should have the

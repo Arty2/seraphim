@@ -689,7 +689,7 @@ fn screen_image(
 
 /// An empty place: the crossed "nothing" square's look.
 fn placeholder(ui: &Ui, r: Rect) {
-    super::patterns::paint_preview(ui, r, None, None);
+    super::patterns::paint_preview(ui, r, None);
 }
 
 /// A picture's outline: accent while it's on the screen, lighter while hovered.
@@ -793,15 +793,9 @@ fn pattern_section(
 ) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("pw-patterns"));
-    let image = app.pattern_image.as_ref().map(|i| &i.texture);
-    let patterns: Vec<Pattern> = Pattern::ALL
-        .iter()
-        .copied()
-        .filter(|p| *p != Pattern::Image)
-        .collect();
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
-        .chain(patterns.iter().copied().map(Some))
+        .chain(Pattern::ALL.into_iter().map(Some))
         .collect();
     egui::Grid::new("pattern_window_grid")
         .num_columns(4)
@@ -810,7 +804,7 @@ fn pattern_section(
             for (i, p) in choices.iter().enumerate() {
                 let on = s.pattern == *p;
                 let label = p.map_or_else(|| t("pattern-none"), |p| t(p.text_id()));
-                if super::patterns::tile(ui, *p, &label, on, image).clicked() {
+                if super::patterns::tile(ui, *p, &label, on).clicked() {
                     out.push(Command::ShowPattern {
                         gdi_name: m.gdi_name.clone(),
                         pattern: match p {

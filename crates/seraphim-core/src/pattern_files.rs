@@ -1,25 +1,38 @@
 //! Patterns as files, in the `patterns\` folder beside the app.
 //!
-//! An SVG for each pattern that is a picture (the colour bars, the plain colours, the
-//! gradients), numbered in the order ← → goes through them (`01 Colour Bars.svg`).
-//! Seraphim writes the ones missing
-//! and draws from the files, stretched to the screen, so a pattern is switched by
-//! replacing its file (keep the number). Grid, Outline, Motion and Blend Check are drawn
+//! An SVG for each pattern that is a picture (Colour Bars, White, Black, Grey 50 %),
+//! numbered in the order ← → goes through them (`01 Colour Bars.svg`). Seraphim writes
+//! the ones missing and draws from the files, stretched to the screen, so a pattern is
+//! switched by replacing its file (keep the number). Grid, Outline and Motion are drawn
 //! to the screen's exact pixels and stay built in. Pure: tested here.
 
-use crate::patterns::{BARS, Pattern};
+use crate::patterns::{BarFill, Pattern, smpte_bars};
 
 /// The patterns kept as files.
-pub const FILE_PATTERNS: [Pattern; 8] = [
+pub const FILE_PATTERNS: [Pattern; 4] = [
     Pattern::ColourBars,
     Pattern::White,
-    Pattern::Red,
-    Pattern::Green,
-    Pattern::Blue,
+    Pattern::Black,
     Pattern::Grey50,
-    Pattern::Gradient,
-    Pattern::GradientV,
 ];
+
+/// Default files of the first numbering (before the pattern list was trimmed): their
+/// numbers now mean other patterns, so they're set aside.
+const RETIRED: [&str; 6] = [
+    "03 Red.svg",
+    "04 Green.svg",
+    "05 Blue.svg",
+    "06 Grey 50.svg",
+    "07 Gradient.svg",
+    "08 Gradient Vertical.svg",
+];
+
+/// Whether a file in the folder is an earlier default to set aside: one of [`RETIRED`],
+/// or the first Colour Bars (eight plain bars, before SMPTE), which is then written anew.
+pub fn retired(file_name: &str, content: &str) -> bool {
+    RETIRED.contains(&file_name)
+        || (file_name == "01 Colour Bars.svg" && content.contains("viewBox=\"0 0 8 1\""))
+}
 
 /// The pattern's number: its place in ← → order, from 1.
 pub fn number(p: Pattern) -> usize {
@@ -32,12 +45,8 @@ pub fn file_name(p: Pattern) -> Option<String> {
     let name = match p {
         Pattern::ColourBars => "Colour Bars",
         Pattern::White => "White",
-        Pattern::Red => "Red",
-        Pattern::Green => "Green",
-        Pattern::Blue => "Blue",
+        Pattern::Black => "Black",
         Pattern::Grey50 => "Grey 50",
-        Pattern::Gradient => "Gradient",
-        Pattern::GradientV => "Gradient Vertical",
         _ => return None,
     };
     Some(format!("{:02} {name}.svg", number(p)))
@@ -72,52 +81,62 @@ pub fn files_by_pattern(files: &[String]) -> Vec<(Pattern, String)> {
         .collect()
 }
 
-/// The SVG Seraphim writes for a pattern kept as a file: the same picture it drew
+/// The SVG Seraphim writes for a pattern kept as a file: the same picture it draws
 /// itself, made to stretch to any screen (`preserveAspectRatio="none"`).
 pub fn default_svg(p: Pattern) -> Option<String> {
-    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
     let body = match p {
-        Pattern::ColourBars => BARS
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                format!(
-                    "  <rect x=\"{i}\" y=\"0\" width=\"1\" height=\"1\" fill=\"{}\"/>\n",
-                    hex(*c)
-                )
-            })
-            .collect::<String>(),
+        Pattern::ColourBars => bars_svg(),
         Pattern::White => solid([255, 255, 255]),
-        Pattern::Red => solid([255, 0, 0]),
-        Pattern::Green => solid([0, 255, 0]),
-        Pattern::Blue => solid([0, 0, 255]),
+        Pattern::Black => solid([0, 0, 0]),
         Pattern::Grey50 => solid([128, 128, 128]),
-        Pattern::Gradient => gradient("1", "0"),
-        Pattern::GradientV => gradient("0", "1"),
         _ => return None,
     };
-    let width = if p == Pattern::ColourBars {
-        BARS.len()
-    } else {
-        1
-    };
     Some(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} 1\" \
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {VIEW_W} {VIEW_H}\" \
          preserveAspectRatio=\"none\" shape-rendering=\"crispEdges\">\n{body}</svg>\n"
     ))
 }
 
-fn solid([r, g, b]: [u8; 3]) -> String {
-    format!("  <rect width=\"1\" height=\"1\" fill=\"#{r:02x}{g:02x}{b:02x}\"/>\n")
+/// The files' drawing size: a 1080p screen's, so the numbers read as pixels there.
+const VIEW_W: f64 = 1920.0;
+const VIEW_H: f64 = 1080.0;
+
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// Black to white, along x (`x2` = 1) or y (`y2` = 1).
-fn gradient(x2: &str, y2: &str) -> String {
+fn solid(rgb: [u8; 3]) -> String {
     format!(
-        "  <defs><linearGradient id=\"g\" x2=\"{x2}\" y2=\"{y2}\">\
-         <stop offset=\"0\" stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/>\
-         </linearGradient></defs>\n  <rect width=\"1\" height=\"1\" fill=\"url(#g)\"/>\n"
+        "  <rect width=\"{VIEW_W}\" height=\"{VIEW_H}\" fill=\"{}\"/>\n",
+        hex(rgb)
     )
+}
+
+/// The SMPTE RP 219 bars ([`smpte_bars`]) as rectangles; the ramp as a gradient.
+fn bars_svg() -> String {
+    let mut out = String::from(
+        "  <!-- SMPTE RP 219 HD colour bars, full-range RGB -->\n  <defs><linearGradient id=\"ramp\">\
+         <stop offset=\"0\" stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/>\
+         </linearGradient></defs>\n",
+    );
+    let n = |v: f64| {
+        let s = format!("{v:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    for b in smpte_bars() {
+        let fill = match b.fill {
+            BarFill::Solid(rgb) => hex(rgb),
+            BarFill::Ramp => "url(#ramp)".to_owned(),
+        };
+        out.push_str(&format!(
+            "  <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\"/>\n",
+            n(b.x * VIEW_W),
+            n(b.y * VIEW_H),
+            n(b.w * VIEW_W),
+            n(b.h * VIEW_H),
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -131,32 +150,24 @@ mod tests {
             assert_eq!(pattern_of(&name), Some(p), "{name}");
             let svg = default_svg(p).unwrap();
             assert!(svg.starts_with("<svg ") && svg.contains("preserveAspectRatio=\"none\""));
+            assert!(!retired(&name, &svg), "{name}");
         }
         assert_eq!(
             file_name(Pattern::ColourBars).as_deref(),
             Some("01 Colour Bars.svg")
         );
+        assert_eq!(file_name(Pattern::Black).as_deref(), Some("03 Black.svg"));
         assert_eq!(
-            file_name(Pattern::GradientV).as_deref(),
-            Some("08 Gradient Vertical.svg")
+            file_name(Pattern::Grey50).as_deref(),
+            Some("04 Grey 50.svg")
         );
         // Drawn by Seraphim: no file.
-        for p in [
-            Pattern::Grid,
-            Pattern::Outline,
-            Pattern::Motion,
-            Pattern::BlendCheck,
-            Pattern::Image,
-        ] {
+        for p in [Pattern::Grid, Pattern::Outline, Pattern::Motion] {
             assert!(file_name(p).is_none() && default_svg(p).is_none());
         }
-        assert_eq!(
-            default_svg(Pattern::ColourBars)
-                .unwrap()
-                .matches("<rect")
-                .count(),
-            BARS.len()
-        );
+        let bars = default_svg(Pattern::ColourBars).unwrap();
+        assert_eq!(bars.matches("<rect").count(), smpte_bars().len());
+        assert!(bars.contains("url(#ramp)") && bars.contains("#bfbfbf"));
     }
 
     #[test]
@@ -164,7 +175,7 @@ mod tests {
         let files: Vec<String> = [
             "02 Snow.SVG",
             "02 White.svg",
-            "09 Grid.svg",
+            "05 Grid.svg",
             "01 bars.png",
             "notes.txt",
         ]
@@ -177,5 +188,16 @@ mod tests {
             vec![(Pattern::White, "02 Snow.SVG".to_owned())]
         );
         assert_eq!(pattern_of("2 White.svg"), None);
+    }
+
+    #[test]
+    fn the_first_numbering_is_set_aside() {
+        assert!(retired("03 Red.svg", ""));
+        assert!(retired("01 Colour Bars.svg", "<svg viewBox=\"0 0 8 1\">"));
+        assert!(!retired(
+            "01 Colour Bars.svg",
+            &default_svg(Pattern::ColourBars).unwrap()
+        ));
+        assert!(!retired("03 Black.svg", ""));
     }
 }

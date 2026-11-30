@@ -70,8 +70,8 @@ This document covers how to build it.
   linked badge-to-badge by a cable (no stacked tile). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
-  opens a picker: None, Colour Bars, White, Red, Green, Blue, Grey 50%, Gradient, Grid,
-  Outline (white border and diagonals on black, for geometry and overscan), and **Image**. Image uses a picture file (PNG, JPEG, BMP, WebP) chosen with
+  opens a picker: None, Colour Bars (SMPTE RP 219), White, Black, Grey 50%, Grid,
+  Outline (white border, diagonals and a red crosshair on black, for geometry and overscan; a ramp over a joined pair's overlap), and Motion (v0.3.0 trimmed the list; pictures show as media). Media uses a picture file (PNG, JPEG, BMP, WebP) chosen with
   **Choose…**; a **Folder** button shows the chosen file in Explorer; shown with **Tile** (repeated at 1:1 pixels from the top-left), **Fit** (whole image,
   letterboxed) or **Cover** (cropped to fill). The chosen
   file is used where it is (by full path; names from before v0.2.1 are in `images\`), remembered

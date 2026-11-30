@@ -17,12 +17,7 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     }
     let p = ui.painter().with_clip_rect(r);
     if let Some(pattern) = screen.pattern {
-        super::patterns::paint_preview(
-            ui,
-            r,
-            Some(pattern),
-            app.pattern_image.as_ref().map(|i| &i.texture),
-        );
+        super::patterns::paint_preview(ui, r, Some(pattern));
         return;
     }
     // The picture the layers are laid out on: a joined pair's, of which this tile shows

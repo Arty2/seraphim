@@ -135,8 +135,7 @@ pub enum PatternEvent {
 
 /// What the app tells a window about its video.
 enum VideoMsg {
-    /// The video to play, if any, and whether the screen's media layer shows it (else
-    /// only the Image pattern does).
+    /// The video to play, if any, and whether the screen's media layer shows it.
     Spec(Option<VideoSpec>, bool),
     Paused(bool),
 }
@@ -161,9 +160,6 @@ const FADE_TIMER: usize = 3;
 const FADE_STEP_MS: u32 = 16;
 /// The shortest delay Windows' timers keep, ms.
 const MIN_TIMER_MS: u32 = 10;
-/// Posted with whether there's a picture or video for the Image pattern in `wparam`
-/// (1: there is), so ← → step to it only then.
-const WM_HAS_IMAGE: u32 = WM_APP + 7;
 
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
@@ -178,7 +174,6 @@ pub struct PatternWindow {
 struct State {
     gdi_name: String,
     pattern: Option<Pattern>,
-    has_image: bool,
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -226,7 +221,6 @@ impl PatternWindow {
         gdi_name: String,
         rect: IRect,
         pattern: Option<Pattern>,
-        has_image: bool,
         render: Render,
         events: Sender<PatternEvent>,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -245,7 +239,6 @@ impl PatternWindow {
                     *s.borrow_mut() = Some(State {
                         gdi_name,
                         pattern,
-                        has_image,
                         width: w,
                         height: h,
                         pixels: frame.pixels,
@@ -330,22 +323,7 @@ impl PatternWindow {
         };
     }
 
-    /// Tells the window whether there's a picture or video for the Image pattern now
-    /// (← → step to it only then), as it changes after the window opened.
-    pub fn set_has_image(&self, has_image: bool) {
-        // SAFETY: as in `set`.
-        let _ = unsafe {
-            PostMessageW(
-                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
-                WM_HAS_IMAGE,
-                WPARAM(usize::from(has_image)),
-                LPARAM(0),
-            )
-        };
-    }
-
-    /// Plays `spec` (`None`: no video) where the Image pattern shows, and in the media
-    /// layer when `as_media`.
+    /// Plays `spec` (`None`: no video) in the media layer when `as_media`.
     pub fn set_video(&self, spec: Option<VideoSpec>, as_media: bool) {
         self.post_video(VideoMsg::Spec(spec, as_media));
     }
@@ -924,8 +902,7 @@ fn sync_video(hwnd: HWND) {
     let Some((wants, current, paused, w, h, start)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
-        let shown =
-            st.pattern == Some(Pattern::Image) || (st.pattern.is_none() && st.video_as_media);
+        let shown = st.pattern.is_none() && st.video_as_media;
         let wants = st
             .video_spec
             .clone()
@@ -992,7 +969,7 @@ fn sync_video(hwnd: HWND) {
         }
     }
     put_video(video, failed);
-    // Started or stopped here too (← → onto or off the Image pattern, Space on a still).
+    // Started or stopped here too (← → onto a pattern or back off it, Space on a still).
     sync_capture(hwnd);
 }
 
@@ -1218,7 +1195,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 let next = STATE.with(|s| {
                     s.borrow()
                         .as_ref()
-                        .and_then(|st| st.pattern.map(|p| p.step(key == VK_RIGHT.0, st.has_image)))
+                        .and_then(|st| st.pattern.map(|p| p.step(key == VK_RIGHT.0)))
                 });
                 if let Some(p) = next {
                     show_pattern(hwnd, Some(p), true);
@@ -1297,14 +1274,6 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_VIDEO => {
             video_messages(hwnd);
-            LRESULT(0)
-        }
-        WM_HAS_IMAGE => {
-            STATE.with(|s| {
-                if let Some(st) = s.borrow_mut().as_mut() {
-                    st.has_image = wparam.0 != 0;
-                }
-            });
             LRESULT(0)
         }
         WM_STILL => {

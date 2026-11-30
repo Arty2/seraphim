@@ -8,45 +8,31 @@ use crate::settings::ImageFit;
 /// The patterns in picker order. ← → on the pattern window cycle through them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pattern {
+    /// SMPTE RP 219 HD colour bars ([`smpte_bars`]).
     ColourBars,
     White,
-    Red,
-    Green,
-    Blue,
+    Black,
     Grey50,
-    /// Black to white, left to right.
-    Gradient,
-    /// Black to white, top to bottom.
-    GradientV,
     Grid,
-    /// White border and diagonals on black, for geometry and overscan.
+    /// White border, diagonals, a circle and corner squares on black, for geometry and
+    /// overscan, with a red crosshair at the middle; on joined projectors with an overlap,
+    /// a black-to-white ramp over it that both show ([`blend_ramp`]), to line them up.
     Outline,
     /// Moving: a frame ticker, a sweeping bar and the measured refresh rate and missed
     /// frames ([`motion`]).
     Motion,
-    /// For lining up two joined projectors: a grid, a crosshair at the middle, and over
-    /// the overlap a black-to-white ramp both show ([`blend_ramp`]).
-    BlendCheck,
-    /// The chosen picture file.
-    Image,
 }
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 13] = [
+    pub const ALL: [Pattern; 7] = [
         Pattern::ColourBars,
         Pattern::White,
-        Pattern::Red,
-        Pattern::Green,
-        Pattern::Blue,
+        Pattern::Black,
         Pattern::Grey50,
-        Pattern::Gradient,
-        Pattern::GradientV,
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
-        Pattern::BlendCheck,
-        Pattern::Image,
     ];
 
     /// UI text id of the name.
@@ -54,17 +40,11 @@ impl Pattern {
         match self {
             Pattern::ColourBars => "pattern-bars",
             Pattern::White => "pattern-white",
-            Pattern::Red => "pattern-red",
-            Pattern::Green => "pattern-green",
-            Pattern::Blue => "pattern-blue",
+            Pattern::Black => "pattern-black",
             Pattern::Grey50 => "pattern-grey",
-            Pattern::Gradient => "pattern-gradient",
-            Pattern::GradientV => "pattern-gradient-v",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
-            Pattern::BlendCheck => "pattern-blend-check",
-            Pattern::Image => "pattern-image",
         }
     }
 
@@ -73,22 +53,21 @@ impl Pattern {
         match self {
             Pattern::ColourBars => "colour_bars",
             Pattern::White => "white",
-            Pattern::Red => "red",
-            Pattern::Green => "green",
-            Pattern::Blue => "blue",
+            Pattern::Black => "black",
             Pattern::Grey50 => "grey",
-            Pattern::Gradient => "gradient",
-            Pattern::GradientV => "gradient_vertical",
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
             Pattern::Motion => "motion",
-            Pattern::BlendCheck => "blend_check",
-            Pattern::Image => "image",
         }
     }
 
-    /// The pattern with this [`Pattern::name`].
+    /// The pattern with this [`Pattern::name`]. Blend Check, from before it joined
+    /// Outline, reads as Outline; the patterns since removed (Red, Green, Blue, the
+    /// gradients, Image) as none.
     pub fn from_name(name: &str) -> Option<Pattern> {
+        if name == "blend_check" {
+            return Some(Pattern::Outline);
+        }
         Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
@@ -97,38 +76,139 @@ impl Pattern {
         Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
     }
 
-    /// The next (or previous) pattern, wrapping; skips Image when there's no image.
-    pub fn step(self, forward: bool, has_image: bool) -> Pattern {
+    /// The next (or previous) pattern, wrapping.
+    pub fn step(self, forward: bool) -> Pattern {
         let n = Self::ALL.len();
-        let mut i = self.index();
-        loop {
-            i = if forward {
-                (i + 1) % n
-            } else {
-                (i + n - 1) % n
-            };
-            let p = Self::ALL[i];
-            if p != Pattern::Image || has_image {
-                return p;
-            }
+        let i = self.index();
+        Self::ALL[if forward {
+            (i + 1) % n
+        } else {
+            (i + n - 1) % n
+        }]
+    }
+}
+
+/// How a part of the colour bars is filled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarFill {
+    Solid([u8; 3]),
+    /// Black to white, left to right.
+    Ramp,
+}
+
+/// One part of the colour bars: where, as fractions of the screen (x, y, width,
+/// height), and its fill.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bar {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub fill: BarFill,
+}
+
+/// SMPTE RP 219 HD colour bars, in 8-bit full-range RGB: four rows (7/12, 1/12, 1/12 and
+/// 3/12 of the height), 40 % grey sides an eighth of the width each.
+///
+/// 1. The seven 75 % bars (white, yellow, cyan, green, magenta, red, blue).
+/// 2. 100 % cyan and blue at the sides; 100 % white under the first bar, 75 % white on.
+/// 3. 100 % yellow and red at the sides; a black-to-white ramp across.
+/// 4. 15 % grey sides; black, 100 % white, black, the PLUGE (black, +2 %, black, +4 %;
+///    the −2 % bar can't be shown in full-range RGB, so it's black), black.
+pub fn smpte_bars() -> Vec<Bar> {
+    const L75: u8 = 191;
+    const GREY40: u8 = 104;
+    const GREY15: u8 = 38;
+    let side = 1.0 / 8.0;
+    let c = (1.0 - 2.0 * side) / 7.0;
+    let rows = [0.0, 7.0 / 12.0, 8.0 / 12.0, 9.0 / 12.0, 1.0];
+    let mut out = Vec::new();
+    let mut row = |r: usize, parts: &[(f64, BarFill)]| {
+        let mut x = 0.0;
+        for (w, fill) in parts {
+            out.push(Bar {
+                x,
+                y: rows[r],
+                w: *w,
+                h: rows[r + 1] - rows[r],
+                fill: *fill,
+            });
+            x += w;
+        }
+    };
+    use BarFill::{Ramp, Solid};
+    let bar = |rgb: [u8; 3]| (c, Solid(rgb));
+    row(
+        0,
+        &[
+            (side, Solid([GREY40; 3])),
+            bar([L75, L75, L75]),
+            bar([L75, L75, 0]),
+            bar([0, L75, L75]),
+            bar([0, L75, 0]),
+            bar([L75, 0, L75]),
+            bar([L75, 0, 0]),
+            bar([0, 0, L75]),
+            (side, Solid([GREY40; 3])),
+        ],
+    );
+    row(
+        1,
+        &[
+            (side, Solid([0, 255, 255])),
+            (c, Solid([255; 3])),
+            (6.0 * c, Solid([L75; 3])),
+            (side, Solid([0, 0, 255])),
+        ],
+    );
+    row(
+        2,
+        &[
+            (side, Solid([255, 255, 0])),
+            (7.0 * c, Ramp),
+            (side, Solid([255, 0, 0])),
+        ],
+    );
+    row(
+        3,
+        &[
+            (side, Solid([GREY15; 3])),
+            (1.5 * c, Solid([0; 3])),
+            (2.0 * c, Solid([255; 3])),
+            (5.0 / 6.0 * c, Solid([0; 3])),
+            (c / 3.0, Solid([0; 3])),
+            (c / 3.0, Solid([0; 3])),
+            (c / 3.0, Solid([5; 3])),
+            (c / 3.0, Solid([0; 3])),
+            (c / 3.0, Solid([10; 3])),
+            (c, Solid([0; 3])),
+            (side, Solid([GREY15; 3])),
+        ],
+    );
+    out
+}
+
+/// The colour bars' colour at a point (fractions of the screen).
+fn bars_at(bars: &[Bar], fx: f64, fy: f64) -> [u8; 3] {
+    let Some(b) = bars
+        .iter()
+        .find(|b| fx >= b.x && fx < b.x + b.w + 1e-9 && fy >= b.y && fy < b.y + b.h + 1e-9)
+    else {
+        return [0; 3];
+    };
+    match b.fill {
+        BarFill::Solid(rgb) => rgb,
+        BarFill::Ramp => {
+            let v = (((fx - b.x) / b.w).clamp(0.0, 1.0) * 255.0).round() as u8;
+            [v; 3]
         }
     }
 }
 
-/// SMPTE-style 75 % colour bars, left to right.
-pub const BARS: [[u8; 3]; 8] = [
-    [255, 255, 255],
-    [255, 255, 0],
-    [0, 255, 255],
-    [0, 255, 0],
-    [255, 0, 255],
-    [255, 0, 0],
-    [0, 0, 255],
-    [0, 0, 0],
-];
+/// The Outline's crosshair colour.
+pub const OUTLINE_CROSS: [u8; 3] = [255, 64, 64];
 
-/// Renders a pattern as top-down BGRA (opaque). `Image` renders black; use
-/// [`compose_image`] for it.
+/// Renders a pattern as top-down BGRA (opaque).
 pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let mut buf = vec![0u8; w * h * 4];
@@ -138,45 +218,25 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     };
     let solid = |c: [u8; 3]| move |_x: usize, _y: usize| c;
     let pixel: Box<dyn Fn(usize, usize) -> [u8; 3]> = match p {
-        Pattern::ColourBars => Box::new(move |x, _| BARS[(x * BARS.len() / w).min(BARS.len() - 1)]),
+        Pattern::ColourBars => {
+            let bars = smpte_bars();
+            Box::new(move |x, y| {
+                bars_at(
+                    &bars,
+                    (x as f64 + 0.5) / w as f64,
+                    (y as f64 + 0.5) / h as f64,
+                )
+            })
+        }
         Pattern::White => Box::new(solid([255, 255, 255])),
-        Pattern::Red => Box::new(solid([255, 0, 0])),
-        Pattern::Green => Box::new(solid([0, 255, 0])),
-        Pattern::Blue => Box::new(solid([0, 0, 255])),
+        Pattern::Black => Box::new(solid([0, 0, 0])),
         Pattern::Grey50 => Box::new(solid([128, 128, 128])),
-        Pattern::Gradient => Box::new(move |x, _| {
-            let v = (x * 255 / (w - 1).max(1)) as u8;
-            [v, v, v]
-        }),
-        Pattern::GradientV => Box::new(move |_, y| {
-            let v = (y * 255 / (h - 1).max(1)) as u8;
-            [v, v, v]
-        }),
         Pattern::Grid => {
             // Lines every 1/16 of the width (square cells), plus the edges.
             let step = (w / 16).max(8);
             Box::new(move |x, y| {
                 if x % step == 0 || y % step == 0 || x == w - 1 || y == h - 1 {
                     [255, 255, 255]
-                } else {
-                    [0, 0, 0]
-                }
-            })
-        }
-        // The grid's lines, thicker every fourth, and a crosshair through the middle: lines
-        // that must meet straight across a seam. The overlap's ramp is added by whoever
-        // knows where the overlap is ([`blend_ramp`]).
-        Pattern::BlendCheck => {
-            let step = (w / 32).max(8);
-            let (cx, cy) = (w / 2, h / 2);
-            Box::new(move |x, y| {
-                let major = |v: usize| v % (step * 4) < 2;
-                let line = x % step == 0 || y % step == 0 || major(x) || major(y);
-                let cross = x.abs_diff(cx) < 2 || y.abs_diff(cy) < 2;
-                if cross {
-                    [255, 64, 64]
-                } else if line {
-                    [200, 200, 200]
                 } else {
                     [0, 0, 0]
                 }
@@ -209,7 +269,12 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 || square(fw - m - side, m)
                 || square(m, fh - m - side)
                 || square(fw - m - side, fh - m - side);
-            if edge || d1 < 1.5 || d2 < 1.5 || ring || squares {
+            // The crosshair through the middle, red (from the Blend Check it took over):
+            // lines that must meet straight across a seam.
+            let cross = (fx - cx).abs() < 1.5 || (fy - cy).abs() < 1.5;
+            if cross {
+                OUTLINE_CROSS
+            } else if edge || d1 < 1.5 || d2 < 1.5 || ring || squares {
                 [255, 255, 255]
             } else {
                 [0, 0, 0]
@@ -232,7 +297,6 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
-        Pattern::Image => Box::new(solid([0, 0, 0])),
     };
     for y in 0..h {
         for x in 0..w {
@@ -377,7 +441,7 @@ pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-/// Paints the Blend Check's black-to-white ramp over `band` of a `width`-wide picture.
+/// Paints the Outline's black-to-white ramp over `band` of a `width`-wide picture.
 ///
 /// The picture is top-down BGRA; `band` is the overlap of two joined projectors, so each
 /// shows the same ramp there and their blend can be tuned until the strip looks even.
@@ -832,24 +896,48 @@ mod tests {
     }
 
     #[test]
-    fn solid_bars_gradient() {
-        let b = render(Pattern::Red, 4, 2);
-        assert_eq!(px(&b, 4, 3, 1), [0, 0, 255, 255]); // BGRA
-        let bars = render(Pattern::ColourBars, 80, 1);
-        assert_eq!(px(&bars, 80, 0, 0), [255, 255, 255, 255]);
-        assert_eq!(px(&bars, 80, 79, 0), [0, 0, 0, 255]);
-        assert_eq!(px(&bars, 80, 55, 0), [0, 0, 255, 255]); // sixth bar: red
-        let g = render(Pattern::Gradient, 256, 1);
-        assert_eq!(px(&g, 256, 0, 0)[0], 0);
-        assert_eq!(px(&g, 256, 255, 0)[0], 255);
+    fn solids() {
+        let b = render(Pattern::Black, 4, 2);
+        assert_eq!(px(&b, 4, 3, 1), [0, 0, 0, 255]); // BGRA
+        let g = render(Pattern::Grey50, 4, 2);
+        assert_eq!(px(&g, 4, 0, 0), [128, 128, 128, 255]);
+    }
+
+    #[test]
+    fn smpte_bars_cover_the_screen_in_four_rows() {
+        let bars = smpte_bars();
+        let area: f64 = bars.iter().map(|b| b.w * b.h).sum();
+        assert!((area - 1.0).abs() < 1e-9, "{area}");
+        for row in [0.0, 7.0 / 12.0, 8.0 / 12.0, 9.0 / 12.0] {
+            let width: f64 = bars
+                .iter()
+                .filter(|b| (b.y - row).abs() < 1e-9)
+                .map(|b| b.w)
+                .sum();
+            assert!((width - 1.0).abs() < 1e-9, "row at {row}: {width}");
+        }
+        // 1920×1080: 40 % grey sides 240 px wide, then the 75 % bars; BGRA.
+        let (w, h) = (1920u32, 1080u32);
+        let p = render(Pattern::ColourBars, w, h);
+        assert_eq!(px(&p, w, 100, 100), [104, 104, 104, 255]);
+        assert_eq!(px(&p, w, 300, 100), [191, 191, 191, 255]); // 75 % white
+        assert_eq!(px(&p, w, 1600, 100), [191, 0, 0, 255]); // 75 % blue
+        assert_eq!(px(&p, w, 100, 680), [255, 255, 0, 255]); // 100 % cyan
+        assert_eq!(px(&p, w, 1800, 780), [0, 0, 255, 255]); // 100 % red
+        assert_eq!(px(&p, w, 100, 1000), [38, 38, 38, 255]); // 15 % grey
+        // The ramp: dark at its left, light at its right.
+        assert!(px(&p, w, 250, 780)[0] < 10 && px(&p, w, 1670, 780)[0] > 245);
     }
 
     #[test]
     fn outline_and_grid_have_edges() {
         let o = render(Pattern::Outline, 100, 50);
-        assert_eq!(px(&o, 100, 0, 25)[0], 255);
-        assert_eq!(px(&o, 100, 50, 25)[0], 255, "centre is on both diagonals");
-        assert_eq!(px(&o, 100, 50, 5)[0], 0);
+        assert_eq!(px(&o, 100, 0, 10)[0], 255);
+        // The red crosshair through the middle.
+        let [r, g, b] = OUTLINE_CROSS;
+        assert_eq!(px(&o, 100, 50, 10), [b, g, r, 255]);
+        assert_eq!(px(&o, 100, 30, 25), [b, g, r, 255]);
+        assert_eq!(px(&o, 100, 40, 5)[0], 0);
         let g = render(Pattern::Grid, 160, 90);
         assert_eq!(px(&g, 160, 10, 10)[0], 255);
         assert_eq!(px(&g, 160, 15, 15)[0], 0);
@@ -857,20 +945,35 @@ mod tests {
     }
 
     #[test]
-    fn stepping_wraps_and_skips_missing_image() {
-        // The last before Image: stepping past it skips Image when there's none.
-        let last = Pattern::ALL[Pattern::ALL.len() - 2];
-        assert_eq!(Pattern::ALL[Pattern::ALL.len() - 1], Pattern::Image);
-        assert_eq!(Pattern::ColourBars.step(false, false), last);
-        assert_eq!(last.step(true, false), Pattern::ColourBars);
-        assert_eq!(last.step(true, true), Pattern::Image);
-        assert_eq!(Pattern::Image.step(true, true), Pattern::ColourBars);
+    fn stepping_wraps() {
+        let last = Pattern::ALL[Pattern::ALL.len() - 1];
+        assert_eq!(Pattern::ColourBars.step(false), last);
+        assert_eq!(last.step(true), Pattern::ColourBars);
+        assert_eq!(Pattern::White.step(true), Pattern::Black);
+    }
+
+    #[test]
+    fn old_names_read_as_today_s_patterns() {
+        assert_eq!(Pattern::from_name("blend_check"), Some(Pattern::Outline));
+        for gone in [
+            "red",
+            "green",
+            "blue",
+            "gradient",
+            "gradient_vertical",
+            "image",
+        ] {
+            assert_eq!(Pattern::from_name(gone), None, "{gone}");
+        }
+        for p in Pattern::ALL {
+            assert_eq!(Pattern::from_name(p.name()), Some(p));
+        }
     }
 
     #[test]
     fn the_blend_ramp_runs_across_the_overlap_only() {
         let (w, h) = (100u32, 10u32);
-        let mut pixels = render(Pattern::BlendCheck, w, h);
+        let mut pixels = render(Pattern::Outline, w, h);
         let before = pixels.clone();
         // A side-by-side overlap 20 px wide: black at its left, white at its right.
         let band = crate::model::IRect::new(40, 0, 20, 10);
@@ -884,7 +987,7 @@ mod tests {
             assert_eq!(px(&pixels, w, x, 5), px(&before, w, x, 5));
         }
         // Stacked projectors: top to bottom.
-        let mut tall = render(Pattern::BlendCheck, 10, 100);
+        let mut tall = render(Pattern::Outline, 10, 100);
         blend_ramp(
             &mut tall,
             10,

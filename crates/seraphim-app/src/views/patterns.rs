@@ -10,10 +10,9 @@ use egui::{
     Color32, CornerRadius, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2,
 };
 use seraphim_core::model::Monitor;
-use seraphim_core::patterns::{BARS, Pattern};
+use seraphim_core::patterns::{BarFill, Pattern};
 
 use crate::app::{Command, SeraphimApp};
-use crate::icons::Icon;
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
@@ -33,12 +32,7 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         egui::Id::unique(("pattern_swatch", &m.key)),
         Sense::click(),
     );
-    paint_preview(
-        ui,
-        rect.shrink(2.0),
-        active,
-        app.pattern_image.as_ref().map(|i| &i.texture),
-    );
+    paint_preview(ui, rect.shrink(2.0), active);
     let border = if active.is_some() {
         theme::ACCENT
     } else if resp.hovered() {
@@ -69,16 +63,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
 }
 
 /// A picker tile: preview above, name below.
-pub(crate) fn tile(
-    ui: &mut Ui,
-    p: Option<Pattern>,
-    label: &str,
-    selected: bool,
-    image: Option<&TextureHandle>,
-) -> egui::Response {
+pub(crate) fn tile(ui: &mut Ui, p: Option<Pattern>, label: &str, selected: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(68.0, 62.0), Sense::click());
     let preview = Rect::from_min_size(r.min, vec2(68.0, 40.0));
-    paint_preview(ui, preview, p, image);
+    paint_preview(ui, preview, p);
     let border = if selected {
         theme::ACCENT
     } else if resp.hovered() {
@@ -113,7 +101,7 @@ pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
 
 /// Draws a miniature of a pattern (or the crossed "none" square) in `r`: a pattern kept
 /// as a file from its file, so a replaced one shows as it is.
-pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&TextureHandle>) {
+pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
     let painter = ui.painter_at(r);
     let files: Option<std::sync::Arc<std::collections::HashMap<&'static str, TextureHandle>>> = ui
         .ctx()
@@ -138,52 +126,45 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }
         Some(Pattern::ColourBars) => {
-            let w = r.width() / BARS.len() as f32;
-            for (i, [cr, cg, cb]) in BARS.iter().enumerate() {
-                let bar = Rect::from_min_size(
-                    pos2(r.left() + i as f32 * w, r.top()),
-                    vec2(w + 0.5, r.height()),
+            // The SMPTE bars, from the same layout the screen is drawn from.
+            for b in seraphim_core::patterns::smpte_bars() {
+                let part = Rect::from_min_size(
+                    pos2(
+                        r.left() + b.x as f32 * r.width(),
+                        r.top() + b.y as f32 * r.height(),
+                    ),
+                    vec2(b.w as f32 * r.width() + 0.5, b.h as f32 * r.height() + 0.5),
                 );
-                painter.rect_filled(bar, CornerRadius::ZERO, Color32::from_rgb(*cr, *cg, *cb));
+                match b.fill {
+                    BarFill::Solid([cr, cg, cb]) => {
+                        painter.rect_filled(
+                            part,
+                            CornerRadius::ZERO,
+                            Color32::from_rgb(cr, cg, cb),
+                        );
+                    }
+                    BarFill::Ramp => {
+                        let mut mesh = Mesh::default();
+                        let v = |pos, c| Vertex {
+                            pos,
+                            uv: WHITE_UV,
+                            color: c,
+                        };
+                        mesh.vertices.extend([
+                            v(part.left_top(), Color32::BLACK),
+                            v(part.right_top(), Color32::WHITE),
+                            v(part.right_bottom(), Color32::WHITE),
+                            v(part.left_bottom(), Color32::BLACK),
+                        ]);
+                        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+                        painter.add(Shape::mesh(mesh));
+                    }
+                }
             }
         }
         Some(Pattern::White) => solid(Color32::WHITE),
-        Some(Pattern::Red) => solid(Color32::from_rgb(255, 0, 0)),
-        Some(Pattern::Green) => solid(Color32::from_rgb(0, 255, 0)),
-        Some(Pattern::Blue) => solid(Color32::from_rgb(0, 0, 255)),
+        Some(Pattern::Black) => solid(Color32::BLACK),
         Some(Pattern::Grey50) => solid(Color32::from_gray(128)),
-        Some(Pattern::Gradient) => {
-            let mut mesh = Mesh::default();
-            let v = |pos, c| Vertex {
-                pos,
-                uv: WHITE_UV,
-                color: c,
-            };
-            mesh.vertices.extend([
-                v(r.left_top(), Color32::BLACK),
-                v(r.right_top(), Color32::WHITE),
-                v(r.right_bottom(), Color32::WHITE),
-                v(r.left_bottom(), Color32::BLACK),
-            ]);
-            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-            painter.add(Shape::mesh(mesh));
-        }
-        Some(Pattern::GradientV) => {
-            let mut mesh = Mesh::default();
-            let v = |pos, c| Vertex {
-                pos,
-                uv: WHITE_UV,
-                color: c,
-            };
-            mesh.vertices.extend([
-                v(r.left_top(), Color32::BLACK),
-                v(r.right_top(), Color32::BLACK),
-                v(r.right_bottom(), Color32::WHITE),
-                v(r.left_bottom(), Color32::WHITE),
-            ]);
-            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-            painter.add(Shape::mesh(mesh));
-        }
         Some(Pattern::Grid) => {
             solid(Color32::BLACK);
             let step = (r.width() / 8.0).max(3.0);
@@ -198,40 +179,6 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
                 painter.hline(r.x_range(), y, s);
                 y += step;
             }
-        }
-        Some(Pattern::BlendCheck) => {
-            // A grid, the red crosshair, and the ramp an overlap gets, in the middle.
-            solid(Color32::BLACK);
-            let line = Stroke::new(1.0, Color32::from_gray(200));
-            let step = (r.width() / 8.0).max(3.0);
-            let mut x = r.left();
-            while x <= r.right() {
-                painter.vline(x, r.y_range(), line);
-                x += step;
-            }
-            let mut y = r.top();
-            while y <= r.bottom() {
-                painter.hline(r.x_range(), y, line);
-                y += step;
-            }
-            let ramp = Rect::from_center_size(r.center(), vec2(r.width() * 0.25, r.height()));
-            let mut mesh = Mesh::default();
-            let v = |pos, c| Vertex {
-                pos,
-                uv: WHITE_UV,
-                color: c,
-            };
-            mesh.vertices.extend([
-                v(ramp.left_top(), Color32::BLACK),
-                v(ramp.right_top(), Color32::WHITE),
-                v(ramp.right_bottom(), Color32::WHITE),
-                v(ramp.left_bottom(), Color32::BLACK),
-            ]);
-            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-            painter.add(Shape::mesh(mesh));
-            let red = Stroke::new(1.5, Color32::from_rgb(255, 64, 64));
-            painter.vline(r.center().x, r.y_range(), red);
-            painter.hline(r.x_range(), r.center().y, red);
         }
         Some(Pattern::Outline) => {
             // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both
@@ -254,6 +201,11 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
                 let sq = Rect::from_min_size(pos2(x, y), vec2(side, side));
                 painter.rect_stroke(sq, CornerRadius::ZERO, s, StrokeKind::Inside);
             }
+            // The red crosshair through the middle (Outline took over the Blend Check).
+            let [cr, cg, cb] = seraphim_core::patterns::OUTLINE_CROSS;
+            let red = Stroke::new(1.5, Color32::from_rgb(cr, cg, cb));
+            painter.vline(r.center().x, r.y_range(), red);
+            painter.hline(r.x_range(), r.center().y, red);
         }
         Some(Pattern::Motion) => {
             // A small loop, not the real thing: the edge, the lit ticker cell stepping
@@ -293,24 +245,5 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>, image: Option<&Textur
             );
             painter.rect_filled(bar, CornerRadius::ZERO, Color32::WHITE);
         }
-        Some(Pattern::Image) => match image {
-            Some(tex) => {
-                solid(Color32::BLACK);
-                painter.image(
-                    tex.id(),
-                    r,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            }
-            None => {
-                solid(theme::BG);
-                Icon::Image.paint(
-                    ui,
-                    Rect::from_center_size(r.center(), vec2(14.0, 14.0)),
-                    theme::TEXT3,
-                );
-            }
-        },
     }
 }

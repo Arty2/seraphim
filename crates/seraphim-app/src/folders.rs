@@ -14,8 +14,8 @@ use seraphim_core::sounds;
 
 /// How often the folders are looked at again.
 const RESCAN: Duration = Duration::from_secs(2);
-/// Where a sound replaced by a dropped one goes, inside the sounds folder: kept, never
-/// deleted.
+/// Where a replaced file goes, inside its folder (a sound replaced by a dropped one, a
+/// pattern file of an earlier numbering): kept, never deleted.
 pub const REPLACED: &str = "replaced";
 
 /// The patterns' SVG files, read in, by pattern.
@@ -54,6 +54,7 @@ impl Folders {
             }
         }
         write_built_in_sounds(&sounds_dir);
+        set_aside_retired_patterns(&patterns_dir);
         write_default_patterns(&patterns_dir);
         let mut f = Self {
             sound_files: names(&sounds_dir),
@@ -154,6 +155,26 @@ fn write_built_in_sounds(dir: &Path) {
                 seraphim_core::settings::write_atomic(&dir.join(sound.file_name()), &wav)
         {
             tracing::error!(error = %e, slot, "soundboard: writing a built-in sound");
+        }
+    }
+}
+
+/// Default files of an earlier numbering moved to `replaced\` (their numbers mean other
+/// patterns now), so the current defaults are written in their place.
+fn set_aside_retired_patterns(dir: &Path) {
+    let aside = dir.join(REPLACED);
+    for name in names(dir) {
+        let content = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
+        if !pattern_files::retired(&name, &content) {
+            continue;
+        }
+        let moved = std::fs::create_dir_all(&aside).and_then(|()| {
+            let kept = sounds::free_name(&name, |n| aside.join(n).exists())
+                .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
+            std::fs::rename(dir.join(&name), aside.join(kept))
+        });
+        if let Err(e) = moved {
+            tracing::warn!(error = %e, file = %name, "an earlier pattern file not set aside");
         }
     }
 }

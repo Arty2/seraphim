@@ -163,7 +163,7 @@ pub enum Command {
     PinPatternWindow(bool),
     /// The pattern window docked beside the Inspector, or floating in its own window.
     DockPatternWindow(bool),
-    /// Picks a picture for the Image pattern and copies it into `images\`.
+    /// Picks a picture for the media layer and copies it into `images\`.
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
@@ -305,7 +305,7 @@ pub struct SeraphimApp {
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
     /// Requests from `seraphim-cli`, with where to send each answer.
     control_rx: Option<Receiver<ControlRequest>>,
-    /// The Image pattern's picture, decoded.
+    /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
@@ -1613,16 +1613,12 @@ impl SeraphimApp {
         let video = self.video_spec();
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
-        let has_image = state.image.is_some() || video.is_some();
         if let Some(o) = self.outputs.get_mut(gdi_name) {
-            // The picture or video may have come (or gone) since the window opened.
-            o.win.set_has_image(has_image);
             // A new pattern or picture crossfades; the clock and masks just change.
             let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
                 // A new picture only fades where it shows.
-                let shows_picture = state.screen.media.is_some()
-                    || state.screen.pattern == Some(seraphim_core::patterns::Pattern::Image);
+                let shows_picture = state.screen.media.is_some();
                 fade = s.screen.pattern != state.screen.pattern
                     || s.screen.media.is_some() != state.screen.media.is_some()
                     || (shows_picture && !same_picture(&s, &state));
@@ -1661,7 +1657,6 @@ impl SeraphimApp {
             gdi_name.to_owned(),
             m.rect,
             screen.pattern,
-            has_image,
             render,
             self.pattern_tx.clone(),
             std::sync::Arc::new(move || wake.request_repaint()),
@@ -5379,7 +5374,7 @@ fn render_screen(
         return render_whole(st, p, w, h);
     };
     let mut whole = render_whole(st, p, cut.width, cut.height);
-    if p == Some(seraphim_core::patterns::Pattern::BlendCheck)
+    if p == Some(seraphim_core::patterns::Pattern::Outline)
         && let Some((band, across)) = cut.overlap
     {
         seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
@@ -5433,19 +5428,6 @@ fn render_whole(
             .as_ref()
             .map(|(rgba, iw, ih)| (rgba.as_slice(), *iw, *ih))
     });
-    // The Image pattern is the picture itself.
-    if p == Some(Pattern::Image) {
-        let pixels = match picture {
-            Some((rgba, iw, ih)) => compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale),
-            None => seraphim_core::patterns::render(Pattern::Image, w, h),
-        };
-        return seraphim_win::pattern::Frame {
-            pixels,
-            text: None,
-            clock: Vec::new(),
-            next_in,
-        };
-    }
     // A pattern from its file covers everything else, as a built-in one does.
     if let Some(pixels) = p
         .and_then(|p| st.svgs.get(&p))
@@ -5466,7 +5448,7 @@ fn render_whole(
         .map(|(rgba, iw, ih)| compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale));
     let now = seraphim_win::os::now();
     let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
-        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
+        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));
     let (text, clock) = match (&screen.clock, p) {
         (Some(c), None) => {
             let area = screen
@@ -5519,7 +5501,7 @@ struct Imported {
     dropped: Option<Option<String>>,
 }
 
-/// The decoded picture for the Image pattern.
+/// The decoded picture for the media layer.
 pub struct PatternImage {
     /// Its entry in the recent list: a full path, or a file name in `images\`.
     pub name: String,

@@ -1163,9 +1163,9 @@ mod tests {
         assert!(s.takes_input());
         let with_clock = compose(&s, 64, 36, None, now).unwrap();
         assert!(with_clock.chunks(4).any(|p| p[0] == 255), "white digits");
-        s.pattern = Some(Pattern::Red);
-        let red = compose(&s, 64, 36, None, now).unwrap();
-        assert!(red.chunks(4).all(|p| p == [0, 0, 255, 255]));
+        s.pattern = Some(Pattern::Grey50);
+        let grey = compose(&s, 64, 36, None, now).unwrap();
+        assert!(grey.chunks(4).all(|p| p == [128, 128, 128, 255]));
         s.blackout = true;
         let black = compose(&s, 64, 36, None, now).unwrap();
         assert!(black.chunks(4).all(|p| p == [0, 0, 0, 255]));
