@@ -134,8 +134,9 @@ Numbers are for reference in review (they say nothing about order).
 - **G5** The row: **Heads Up** (was Warning: the chime, *bullhorn* icon) and **Ending**
   (was End Sound: the three bells, *notification--new* icon); the single bell is
   *notification*, everywhere (soundboard, timer, screen).
-- **G6** Under them, at zero: **Overtime | Fade Out** (was Black): Overtime counts on past
-  zero (+, red); Fade Out fades the screen to black and stops at 0:00.
+- **G6** Beside them, one button for zero (was Black), showing what happens:
+  **Overtime** (the default: counts on past zero, +, red) or, clicked, **Fade Out**
+  (fades the screen to black and stops at 0:00).
 - **G7** Overtime's + sits next to the digits (today it can be off screen).
 - **G8** Warning thresholds: under 2 min, the warning at 1:00; under 1 min, at 0:30
   (beside today's 5:00 for long ones).
@@ -284,6 +285,11 @@ built in.
 
 ---
 
+## Naming
+
+The panel with Timer, Media, Masks and Patterns is the **Show panel** (was the patterns
+panel / pattern window), in the app, README and docs.
+
 ## Questions (answered)
 
 1. **A1** Cyan (default) or Windows' accent: two choices, no custom colour.
@@ -300,5 +306,7 @@ built in.
 9. **J2** SMPTE RP 219. Done.
 10. **Q10** Duplicate monitors, as read. Done.
 11. Sounds and patterns folders stay beside the app.
+13. The panel is the Show panel. At zero: one button, Overtime by default, Fade Out when
+    clicked.
 12. A playing video stays visible to screen capture (so the tiles show it; sharing apps
     see it too).

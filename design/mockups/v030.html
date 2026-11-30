@@ -183,7 +183,7 @@ fps(){return `<div class="cap">Frame rate menu <small>(O14)</small></div><div st
  <div class="pop" style="left:0;top:36px;width:170px"><div class="it h">${ic('checkmark')} 30 FPS ~ adaptive</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS ~ adaptive</div><div class="sep"></div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 10 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 30 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS</div></div></div>`},
 
 patterns(){const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">Stage</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">Live</span></div></div>`;
-return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
+return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
 <div class="panel2" style="width:310px">
  <div class="ptb"><div class="nb" style="width:24px;height:24px;font-size:13px">2</div><span class="mk aud"></span><span class="ttl">WIDE 34</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div>
   <span class="b q" style="padding:0 4px;color:var(--acc)">${ic('pin--filled')}</span><span class="b q" style="padding:0 4px">${ic('pop-in')}</span><span class="b q" style="padding:0 4px">${ic('close')}</span></div>
@@ -193,8 +193,7 @@ return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H1–H6, I1,
   <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1">15</div><div class="b" style="width:70px">Set</div></div>
   <div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><div class="b">${ic('skip--back')} Reset</div><div class="b on">${ic('timer')} Timer</div><div class="b">${ic('play')} Start</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:6px"><div class="b">−1</div><div class="b">+1</div><div class="b">−5</div><div class="b">+10</div></div>
-  <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:6px"><div class="b on">${ic('bullhorn')} Heads Up</div><div class="b">${ic('notification--new')} Ending</div></div>
-  <div class="sl2" style="margin-top:6px;height:30px"><div class="st on"><span class="t">Overtime</span></div><div class="st"><span class="t">Fade Out</span></div></div>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:6px"><div class="b on">${ic('bullhorn')} Heads Up</div><div class="b">${ic('notification--new')} Ending</div><div class="b">Overtime</div></div>
   <div style="display:flex;gap:6px;margin-top:6px"><div class="field" style="flex:1;color:var(--tx3)">Message</div><div class="b" style="width:70px">Send</div></div>
  </div>
  <div class="psec"><div class="k3">Media</div>
@@ -224,15 +223,15 @@ return `<div class="cap">Patterns panel <small>(F1–F10, G1–G10, H1–H6, I1,
  <b>F3</b> Stage · Black · Live, a third each. Stage puts every section below to Stage (lit while any is); Live puts them all Live (lit while at least one is); sections start Live. Black: as the panic eye, for this screen.<br>
  <b>F4</b> Stage | Live switch per section, Patterns too (Live = audience red, disk in ring; ring and label centred on one line); editing a section never puts it Live.<br>
  <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = Carbon skip--back. <b>G4</b> Set / Send / buttons on one grid.<br>
- <b>G5/G6</b> Heads Up (was Warning: the chime, bullhorn icon) · Ending (was End Sound: the three bells, notification--new icon); then at zero: Overtime (keeps counting) | Fade Out (fades to black; was Black).<br>
+ <b>G5/G6</b> Heads Up (was Warning: the chime, bullhorn icon) · Ending (was End Sound: the three bells, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
  <b>H1</b> the big tile is what's staged (no STAGE label on it: the switch above says it); small tiles below stage it.<br>
  <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then fit + % filling the row; X / Y offset (double-click = centred).<br>
  <b>H3</b> video icon on video thumbnails; click the stage's middle = play / pause.<br>
  <b>H5</b> camera: device ▾ (first item No Camera), no Stage button. <b>I1</b> custom ratio field same size as the presets.<br>
  <b>J1/J2</b> patterns: OFF, Colour Bars (SMPTE RP 219), White, Black, Grey 50 %, Grid, Outline (red crosshair; the overlap ramp on joined projectors), Motion (frame rate, and sound / picture sync: a flash with a click each second).<br>
- <b>Name</b> "Patterns panel" undersells it (timer, media, masks, patterns): question open.</p></div></div>`},
+ <b>Name</b> the <b>Show panel</b> (was the patterns panel / pattern window), in the app, README and docs.</p></div></div>`},
 
-wide(){return `<div class="cap">Patterns panel wider than tall: sections side by side <small>(F7)</small></div>
+wide(){return `<div class="cap">Show panel wider than tall: sections side by side <small>(F7)</small></div>
 <div class="panel2" style="width:1100px"><div class="ptb"><div class="nbox" style="width:24px;height:24px;font-size:13px">1</div><span class="mk star">★</span><span class="ttl">U27 4K</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div><span class="b q">${ic('pin')}</span><span class="b q">${ic('pop-in')}</span><span class="b q">${ic('close')}</span></div>
 <div style="display:grid;grid-template-columns:repeat(4,1fr)">
  ${['Timer','Media','Masks','Patterns'].map(t=>`<div class="psec" style="border-right:1px solid var(--ln);height:220px"><div class="k3">${t}</div>${t!='Patterns'?'<div class="sl2"><div class="st on"><span class="rg"></span><span class="t">Stage</span></div><div class="lv"><span class="rg d"></span><span class="t">Live</span></div></div>':''}<div style="margin-top:10px;height:120px;border:1px dashed var(--ln);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--tx3)">(as in the tall layout)</div></div>`).join('')}
