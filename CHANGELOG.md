@@ -37,6 +37,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Settings: the search field is at the top of the section list, the magnifier inside it
 - Bottom bar: Undo, Redo, then History, left to right
 - Window menu: what a double-click does is picked with radio buttons; the keystroke items show just their keys (F11, not Send F11)
 - The window menu's Borderless has its own icon (a panel open at the top)

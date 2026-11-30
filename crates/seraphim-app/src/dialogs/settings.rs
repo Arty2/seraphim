@@ -194,7 +194,13 @@ fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comma
 }
 
 fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
-    let mut y = rect.top() + 8.0;
+    // The search field first, above the sections.
+    let field = Rect::from_min_size(
+        pos2(rect.left() + 8.0, rect.top() + 10.0),
+        vec2(rect.width() - 16.0, theme::BUTTON_H),
+    );
+    search_bar(ui, app, field);
+    let mut y = field.bottom() + 8.0;
     for (section, icon, id) in SECTIONS {
         let r = Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(rect.width() - 16.0, 36.0));
         let resp = ui.interact(r, Id::unique(("settings_nav", id)), Sense::click());
@@ -243,14 +249,6 @@ fn page(
 ) {
     let jump = state.jump.take();
     let mut tops = Vec::new();
-    Frame::new()
-        .inner_margin(Margin {
-            left: 22,
-            right: 22,
-            top: 10,
-            bottom: 4,
-        })
-        .show(ui, |ui| search_bar(ui, app));
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique("settings_hits"), 0u32));
     let output = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -769,7 +767,7 @@ fn search_id() -> Id {
     Id::unique("settings_search")
 }
 
-/// The search typed above the page, trimmed and in lower case; empty when not searching.
+/// The search typed in the section list, trimmed and in lower case; empty when not searching.
 fn search(ui: &Ui) -> String {
     ui.ctx()
         .data(|d| d.get_temp::<String>(search_id()))
@@ -800,31 +798,43 @@ fn caps(ui: &mut Ui, text: &str) {
     }
 }
 
-/// The search field over the page: finds settings by their title or description.
-fn search_bar(ui: &mut Ui, app: &SeraphimApp) {
+/// The search field at the top of the section list, in `r`: finds settings by their
+/// title or description. The magnifier sits inside it, and × clears it.
+fn search_bar(ui: &mut Ui, app: &SeraphimApp, r: Rect) {
     let mut q: String = ui
         .ctx()
         .data(|d| d.get_temp(search_id()))
         .unwrap_or_default();
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-        Icon::Search.paint(ui, r, theme::TEXT3);
-        let resp = ui.add(
-            crate::widgets::field(&mut q)
-                .hint_text(app.i18n.t("settings-search"))
-                .desired_width(ui.available_width() - 34.0),
-        );
-        if !q.is_empty()
-            && (Btn::icon(Icon::Close)
-                .kind(Kind::Quiet)
-                .tip(&app.i18n.t("settings-search-clear"))
-                .show(ui)
-                .clicked()
-                || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))))
-        {
+    let resp = ui.put(
+        r,
+        crate::widgets::field(&mut q)
+            .hint_text(app.i18n.t("settings-search"))
+            .margin(Margin {
+                left: 28,
+                right: 26,
+                top: 4,
+                bottom: 4,
+            })
+            .desired_width(r.width()),
+    );
+    let glass = Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(14.0, 14.0));
+    Icon::Search.paint(ui, glass, theme::TEXT3);
+    if !q.is_empty() {
+        let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
+        let clear = ui
+            .interact(x, Id::unique("settings_search_clear"), Sense::click())
+            .on_hover_text(app.i18n.t("settings-search-clear"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let color = if clear.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT3
+        };
+        Icon::Close.paint(ui, x.shrink(3.0), color);
+        if clear.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             q.clear();
         }
-    });
+    }
     ui.ctx().data_mut(|d| d.insert_temp(search_id(), q));
 }
 
