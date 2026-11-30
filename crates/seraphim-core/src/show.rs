@@ -23,12 +23,10 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The longest countdown: 99:59:59, all the digits show.
 pub const MAX_COUNTDOWN_SECS: i64 = 100 * 3600 - 1;
 
-/// A countdown this long or shorter warns from [`SHORT_WARN_SECS`] left; longer ones from
-/// [`LONG_WARN_SECS`].
-pub const SHORT_COUNTDOWN_SECS: i64 = 10 * 60;
-/// Orange from two minutes left, for countdowns of ten minutes or less.
-pub const SHORT_WARN_SECS: i64 = 2 * 60;
-/// Orange from five minutes left, for longer countdowns.
+/// When a countdown turns orange (its Heads Up), by its length: (up to this many seconds
+/// long, this many seconds left). Longer ones warn at [`LONG_WARN_SECS`].
+pub const WARN_STEPS: [(i64, i64); 3] = [(60, 30), (2 * 60, 60), (10 * 60, 2 * 60)];
+/// Orange from five minutes left, for countdowns over ten minutes.
 pub const LONG_WARN_SECS: i64 = 5 * 60;
 
 /// What the clock layer counts.
@@ -114,6 +112,8 @@ pub enum Band {
     Warning,
     /// Past zero: red, counting up.
     Over,
+    /// A started countdown, paused: yellow.
+    Paused,
 }
 
 /// What the clock layer shows now.
@@ -126,6 +126,10 @@ pub struct Face {
     pub band: Band,
     /// The clock's colon blinks with the seconds; a countdown's always shows.
     pub colon: bool,
+    /// A started countdown that's paused (PAUSED shows as its message).
+    pub paused: bool,
+    /// Its Heads Up (the warning) has come: orange, or past zero.
+    pub warned: bool,
 }
 
 impl Clock {
@@ -260,6 +264,8 @@ impl Clock {
                     plus: false,
                     band: Band::Normal,
                     colon: s.is_multiple_of(2),
+                    paused: false,
+                    warned: false,
                 }
             }
             ClockMode::Minutes { .. } | ClockMode::Until { .. } => {
@@ -271,9 +277,14 @@ impl Clock {
                 let left = self.left(now).unwrap_or(total);
                 let long = total >= 3600;
                 let warn_from = warn_secs(total);
+                let started = self.ends_at.is_some();
+                let paused = started && self.paused_at.is_some() && left >= 0;
+                let warned = started && left <= warn_from;
                 let band = if left < 0 {
                     Band::Over
-                } else if left <= warn_from && self.ends_at.is_some() {
+                } else if paused {
+                    Band::Paused
+                } else if warned {
                     Band::Warning
                 } else {
                     Band::Normal
@@ -289,6 +300,8 @@ impl Clock {
                     plus: left < 0,
                     band,
                     colon: true,
+                    paused,
+                    warned,
                 }
             }
         }
@@ -405,13 +418,12 @@ pub fn parse_aspect(s: &str) -> Option<(u16, u16)> {
     Some((u16::try_from(w).ok()?, u16::try_from(h).ok()?))
 }
 
-/// How long before zero a countdown of `total` seconds turns orange.
+/// How long before zero a countdown of `total` seconds turns orange ([`WARN_STEPS`]).
 fn warn_secs(total: i64) -> i64 {
-    if total <= SHORT_COUNTDOWN_SECS {
-        SHORT_WARN_SECS
-    } else {
-        LONG_WARN_SECS
-    }
+    WARN_STEPS
+        .iter()
+        .find(|(up_to, _)| total <= *up_to)
+        .map_or(LONG_WARN_SECS, |(_, at)| *at)
 }
 
 /// A picture or video shown full screen (the Media section).
@@ -711,12 +723,13 @@ const ORANGE: [u8; 3] = [255, 131, 43];
 const RED: [u8; 3] = [218, 30, 40];
 
 impl Band {
-    /// The digits' colour: white, orange or red.
+    /// The digits' colour: white, orange, red, or yellow while paused.
     pub fn rgb(self) -> [u8; 3] {
         match self {
             Band::Normal => WHITE,
             Band::Warning => ORANGE,
             Band::Over => RED,
+            Band::Paused => YELLOW,
         }
     }
 }
@@ -724,6 +737,30 @@ impl Band {
 /// The message's colour under the clock: a light grey, so it reads below the digits
 /// without competing with them.
 pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
+
+/// A paused countdown's digits and PAUSED: Carbon yellow 30.
+pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
+
+/// Where the Heads Up and Ending marks go above the digits [`clock_fills`] drew in `area`.
+///
+/// Squares a third of a digit tall, side by side, centred on the area as the
+/// digits are, a little above them. `n` marks; none when there are no digits.
+pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
+    if n == 0 || fills.is_empty() {
+        return Vec::new();
+    }
+    let top = fills.iter().map(|f| f.rect.y).min().unwrap_or(0);
+    let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap_or(0);
+    let side = ((bottom - top) / 3).max(8);
+    let gap = side / 2;
+    let n = n as i32;
+    let row = n * side + (n - 1) * gap;
+    let x0 = area.x + (area.w - row) / 2;
+    let y = (top - gap - side).max(area.y);
+    (0..n)
+        .map(|i| IRect::new(x0 + i * (side + gap), y, side, side))
+        .collect()
+}
 
 /// Room left free on each side of the digits for overtime's `+`, in digit heights: the
 /// `+` (3/8) and its gap. Less would let a long countdown's `+` run off the screen.
@@ -1118,6 +1155,8 @@ mod tests {
             plus: false,
             band: Band::Normal,
             colon: true,
+            paused: false,
+            warned: false,
         };
         for area in [
             IRect::new(0, 0, 1920, 1080),
@@ -1145,6 +1184,8 @@ mod tests {
             plus: true,
             band: Band::Over,
             colon: true,
+            paused: false,
+            warned: false,
         };
         for area in [
             IRect::new(0, 0, 1920, 1080),
@@ -1181,6 +1222,8 @@ mod tests {
             plus,
             band: Band::Normal,
             colon: true,
+            paused: false,
+            warned: false,
         };
         // 1 lights a subset of 8's segments: drawn at the same places, every digit is
         // as wide, and nothing moves as the digits change.
@@ -1205,6 +1248,8 @@ mod tests {
             plus: false,
             band: Band::Normal,
             colon: true,
+            paused: false,
+            warned: false,
         };
         let (fills, _) = clock_fills(&face, area);
         let top = fills.iter().map(|f| f.rect.y).min().unwrap();
@@ -1338,5 +1383,58 @@ mod tests {
         let plain = Screen::default();
         assert!(!serde_json::to_string(&plain).unwrap().contains("staged"));
         assert!(Staged::all(true).get(Section::Media));
+    }
+
+    #[test]
+    fn short_countdowns_warn_later_and_a_paused_one_is_yellow() {
+        let now = |unix| Now {
+            unix,
+            local_secs: 0,
+        };
+        let warn_at = |mins: i64| {
+            let mut c = Clock::new(ClockMode::Minutes { secs: mins * 60 });
+            c.start(now(0));
+            // The first second it shows orange.
+            (0..=mins * 60)
+                .find(|t| c.face(now(*t)).band == Band::Warning)
+                .map(|t| mins * 60 - t)
+        };
+        assert_eq!(warn_at(1), Some(30));
+        assert_eq!(warn_at(2), Some(60));
+        assert_eq!(warn_at(10), Some(120));
+        assert_eq!(warn_at(15), Some(300));
+        let mut c = Clock::new(ClockMode::Minutes { secs: 600 });
+        c.start(now(0));
+        c.toggle_pause(now(10));
+        let f = c.face(now(20));
+        assert!(f.paused && f.band == Band::Paused && f.band.rgb() == YELLOW);
+        assert!(!f.warned);
+        // Not started: not paused, just its length.
+        assert!(
+            !Clock::new(ClockMode::Minutes { secs: 600 })
+                .face(now(0))
+                .paused
+        );
+    }
+
+    #[test]
+    fn cue_marks_sit_centred_above_the_digits() {
+        let face = Clock::new(ClockMode::Minutes { secs: 900 }).face(Now {
+            unix: 0,
+            local_secs: 0,
+        });
+        let area = IRect::new(0, 0, 1920, 1080);
+        let (fills, _) = clock_fills(&face, area);
+        let top = fills.iter().map(|f| f.rect.y).min().unwrap();
+        let marks = cue_marks(&fills, area, 2);
+        assert_eq!(marks.len(), 2);
+        assert!(
+            marks
+                .iter()
+                .all(|m| m.bottom() < top && m.y >= 0 && m.w == m.h)
+        );
+        let mid = (marks[0].x + marks[1].right()) / 2;
+        assert!((mid - 960).abs() <= 1, "centred: {mid}");
+        assert!(cue_marks(&fills, area, 0).is_empty());
     }
 }

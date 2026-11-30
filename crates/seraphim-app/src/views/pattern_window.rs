@@ -130,9 +130,17 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 }
 
 /// The title bar (the monitor, a switcher, pin, dock, close), the Stage · Black · Live
-/// row, and the four sections.
+/// row, and the four sections. With the pointer over it (and no field typed in), the
+/// timer keys work on its monitor ([`timer_keys`]), and Enter starts or pauses.
 fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.set_width(WIDTH);
+    if !ui.ctx().egui_wants_keyboard_input() && ui.ui_contains_pointer() {
+        timer_keys(ui.ctx(), app, m, out);
+        let has_clock = app.show.screen(&m.key.id()).clock.is_some();
+        if has_clock && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+            edit(out, m, ScreenEdit::StartPause);
+        }
+    }
     title_bar(ui, app, m, out);
     ui.add_space(8.0);
     let screen = app.show.screen(&m.key.id());
@@ -394,7 +402,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     let quarter = (WIDTH - 3.0 * gap) / 4.0;
 
     // The last countdown here, for Timer after Clock.
-    let last_key = egui::Id::unique(("last countdown", m.gdi_name.as_str()));
+    let last_key = last_countdown_id(&m.gdi_name);
     if let Some(c) = countdown {
         ui.data_mut(|d| d.insert_temp(last_key, c));
     }
@@ -415,6 +423,14 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 .char_limit(TYPED_CHARS)
                 .desired_width(WIDTH - set_w - gap),
         );
+        // Insert (over the tile or the panel) brings the cursor here.
+        let focus = focus_typed_id(&m.gdi_name);
+        if ui
+            .data_mut(|d| d.remove_temp::<bool>(focus))
+            .unwrap_or(false)
+        {
+            resp.request_focus();
+        }
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let set = Btn::text(&t("pw-set"))
             .min_width(set_w)
@@ -559,6 +575,61 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         message_row(ui, app, m, &c.message, out);
     }
     ui.add_space(6.0);
+}
+
+/// Where the last countdown on a screen is kept (Timer after Clock comes back to it).
+fn last_countdown_id(gdi: &str) -> egui::Id {
+    egui::Id::unique(("last countdown", gdi))
+}
+
+/// Set by Insert: the Timer's field takes the keyboard on the next frame.
+fn focus_typed_id(gdi: &str) -> egui::Id {
+    egui::Id::unique(("focus typed countdown", gdi))
+}
+
+/// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
+/// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
+/// switches Timer ↔ Clock, End turns Ending on or off, Page Down Heads Up, and Delete
+/// fades the screen to black (or back).
+pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    use egui::{Key, Modifiers};
+    let s = app.show.screen(&m.key.id());
+    let clock = s.clock.as_ref();
+    let none = Modifiers::NONE;
+    let last: ClockMode = ctx
+        .data(|d| d.get_temp(last_countdown_id(&m.gdi_name)))
+        .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+    let snd = &app.settings.sounds;
+    ctx.input_mut(|i| {
+        if i.consume_key(none, Key::Insert) {
+            out.push(Command::Select(m.key.clone()));
+            if app.pattern_window.is_none() {
+                out.push(Command::OpenPatternWindow(Some(m.key.clone())));
+            }
+            ctx.data_mut(|d| d.insert_temp(focus_typed_id(&m.gdi_name), true));
+        }
+        if i.consume_key(none, Key::PageUp) && clock.is_some() {
+            edit(out, m, ScreenEdit::StartPause);
+        }
+        if i.consume_key(none, Key::Home) {
+            let is_clock = clock.is_some_and(|c| c.mode == ClockMode::Clock);
+            let next = if is_clock || clock.is_none() {
+                last
+            } else {
+                ClockMode::Clock
+            };
+            edit(out, m, ScreenEdit::Clock(Some(next)));
+        }
+        if i.consume_key(none, Key::End) {
+            out.push(Command::SetBellsAtZero(!snd.bells_at_zero));
+        }
+        if i.consume_key(none, Key::PageDown) {
+            out.push(Command::SetChimeAtWarning(!snd.chime_at_warning));
+        }
+        if i.consume_key(none, Key::Delete) {
+            out.push(Command::FadeBlackout(m.gdi_name.clone()));
+        }
+    });
 }
 
 /// A countdown as it's typed: `15` (minutes) or `18:30` (the time it counts to).

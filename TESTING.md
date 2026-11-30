@@ -355,6 +355,14 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bullhorn and
+      the bells above the digits (on the tile too); at 2:00 orange, the bullhorn gone,
+      the bells orange; past zero (Overtime) both gone. Pause: digits yellow and PAUSED
+      under them. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
+- [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
+      Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
+      again: Timer), End and Page Down (Ending and Heads Up flip in the panel), Delete
+      (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
       unpinned, other windows can cover it. Stage · Black · Live: Stage holds every

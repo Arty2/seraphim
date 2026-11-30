@@ -75,9 +75,9 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         let area = screen
             .mask
             .map_or(IRect::new(0, 0, w as i32, h as i32), |mk| mk.visible(w, h));
-        let (fills, line) =
-            seraphim_core::show::clock_fills(&c.face(seraphim_win::os::now()), area);
-        for f in fills {
+        let face = c.face(seraphim_win::os::now());
+        let (fills, line) = seraphim_core::show::clock_fills(&face, area);
+        for f in &fills {
             let [cr, cg, cb] = f.rgb;
             p.rect_filled(
                 map(f.rect),
@@ -85,7 +85,20 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
                 Color32::from_rgb(cr, cg, cb),
             );
         }
-        if !c.message.is_empty() {
+        // The cue marks above the digits, as on the screen.
+        let cues = crate::app::Cues {
+            heads_up: app.settings.sounds.chime_at_warning,
+            ending: app.settings.sounds.bells_at_zero,
+        };
+        let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
+        let marks = crate::app::cue_icons(&face, countdown, cues);
+        let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
+        for ((icon, [cr, cg, cb]), r) in marks.into_iter().zip(at) {
+            icon.paint(ui, map(r), Color32::from_rgb(cr, cg, cb));
+        }
+        if face.paused {
+            message(ui, &p, &app.i18n.t("show-paused"), map(line));
+        } else if !c.message.is_empty() {
             message(ui, &p, &c.message, map(line));
         }
     }

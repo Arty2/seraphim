@@ -482,6 +482,7 @@ show-panel-pick-tip = Another monitor (it's selected, and the panel follows)
 show-stage = Stage
 show-live = Live
 show-black = Black
+show-paused = PAUSED
 show-stage-tip = Hold this section on Stage: set it up without it showing
 show-live-tip = Put this section Live: the screen shows it
 show-stage-all-tip = Hold every section on Stage: the screen shows none of them

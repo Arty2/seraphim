@@ -1345,8 +1345,15 @@ impl SeraphimApp {
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::PlaySound(i) => self.play_sound(i),
-            Command::SetBellsAtZero(on) => self.settings.sounds.bells_at_zero = on,
-            Command::SetChimeAtWarning(on) => self.settings.sounds.chime_at_warning = on,
+            Command::SetBellsAtZero(on) => {
+                self.settings.sounds.bells_at_zero = on;
+                // The marks above the digits change.
+                self.reopen_patterns(ctx);
+            }
+            Command::SetChimeAtWarning(on) => {
+                self.settings.sounds.chime_at_warning = on;
+                self.reopen_patterns(ctx);
+            }
             Command::SetFadeAtZero(on) => self.settings.sounds.fade_at_zero = on,
             Command::SetSoundVolume(pct) => {
                 self.settings.sounds.volume_pct = pct.min(100);
@@ -1587,6 +1594,11 @@ impl SeraphimApp {
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
             span,
             svgs: std::sync::Arc::clone(&self.folders.svgs),
+            cues: Cues {
+                heads_up: self.settings.sounds.chime_at_warning,
+                ending: self.settings.sounds.bells_at_zero,
+            },
+            paused_label: self.i18n.t("show-paused"),
         }
     }
 
@@ -3280,6 +3292,10 @@ impl SeraphimApp {
                 if self.typed.as_ref() != Some(&(g.clone(), typed.clone())) {
                     out.push(Command::Typed(Some((g.clone(), typed))));
                 }
+            }
+            // Insert, Page Up, Home, End, Page Down, Delete (the Show panel's keys).
+            if let Some(m) = self.monitors().iter().find(|m| m.gdi_name == g) {
+                crate::views::pattern_window::timer_keys(ctx, self, m, out);
             }
             let has_clock = self
                 .screen_id(&g)
@@ -5329,6 +5345,10 @@ struct OutputState {
     span: Option<SpanCut>,
     /// The patterns drawn from files (`patterns\` beside the app).
     svgs: crate::folders::Svgs,
+    /// The countdown's cues, marked above its digits.
+    cues: Cues,
+    /// PAUSED, shown under a paused countdown.
+    paused_label: String,
 }
 
 /// A joined screen's share of the pair's picture.
@@ -5439,19 +5459,35 @@ fn render_whole(
         .and(picture)
         .map(|(rgba, iw, ih)| compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale));
     let now = seraphim_win::os::now();
-    let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
+    let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));
     let (text, clock) = match (&screen.clock, p) {
         (Some(c), None) => {
             let area = screen
                 .mask
                 .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
-            let (fills, rect) = seraphim_core::show::clock_fills(&c.face(now), area);
-            let text = (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
-                text: c.message.clone(),
-                rect,
-                rgb: seraphim_core::show::MESSAGE_RGB,
-            });
+            let face = c.face(now);
+            let (fills, rect) = seraphim_core::show::clock_fills(&face, area);
+            // Paused: PAUSED in yellow where the message goes; else the message.
+            let text = if face.paused {
+                Some(seraphim_win::pattern::Text {
+                    text: st.paused_label.clone(),
+                    rect,
+                    rgb: seraphim_core::show::YELLOW,
+                })
+            } else {
+                (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
+                    text: c.message.clone(),
+                    rect,
+                    rgb: seraphim_core::show::MESSAGE_RGB,
+                })
+            };
+            let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
+            let marks = cue_icons(&face, countdown, st.cues);
+            let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
+            for ((icon, rgb), r) in marks.into_iter().zip(at) {
+                paint_icon(&mut pixels, w, h, icon, r, rgb);
+            }
             (text, fills)
         }
         _ => (None, Vec::new()),
@@ -5491,6 +5527,74 @@ struct Imported {
     /// Dropped on the canvas: shown on that screen (if one was under the pointer or
     /// selected). `None`: chosen in the dialog.
     dropped: Option<Option<String>>,
+}
+
+/// Which countdown cues are on: Heads Up (the chime at the warning) and Ending (the three
+/// bells at zero).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cues {
+    pub heads_up: bool,
+    pub ending: bool,
+}
+
+/// The marks above a countdown's digits: the bullhorn while its Heads Up is still to
+/// come, the bells while its Ending is (orange once warned); none for the clock or in
+/// overtime.
+pub fn cue_icons(
+    face: &seraphim_core::show::Face,
+    countdown: bool,
+    cues: Cues,
+) -> Vec<(crate::icons::Icon, [u8; 3])> {
+    if !countdown || face.band == seraphim_core::show::Band::Over {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if cues.heads_up && !face.warned {
+        out.push((crate::icons::Icon::Bullhorn, [255, 255, 255]));
+    }
+    if cues.ending {
+        let rgb = if face.warned {
+            [255, 131, 43]
+        } else {
+            [255, 255, 255]
+        };
+        out.push((crate::icons::Icon::NotificationNew, rgb));
+    }
+    out
+}
+
+/// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
+fn paint_icon(pixels: &mut [u8], w: u32, h: u32, icon: crate::icons::Icon, r: IRect, rgb: [u8; 3]) {
+    let side = r.w.min(r.h).max(1) as u32;
+    let Ok(img) = egui_extras::image::load_svg_bytes_with_size(
+        icon.svg().as_bytes(),
+        egui::SizeHint::Size {
+            width: side,
+            height: side,
+            maintain_aspect_ratio: true,
+        },
+        &resvg::usvg::Options::default(),
+    ) else {
+        return;
+    };
+    let [iw, ih] = img.size;
+    for y in 0..ih {
+        for x in 0..iw {
+            let (px, py) = (r.x + x as i32, r.y + y as i32);
+            if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 {
+                continue;
+            }
+            let a = u32::from(img.pixels[y * iw + x].a());
+            if a == 0 {
+                continue;
+            }
+            let i = (py as usize * w as usize + px as usize) * 4;
+            for (k, c) in [rgb[2], rgb[1], rgb[0]].into_iter().enumerate() {
+                let d = u32::from(pixels[i + k]);
+                pixels[i + k] = ((u32::from(c) * a + d * (255 - a)) / 255) as u8;
+            }
+        }
+    }
 }
 
 /// The decoded picture for the media layer.
