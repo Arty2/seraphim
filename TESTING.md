@@ -336,6 +336,10 @@ screens, Identify side by side) need a second extended screen.
       skips Image.
 - [ ] **Quick pause**: pause a video for a while, play it a few seconds, pause again:
       it stays at the second pause; Play goes on from there.
+- [ ] **Seraphim on its tile** (B12): previews on, Hide from Screen Captures off: the
+      tile under Seraphim's window shows a plain box with its outline and ꙮ, not the
+      window. Turn Hide from Screen Captures on: what's under the window, with the outline
+      and ꙮ over it.
 - [ ] **Fade Time** (O6): Settings → Show: Fade Time's description wraps short of its
       dropdown, nothing under it; other rows look as before.
 

@@ -1736,8 +1736,17 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         ),
         vec2(w.w as f32 * sx, w.h as f32 * sy),
     );
-    // No fill: the outline and ꙮ, black or white to stand out from what's under them.
-    let (fg, shadow) = if app.previews.light_under_self(&m.gdi_name) {
+    // While Seraphim's window can be captured (Hide from Screen Captures off), the
+    // preview would show the window itself, holding this very canvas: its place is
+    // covered with the tile's own fill, the outline and ꙮ on it. While it's hidden from
+    // captures the preview shows what's under it: no fill, the outline and ꙮ black or
+    // white to stand out from that.
+    let covered = !app.is_demo() && !app.settings.window.hide_from_capture;
+    let p = ui.painter().with_clip_rect(r);
+    if covered {
+        p.rect_filled(mapped, CornerRadius::ZERO, BOX_FILL);
+    }
+    let (fg, shadow) = if !covered && app.previews.light_under_self(&m.gdi_name) {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -1748,7 +1757,6 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             Color32::from_black_alpha(110),
         )
     };
-    let p = ui.painter().with_clip_rect(r);
     p.rect_stroke(
         mapped,
         CornerRadius::ZERO,

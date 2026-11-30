@@ -49,7 +49,8 @@ Numbers are for reference in review (they say nothing about order).
   pinned to the top of the canvas.
 - **B11** Switching previews on and off leaves the monitors exactly where they were.
 - **B12** Seraphim's own window in previews: hidden, just its outline (today it's an
-  outline over the captured window when "Hide from Screen Captures" is off).
+  outline over the captured window when "Hide from Screen Captures" is off). **Done:**
+  its place covered, the outline and ꙮ on it.
 - **B13** Hovering a window that spans two monitors outlines the whole window (on both
   tiles), not just the part on one.
 - **B14** Window menu (right-click a window on a preview):

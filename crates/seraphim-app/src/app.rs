@@ -509,7 +509,7 @@ impl SeraphimApp {
         if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
             // Kept out of screen capture only when Settings asks (see `capture_setting`);
-            // its own previews mask its place instead.
+            // otherwise its own previews cover its place (`canvas::self_marker`).
         }
         // Not in demo mode, whose logs are a temporary folder nobody reads.
         let freeze_watch = hwnd
