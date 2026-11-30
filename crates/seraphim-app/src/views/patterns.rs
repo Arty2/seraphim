@@ -201,7 +201,7 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
                 let sq = Rect::from_min_size(pos2(x, y), vec2(side, side));
                 painter.rect_stroke(sq, CornerRadius::ZERO, s, StrokeKind::Inside);
             }
-            // The red crosshair through the middle (Outline took over the Blend Check).
+            // The red crosshair through the middle.
             let [cr, cg, cb] = seraphim_core::patterns::OUTLINE_CROSS;
             let red = Stroke::new(1.5, Color32::from_rgb(cr, cg, cb));
             painter.vline(r.center().x, r.y_range(), red);

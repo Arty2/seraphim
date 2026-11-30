@@ -236,7 +236,10 @@ prints what to collect:
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
-grid, colour bars and outline patterns (screenshots) and pattern off; an unknown pattern,
+patterns (every one on screen; the colour bars' SMPTE levels at five points, drawn from
+`patterns\`; Outline's red crosshair; Black all black; `blend_check` read as Outline; a
+removed `red` refused) and pattern off; the `sounds\` and `patterns\` folders and their
+numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
 (demo); a countdown starts, pauses, resets, shows a message, counts to a time, turns into
 the clock and goes off; a screenshot never replaces a file unless `--replace`; every
@@ -314,10 +317,8 @@ screens, Identify side by side) need a second extended screen.
       first moves to `sounds\replaced\`. Sounds from before this version are still on
       their buttons.
 - [ ] **Patterns**: the pattern window lists OFF, Colour Bars, White, Black, Grey 50 %,
-      Grid, Outline, Motion; ← → on a screen goes through them in that order. Colour
-      Bars are the SMPTE HD chart (75 % bars over three bottom rows, grey sides); Outline
-      has a red crosshair. A screen left on Red / a gradient comes back with no pattern,
-      one on Blend Check comes back on Outline.
+      Grid, Outline, Motion; ← → on a screen goes through them in that order (the
+      script checks the bars, crosshair and names).
 - [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg`, `02 White.svg`,
       `03 Black.svg`, `04 Grey 50.svg` (files from the earlier list are in
       `patterns\replaced\`). Edit `02 White.svg`'s fill to `#ff8800`:

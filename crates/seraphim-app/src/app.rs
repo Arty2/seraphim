@@ -413,8 +413,6 @@ pub struct SeraphimApp {
     sounds: Option<seraphim_win::sound::Sounds>,
     /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
     pub folders: crate::folders::Folders,
-    /// The pattern files' tile previews have been made (`watch_folders`).
-    pattern_previews_made: bool,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
     recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
@@ -554,7 +552,10 @@ impl SeraphimApp {
         // The soundboard and the pattern files, beside the app; sounds the settings kept
         // by name (before the numbered folder) move in, and the list is let go.
         let folders = crate::folders::Folders::open(&startup.dirs, &settings.sounds.custom);
-        settings.sounds.custom.clear();
+        // Kept while any of them couldn't be moved in, to try again at the next start.
+        if folders.legacy_moved {
+            settings.sounds.custom.clear();
+        }
 
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
@@ -771,7 +772,6 @@ impl SeraphimApp {
                 })
                 .flatten(),
             folders,
-            pattern_previews_made: false,
             identify: None,
             identify_demo: false,
             above_overlays: false,
@@ -1638,7 +1638,10 @@ impl SeraphimApp {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
         let reader = std::sync::Arc::clone(&shared);
         let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
-            let Ok(st) = reader.lock() else {
+            // A copy drawn from (its pictures are shared), so the lock isn't held while a
+            // pattern file is drawn and the UI thread can update the state meanwhile.
+            let st = reader.lock().map(|st| st.clone());
+            let Ok(st) = st else {
                 return seraphim_win::pattern::Frame {
                     pixels: seraphim_core::patterns::render(
                         seraphim_core::patterns::Pattern::Grid,
@@ -1886,26 +1889,22 @@ impl SeraphimApp {
         self.restack_if_changed(ctx, &before, &pid);
     }
 
-    /// The sounds and patterns folders looked at again; when a pattern file changed, its
-    /// tile previews are made again and the screens showing it drawn again.
+    /// What the folders' worker found: new sound files, or new pattern files, whose tile
+    /// previews are made again and whose screens are drawn again.
     fn watch_folders(&mut self, ctx: &Context) {
-        let first = !self.pattern_previews_made;
-        if !self.folders.rescan() && !first {
+        self.folders.watch(ctx);
+        let Some(images) = self.folders.take_scans() else {
             return;
-        }
-        self.pattern_previews_made = true;
-        let previews: std::collections::HashMap<&'static str, egui::TextureHandle> = self
-            .folders
-            .svgs
-            .iter()
-            .filter_map(|(p, svg)| {
-                let img = crate::folders::preview(svg, PATTERN_PREVIEW.0, PATTERN_PREVIEW.1)?;
+        };
+        let previews: std::collections::HashMap<&'static str, egui::TextureHandle> = images
+            .into_iter()
+            .map(|(p, img)| {
                 let tex = ctx.load_texture(
                     format!("pattern-file-{}", p.name()),
                     img,
                     egui::TextureOptions::NEAREST,
                 );
-                Some((p.name(), tex))
+                (p.name(), tex)
             })
             .collect();
         ctx.data_mut(|d| {
@@ -1914,12 +1913,9 @@ impl SeraphimApp {
                 std::sync::Arc::new(previews),
             );
         });
-        if !first {
-            tracing::info!(patterns = self.folders.svgs.len(), "pattern files changed");
-            self.reopen_patterns(ctx);
-            for o in self.outputs.values() {
-                o.win.refresh();
-            }
+        self.reopen_patterns(ctx);
+        for o in self.outputs.values() {
+            o.win.refresh();
         }
     }
 
@@ -5310,9 +5306,6 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
     ))
 }
 
-/// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
-const PATTERN_PREVIEW: (u32, u32) = (136, 80);
-
 /// A screen's output window and what it draws from.
 struct Output {
     win: seraphim_win::pattern::PatternWindow,
@@ -5322,6 +5315,7 @@ struct Output {
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.
+#[derive(Clone)]
 struct OutputState {
     screen: seraphim_core::show::Screen,
     image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,

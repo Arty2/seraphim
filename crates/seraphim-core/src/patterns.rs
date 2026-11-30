@@ -117,7 +117,8 @@ pub struct Bar {
 ///    the −2 % bar can't be shown in full-range RGB, so it's black), black.
 pub fn smpte_bars() -> Vec<Bar> {
     const L75: u8 = 191;
-    const GREY40: u8 = 104;
+    // 40 % of full range (RP 219's 10-bit 414, 0.40 of 64..940), as the other levels.
+    const GREY40: u8 = 102;
     const GREY15: u8 = 38;
     let side = 1.0 / 8.0;
     let c = (1.0 - 2.0 * side) / 7.0;
@@ -269,8 +270,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 || square(fw - m - side, m)
                 || square(m, fh - m - side)
                 || square(fw - m - side, fh - m - side);
-            // The crosshair through the middle, red (from the Blend Check it took over):
-            // lines that must meet straight across a seam.
+            // The red crosshair through the middle: lines that must meet straight across
+            // a seam.
             let cross = (fx - cx).abs() < 1.5 || (fy - cy).abs() < 1.5;
             if cross {
                 OUTLINE_CROSS
@@ -919,7 +920,7 @@ mod tests {
         // 1920×1080: 40 % grey sides 240 px wide, then the 75 % bars; BGRA.
         let (w, h) = (1920u32, 1080u32);
         let p = render(Pattern::ColourBars, w, h);
-        assert_eq!(px(&p, w, 100, 100), [104, 104, 104, 255]);
+        assert_eq!(px(&p, w, 100, 100), [102, 102, 102, 255]);
         assert_eq!(px(&p, w, 300, 100), [191, 191, 191, 255]); // 75 % white
         assert_eq!(px(&p, w, 1600, 100), [191, 0, 0, 255]); // 75 % blue
         assert_eq!(px(&p, w, 100, 680), [255, 255, 0, 255]); // 100 % cyan

@@ -6,14 +6,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, SystemTime};
 
 use seraphim_core::pattern_files;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::sounds;
 
 /// How often the folders are looked at again.
-const RESCAN: Duration = Duration::from_secs(2);
+pub const RESCAN: Duration = Duration::from_secs(2);
 /// Where a replaced file goes, inside its folder (a sound replaced by a dropped one, a
 /// pattern file of an earlier numbering): kept, never deleted.
 pub const REPLACED: &str = "replaced";
@@ -24,25 +25,41 @@ pub type Svgs = Arc<HashMap<Pattern, Arc<Vec<u8>>>>;
 /// A folder's files as last seen: name, size and time, to tell a change.
 type Listing = Vec<(String, u64, Option<SystemTime>)>;
 
+/// What the folders' worker found changed: the sound files, and the patterns' SVGs
+/// with their tile previews (`None`: the patterns didn't change).
+type Scan = (
+    Vec<String>,
+    Option<(Svgs, Vec<(Pattern, egui::ColorImage)>)>,
+);
+
+/// The sounds and patterns folders and what was last seen in them.
+#[derive(Debug)]
 pub struct Folders {
+    /// Where the soundboard's numbered files are.
     pub sounds_dir: PathBuf,
+    /// Where the patterns' numbered SVG files are.
     pub patterns_dir: PathBuf,
     /// The sounds folder's file names (the soundboard: `seraphim_core::sounds::slots`).
     pub sound_files: Vec<String>,
     /// The patterns drawn from files.
     pub svgs: Svgs,
-    patterns_seen: Listing,
-    scanned: Instant,
+    /// Whether every sound of the older settings' list is in the folder now (the list can
+    /// be let go).
+    pub legacy_moved: bool,
+    /// The worker that looks at the folders ([`Self::watch`]), once started.
+    scans: Option<Receiver<Scan>>,
 }
 
 impl Folders {
     /// Finds the folders and sets them up. `legacy` is the old settings' list of the
     /// user's sounds (kept in `old_sounds`): they're moved in, numbered by their button.
-    /// In demo mode the folders are the demo's own temporary ones.
+    /// In demo mode the folders are the demo's own temporary ones. The patterns are read
+    /// by the worker ([`Self::watch`]).
     pub fn open(dirs: &seraphim_core::paths::DataDirs, legacy: &str) -> Self {
         let sounds_dir = dirs.sounds();
         let patterns_dir = dirs.patterns();
         let listed = names(&sounds_dir);
+        let mut legacy_moved = true;
         for (slot, name) in sounds::legacy_slots(legacy) {
             if listed.iter().any(|f| sounds::slot_of(f) == Some(slot)) {
                 continue;
@@ -50,66 +67,73 @@ impl Folders {
             let from = dirs.old_sounds().join(&name);
             let to = sounds_dir.join(sounds::numbered(slot, &name));
             if let Err(e) = std::fs::copy(&from, &to) {
+                legacy_moved = false;
                 tracing::warn!(error = %e, slot, "soundboard: an older sound not moved in");
             }
         }
         write_built_in_sounds(&sounds_dir);
         set_aside_retired_patterns(&patterns_dir);
         write_default_patterns(&patterns_dir);
-        let mut f = Self {
-            sound_files: names(&sounds_dir),
+        let sound_files = names(&sounds_dir);
+        tracing::info!(
+            sounds = sound_files.len(),
+            "sounds and patterns folders set up"
+        );
+        Self {
+            sound_files,
             svgs: Arc::new(HashMap::new()),
-            patterns_seen: Vec::new(),
-            scanned: Instant::now(),
+            legacy_moved,
+            scans: None,
             sounds_dir,
             patterns_dir,
-        };
-        f.reload_patterns();
-        tracing::info!(
-            sounds = f.sound_files.len(),
-            patterns = f.svgs.len(),
-            "sounds and patterns folders read"
-        );
-        f
+        }
     }
 
-    /// Looks at the folders again when it's time. True when the patterns changed (open
-    /// windows showing them are to be drawn again).
-    pub fn rescan(&mut self) -> bool {
-        if self.scanned.elapsed() < RESCAN {
-            return false;
+    /// Starts the worker that looks at both folders every [`RESCAN`] (at once the first
+    /// time) and reads the pattern files when they change; `ctx` is woken when it finds a
+    /// change. Off the UI thread: a slow drive or a large SVG never stalls the window.
+    pub fn watch(&mut self, ctx: &egui::Context) {
+        if self.scans.is_some() {
+            return;
         }
-        self.scanned = Instant::now();
-        self.sound_files = names(&self.sounds_dir);
-        self.reload_patterns()
-    }
-
-    /// Reads the pattern files when their listing changed. True when it did.
-    fn reload_patterns(&mut self) -> bool {
-        let seen = listing(&self.patterns_dir);
-        if seen == self.patterns_seen {
-            return false;
-        }
-        let files: Vec<String> = seen.iter().map(|(n, ..)| n.clone()).collect();
-        self.patterns_seen = seen;
-        let svgs: HashMap<Pattern, Arc<Vec<u8>>> = pattern_files::files_by_pattern(&files)
-            .into_iter()
-            .filter_map(|(p, name)| {
-                let bytes = std::fs::read(self.patterns_dir.join(&name))
-                    .inspect_err(
-                        |e| tracing::warn!(error = %e, file = %name, "pattern file not read"),
-                    )
-                    .ok()?;
-                // One that can't be drawn is left out: the pattern is drawn built in.
-                if render_svg(&bytes, 4, 4).is_none() {
-                    tracing::warn!(file = %name, "pattern file isn't an SVG Seraphim can draw");
-                    return None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (sounds_dir, patterns_dir) = (self.sounds_dir.clone(), self.patterns_dir.clone());
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("folders".into())
+            .spawn(move || {
+                let mut sounds_seen: Option<Vec<String>> = None;
+                let mut patterns_seen: Option<Listing> = None;
+                loop {
+                    let sounds = names(&sounds_dir);
+                    let patterns = read_patterns(&patterns_dir, &mut patterns_seen);
+                    if sounds_seen.as_ref() != Some(&sounds) || patterns.is_some() {
+                        sounds_seen = Some(sounds.clone());
+                        if tx.send((sounds, patterns)).is_err() {
+                            return;
+                        }
+                        wake.request_repaint();
+                    }
+                    std::thread::sleep(RESCAN);
                 }
-                Some((p, Arc::new(bytes)))
-            })
-            .collect();
-        self.svgs = Arc::new(svgs);
-        true
+            });
+        match spawned {
+            Ok(_) => self.scans = Some(rx),
+            Err(e) => tracing::warn!(error = %e, "sounds and patterns folders not watched"),
+        }
+    }
+
+    /// Takes the worker's news. The new tile previews when the patterns changed.
+    pub fn take_scans(&mut self) -> Option<Vec<(Pattern, egui::ColorImage)>> {
+        let mut previews = None;
+        for (sounds, patterns) in self.scans.as_ref()?.try_iter().collect::<Vec<_>>() {
+            self.sound_files = sounds;
+            if let Some((svgs, p)) = patterns {
+                self.svgs = svgs;
+                previews = Some(p);
+            }
+        }
+        previews
     }
 
     /// Puts a dropped sound on button `slot` (0-based): copied in under the button's
@@ -140,6 +164,46 @@ impl Folders {
     }
 }
 
+/// Reads the pattern files and makes their previews, when the folder's listing differs
+/// from `seen` (then updated); `None` when nothing changed. A file that can't be read is
+/// tried again next time (often one still being written, or held by a scanner); one that
+/// can't be drawn is left out, and its pattern is drawn built in.
+fn read_patterns(
+    dir: &Path,
+    seen: &mut Option<Listing>,
+) -> Option<(Svgs, Vec<(Pattern, egui::ColorImage)>)> {
+    let now = listing(dir);
+    if seen.as_ref() == Some(&now) {
+        return None;
+    }
+    let files: Vec<String> = now.iter().map(|(n, ..)| n.clone()).collect();
+    let mut unread = false;
+    let mut previews = Vec::new();
+    let svgs: HashMap<Pattern, Arc<Vec<u8>>> = pattern_files::files_by_pattern(&files)
+        .into_iter()
+        .filter_map(|(p, name)| {
+            let bytes = std::fs::read(dir.join(&name))
+                .inspect_err(|e| {
+                    unread = true;
+                    tracing::warn!(error = %e, file = %name, "pattern file not read");
+                })
+                .ok()?;
+            let Some(img) = preview(&bytes, PREVIEW.0, PREVIEW.1) else {
+                tracing::warn!(file = %name, "pattern file isn't an SVG Seraphim can draw");
+                return None;
+            };
+            previews.push((p, img));
+            Some((p, Arc::new(bytes)))
+        })
+        .collect();
+    *seen = (!unread).then_some(now);
+    tracing::info!(patterns = svgs.len(), "pattern files read");
+    Some((Arc::new(svgs), previews))
+}
+
+/// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
+const PREVIEW: (u32, u32) = (136, 80);
+
 /// The built-in sounds, each written when its button has no file.
 fn write_built_in_sounds(dir: &Path) {
     let listed = names(dir);
@@ -164,6 +228,12 @@ fn write_built_in_sounds(dir: &Path) {
 fn set_aside_retired_patterns(dir: &Path) {
     let aside = dir.join(REPLACED);
     for name in names(dir) {
+        // Only a default's name can be retired: other files aren't read.
+        if !pattern_files::retired(&name, "")
+            && pattern_files::file_name(Pattern::ColourBars).as_deref() != Some(name.as_str())
+        {
+            continue;
+        }
         let content = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
         if !pattern_files::retired(&name, &content) {
             continue;

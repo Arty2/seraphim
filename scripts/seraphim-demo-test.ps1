@@ -211,11 +211,44 @@ public static class SeraphimTestWin32 {
             } finally { bmp.UnlockBits(data); }
         }
     }
+
+    // The colour at a point given as fractions of the picture, packed 0xRRGGBB.
+    public static int ColourAt(string file, double fx, double fy) {
+        using (var bmp = new System.Drawing.Bitmap(file)) {
+            int x = Math.Min(bmp.Width - 1, (int)(fx * bmp.Width));
+            int y = Math.Min(bmp.Height - 1, (int)(fy * bmp.Height));
+            return bmp.GetPixel(x, y).ToArgb() & 0xFFFFFF;
+        }
+    }
+
+    // Whether a strongly red pixel lies within `radius` px of a point (fractions).
+    public static bool RedNear(string file, double fx, double fy, int radius) {
+        using (var bmp = new System.Drawing.Bitmap(file)) {
+            int cx = (int)(fx * bmp.Width), cy = (int)(fy * bmp.Height);
+            for (int y = Math.Max(0, cy - radius); y <= Math.Min(bmp.Height - 1, cy + radius); y++)
+                for (int x = Math.Max(0, cx - radius); x <= Math.Min(bmp.Width - 1, cx + radius); x++) {
+                    var c = bmp.GetPixel(x, y);
+                    if (c.R > 200 && c.G < 120 && c.B < 120) return true;
+                }
+            return false;
+        }
+    }
 }
 '@ -ReferencedAssemblies (@(
     [System.Drawing.Bitmap].Assembly.Location,
     [System.Drawing.Rectangle].Assembly.Location
 ) | Select-Object -Unique)
+
+# Whether the PNG's colour at a point (fractions across and down) is within 3 of each of
+# r, g, b. Returns $true, or what it found.
+function Test-ColourAt {
+    param([string]$File, [double]$X, [double]$Y, [int]$R, [int]$G, [int]$B)
+    if (-not $File) { return 'no screenshot' }
+    $c = [SeraphimTestWin32]::ColourAt($File, $X, $Y)
+    $cr = ($c -shr 16) -band 255; $cg = ($c -shr 8) -band 255; $cb = $c -band 255
+    if ([math]::Abs($cr - $R) -le 3 -and [math]::Abs($cg - $G) -le 3 -and [math]::Abs($cb - $B) -le 3) { return $true }
+    return "found $cr,$cg,$cb, expected $R,$G,$B"
+}
 
 # Whether a PNG is all black: every pixel looked at, in steps of one (a grid line is 1 px).
 function Test-AllBlack {
@@ -352,8 +385,8 @@ try {
         if (-not (Get-Screen (Get-State) $A).blackout) { $true } else { 'still blacked out' }
     }
 
-    # Patterns.
-    foreach ($p in 'grid', 'colour_bars', 'outline') {
+    # Patterns: every one, by its CLI name (black is checked to be all black below).
+    foreach ($p in 'colour_bars', 'white', 'grey', 'grid', 'outline', 'motion') {
         Check "pattern $p on $A" {
             $r = Invoke-Cli @('pattern', "$A", $p)
             if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -363,6 +396,40 @@ try {
         $shot = Save-ScreenShot $A "pattern-$p"
         Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
     }
+    # Colour bars: SMPTE RP 219, drawn from patterns\01 Colour Bars.svg: the 40 % grey
+    # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % grey bottom side.
+    $shot = Join-Path $Out ('screen-{0}-pattern-colour_bars.png' -f $A)
+    if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-colour_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
+    Check 'colour bars are SMPTE: grey sides, 75 % bars' {
+        foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.06, 0.62, 0, 255, 255), @(0.06, 0.9, 38, 38, 38))) {
+            $r = Test-ColourAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
+            if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
+        }
+        $true
+    } $shot
+    $shot = Get-ChildItem -Path $Out -Filter '*pattern-outline*.png' | Select-Object -First 1 -ExpandProperty FullName
+    Check 'outline has the red crosshair' {
+        if (-not $shot) { return 'no screenshot' }
+        if ([SeraphimTestWin32]::RedNear($shot, 0.5, 0.3, 3) -and [SeraphimTestWin32]::RedNear($shot, 0.3, 0.5, 3)) { $true } else { 'no red line through the middle' }
+    } $shot
+    Check "pattern black on $A" {
+        $r = Invoke-Cli @('pattern', "$A", 'black')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $now = (Get-Screen (Get-State) $A).pattern
+        if ($now -eq 'black') { $true } else { "state says $now" }
+    }
+    $shot = Save-ScreenShot $A 'pattern-black'
+    Check "screen $A is all black on the black pattern" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+    Check 'blend_check (from before) shows outline' {
+        $r = Invoke-Cli @('pattern', "$A", 'blend_check')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $now = (Get-Screen (Get-State) $A).pattern
+        if ($now -eq 'outline') { $true } else { "state says $now" }
+    }
+    Check 'a removed pattern (red) is refused (exit 3)' {
+        $r = Invoke-Cli @('pattern', "$A", 'red')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
     Check 'an unknown pattern is refused (exit 3)' {
         $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
         if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
@@ -370,6 +437,27 @@ try {
     Check "pattern off on $A" {
         Invoke-Cli @('pattern', "$A", 'off') | Out-Null
         if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
+    }
+
+    # The sounds and patterns folders: beside seraphim.exe (the demo: in its own
+    # temporary folder; a folder that can't be written to: in the data folder).
+    $roots = @()
+    if ($Demo -and $Started) { $roots += (Join-Path $env:TEMP "seraphim-demo-$($Started.Id)") }
+    if (-not $Demo) {
+        if ($BinDir) { $roots += $BinDir }
+        if ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) { $roots += (Join-Path $BinDir 'data') } else { $roots += (Join-Path $env:APPDATA 'Seraphim') }
+    }
+    $root = $roots | Where-Object { Test-Path (Join-Path $_ 'sounds') } | Select-Object -First 1
+    Check 'the sounds folder has the numbered built-in sounds' {
+        if (-not $root) { return "no sounds folder in: $($roots -join ', ')" }
+        $missing = @('01 *', '02 *', '03 *') | Where-Object { -not (Get-ChildItem -Path (Join-Path $root 'sounds') -Filter $_ -File) }
+        if ($missing) { "nothing numbered $($missing -join ', ')" } else { $true }
+    }
+    Check 'the patterns folder has the numbered pattern files' {
+        if (-not $root) { return 'no folder found' }
+        $dir = Join-Path $root 'patterns'
+        $missing = @('01 *.svg', '02 *.svg', '03 *.svg', '04 *.svg') | Where-Object { -not (Get-ChildItem -Path $dir -Filter $_ -File -ErrorAction SilentlyContinue) }
+        if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
 
     # Audience marks (demo only: on real screens that's someone's show setup).
