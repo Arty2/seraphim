@@ -240,7 +240,8 @@ Numbers are for reference in review (they say nothing about order).
   pane's foot, as wide as it: the same margin left, right and below; with a second
   confirmation.
 - **O2** About: Check for Updates on the Changelog's line, at the right; "Checking…"
-  inside the button, which keeps its width; "Up to Date" when there's nothing new.
+  inside the button, which keeps its width; "Up to Date" with a check mark when there's
+  nothing new (otherwise the renew icon).
   Clicking the version in the title bar opens Settings at the changelog, unfolded.
   The unfolded changelog three times as tall.
 - **O3** Close button: a toggle, "Switch to Widget Instead of Closing".

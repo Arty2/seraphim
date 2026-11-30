@@ -1281,21 +1281,30 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         } else {
             t("check-updates-off-tip")
         };
-        if Btn::new(Icon::Renew, &t("check-updates"))
-            .enabled(can)
+        // The button says what the last check found: Checking… while it runs, Up to Date
+        // (with a check mark) when there's nothing newer; otherwise Check for Updates.
+        let checking = app.update.is_none() && app.update_status == "checking";
+        let current = app.update.is_none() && app.update_status.contains("up to date");
+        let (icon, label) = if checking {
+            (Icon::Renew, t("update-checking"))
+        } else if current {
+            (Icon::Checkmark, t("update-up-to-date"))
+        } else {
+            (Icon::Renew, t("check-updates"))
+        };
+        if Btn::new(icon, &label)
+            .enabled(can && !checking)
             .tip(&tip)
             .show(ui)
             .clicked()
         {
             out.push(Command::CheckUpdates);
         }
-        let status = match (&app.update, app.update_status.as_str()) {
-            (Some(u), _) => app
+        let status = match &app.update {
+            Some(u) => app
                 .i18n
                 .t_args("update-available", &[("tag", u.tag.clone().into())]),
-            (None, "checking") => t("update-checking"),
-            (None, s) if s.contains("up to date") => t("update-current"),
-            _ => String::new(),
+            None => String::new(),
         };
         ui.label(RichText::new(status).color(theme::TEXT3));
     });
