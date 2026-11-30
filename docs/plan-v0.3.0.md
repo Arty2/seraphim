@@ -16,6 +16,8 @@ Numbers are for reference in review (they say nothing about order).
   (default) or Windows' accent colour; no third choice.
 - **A2** Dropdown menus open as wide as their widest item, at least as wide as the
   dropdown (today they're often far wider). Everywhere.
+- **A5** Buttons and switches in title case (Stage, Live, Overtime, Fade Out), never all
+  capitals; the same case on every Stage and Live. Only section headings are capitals.
 - **A3** The text halo (title and subtitle over previews) smooth, not stepped/blocky.
   (It's jagged / stepped today.)
 - **A4** No halo backdrop behind a tile's title and subtitle when the tile has no
