@@ -79,6 +79,15 @@ svg.i2{width:16px;height:16px;fill:currentColor;flex:none}
 .sl2 div{line-height:1}
 .sl2 .rg{flex:none;margin-top:0}
 .sl2 .t{display:block;line-height:12px;height:12px}
+
+.modal{position:absolute;background:#262626;border:1px solid #444;border-radius:8px;box-shadow:0 20px 60px #000c;overflow:hidden;display:flex;flex-direction:column}
+.mhead{height:50px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--ln);font:600 15px "Segoe UI";color:#fff}
+.nav .n{height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--tx2);font-size:13px;border-left:3px solid transparent}
+.nav .n.on{background:#333;color:#fff;border-left-color:var(--acc)}
+.srow{display:flex;justify-content:space-between;align-items:center;min-height:46px;border-bottom:1px solid #303030}
+.srow .l{color:#eee;font-size:13px}.srow .d{color:var(--tx3);font-size:11.5px;margin-top:2px}
+.h2{font:600 20px "Segoe UI";color:#fff;padding:14px 0 10px;border-bottom:1px solid #3a3a3a;margin-bottom:4px}
+.dim{position:absolute;inset:0;background:#000a}
 </style></head>
 <body>
 <div id="root"></div>
@@ -99,6 +108,7 @@ const toolbar=(tab=false)=>`<div class="tb"><div class="logo">${ic('seraphim','i
   ${tab?`<div class="b">${ic('table--split')} Tabular</div><div class="b on">${ic('image')} Preview</div>`:`<div class="b">${ic('container-software')} Graphical</div><div class="b on">${ic('image')} Preview</div><div class="b">${ic('cursor--1')} Interactive</div>`}
   <div class="b" style="min-width:150px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
   <span style="color:var(--warn);display:flex;margin-left:10px" title="an error was logged">${ic('settings--warning','i')}</span>
+  <span style="margin-left:14px;font:11.5px Segoe UI;color:var(--tx3);font-variant-numeric:tabular-nums;white-space:nowrap">CPU 1 % · RAM 330 MB</span>
   <div style="flex:1"></div><div class="b on" style="width:34px;padding:0">${ic('right-panel--open')}</div><div style="width:40px"></div>
   <span class="wc">${ic('subtract')}</span><span class="wc">${ic('square--outline')}</span><span class="wc">${ic('shrink-screen')}</span></div>`;
 const soundcol=(filled=[4])=>`<div class="sbcol">
@@ -130,6 +140,22 @@ function tile(o){ // o:{x,y,w,h,n,title,sub,mk,sel,aud,bo,bg,inner,head:'above'}
   <div class="pic" style="background:${o.bg||desk('#2b4a6a','#18304a')}">${o.inner||''}${o.bo?'<div style="position:absolute;inset:0;background:#000b"></div>':''}</div>
   <div class="head" style="top:${hy}px"><div class="nbox">${o.n}</div>${o.mk||'<span class="mk"></span>'}<div><div class="ttl">${o.title}</div><div class="sub">${o.sub}</div></div>
    <div style="flex:1"></div>${o.psq||''}<span class="eye">${ic('view','i')}</span></div></div>`;}
+
+
+// The app behind a dialog, dimmed (as in the test screenshots).
+const behind=(w,h)=>`<div style="position:absolute;inset:0;display:flex;flex-direction:column">${toolbar()}<div style="flex:1;background:radial-gradient(circle,#2c2c2c 1px,transparent 1px) 0 0/16px 16px,#181818"></div>${bottombar()}</div><div class="dim"></div>`;
+const settingsShell=(page,body)=>`<div class="modal" style="left:110px;top:70px;width:820px;height:560px">
+  <div class="mhead">${ic('settings','i')} Settings<div style="flex:1"></div><span style="color:var(--tx2);display:flex">${ic('close')}</span></div>
+  <div style="display:flex;flex:1;min-height:0">
+   <div class="nav" style="width:200px;border-right:1px solid var(--ln);padding:8px 0">
+    ${[['information','About'],['application','Window & Tray'],['image','Preview'],['grid','Canvas'],['events','Show'],['security','Safety'],['template','Profiles'],['keyboard','Shortcuts'],['cursor--1','Mouse'],['debug','Debug']].map(([i,n])=>`<div class="n ${n==page?'on':''}">${ic(i)} ${n}</div>`).join('')}
+   </div>
+   <div style="flex:1;padding:12px 22px;overflow:hidden">
+    <div class="field" style="gap:8px;color:var(--tx3);height:32px">${ic('search')} Search settings</div>
+    ${body}
+   </div></div>
+  <div style="height:52px;border-top:1px solid var(--ln);display:flex;align-items:center;padding:0 14px;gap:10px"><div class="b">${ic('reset')} Reset Defaults…</div><div style="flex:1"></div><span style="color:var(--tx3);font-size:11.5px">Changes save automatically</span></div>
+ </div>`;
 
 const screens={
 canvas(){return `<div class="cap">v0.3.0 · Canvas, bottom bar, audio <small>(B1–B11, C1–C4, D1–D3, O13–O14, A1) · drawn on the app as it is (test of 2026-11-25)</small></div>
@@ -180,9 +206,12 @@ canvas(){return `<div class="cap">v0.3.0 · Canvas, bottom bar, audio <small>(B1
  ${bottombar()}
 </div>`},
 
-fps(){return `<div class="cap">Frame rate menu <small>(O14)</small></div><div style="position:relative;width:360px;height:300px">
- <div class="b" style="width:170px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
- <div class="pop" style="left:0;top:36px;width:170px"><div class="it h">${ic('checkmark')} 30 FPS ~ adaptive</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS ~ adaptive</div><div class="sep"></div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 10 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 30 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS</div></div></div>`},
+fps(){return `<div class="cap">Frame rate menu and own CPU / memory <small>(O14, O13) · in the toolbar</small></div><div class="win2" style="width:1000px;height:300px;position:relative">
+ ${toolbar()}
+ <div class="pop" style="left:468px;top:52px;width:190px"><div class="it h">${ic('checkmark')} 30 FPS ~ adaptive</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS ~ adaptive</div><div class="sep"></div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 10 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 30 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS</div></div>
+ ${note('O14','the button shows the measured rate (29.8), ~ = adaptive',20,230)}
+ ${note('O13','own use, one line beside the frame rate, in both views (was three lines in the canvas corner / the Tabular audio bar); FPS is the menu\'s own',680,110).replace('max-width:330px','max-width:300px')}
+</div>`},
 
 patterns(){const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">Stage</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">Live</span></div></div>`;
 return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
@@ -287,38 +316,31 @@ tabular(){const cols='34px 40px 150px 34px 190px 74px 120px 70px 60px 110px 90px
 </div>`},
 
 identify(){return `<div class="cap">Identify on a screen <small>(N1)</small></div><div style="width:900px;height:300px;background:${desk('#2b4a6a','#18304a')};position:relative;border:6px solid var(--red)">
- <div style="position:absolute;left:30px;top:30px;display:flex;background:#1c1c1cee;border-radius:6px;overflow:hidden">
-  <div style="width:150px;height:150px;background:var(--red);display:flex;align-items:center;justify-content:center;font:600 92px Segoe UI;color:#fff">2</div>
-  <div style="padding:14px 20px;color:#fff;font:14px Segoe UI;line-height:1.55"><div style="font:600 24px Segoe UI;display:flex;align-items:center;gap:10px"><span class="mk aud" style="width:20px;height:20px"></span> Stage Left</div>
+ <div style="position:absolute;left:30px;top:30px;display:flex;background:#1c1c1cee;border:1px solid #444;border-radius:8px;overflow:hidden">
+  <div style="width:150px;height:150px;background:var(--red);display:flex;align-items:center;justify-content:center;font:700 92px Segoe UI;color:#fff">2</div>
+  <div style="padding:16px 22px;color:#fff;font:14px Segoe UI;line-height:1.55"><div style="font:600 24px Segoe UI;display:flex;align-items:center;gap:10px"><span class="mk aud" style="width:20px;height:20px"></span> Stage Left</div>
    <div style="color:#bbb">LG WIDE 34 · 34″ · HDMI · NVIDIA RTX 5080</div><div style="color:#bbb">3440 × 1440 · 144 Hz · 100 % · HDR</div></div></div>
- ${note('N1','audience: red border and number; mark, nickname, model, size, port, card, mode, scale, colour; Esc ends Identify (N2)',30,220)}</div>`},
+ ${note('N1','audience: red border and number; mark on the title row, nickname, model, size, port, card, mode, scale, colour; Esc ends Identify (N2)',30,220)}</div>`},
 
-settings(){return `<div class="cap">Settings <small>(O1–O4, O10–O13)</small></div><div class="win2" style="width:980px;height:640px;display:flex">
- <div style="width:240px;background:var(--bg2);border-right:1px solid var(--ln);padding:14px;display:flex;flex-direction:column;gap:4px">
-  <div class="field" style="gap:8px;color:var(--tx3)">${ic('search')} Search settings</div>
-  ${['About','Preview','Canvas','Show','Safety','Window & Tray','Profiles','Shortcuts','Debug'].map((s,i)=>`<div class="it" style="height:30px;display:flex;align-items:center;padding:0 10px;border-radius:5px;${i==0?'background:#383838;color:#fff':'color:var(--tx2)'}">${s}</div>`).join('')}
-  <div style="flex:1"></div><div class="b" style="width:100%">${ic('reset')} Reset Defaults…</div>
- </div>
- <div style="flex:1;padding:18px 24px;overflow:hidden">
-  <div style="display:flex;align-items:center;gap:10px"><div style="font:600 20px Segoe UI">About</div></div>
-  <div style="display:flex;align-items:center;margin-top:14px"><span style="color:var(--tx2)">${ic('chevron--down')} Changelog</span><div style="flex:1"></div><div class="b" style="width:170px">${ic('renew')} Up to Date</div></div>
-  <div style="margin-top:8px;height:200px;border:1px solid var(--ln);border-radius:6px;background:#1a1a1a;padding:10px;color:var(--tx2);font-size:12px">## v0.3.0 · unreleased …<br>(3× taller than now)</div>
-  <div class="k3" style="margin-top:18px">Window &amp; Tray</div>
-  <div style="display:flex;justify-content:space-between;height:34px;align-items:center"><div><div>Switch to Widget Instead of Closing</div><div style="font-size:11.5px;color:var(--tx3)">The × button switches to the small widget; Ctrl+Shift+W quits.</div></div><div class="tog on"></div></div>
-  <div style="display:flex;justify-content:space-between;height:40px;align-items:center"><div><div>Start with Windows</div><div style="font-size:11.5px;color:var(--tx3)">Seraphim starts in the tray (notification area) when you sign in.</div></div><div class="tog"></div></div>
-  <div class="k3">Preview</div>
-  <div style="display:flex;justify-content:space-between;height:40px;align-items:center"><div><div>Pointer in Previews</div><div style="font-size:11.5px;color:var(--tx3)">Larger draws it at its real size, as it looks over a window.</div></div><div class="dd">Larger ${ic('chevron--down')}</div></div>
-  <div style="display:flex;justify-content:space-between;height:40px;align-items:center"><div><div>Overlays on Previews</div><div style="font-size:11.5px;color:var(--tx3)">Translucent lets the windows under a pattern or clock show.</div></div><div class="dd">Translucent ${ic('chevron--down')}</div></div>
-  <div style="display:flex;justify-content:space-between;height:40px;align-items:center"><div><div>Mouse Assist</div><div style="font-size:11.5px;color:var(--tx3)">Helps the pointer cross between screens of different sizes.</div></div><div class="dd">Carry Across ${ic('chevron--down')}</div></div>
-  <div style="display:flex;justify-content:space-between;height:40px;align-items:center"><div><div>Accent Colour</div></div><div class="dd">Cyan ${ic('chevron--down')}</div></div>
- </div>
- ${note('O1','search in the pane, icon inside; Reset Defaults full width, asks twice',14,420)}
- ${note('O2','Check for Updates on the Changelog line',560,40)}
+settings(){return `<div class="cap">Settings <small>(O1–O4, O10–O13, A1) · as the app draws it</small></div><div class="win2" style="width:1040px;height:700px;position:relative">${behind()}
+ ${settingsShell('About',`
+  <div class="h2">About</div>
+  <div class="srow"><div><div class="l">Seraphim 0.3.0</div><div class="d">Show control for Windows · heracl.es/seraphim</div></div><div class="b">${ic('renew')} Up to Date</div></div>
+  <div style="display:flex;align-items:center;margin-top:10px;color:var(--tx2)">${ic('chevron--down')}&nbsp;Changelog</div>
+  <div style="margin-top:6px;height:150px;border:1px solid var(--ln);border-radius:6px;background:#1a1a1a;padding:10px;color:var(--tx2);font-size:12px;line-height:1.6">## v0.3.0 · unreleased<br>### Fixed<br>- A blackout stays over its screen's pattern, media and timer…<br>(three times as tall as before)</div>
+  <div class="h2" style="margin-top:6px">Appearance</div>
+  <div class="srow"><div><div class="l">Accent Colour</div><div class="d">Seraphim's cyan, or the colour Windows uses</div></div><div class="dd">Cyan ${ic('chevron--down')}</div></div>
+ `)}
+ ${note('O2','Check for Updates on the version line; the Changelog 3× taller',110,640)}
+ ${note('A1','Accent: Cyan or Windows\' accent',560,640)}
 </div>`},
 
-revert(){return `<div class="cap">Keep or revert <small>(C6)</small></div><div class="panel2" style="width:420px;padding:20px">
- <div style="font:600 16px Segoe UI">Keep these display settings?</div><div style="color:var(--tx2);margin:8px 0 18px">Going back to the previous settings in 12 s. What you staged stays in Staged.</div>
- <div style="display:flex;gap:8px;justify-content:flex-end"><div class="b" style="background:var(--acc);color:#002;border-color:var(--acc);font-weight:600;outline:2px solid #fff4;outline-offset:2px">Revert</div><div class="b">Keep Changes</div></div></div>`},
+revert(){return `<div class="cap">Keep or revert <small>(C6) · as the app draws its dialogs</small></div><div class="win2" style="width:1040px;height:420px;position:relative">${behind()}
+ <div class="modal" style="left:310px;top:120px;width:420px">
+  <div class="mhead">${ic('screen','i')} Keep these display settings?</div>
+  <div style="padding:16px;color:var(--tx2);font-size:13px;line-height:1.5">Going back to the previous settings in <b style="color:#fff">12 s</b>. What you staged stays in Staged.</div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;padding:0 16px 16px"><div class="b" style="background:var(--acc);color:#002;border-color:var(--acc);font-weight:600;outline:2px solid #fff4;outline-offset:2px">${ic('reset')} Revert</div><div class="b">${ic('checkmark')} Keep Changes</div></div></div>
+</div>`},
 
 soundboard(){return `<div class="cap">Soundboard <small>(E1–E2) · as in the app</small></div><div style="display:flex;gap:20px;align-items:flex-start"><div style="text-align:center;color:#fff;font:12px Segoe UI"><div class="panel2 nodig" style="height:560px;display:flex">${soundcol([4,5])}</div><div style="margin-top:6px">usually</div></div><div style="text-align:center;color:#fff;font:12px Segoe UI"><div class="panel2" style="height:560px;display:flex">${soundcol([4,5])}</div><div style="margin-top:6px">Ctrl held</div></div>
  <div style="width:300px;font:12.5px Segoe UI;color:#fff;line-height:1.5;background:#0008;padding:12px;border-radius:8px">
@@ -328,12 +350,22 @@ soundboard(){return `<div class="cap">Soundboard <small>(E1–E2) · as in the a
  <b>E2</b> Ctrl+1 … 9, 0; the key digits show beside the icons only while Ctrl is held; scrolls when there are more.<br>
  The files are <code>sounds\\01 Bell.wav</code> … <code>10 …</code> beside the app.</div></div>`},
 
-debug(){return `<div class="cap">Settings → Debug <small>(O12, L4)</small></div><div class="panel2" style="width:640px;padding:16px">
- <div style="display:flex;align-items:center;margin-bottom:6px"><div class="k3" style="margin:0">Report</div><div style="flex:1"></div><div class="b">${ic('checkmark')} Copied</div></div>
- <div class="field" style="height:120px;align-items:flex-start;padding-top:8px;color:var(--tx3);font:11.5px Consolas,monospace">Seraphim 0.3.0 · Windows 26300 …</div>
- <div style="display:flex;align-items:center;margin:14px 0 6px"><div class="k3" style="margin:0;color:var(--warn)">${ic('warning--alt')} Recent Warnings and Errors</div><div style="flex:1"></div><div class="b">${ic('copy')} Copy</div></div>
- <div class="field" style="height:90px;align-items:flex-start;padding-top:8px;color:#ffb38a;font:11.5px Consolas,monospace">+0.2s WARN global shortcut Ctrl+Shift+I: already registered</div>
- ${note('O12','Copy labelled, turns to a check mark when copied; warnings in their own box (the warning sign jumps here)',10,250)}</div>`},
+debug(){return `<div class="cap">Settings → Debug <small>(O12, O13, L4) · as the app draws it</small></div><div class="win2" style="width:1040px;height:700px;position:relative">${behind()}
+ ${settingsShell('Debug',`
+  <div class="h2">Debug</div>
+  <div class="srow"><div><div class="l">Show Seraphim's CPU and Memory Use</div><div class="d">In the toolbar, beside the frame rate</div></div><div class="tog on"></div></div>
+  <div style="display:flex;align-items:center;margin:10px 0 6px"><span style="color:var(--tx3);font-size:11.5px">Details for bug reports. Nothing here leaves this PC unless you copy it.</span><div style="flex:1"></div><div class="b" style="color:var(--acc)">${ic('checkmark')} Copied</div></div>
+  <div class="field" style="height:120px;align-items:flex-start;padding-top:8px;color:var(--tx2);font:11.5px Consolas,monospace;line-height:1.45;white-space:pre">Seraphim 0.3.0 (release, x86_64)
+Windows build 26300
+CPU threads: 16
+
+[Files]
+Data folder: %APPDATA%\\Seraphim (portable: false)</div>
+  <div style="display:flex;align-items:center;margin:12px 0 6px;color:var(--warn);gap:6px;font:600 12px Segoe UI">${ic('warning--alt')} Recent Warnings and Errors<div style="flex:1"></div><div class="b" style="color:var(--tx)">${ic('copy')} Copy</div></div>
+  <div class="field" style="height:70px;align-items:flex-start;padding-top:8px;color:#ffb38a;font:11.5px Consolas,monospace;white-space:pre">+0.2s WARN global shortcut Ctrl+Shift+I: already registered</div>
+ `)}
+ ${note('O12','Copy labelled, a check mark and Copied for a moment; warnings in their own box with their own Copy',110,640).replace('max-width:330px','max-width:600px')}
+</div>`},
 };
 R.innerHTML=(screens[S]||screens.canvas)();
 </script></body></html>
