@@ -161,6 +161,9 @@ const FADE_TIMER: usize = 3;
 const FADE_STEP_MS: u32 = 16;
 /// The shortest delay Windows' timers keep, ms.
 const MIN_TIMER_MS: u32 = 10;
+/// Posted with whether there's a picture or video for the Image pattern in `wparam`
+/// (1: there is), so ← → step to it only then.
+const WM_HAS_IMAGE: u32 = WM_APP + 7;
 
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
@@ -322,6 +325,20 @@ impl PatternWindow {
                 Some(HWND(self.hwnd as *mut std::ffi::c_void)),
                 WM_REFRESH,
                 WPARAM(0),
+                LPARAM(0),
+            )
+        };
+    }
+
+    /// Tells the window whether there's a picture or video for the Image pattern now
+    /// (← → step to it only then), as it changes after the window opened.
+    pub fn set_has_image(&self, has_image: bool) {
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_HAS_IMAGE,
+                WPARAM(usize::from(has_image)),
                 LPARAM(0),
             )
         };
@@ -782,18 +799,19 @@ struct Still {
     bgra: Vec<u8>,
 }
 
-/// A still decoded on a worker: which file, where Play goes on from, and the frame (or
-/// why not).
+/// A still decoded on a worker: which file, where Play goes on from, the pause it was
+/// asked for (since when), and the frame (or why not).
 type StillDone = (
     std::path::PathBuf,
     f64,
+    Option<Instant>,
     Result<crate::media::Picture, crate::media::MediaError>,
 );
 
 /// Asks a worker for a long-paused video's frame (Windows decodes it, which can take a
 /// moment); [`WM_STILL`] brings it back to [`take_still`]. Tried once a pause.
 fn release_video(hwnd: HWND) {
-    let Some((path, at, side, tx)) = STATE.with(|s| {
+    let Some((path, at, side, since, tx)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
         st.release_tried = true;
@@ -806,6 +824,7 @@ fn release_video(hwnd: HWND) {
             v.path().to_path_buf(),
             (shown, resume),
             st.width.max(st.height),
+            st.paused_since,
             st.still_tx.clone(),
         ))
     }) else {
@@ -815,7 +834,7 @@ fn release_video(hwnd: HWND) {
     let target = hwnd.0 as isize;
     let job = move || {
         let frame = crate::media::video_frame(&path, Some(shown), side);
-        if tx.send((path, resume, frame)).is_ok() {
+        if tx.send((path, resume, since, frame)).is_ok() {
             // SAFETY: posting to our window; harmless if it has closed.
             let _ = unsafe {
                 PostMessageW(
@@ -835,8 +854,10 @@ fn release_video(hwnd: HWND) {
     }
 }
 
-/// Takes a finished still: if the same video is still there and paused, its player goes
-/// and the frame shows in its place; otherwise it's dropped.
+/// Takes a finished still: if the same video is still there, paused since the still was
+/// asked for (not played and paused again meanwhile, which would leave the frame and the
+/// place to go on from out of date), its player goes and the frame shows in its place;
+/// otherwise it's dropped.
 fn take_still(hwnd: HWND) {
     let done: Vec<StillDone> = STATE.with(|s| {
         s.borrow()
@@ -844,7 +865,7 @@ fn take_still(hwnd: HWND) {
             .map(|st| st.still_rx.try_iter().collect())
             .unwrap_or_default()
     });
-    for (path, at, frame) in done {
+    for (path, at, since, frame) in done {
         let p = match frame {
             Ok(p) => p,
             Err(e) => {
@@ -855,10 +876,11 @@ fn take_still(hwnd: HWND) {
         let old = STATE.with(|s| {
             let mut s = s.borrow_mut();
             let st = s.as_mut()?;
-            let same = st
-                .video
-                .as_ref()
-                .is_some_and(|v| v.paused() && v.path() == path);
+            let same = st.paused_since == since
+                && st
+                    .video
+                    .as_ref()
+                    .is_some_and(|v| v.paused() && v.path() == path);
             if !same {
                 return None;
             }
@@ -970,6 +992,8 @@ fn sync_video(hwnd: HWND) {
         }
     }
     put_video(video, failed);
+    // Started or stopped here too (← → onto or off the Image pattern, Space on a still).
+    sync_capture(hwnd);
 }
 
 /// Puts the video back in the state; a failure is remembered and told to the app.
@@ -1275,6 +1299,14 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             video_messages(hwnd);
             LRESULT(0)
         }
+        WM_HAS_IMAGE => {
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.has_image = wparam.0 != 0;
+                }
+            });
+            LRESULT(0)
+        }
         WM_STILL => {
             take_still(hwnd);
             LRESULT(0)
@@ -1307,6 +1339,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
                     put_video(None, path.map(|p| (p, why)));
                     sync_overlay(hwnd);
+                    sync_capture(hwnd);
                 }
                 Some(Tick::Ended) => {
                     // It ended without looping: paused, so Play starts it over.

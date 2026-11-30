@@ -47,7 +47,7 @@ const START_LIMIT: Duration = Duration::from_secs(5);
 const PIPE_WAIT: Duration = Duration::from_secs(5);
 /// Between tries at mpv's control pipe.
 const PIPE_RETRY: Duration = Duration::from_millis(50);
-/// How often the pipe thread asks mpv whether it stands at the end, when idle.
+/// How often the pipe thread asks mpv whether it stands at the end, and where it plays.
 const END_POLL: Duration = Duration::from_millis(500);
 /// How long mpv gets to quit when asked before it's stopped.
 const QUIT_WAIT: Duration = Duration::from_millis(500);
@@ -700,20 +700,26 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
         "disable_event".into(),
         "all".into(),
     ]));
+    // Asked every END_POLL, also while lines keep coming (a volume fade sends one every
+    // FADE_STEP_MS, which would otherwise hold the end and position back until it's over).
+    let mut polled = Instant::now();
     loop {
-        let line = match rx.recv_timeout(END_POLL) {
-            Ok(l) => l,
-            Err(RecvTimeoutError::Timeout) => {
-                let Some(a) = ask(&eof) else { return };
-                at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
-                let Some(a) = ask(&time_pos) else { return };
-                if let Some(p) = core_video::mpv_answer_number(&a) {
-                    shared.position.store(p.to_bits(), Ordering::Relaxed);
-                }
-                continue;
-            }
+        let wait = END_POLL.saturating_sub(polled.elapsed());
+        let line = match rx.recv_timeout(wait) {
+            Ok(l) => Some(l),
+            Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        if polled.elapsed() >= END_POLL {
+            polled = Instant::now();
+            let Some(a) = ask(&eof) else { return };
+            at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
+            let Some(a) = ask(&time_pos) else { return };
+            if let Some(p) = core_video::mpv_answer_number(&a) {
+                shared.position.store(p.to_bits(), Ordering::Relaxed);
+            }
+        }
+        let Some(line) = line else { continue };
         let asked = if line == PLAY {
             match ask(&eof).map(|a| core_video::mpv_answer_is_true(&a)) {
                 Some(true) => ask(&core_video::mpv_command(&[

@@ -871,7 +871,7 @@ impl SeraphimApp {
                         std::time::Duration::from_secs(24 * 60 * 60),
                         move || repaint.request_repaint(),
                     )
-                    .inspect_err(|e| tracing::warn!("update check thread: {e}"))
+                    .inspect_err(|e| tracing::warn!(error = %e, "update check thread"))
                     .ok();
                 }
             }
@@ -1604,7 +1604,10 @@ impl SeraphimApp {
         let video = self.video_spec();
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
+        let has_image = state.image.is_some() || video.is_some();
         if let Some(o) = self.outputs.get_mut(gdi_name) {
+            // The picture or video may have come (or gone) since the window opened.
+            o.win.set_has_image(has_image);
             // A new pattern or picture crossfades; the clock and masks just change.
             let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
@@ -1627,7 +1630,6 @@ impl SeraphimApp {
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
             return;
         };
-        let has_image = state.image.is_some() || video.is_some();
         let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
         let reader = std::sync::Arc::clone(&shared);
         let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
@@ -2310,7 +2312,12 @@ impl SeraphimApp {
     /// Pictures and videos dropped from Explorer: used where they are and shown as media
     /// on the monitor whose tile they were dropped on (else the selected one).
     fn dropped_files(&mut self, ctx: &Context) {
-        let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        let at = if files.is_empty() {
+            None
+        } else {
+            file_drag_pos(ctx)
+        };
         // Sound files go to the soundboard.
         if let Some(sound) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
             p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -3570,7 +3577,7 @@ impl SeraphimApp {
                         self.blackouts.insert(gdi.clone(), Some(b));
                     }
                     Err(e) => {
-                        tracing::error!("blackout on {gdi}: {e}");
+                        tracing::error!(screen = %gdi, error = %e, "blackout not opened");
                         return;
                     }
                 }
@@ -5276,6 +5283,31 @@ impl ScreenEdit {
             }
         }
     }
+}
+
+/// Where the pointer is, in this window's points, while a file is dragged in from
+/// Explorer or dropped. The window gets no pointer moves during such a drag (and the
+/// drop's own point isn't passed on), so egui's pointer is stale then: the cursor is
+/// asked for instead.
+pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
+    let fallback = ctx.input(|i| i.pointer.hover_pos());
+    let Some((x, y)) = seraphim_win::shell::cursor_pos() else {
+        return fallback;
+    };
+    let (inner, native) = ctx.input(|i| {
+        (
+            i.viewport().inner_rect,
+            i.viewport().native_pixels_per_point,
+        )
+    });
+    let (Some(inner), Some(native)) = (inner, native) else {
+        return fallback;
+    };
+    let ppp = ctx.pixels_per_point();
+    Some(egui::pos2(
+        (x as f32 - inner.min.x * native) / ppp,
+        (y as f32 - inner.min.y * native) / ppp,
+    ))
 }
 
 /// A screen's output window and what it draws from.

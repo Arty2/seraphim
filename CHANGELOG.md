@@ -24,6 +24,11 @@
 - Soundboard: a sound dropped with the same name as one already there (another slot's, or a built-in one) replaced it; it's kept as a numbered copy (`applause (2).mp3`)
 - Settings → Show: a countdown shortcut on another global shortcut's keys (Identify, the panic eye, …) is refused, as it couldn't work; before, one of the two silently didn't
 - `seraphim-cli timer … pause | reset | message` on a screen without a clock or countdown says so instead of answering done
+- A picture, video or sound dragged from Explorer went to the tile or slot the pointer was last over inside Seraphim, not the one it was dropped on (the window sees no pointer moves during such a drag); the highlight follows the drag too
+- In a screen's window, ← → skipped the Image pattern (or stopped on it with no picture) when the picture was chosen or loaded after the window opened
+- An output window could stay visible to captures after its video stopped (← → to another pattern, a video that failed), or stay hidden while one played
+- Pausing, playing and pausing a video again quickly could jump it back to the first pause's frame and position
+- With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well

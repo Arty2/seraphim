@@ -315,6 +315,14 @@ screens, Identify side by side) need a second extended screen.
       (Identify's): it's refused with "already used"; Identify still works.
 - [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no
       countdown says so and exits non-zero; with one, it pauses.
+- [ ] **Drop target**: with the pointer last over tile 1, drag a picture from Explorer
+      over tile 3: tile 3 lights up, and dropping shows it there. A sound dropped on a
+      particular empty soundboard slot lands in that slot.
+- [ ] **Image in ← →**: open a Grid pattern on a screen, then choose a picture in the
+      pattern window; in the screen's window ← → reaches Image. With no picture, it
+      skips Image.
+- [ ] **Quick pause**: pause a video for a while, play it a few seconds, pause again:
+      it stays at the second pause; Play goes on from there.
 - [ ] **Fade Time** (O6): Settings → Show: Fade Time's description wraps short of its
       dropdown, nothing under it; other rows look as before.
 
