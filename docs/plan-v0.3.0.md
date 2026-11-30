@@ -42,7 +42,8 @@ Numbers are for reference in review (they say nothing about order).
 - **B7** Blackout on a monitor: its tile outline black, and its number box black
   (background and border); accent when it's selected.
 - **B8** A pattern square to the right of the blackout eye, as big as the number box,
-  with a small margin after it so it never touches the next tile's number
+  with a small margin after it so it never touches the next tile's number. The eye and
+  the square are centred on the same line (the number box's middle)
   (as in the Inspector header): shows what's on the screen (pattern, clock / timer icon, media picture or
   video thumbnail; not masks for now). Click opens the patterns panel.
 - **B9** Overlays on a tile preview (pattern, clock, media, mask) are see-through, as the
