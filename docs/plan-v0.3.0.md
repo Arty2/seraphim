@@ -62,6 +62,8 @@ Numbers are for reference in review (they say nothing about order).
   - Restore's icon like a "copy" / two overlapping squares; Maximize the app's own
     maximize icon;
   - the keystroke items as just their keys ("F11", "Shift+F5"), no label;
+  - the box that picks what a double-click does: Carbon *checkbox* / *checkbox--checked*
+    (accent), not a toggle;
   - **Always on Top** (pin) for that window.
 - **B15** Double-clicking a window on a preview maximizes / restores it without bringing
   it to the front.

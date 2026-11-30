@@ -37,6 +37,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Window menu: the box that picks what a double-click does is a checkbox icon; the keystroke items show just their keys (F11, not Send F11)
 - The window menu's Borderless has its own icon (a panel open at the top)
 - Soundboard: an empty slot shows a plus in a circle, a slot with your sound a sound file icon
 - Seraphim's own window on its tile: while it can be captured (Hide from Screen Captures off, the default), its place is covered, with just its outline and ꙮ, instead of showing the window itself (and the canvas inside it)

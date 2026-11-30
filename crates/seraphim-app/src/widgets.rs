@@ -537,22 +537,13 @@ pub fn menu_check_row(
         )
         .on_hover_text(check_tip);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
-    let p = ui.painter();
-    if checked {
-        p.rect_filled(
-            check,
-            CornerRadius::same(3),
-            theme::ACCENT.gamma_multiply(a),
-        );
-        Icon::Checkmark.paint(ui, check.shrink(2.0), Color32::WHITE.gamma_multiply(a));
+    // Carbon's open and checked checkboxes: accent when checked.
+    let (icon, color) = if checked {
+        (Icon::CheckboxChecked, theme::ACCENT)
     } else {
-        p.rect_stroke(
-            check,
-            CornerRadius::same(3),
-            Stroke::new(1.0, theme::TEXT3.gamma_multiply(a)),
-            egui::StrokeKind::Inside,
-        );
-    }
+        (Icon::Checkbox, theme::TEXT3)
+    };
+    icon.paint(ui, check, color.gamma_multiply(a));
     let boxed = check_resp.clicked();
     (boxed, row.clicked() && !boxed && !check_resp.hovered())
 }
