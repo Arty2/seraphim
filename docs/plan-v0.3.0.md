@@ -72,7 +72,8 @@ Numbers are for reference in review (they say nothing about order).
 
 - **B18** A **Show** button (Carbon *fit-to-screen*) in the canvas's top-right corner:
   opens the Show panel for the selected monitor. Borderless, in the window menu, now
-  uses *open-panel--top* (it used *fit-to-screen*).
+  uses *open-panel--top* (it used *fit-to-screen*), and Media's Fit uses *center-to-fit*:
+  *fit-to-screen* means Show only.
 
 ## C. Bottom bar
 

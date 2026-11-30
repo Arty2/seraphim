@@ -610,7 +610,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         for (f, icon, id) in [
             (ImageFit::Tile, Icon::Grid, "fit-tile"),
             (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
-            (ImageFit::Fit, Icon::FitToScreen, "fit-fit"),
+            (ImageFit::Fit, Icon::CenterToFit, "fit-fit"),
             (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
         ] {
             if Btn::icon(icon).on(fit == f).tip(&t(id)).show(ui).clicked() && fit != f {
