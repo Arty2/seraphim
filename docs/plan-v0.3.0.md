@@ -260,8 +260,9 @@ Numbers are for reference in review (they say nothing about order).
   triangle in its corner (as Carbon *settings--view*, the eye swapped for the triangle;
   `settings--warning.svg`), in the warning colour. A little more space before the gear,
   as the other toolbar buttons have.
-- **O15** Seraphim's own CPU and memory (Settings → Debug → Show …): one line in the
-  toolbar beside the frame rate, "CPU 1 % · RAM 330 MB", the same in both views (was
+- **O15** Seraphim's own CPU and memory (Settings → Debug → Show …): two small stacked
+  lines in the toolbar right after the gear, "CPU 1 %" over "RAM 330 MB", the same in
+  both views (was
   three lines in the canvas's corner, or at the left of the Tabular audio bar). No FPS
   line: the frame-rate button shows the measured rate.
 - **O14** Frame rate: "30 FPS ~" (~ = adaptive), the measured rate shown (smoothed so it

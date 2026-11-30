@@ -108,7 +108,7 @@ const toolbar=(tab=false)=>`<div class="tb"><div class="logo">${ic('seraphim','i
   ${tab?`<div class="b">${ic('table--split')} Tabular</div><div class="b on">${ic('image')} Preview</div>`:`<div class="b">${ic('container-software')} Graphical</div><div class="b on">${ic('image')} Preview</div><div class="b">${ic('cursor--1')} Interactive</div>`}
   <div class="b" style="min-width:150px;justify-content:space-between">${ic('video')} 29.8 FPS ~ ${ic('chevron--down')}</div>
   <span style="color:var(--warn);display:flex;margin-left:10px" title="an error was logged">${ic('settings--warning','i')}</span>
-  <span style="margin-left:14px;font:11.5px Segoe UI;color:var(--tx3);font-variant-numeric:tabular-nums;white-space:nowrap">CPU 1 % · RAM 330 MB</span>
+  <span style="margin-left:14px;font:10.5px/1.25 Segoe UI;color:var(--tx3);font-variant-numeric:tabular-nums;white-space:nowrap;display:flex;flex-direction:column">CPU 1 %<span>RAM 330 MB</span></span>
   <div style="flex:1"></div><div class="b on" style="width:34px;padding:0">${ic('right-panel--open')}</div><div style="width:40px"></div>
   <span class="wc">${ic('subtract')}</span><span class="wc">${ic('square--outline')}</span><span class="wc">${ic('shrink-screen')}</span></div>`;
 const soundcol=(filled=[4])=>`<div class="sbcol">
@@ -210,7 +210,7 @@ fps(){return `<div class="cap">Frame rate menu and own CPU / memory <small>(O14,
  ${toolbar()}
  <div class="pop" style="left:468px;top:52px;width:190px"><div class="it h">${ic('checkmark')} 30 FPS ~ adaptive</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS ~ adaptive</div><div class="sep"></div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 10 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 30 FPS</div><div class="it">&nbsp;&nbsp;&nbsp;&nbsp; 60 FPS</div></div>
  ${note('O14','the button shows the measured rate (29.8), ~ = adaptive',20,230)}
- ${note('O13','own use, one line beside the frame rate, in both views (was three lines in the canvas corner / the Tabular audio bar); FPS is the menu\'s own',680,110).replace('max-width:330px','max-width:300px')}
+ ${note('O13','own use, two small stacked lines after the gear, in both views (was three lines in the canvas corner / the Tabular audio bar); FPS is the menu\'s own',680,110).replace('max-width:330px','max-width:300px')}
 </div>`},
 
 patterns(){const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">Stage</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">Live</span></div></div>`;
