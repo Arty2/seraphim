@@ -72,12 +72,20 @@ impl Hotkeys {
         self.registered.clear();
         let mut ids = Vec::new();
         // The countdown's are unset until chosen (and need Ctrl, Alt or Win, as all do);
-        // one on Seraphim's own window keys is left out, as Settings refuses it.
+        // one on Seraphim's own window keys, or on another global shortcut's, is left out,
+        // as Settings refuses it.
+        let globals = [
+            s.find_mouse,
+            s.identify,
+            s.toggle_widget,
+            s.panic,
+            s.blackout_here,
+        ];
         let optional = |text: &str| {
             text.trim()
                 .parse::<Shortcut>()
                 .ok()
-                .filter(|k| !k.is_in_app())
+                .filter(|k| !k.is_in_app() && !globals.contains(k))
         };
         let all = [
             Some((s.find_mouse, HotkeyAction::FindMouse)),

@@ -94,6 +94,34 @@ pub fn set_slot(custom: &str, slot: usize, name: &str) -> String {
     mine.join("|")
 }
 
+/// How many numbered copies ([`free_name`]) are tried before giving up: far more sounds
+/// of one name than anyone keeps.
+const MAX_COPIES: u32 = 1000;
+
+/// The name a dropped sound is kept under in the sounds folder, never replacing another.
+///
+/// `name` itself when free, else `name (2).mp3`, `name (3).mp3`, …; never a built-in
+/// sound's name. `taken` says whether a name is already used by a different sound.
+/// `None` when no name is free.
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    let built_in = |n: &str| {
+        [Sound::Bell, Sound::Chime, Sound::ThreeBells]
+            .iter()
+            .any(|s| s.file_name().eq_ignore_ascii_case(n))
+    };
+    let free = |n: &str| !built_in(n) && !taken(n);
+    if free(name) {
+        return Some(name.to_owned());
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    (2..=MAX_COPIES)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|n| free(n))
+}
+
 /// A tone that rings and fades: `freq` Hz with a few overtones, `secs` long, decaying.
 fn ring(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
     let n = (secs * RATE as f32) as usize;
@@ -314,5 +342,26 @@ mod tests {
         let s = slots(&custom);
         assert_eq!(s[BUILT_IN + 2], Some(Sound::File("applause.mp3".into())));
         assert_eq!(s.iter().flatten().count(), BUILT_IN + 1);
+    }
+
+    #[test]
+    fn a_dropped_sound_never_replaces_another() {
+        let none = |_: &str| false;
+        assert_eq!(
+            free_name("applause.mp3", none).as_deref(),
+            Some("applause.mp3")
+        );
+        // Another sound of that name is there: a numbered copy.
+        let taken = |n: &str| n == "applause.mp3" || n == "applause (2).mp3";
+        assert_eq!(
+            free_name("applause.mp3", taken).as_deref(),
+            Some("applause (3).mp3")
+        );
+        // A built-in sound's name is never taken over.
+        assert_eq!(
+            free_name("Seraphim-Bell.wav", none).as_deref(),
+            Some("Seraphim-Bell (2).wav")
+        );
+        assert_eq!(free_name("x.wav", |_| true), None);
     }
 }

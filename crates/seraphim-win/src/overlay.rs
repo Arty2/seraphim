@@ -784,7 +784,7 @@ fn create_seam(rect: IRect) -> Option<HWND> {
             Some(instance.into()),
             None,
         )
-        .inspect_err(|e| tracing::error!("seam window: {e}"))
+        .inspect_err(|e| tracing::error!(error = %e, "seam window"))
         .ok()?;
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);

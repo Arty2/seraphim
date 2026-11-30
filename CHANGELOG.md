@@ -21,6 +21,9 @@
 - Switching previews on and off leaves the monitors exactly where they were (the canvas kept room for the labels only with previews on)
 - A duplicate marked as an audience screen has the red border too, as the tiles do
 - Settings: a description longer than its row (Show → Fade Time) ran under its control; it wraps short of it, and the row grows
+- Soundboard: a sound dropped with the same name as one already there (another slot's, or a built-in one) replaced it; it's kept as a numbered copy (`applause (2).mp3`)
+- Settings → Show: a countdown shortcut on another global shortcut's keys (Identify, the panic eye, …) is refused, as it couldn't work; before, one of the two silently didn't
+- `seraphim-cli timer … pause | reset | message` on a screen without a clock or countdown says so instead of answering done
 
 ### Added
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well

@@ -442,6 +442,17 @@ fn page(
                 let start_keys = s.shortcuts.clock_start.trim().parse::<Shortcut>().ok();
                 let reset_keys = s.shortcuts.clock_reset.trim().parse::<Shortcut>().ok();
                 let same = start_keys.is_some() && start_keys == reset_keys;
+                // Another global shortcut's keys can't be registered twice.
+                let globals = {
+                    let k = &s.shortcuts;
+                    [
+                        k.toggle_widget,
+                        k.identify,
+                        k.find_mouse,
+                        k.panic,
+                        k.blackout_here,
+                    ]
+                };
                 for (id, slot, example) in [
                     ("sc-clock-start", &mut s.shortcuts.clock_start, "Ctrl+Alt+S"),
                     ("sc-clock-reset", &mut s.shortcuts.clock_reset, "Ctrl+Alt+R"),
@@ -450,7 +461,11 @@ fn page(
                     let bad = !slot.trim().is_empty() && parsed.is_err();
                     let sub = if bad {
                         t("sc-not-a-shortcut")
-                    } else if let Some(k) = parsed.as_ref().ok().filter(|k| k.is_in_app()) {
+                    } else if let Some(k) = parsed
+                        .as_ref()
+                        .ok()
+                        .filter(|k| k.is_in_app() || globals.contains(k))
+                    {
                         app.i18n
                             .t_args("shortcut-taken", &[("keys", k.to_string().into())])
                     } else if same {

@@ -56,7 +56,7 @@ pub fn set_capture_excluded(h: Hwnd, excluded: bool) {
     };
     // SAFETY: plain Win32 call on a window handle owned by this process.
     if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd(h), affinity) } {
-        tracing::warn!("SetWindowDisplayAffinity({excluded}) failed: {e}");
+        tracing::warn!(excluded, error = %e, "SetWindowDisplayAffinity failed");
     }
 }
 
@@ -76,7 +76,7 @@ pub fn place_below(h: Hwnd, above: Hwnd) {
         )
     };
     if let Err(e) = r {
-        tracing::warn!("SetWindowPos(below) failed: {e}");
+        tracing::warn!(error = %e, "SetWindowPos(below) failed");
     }
 }
 

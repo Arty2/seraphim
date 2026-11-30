@@ -2192,12 +2192,28 @@ impl SeraphimApp {
             return;
         };
         let dir = self.startup.dirs.sounds();
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        let Some(dropped) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return;
+        };
+        let in_folder = path.parent() == Some(dir.as_path());
+        // Never over another sound of the same name (another slot's, or a built-in one):
+        // a name used by a different file gets a numbered copy; the same file is reused.
+        let name = if in_folder {
+            Some(dropped)
+        } else {
+            seraphim_core::sounds::free_name(&dropped, |n| {
+                let there = dir.join(n);
+                there.exists() && std::fs::read(&there).ok() != std::fs::read(path).ok()
+            })
+        };
+        let Some(name) = name else {
+            tracing::info!("soundboard: no free name for a dropped sound");
             return;
         };
         let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-            if path.parent() != Some(dir.as_path()) {
-                std::fs::copy(path, dir.join(&name))?;
+            let to = dir.join(&name);
+            if !in_folder && !to.exists() {
+                std::fs::copy(path, to)?;
             }
             Ok(())
         });
@@ -4861,6 +4877,18 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // Pause, reset and a message act on a clock already there: with none on
+                // any of the screens there's nothing to do, which the caller is told.
+                let needs_clock =
+                    matches!(timer, Timer::Pause | Timer::Reset | Timer::Message { .. });
+                if needs_clock
+                    && !gdis.iter().any(|g| {
+                        self.screen_id(g)
+                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    })
+                {
+                    return Reply::not_found("no clock or countdown on that screen");
+                }
                 let edits: Vec<ScreenEdit> = match timer {
                     Timer::Start { secs } => vec![
                         ScreenEdit::Clock(Some(ClockMode::Minutes { secs })),

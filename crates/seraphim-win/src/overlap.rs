@@ -442,7 +442,7 @@ fn create_window(rect: IRect) -> Option<HWND> {
             Some(instance.into()),
             None,
         )
-        .inspect_err(|e| tracing::error!("overlapped desktop window: {e}"))
+        .inspect_err(|e| tracing::error!(error = %e, "overlapped desktop window"))
         .ok()?;
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
         // Never in a capture: above all, never in its own.

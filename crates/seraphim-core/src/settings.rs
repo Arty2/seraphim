@@ -811,6 +811,29 @@ impl Settings {
             ));
             self.shortcuts = ShortcutSettings::default();
         }
+        // A countdown key that's another global shortcut's would fail to register (one
+        // of the two silently lost): the countdown's is unset.
+        let k = &mut self.shortcuts;
+        let globals = [
+            k.toggle_widget,
+            k.identify,
+            k.find_mouse,
+            k.panic,
+            k.blackout_here,
+        ];
+        for slot in [&mut k.clock_start, &mut k.clock_reset] {
+            if slot
+                .trim()
+                .parse::<Shortcut>()
+                .is_ok_and(|s| globals.contains(&s))
+            {
+                slot.clear();
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a countdown shortcut was another global shortcut's; unset",
+                ));
+            }
+        }
     }
 
     /// Reads settings from TOML text, fixing what it can. Fails only if the text isn't
@@ -1606,6 +1629,16 @@ mod tests {
         assert_eq!(s.shortcuts.clock_start, "Ctrl+Alt+S");
         assert_eq!(s.shortcuts.clock_reset, "", "Reset's unset");
         assert!(!fixes.is_empty());
+    }
+
+    #[test]
+    fn a_countdown_shortcut_on_another_global_one_is_unset() {
+        // Ctrl+Shift+I is Identify's by default.
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Shift+I\"\nclock_reset = \"Ctrl+Alt+R\"\n";
+        let (s, fixes) = Settings::from_toml(text).unwrap();
+        assert_eq!(s.shortcuts.clock_start, "");
+        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
     }
 
     #[test]

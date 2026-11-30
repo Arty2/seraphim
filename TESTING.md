@@ -307,6 +307,14 @@ screens, Identify side by side) need a second extended screen.
       where they were (labels move inside the tiles and back).
 - [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
       to mark it as audience: red border; again: it's unmarked. Say if it can't be.
+- [ ] **Dropped sound names**: drop `a.mp3` from one folder on a soundboard slot, then a
+      different `a.mp3` from another folder on another slot: both play their own sound
+      (the second is kept as `a (2).mp3`). Drop a file named `seraphim-bell.wav`: the
+      built-in bell still rings as before.
+- [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
+      (Identify's): it's refused with "already used"; Identify still works.
+- [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no
+      countdown says so and exits non-zero; with one, it pauses.
 - [ ] **Fade Time** (O6): Settings → Show: Fade Time's description wraps short of its
       dropdown, nothing under it; other rows look as before.
 
