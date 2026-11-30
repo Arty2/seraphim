@@ -47,6 +47,12 @@ reference for the egui implementation. They are not shipped code.
 | 11 Widget mode and the tray | `?v=q` |
 | 12 Settings: one scrolling page; `0-full` shows all of it, 1–7 are scrolled to each section | `?v=o&s=<section>` / `?v=o&full=1` |
 
+**v0.3.0 proposals** (for review, from [`docs/plan-v0.3.0.md`](../../docs/plan-v0.3.0.md)):
+`v030.html?s=<screen>` (canvas, fps, patterns, wide, screen, menu, tabular, identify,
+settings, revert, soundboard, debug), rendered to `png/v030-*.png` by `node v030-render.js`.
+They use the proposed cyan accent; `v030-icons.js` is built from the app's own icons by
+`node v030-icons.build.js`.
+
 Re-render after editing: `node render.js`. It needs Node and Playwright with Chromium.
 
 ## Design rules captured in the mockups
