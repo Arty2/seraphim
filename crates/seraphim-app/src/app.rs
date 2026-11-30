@@ -208,11 +208,13 @@ pub enum Command {
     StageMirror(MonitorKey, Option<MonitorKey>),
     /// Joins a monitor with another into one screen, or splits it (`None`).
     Join(MonitorKey, Option<MonitorKey>),
-    /// A joined pair's overlap, pixels (projector edge blending).
-    SetOverlap(MonitorKey, u32),
+    /// A joined pair's overlap (positive, projector edge blending) or gap (negative,
+    /// behind monitors' frames), pixels.
+    SetOverlap(MonitorKey, i32),
     /// A joined pair's seam line on the screens, on or off.
     SetSeam(MonitorKey, bool),
-    /// A joined pair's overlap applied to the desktop too (the shifted copy), on or off.
+    /// A joined pair's overlap or gap applied to the desktop too (the shifted copy), on or
+    /// off.
     SetDesktopOverlap(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
@@ -2485,12 +2487,11 @@ impl SeraphimApp {
         let a = work(&span.slices[0].0)?;
         let b = work(&span.slices[1].0)?;
         let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
-        // With the desktop overlapped, the following screen's far strip isn't seen:
-        // a window spanning the pair stops short of it.
-        let overlapped =
-            seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
-        if overlapped {
-            let o = span.overlap_px as i32;
+        // With the desktop shifted (an overlap or a gap), the following screen's far
+        // strip isn't seen: a window spanning the pair stops short of it.
+        let shifted = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        if shifted {
+            let o = span.overlap_px.abs();
             match span.axis {
                 seraphim_core::join::Axis::Across => area.w = (area.w - o).max(1),
                 seraphim_core::join::Axis::Down => area.h = (area.h - o).max(1),

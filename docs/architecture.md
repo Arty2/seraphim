@@ -203,7 +203,9 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`render_whole` at the span's size) and keeps its slice (`join::crop`), the overlap
   shown on both. Mask bars, tile previews and screenshots use the same slices. Maximize
   spans the pair's work area (`winlist::place`); the seam lines are `overlay::SeamLine`
-  strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). Video and the Motion pattern stay per screen.
+  strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). A negative `overlap_px` is a **gap** (bezel compensation): the
+  picture is wider than the pair and the strip behind the frames is left out.
+  Video and the Motion pattern stay per screen.
   **Overlap Desktop** (`win/overlap.rs`): the following screen of an overlapping pair is
   covered by a click-through, capture-excluded window showing both screens captured at
   full size (Windows.Graphics.Capture, `Span::desktop_copies` for the regions). All on

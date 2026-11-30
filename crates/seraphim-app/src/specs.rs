@@ -303,12 +303,21 @@ pub fn settings_sections(
         ),
     );
     if let Some(span) = join.and_then(|j| seraphim_core::join::span(j, all))
-        && span.overlap_px > 0
+        && span.overlap_px != 0
     {
+        let key = if span.overlap_px > 0 {
+            "k-overlap"
+        } else {
+            "k-gap"
+        };
         mode.row(
             i18n,
-            "k-overlap",
-            format!("{} px · {:.1} %", span.overlap_px, span.overlap_pct()),
+            key,
+            format!(
+                "{} px · {:.1} %",
+                span.overlap_px.abs(),
+                span.overlap_pct().abs()
+            ),
         );
     }
 

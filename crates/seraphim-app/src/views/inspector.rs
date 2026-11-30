@@ -592,40 +592,48 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     let (Some(span), Some(other)) = (app.span_of(&m.key), partner) else {
         return;
     };
-    // Overlap: pixels, or a percentage of the two screens together.
-    edit_row(ui, &i18n.t("k-overlap"), false, |ui| {
-        let max = join::max_overlap(m, other, span.axis);
-        let mut pct = span.overlap_pct();
-        let pct_resp = ui
-            .add_sized(
-                vec2(72.0, 28.0),
-                egui::DragValue::new(&mut pct)
-                    .range(0.0..=50.0)
-                    .speed(0.1)
-                    .fixed_decimals(1)
-                    .suffix(" %"),
-            )
-            .on_hover_text(i18n.t("overlap-tip"));
-        if pct_resp.changed() {
-            let px = join::overlap_from_pct(m, other, span.axis, pct).min(max);
-            out.push(Command::SetOverlap(m.key.clone(), px));
-        }
-        let mut px = span.overlap_px;
-        let px_resp = ui
-            .add_sized(
-                vec2(84.0, 28.0),
-                egui::DragValue::new(&mut px)
-                    .range(0..=max)
-                    .speed(1.0)
-                    .suffix(" px"),
-            )
-            .on_hover_text(i18n.t("overlap-tip"));
-        if px_resp.changed() {
-            out.push(Command::SetOverlap(m.key.clone(), px));
-        }
-    });
-    // With an overlap: the desktop overlaps too (a shifted copy on the following screen).
-    if span.overlap_px > 0 {
+    // Overlap (projectors that blend) or Gap (monitors' frames): pixels, or a percentage
+    // of the two screens together. One value, so setting one clears the other.
+    let max = join::max_overlap(m, other, span.axis);
+    let o = span.overlap_px;
+    let pct = span.overlap_pct();
+    for (key, tip, amount, share, sign) in [
+        ("k-overlap", "overlap-tip", o.max(0), pct.max(0.0), 1),
+        ("k-gap", "gap-tip", (-o).max(0), (-pct).max(0.0), -1),
+    ] {
+        edit_row(ui, &i18n.t(key), false, |ui| {
+            let mut pct = share;
+            let pct_resp = ui
+                .add_sized(
+                    vec2(72.0, 28.0),
+                    egui::DragValue::new(&mut pct)
+                        .range(0.0..=50.0)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" %"),
+                )
+                .on_hover_text(i18n.t(tip));
+            if pct_resp.changed() {
+                let px = join::overlap_from_pct(m, other, span.axis, pct).min(max) as i32;
+                out.push(Command::SetOverlap(m.key.clone(), sign * px));
+            }
+            let mut px = amount as u32;
+            let px_resp = ui
+                .add_sized(
+                    vec2(84.0, 28.0),
+                    egui::DragValue::new(&mut px)
+                        .range(0..=max)
+                        .speed(1.0)
+                        .suffix(" px"),
+                )
+                .on_hover_text(i18n.t(tip));
+            if px_resp.changed() {
+                out.push(Command::SetOverlap(m.key.clone(), sign * px as i32));
+            }
+        });
+    }
+    // With an overlap or a gap: the desktop too (a shifted copy on the following screen).
+    if o != 0 {
         let on = join::join_of(&app.joins, &m.key).is_some_and(|j| j.desktop);
         edit_row(ui, &i18n.t("k-desktop-overlap"), false, |ui| {
             let resp =

@@ -601,13 +601,15 @@ mirror-at = DUPLICATE @ { $n }
 k-mirror = Duplicate
 k-join = Join With
 k-overlap = Overlap
+k-gap = Gap
 k-seam = Seam Line
-k-desktop-overlap = Overlap Desktop
+k-desktop-overlap = Desktop Too
 join-tip = Treat this monitor and the one beside it as one screen: windows maximize across both, and patterns, pictures, clocks and masks cover both. Only monitors that touch along a whole edge (the same height side by side, or the same width stacked) are listed. Windows still sees two monitors.
 join-none-tip = No monitor touches this one along a whole edge with the same height (side by side) or width (stacked).
 overlap-tip = For projectors that blend their edges: how much picture both show at the seam, in pixels or as a percentage of the two screens together. 0 for a plain join.
+gap-tip = For monitors with frames: how much picture lies hidden behind the two frames at the seam, in pixels or as a percentage of the two screens together, so the picture carries on straight across them. Measure the frames, or turn it up until a line across the seam looks straight. 0 for a plain join.
 seam-tip = A dashed line at the seam on the screens themselves (the canvas always shows it). Off by default, as the audience would see it.
-desktop-overlap-tip = The desktop and apps overlap too, as Seraphim's own pictures do: the second screen (right or lower) shows a live copy of the desktop moved over by the overlap, its first strip repeating the first screen's last. Its own far strip isn't shown (the projectors give it up for the blend). Apps run once; on that screen, the pointer and clicks are where Windows has them, the overlap's width away from the picture.
+desktop-overlap-tip = The desktop and apps carry across the seam too, as Seraphim's own pictures do: the second screen (right or lower) shows a live copy of the desktop moved over by the overlap (its first strip repeating the first screen's last) or by the gap (the strip behind the frames left out). Its own far strip goes unseen or black. Apps run once; on that screen, the pointer and clicks are where Windows has them, the overlap's or gap's width away from the picture.
 joined-with = JOINED @ { $n }
 mirror-none = None
 

@@ -10,6 +10,11 @@
 //! at the shared edge: the **overlap**. The joined picture is then narrower than the two
 //! screens side by side, and the strip is drawn on both. Windows keeps its arrangement
 //! (displays can't overlap there); the overlap is only in how Seraphim splits its picture.
+//!
+//! The opposite, for monitors with frames (bezels), is a **gap**: the strip of picture that
+//! would lie behind the two frames is left out, so the picture carries on straight across
+//! them. The joined picture is then wider than the two screens. One signed value holds
+//! either: positive an overlap, negative a gap.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,18 +25,19 @@ use crate::model::{IRect, Monitor, MonitorKey};
 pub struct Join {
     pub a: MonitorKey,
     pub b: MonitorKey,
-    /// Pixels both screens show at their shared edge (projector edge blending); 0 for a
-    /// plain join.
+    /// Positive: pixels both screens show at their shared edge (projector edge blending).
+    /// Negative: pixels of picture left out between them, behind the monitors' frames
+    /// (bezel compensation). 0 for a plain join.
     #[serde(default)]
-    pub overlap_px: u32,
+    pub overlap_px: i32,
     /// Show a dashed line at the seam on the screens themselves (the canvas always shows
     /// it). Off by default: on projectors the audience would see it.
     #[serde(default)]
     pub seam: bool,
-    /// Overlap the desktop too: the following screen (right or lower) shows a live copy
-    /// of the desktop shifted by the overlap, its first strip repeating the leading
-    /// screen's last, so apps and the desktop blend like Seraphim's own pictures. Its own
-    /// far strip is then unseen (the projectors give it up for the blend). Off by default.
+    /// The desktop too: the following screen (right or lower) shows a live copy of the
+    /// desktop shifted by the overlap or gap, so apps and the desktop carry across the
+    /// seam like Seraphim's own pictures (an overlap's strip repeated, a gap's left out).
+    /// Its far strip is then unseen (an overlap) or black (a gap). Off by default.
     #[serde(default)]
     pub desktop: bool,
 }
@@ -121,11 +127,13 @@ pub fn can_join(a: &Monitor, b: &Monitor) -> Option<Fit> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Span {
     pub axis: Axis,
-    /// The joined picture's size, pixels: the two screens less the overlap.
+    /// The joined picture's size, pixels: the two screens less the overlap, or plus the
+    /// gap.
     pub width: u32,
     pub height: u32,
-    /// The overlap actually used (capped at [`max_overlap`]).
-    pub overlap_px: u32,
+    /// The overlap (positive) or gap (negative) actually used, capped either way at
+    /// [`max_overlap`].
+    pub overlap_px: i32,
     /// Each monitor and the part of the joined picture it shows (in the picture's
     /// pixels), the leading one (left or top) first.
     pub slices: [(MonitorKey, IRect); 2],
@@ -140,27 +148,38 @@ impl Span {
         self.slices.iter().find(|(k, _)| k == key).map(|(_, r)| *r)
     }
 
-    /// Where the seam is in the joined picture: the overlap strip, or a line one pixel
-    /// wide (tall) at the shared edge when there's no overlap.
+    /// Where the seam is in the joined picture: the overlap strip (both screens show
+    /// it), the gap (neither does), or a line one pixel wide (tall) at the shared edge.
     pub fn seam(&self) -> IRect {
         let lead = self.slices[0].1;
-        let width = self.overlap_px.max(1) as i32;
+        let o = self.overlap_px;
+        let (start, len) = match self.axis {
+            Axis::Across => (lead.right(), self.height as i32),
+            Axis::Down => (lead.bottom(), self.width as i32),
+        };
+        let (from, width) = if o > 0 {
+            (start - o, o)
+        } else if o < 0 {
+            (start, -o)
+        } else {
+            (start - 1, 1)
+        };
         match self.axis {
-            Axis::Across => IRect::new(lead.right() - width, 0, width, self.height as i32),
-            Axis::Down => IRect::new(0, lead.bottom() - width, self.width as i32, width),
+            Axis::Across => IRect::new(from, 0, width, len),
+            Axis::Down => IRect::new(0, from, len, width),
         }
     }
 
     /// Where the seam lines go on each screen, in its own pixels (from its top-left
     /// corner), `thickness` pixels each, the leading screen first.
     ///
-    /// Without an overlap, one line on each screen at the edge they share. With one,
-    /// the overlap has two edges (where the other screen's picture starts, and where this
-    /// one's ends) and both screens show the strip, so each gets two lines: its own edge
-    /// and, inside it, the far edge of the overlap.
+    /// Without an overlap (a plain join or a gap), one line on each screen at the edge
+    /// they share. With one, the overlap has two edges (where the other screen's picture
+    /// starts, and where this one's ends) and both screens show the strip, so each gets
+    /// two lines: its own edge and, inside it, the far edge of the overlap.
     pub fn seam_lines(&self, thickness: i32) -> [(MonitorKey, Vec<IRect>); 2] {
         let [(lead_key, lead), (follow_key, follow)] = &self.slices;
-        let o = self.overlap_px as i32;
+        let o = self.overlap_px.max(0);
         let t = thickness.max(1);
         // Along the axis: where each line starts on the leading and the following screen.
         let (lead_len, follow_len) = match self.axis {
@@ -191,17 +210,40 @@ impl Span {
         ]
     }
 
-    /// What the following screen's shifted desktop copies, when the desktop overlaps too
-    /// ([`Join::desktop`]): (where on the leading screen, where on the following one)
-    /// for the leading screen's last strip, then the same for the following screen's own
-    /// desktop, each in that screen's own pixels and placed in the following screen's.
-    /// `None` without an overlap.
+    /// What the following screen's shifted desktop copies ([`Join::desktop`]).
+    ///
+    /// (where on the leading screen, where on the following one) for the leading
+    /// screen's last strip, then the same for the following screen's own desktop, each
+    /// in that screen's own pixels and placed in the following screen's. With a gap the
+    /// first is empty (nothing repeats) and the second starts the gap's width in (that
+    /// strip lies behind the frames), leaving the far strip black. `None` for a plain
+    /// join.
     pub fn desktop_copies(&self) -> Option<[(IRect, IRect); 2]> {
-        let o = self.overlap_px as i32;
+        let o = self.overlap_px;
+        let (lead, follow) = (self.slices[0].1, self.slices[1].1);
+        if o < 0 {
+            let g = -o;
+            let none = IRect::new(0, 0, 0, 0);
+            return Some(match self.axis {
+                Axis::Across => [
+                    (none, none),
+                    (
+                        IRect::new(g, 0, follow.w - g, follow.h),
+                        IRect::new(0, 0, follow.w - g, follow.h),
+                    ),
+                ],
+                Axis::Down => [
+                    (none, none),
+                    (
+                        IRect::new(0, g, follow.w, follow.h - g),
+                        IRect::new(0, 0, follow.w, follow.h - g),
+                    ),
+                ],
+            });
+        }
         if o == 0 {
             return None;
         }
-        let (lead, follow) = (self.slices[0].1, self.slices[1].1);
         Some(match self.axis {
             Axis::Across => [
                 (
@@ -226,13 +268,15 @@ impl Span {
         })
     }
 
-    /// The overlap as a share of the two screens together, percent (Inspector).
+    /// The overlap (positive) or gap (negative) as a share of the two screens together,
+    /// percent (Inspector).
     pub fn overlap_pct(&self) -> f64 {
-        let whole = match self.axis {
-            Axis::Across => self.width + self.overlap_px,
-            Axis::Down => self.height + self.overlap_px,
+        let along = match self.axis {
+            Axis::Across => self.width,
+            Axis::Down => self.height,
         };
-        if whole == 0 {
+        let whole = along as i32 + self.overlap_px;
+        if whole <= 0 {
             0.0
         } else {
             f64::from(self.overlap_px) * 100.0 / f64::from(whole)
@@ -240,8 +284,9 @@ impl Span {
     }
 }
 
-/// The largest overlap two screens can share: half the narrower one along the axis.
-/// More would show one screen's whole picture on the other.
+/// The largest overlap (or gap) two screens can have: half the narrower one along the
+/// axis. A larger overlap would show one screen's whole picture on the other; real
+/// frames are far narrower than that.
 pub fn max_overlap(a: &Monitor, b: &Monitor, axis: Axis) -> u32 {
     let len = |m: &Monitor| match axis {
         Axis::Across => m.rect.w,
@@ -250,8 +295,8 @@ pub fn max_overlap(a: &Monitor, b: &Monitor, axis: Axis) -> u32 {
     (len(a).min(len(b)).max(0) / 2) as u32
 }
 
-/// Pixels for an overlap given as a percent of the two screens together (the Inspector's
-/// % field), rounded.
+/// Pixels for an overlap or gap given as a percent of the two screens together (the
+/// Inspector's % fields), rounded.
 pub fn overlap_from_pct(a: &Monitor, b: &Monitor, axis: Axis, pct: f64) -> u32 {
     let whole = match axis {
         Axis::Across => a.rect.w + b.rect.w,
@@ -267,8 +312,8 @@ pub fn span(join: &Join, monitors: &[Monitor]) -> Option<Span> {
     let b = monitors.iter().find(|m| m.key == join.b)?;
     let fit = can_join(a, b)?;
     let (lead, follow) = if fit.first_leads { (a, b) } else { (b, a) };
-    let overlap = join.overlap_px.min(max_overlap(a, b, fit.axis));
-    let o = overlap as i32;
+    let max = max_overlap(a, b, fit.axis) as i32;
+    let o = join.overlap_px.clamp(-max, max);
     let (lw, lh) = (lead.rect.w, lead.rect.h);
     let (fw, fh) = (follow.rect.w, follow.rect.h);
     let (width, height, follow_at) = match fit.axis {
@@ -285,7 +330,7 @@ pub fn span(join: &Join, monitors: &[Monitor]) -> Option<Span> {
         axis: fit.axis,
         width: width.max(1) as u32,
         height: height.max(1) as u32,
-        overlap_px: overlap,
+        overlap_px: o,
         slices: [
             (lead.key.clone(), IRect::new(0, 0, lw, lh)),
             (follow.key.clone(), follow_at),
@@ -499,6 +544,8 @@ mod tests {
         j.overlap_px = 5000;
         let s = span(&j, &ms).unwrap();
         assert_eq!(s.overlap_px, 640);
+        j.overlap_px = -5000;
+        assert_eq!(span(&j, &ms).unwrap().overlap_px, -640, "a gap too");
         assert_eq!(max_overlap(&ms[0], &ms[1], Axis::Across), 640);
         assert_eq!(overlap_from_pct(&ms[0], &ms[1], Axis::Across, 10.0), 320);
     }
@@ -591,6 +638,47 @@ mod tests {
             (c, d),
             (IRect::new(0, 0, 1920, 980), IRect::new(0, 100, 1920, 980))
         );
+    }
+
+    #[test]
+    fn a_gap_leaves_out_the_picture_behind_the_frames() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        // 40 px of picture behind the two frames.
+        j.overlap_px = -40;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!(
+            (s.width, s.height),
+            (3880, 1080),
+            "wider than the two screens"
+        );
+        assert_eq!(s.slice(&ms[1].key), Some(IRect::new(1960, 0, 1920, 1080)));
+        assert_eq!(
+            s.seam(),
+            IRect::new(1920, 0, 40, 1080),
+            "the strip neither shows"
+        );
+        assert!(
+            (s.overlap_pct() + 40.0 * 100.0 / 3840.0).abs() < 1e-9,
+            "negative"
+        );
+        // One seam line each, at the edges.
+        let [(_, on_a), (_, on_b)] = s.seam_lines(3);
+        assert_eq!(on_a, [IRect::new(1917, 0, 3, 1080)]);
+        assert_eq!(on_b, [IRect::new(0, 0, 3, 1080)]);
+        // The desktop: nothing repeated; the right screen's desktop starts 40 px in, its
+        // last 40 px black.
+        let [(lead_from, _), (from, to)] = s.desktop_copies().unwrap();
+        assert_eq!(lead_from.w, 0);
+        assert_eq!(from, IRect::new(40, 0, 1880, 1080));
+        assert_eq!(to, IRect::new(0, 0, 1880, 1080));
+        // Stacked monitors: downwards.
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = -30;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!((s.width, s.height), (1920, 2190));
+        assert_eq!(s.slice(&ms[1].key), Some(IRect::new(0, 1110, 1920, 1080)));
     }
 
     #[test]

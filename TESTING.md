@@ -277,6 +277,11 @@ screens, Identify side by side) need a second extended screen.
       the window stops short of that strip. Seraphim's own pattern / clock on the pair
       still covers it. Toggle off: the plain desktop again. Note where the pointer and
       clicks land on the right projector (expected: the overlap's width off).
+- [ ] **Gap** (two monitors with frames, joined side by side): Gap 40 px (or measure
+      your frames): a Grid or Outline pattern's diagonal carries straight across the two
+      frames; turn it up and down until it does. Setting Overlap clears Gap and back.
+      Desktop Too with a gap: a window across the seam lines up across the frames; the
+      right monitor's last strip is black.
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
 
