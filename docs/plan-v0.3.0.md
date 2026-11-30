@@ -32,13 +32,15 @@ Numbers are for reference in review (they say nothing about order).
 - **B3** Before the title: a **circle** (not a square) for an ordinary monitor; a disk
   inside a circle for an audience monitor, with the same, smaller gap all round. Click:
   nothing. Double-click: audience on / off. Long press: make it the primary (still in
-  the Inspector too). The primary keeps its star.
+  the Inspector too). The primary keeps its star. The mark sits on the title's row only;
+  the subtitle runs below, from the mark's left (as the app draws it today).
 - **B4** Click a monitor's number square: selects it in the Inspector, as the title does.
 - **B5** With only two monitors, switching Primary off on one makes the other primary.
 - **B6** The blackout eye over a tile: larger; no background when hovered.
 - **B7** Blackout on a monitor: its tile outline black, and its number box black
   (background and border); accent when it's selected.
-- **B8** A pattern square to the right of the blackout eye, as big as the number box
+- **B8** A pattern square to the right of the blackout eye, as big as the number box,
+  with a small margin after it so it never touches the next tile's number
   (as in the Inspector header): shows what's on the screen (pattern, clock / timer icon, media picture or
   video thumbnail; not masks for now). Click opens the patterns panel.
 - **B9** Overlays on a tile preview (pattern, clock, media, mask) are see-through, as the
@@ -94,15 +96,17 @@ Numbers are for reference in review (they say nothing about order).
   opens a file dialog. A filled slot shows *document--audio* (the built-in three keep
   their own icons).
 - **E2** Shortcuts Ctrl+1 … Ctrl+9 only (no Ctrl+0). More slots can be added; the
-  soundboard scrolls when they don't fit.
+  soundboard scrolls when they don't fit. The key digits sit close to the icons and
+  show only while Ctrl is held.
 
 ## F. Patterns panel (all sections)
 
 - **F1** Our own title bar: monitor number and title (as elsewhere), a small dropdown
   to switch to another monitor, then Pin and Dock, then Close.
 - **F2** Pin = always on top (sticky); the panel always follows the selected monitor.
-- **F3** A first row: **Stage All** (takes everything on this screen off Live, back to
-  Stage) and **Black** (as the panic eye, for this screen), each half the width.
+- **F3** A first row: **Stage**, **Black**, **Live**, a third each. Stage puts every
+  section below to Stage (lit while any is); Live puts them all Live (lit while at least
+  one is); sections start Live. Black: as the panic eye, for this screen.
 - **F4** Each section (Timer, Media, Masks, Patterns) has a full-width **Stage | Live**
   switch (ring or disk centred on the label's line)
   instead of OFF: Staging in the accent colour with a ring before it, Live in the
@@ -123,36 +127,39 @@ Numbers are for reference in review (they say nothing about order).
 
 - **G1** Paused: digits yellow, and **PAUSED** as the message.
 - **G2** Under Reset · Timer/Clock · Start, a row: −1, +1, −5, +10 (minutes).
-- **G3** Reset's icon: fast-backward.
-- **G4** Set / Start / Finale / Send the same width, on a grid.
-- **G5** "End Sound" is **Finale**.
-- **G6** "Black" is **Overtime**: on, the count goes on past zero (+, red); off, the
-  screen fades to black at zero and the count stops at 0:00. Bug today: it never stops.
+- **G3** Reset's icon: Carbon *skip--back*.
+- **G4** Set / Start / Ending / Send the same width, on a grid.
+- **G5** The row: **Heads Up** (was Warning: the chime, *bullhorn* icon) and **Ending**
+  (was End Sound: the three bells, *notification--new* icon); the single bell is
+  *notification*, everywhere (soundboard, timer, screen).
+- **G6** Under them, at zero: **Overtime | Fade Out** (was Black): Overtime counts on past
+  zero (+, red); Fade Out fades the screen to black and stops at 0:00.
 - **G7** Overtime's + sits next to the digits (today it can be off screen).
 - **G8** Warning thresholds: under 2 min, the warning at 1:00; under 1 min, at 0:30
   (beside today's 5:00 for long ones).
-- **G9** Above the digits on the screen: a bell when Finale is on, an exclamation mark
-  when the warning sound is on, side by side. The ! goes once the warning is reached;
-  the bell turns orange at the warning and goes at overtime.
+- **G9** Above the digits on the screen: the bullhorn when Heads Up is on, the three
+  bells when Ending is on, side by side. The bullhorn goes once Heads Up has rung; the
+  bells turn orange then and go at overtime.
 - **G10** Keys (pointer over a tile, or the panel focused): Insert puts the cursor in
   the time field; Enter sets it; once set, Enter starts / pauses; Page Up start / pause;
-  Home Timer ↔ Clock; End Finale on / off (its button moves to the middle of the row);
-  Page Down warning sound on / off; Delete fades to black.
+  Home Timer ↔ Clock; End Ending on / off; Page Down Heads Up on / off; Delete fades
+  to black.
 
 ### Media
 
-- **H1** The big tile is the **stage**: what goes live next. Click a small tile (recent)
+- **H1** The big tile is the **stage**: what goes live next (no STAGE label on it). Click a small tile (recent)
   to stage it; the Live switch shows it on the screen. Higher resolution than the small
   tiles.
 - **H2** Above the stage: File… (was Choose…), Show in Folder. Below it: Play / Pause,
-  Stop (a plain square, no circle), Loop, Mute, volume; then Tile / Fit / Cover /
+  Stop (outlined, like Play), Loop, the volume combo, then Mute (red while muted, as
+  on the canvas; the moving levels while sound plays); then Tile / Fit / Cover /
   Stretch and the % size taking the rest of the row; then X / Y offset in pixels
   (default centred; double-click either to centre). Double-click the % size (or any
   volume) to go back to 100 %.
 - **H3** Videos: a thumbnail and a video icon on it, in all five places. Clicking the
   middle of the staged video plays / pauses it.
 - **H4** No "Nothing chosen yet" text.
-- **H5** Camera: a row with a device dropdown and Stage.
+- **H5** Camera: a device dropdown, its first item **No Camera**; no Stage button.
 - **H6** YouTube (and other web video) by URL: drag a link onto a media tile (or onto a
   screen's tile) to stage it; played by mpv, which streams it with yt-dlp. Without mpv
   it isn't offered (mpv and yt-dlp aren't bundled; Seraphim says what to install).
@@ -172,6 +179,9 @@ Numbers are for reference in review (they say nothing about order).
   Motion; Red, Green, Blue, the gradients and Image go, and Outline takes over Blend
   Check (its crosshair and the overlap ramp). **Done.**
 - **J2** Colour Bars: SMPTE RP 219 HD bars. **Done.**
+- **J4** Motion also checks sound against picture: each second a white flash and a
+  click at the same moment, so a delay between the projector and the speakers shows
+  (by eye, or filmed with a phone).
 - **J3** Patterns as editable files in the app's folder, drawn to fit any screen shape
   (options below). **Done** (`patterns\`, numbered SVGs; sounds likewise in `sounds\`).
 
@@ -235,8 +245,10 @@ Numbers are for reference in review (they say nothing about order).
   description no longer hidden by the dropdown.
 - **O12** Debug: Copy works (bug) and has a text label; recent warnings and errors in a
   second box with its own Copy; the warning icon jumps there.
-- **O13** The settings gear turns the warning colour when there's a problem (instead of
-  a separate warning sign).
+- **O13** With a problem logged, the settings gear becomes a gear with a solid warning
+  triangle in its corner (as Carbon *settings--view*, the eye swapped for the triangle;
+  `settings--warning.svg`), in the warning colour. A little more space before the gear,
+  as the other toolbar buttons have.
 - **O14** Frame rate: "30 FPS ~" (~ = adaptive), the measured rate shown (smoothed so it
   doesn't flicker), a divider between Adaptive and the fixed rates. Widget too.
 
