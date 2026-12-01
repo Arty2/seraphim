@@ -28,7 +28,12 @@ type Listing = Vec<(String, u64, Option<SystemTime>)>;
 pub type PatternNotes = HashMap<Pattern, (String, seraphim_core::filetype::Mismatch)>;
 
 /// The patterns as read: their SVGs, tile previews, and the files that aren't SVGs.
-type PatternScan = (Svgs, Vec<(Pattern, egui::ColorImage)>, PatternNotes);
+type PatternScan = (
+    Svgs,
+    Vec<(Pattern, egui::ColorImage)>,
+    PatternNotes,
+    HashMap<Pattern, String>,
+);
 
 /// Why a playlist in the sounds folder can't be played.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,11 +73,45 @@ pub struct Folders {
     pub svgs: Svgs,
     /// Pattern files whose contents aren't an SVG (they show black), for the Show panel.
     pub pattern_notes: PatternNotes,
+    /// Each pattern's file name, by pattern (your own are named by theirs).
+    pub pattern_files: HashMap<Pattern, String>,
     /// The worker that looks at the folders ([`Self::watch`]), once started.
     scans: Option<Receiver<Scan>>,
 }
 
 impl Folders {
+    /// Your own patterns that can be drawn (their files read), by number, in order.
+    pub fn extra_patterns(&self) -> Vec<u8> {
+        let mut n: Vec<u8> = self
+            .svgs
+            .keys()
+            .filter_map(|p| match p {
+                Pattern::Extra(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        n.sort_unstable();
+        n
+    }
+
+    /// A pattern's name as the Show panel shows it: your own by its file (`07 test
+    /// card`); `None` for a built-in one (named by its text id).
+    pub fn extra_label(&self, p: Pattern) -> Option<String> {
+        let Pattern::Extra(n) = p else {
+            return None;
+        };
+        let name = self
+            .pattern_files
+            .get(&p)
+            .map(|f| pattern_files::display_name(f))
+            .unwrap_or_default();
+        Some(if name.is_empty() {
+            format!("{n:02}")
+        } else {
+            name
+        })
+    }
+
     /// Finds the folders: `assets\sounds\` and `assets\patterns\` beside the app, as
     /// the release zip ships them (nothing is written there). In demo mode they're the
     /// demo's own temporary copies. The patterns are read by the worker
@@ -94,6 +133,7 @@ impl Folders {
             playlists: HashMap::new(),
             svgs: Arc::new(HashMap::new()),
             pattern_notes: HashMap::new(),
+            pattern_files: HashMap::new(),
             scans: None,
             sounds_dir,
             patterns_dir,
@@ -151,9 +191,10 @@ impl Folders {
                 .collect();
             self.sound_files = sounds.into_iter().map(|(n, _)| n).collect();
             self.playlists = playlists;
-            if let Some((svgs, p, notes)) = patterns {
+            if let Some((svgs, p, notes, files)) = patterns {
                 self.svgs = svgs;
                 self.pattern_notes = notes;
+                self.pattern_files = files;
                 previews = Some(p);
             }
         }
@@ -282,7 +323,9 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
     let mut unread = false;
     let mut previews = Vec::new();
     let mut notes = PatternNotes::new();
-    let svgs: HashMap<Pattern, Arc<Vec<u8>>> = pattern_files::files_by_pattern(&files)
+    let by_pattern = pattern_files::files_by_pattern(&files);
+    let names: HashMap<Pattern, String> = by_pattern.iter().cloned().collect();
+    let svgs: HashMap<Pattern, Arc<Vec<u8>>> = by_pattern
         .into_iter()
         .filter_map(|(p, name)| {
             let bytes = std::fs::read(dir.join(&name))
@@ -311,7 +354,7 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
         .collect();
     *seen = (!unread).then_some(now);
     tracing::info!(patterns = svgs.len(), "pattern files read");
-    Some((Arc::new(svgs), previews, notes))
+    Some((Arc::new(svgs), previews, notes, names))
 }
 
 /// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.

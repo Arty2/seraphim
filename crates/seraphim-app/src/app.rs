@@ -2147,7 +2147,12 @@ impl SeraphimApp {
         let Some(images) = self.folders.take_scans() else {
             return;
         };
-        let previews: std::collections::HashMap<&'static str, egui::TextureHandle> = images
+        // ← → on the screens go through your own patterns too, those that can be drawn.
+        seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
+        let previews: std::collections::HashMap<
+            seraphim_core::patterns::Pattern,
+            egui::TextureHandle,
+        > = images
             .into_iter()
             .map(|(p, img)| {
                 let tex = ctx.load_texture(
@@ -2155,7 +2160,7 @@ impl SeraphimApp {
                     img,
                     egui::TextureOptions::NEAREST,
                 );
-                (p.name(), tex)
+                (p, tex)
             })
             .collect();
         ctx.data_mut(|d| {
@@ -6188,7 +6193,7 @@ fn render_whole(
     // A pattern from its file covers everything else, as a built-in one does; one kept
     // as a file with no file (or one that can't be drawn) is black.
     if let Some(pixels) = p
-        .filter(|p| seraphim_core::pattern_files::file_name(*p).is_some())
+        .filter(|p| seraphim_core::pattern_files::is_file_pattern(*p))
         .map(|p| {
             st.svgs
                 .get(&p)

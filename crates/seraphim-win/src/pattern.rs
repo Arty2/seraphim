@@ -143,7 +143,24 @@ enum VideoMsg {
     Paused(bool),
 }
 
-/// Posted with the new pattern's index in `wparam` (past the end: no pattern).
+/// No pattern, in [`WM_SET_PATTERN`]'s `wparam` (a pattern's is its number, 0–99).
+const NO_PATTERN: usize = 1000;
+
+/// Your own patterns' numbers (07–99) that have files: ← → go through them after Outline.
+static EXTRA_PATTERNS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets which of your own patterns ← → go through ([`EXTRA_PATTERNS`]).
+pub fn set_extra_patterns(numbers: Vec<u8>) {
+    if let Ok(mut e) = EXTRA_PATTERNS.lock() {
+        *e = numbers;
+    }
+}
+
+fn extra_patterns() -> Vec<u8> {
+    EXTRA_PATTERNS.lock().map(|e| e.clone()).unwrap_or_default()
+}
+
+/// Posted with the new pattern's number in `wparam` ([`NO_PATTERN`]: none).
 const WM_SET_PATTERN: u32 = WM_APP + 2;
 /// Posted to draw the layers again (the clock's next second, a new mask).
 const WM_REFRESH: u32 = WM_APP + 4;
@@ -327,7 +344,7 @@ impl PatternWindow {
     /// Shows another pattern (or none), crossfading from what shows now over `fade_ms`
     /// (0: at once): for a new pattern or picture, not for the clock's every second.
     pub fn set_faded(&self, p: Option<Pattern>, fade_ms: u32) {
-        let index = p.map_or(Pattern::ALL.len(), Pattern::index);
+        let index = p.map_or(NO_PATTERN, |p| usize::from(p.number()));
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
             PostMessageW(
@@ -1398,9 +1415,10 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 // ← → cycle the patterns while one shows.
                 let next = STATE.with(|s| {
-                    s.borrow()
-                        .as_ref()
-                        .and_then(|st| st.pattern.map(|p| p.step(key == VK_RIGHT.0)))
+                    s.borrow().as_ref().and_then(|st| {
+                        st.pattern
+                            .map(|p| p.step(key == VK_RIGHT.0, &extra_patterns()))
+                    })
                 });
                 if let Some(p) = next {
                     show_pattern(hwnd, Some(p), true);
@@ -1431,7 +1449,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_SET_PATTERN => {
-            let p = Pattern::ALL.get(wparam.0).copied();
+            let p = u8::try_from(wparam.0).ok().and_then(Pattern::from_number);
             let fade_ms = u32::try_from(lparam.0).unwrap_or(0);
             // What shows now (mid-fade: the blend), to fade from. The Sync pattern
             // draws itself, so it never fades.

@@ -577,6 +577,7 @@ pattern-grey = Gray 50%
 pattern-grid = Grid
 pattern-outline = Outline
 pattern-sync = Sync
+pattern-extra = Your Pattern
 pattern-no-image = No picture chosen
 pattern-choose = Choose…
 pattern-reveal = Show the picture or video in its folder

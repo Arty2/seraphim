@@ -22,7 +22,13 @@ pub enum Pattern {
     /// how far the sound lags the picture, and the measured refresh rate and missed
     /// frames ([`sync`]).
     Sync,
+    /// One of your own: an SVG numbered 07 to 99 in the patterns folder
+    /// ([`crate::pattern_files`]), after Outline in ← → order.
+    Extra(u8),
 }
+
+/// The numbers your own patterns can have: after Outline (06), up to 99.
+pub const EXTRA_NUMBERS: std::ops::RangeInclusive<u8> = 7..=99;
 
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
@@ -36,7 +42,7 @@ impl Pattern {
         Pattern::Outline,
     ];
 
-    /// UI text id of the name.
+    /// UI text id of the name (your own patterns are named by their files instead).
     pub const fn text_id(self) -> &'static str {
         match self {
             Pattern::ColorBars => "pattern-bars",
@@ -46,12 +52,14 @@ impl Pattern {
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Sync => "pattern-sync",
+            Pattern::Extra(_) => "pattern-extra",
         }
     }
 
-    /// Its stable name, for files (`show.json`).
-    pub const fn name(self) -> &'static str {
-        match self {
+    /// Its stable name, for files (`show.json`) and scripts: `color_bars`, …; your own
+    /// patterns by their number (`07`).
+    pub fn name(self) -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Borrowed(match self {
             Pattern::ColorBars => "color_bars",
             Pattern::White => "white",
             Pattern::Black => "black",
@@ -59,24 +67,45 @@ impl Pattern {
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
             Pattern::Sync => "sync",
-        }
+            Pattern::Extra(n) => return std::borrow::Cow::Owned(format!("{n:02}")),
+        })
     }
 
     /// The pattern with this [`Pattern::name`]; `None` for any other name.
     pub fn from_name(name: &str) -> Option<Pattern> {
-        Self::ALL.into_iter().find(|p| p.name() == name)
+        if let Some(p) = Self::ALL.into_iter().find(|p| p.name() == name) {
+            return Some(p);
+        }
+        let n: u8 = name.parse().ok().filter(|_| name.len() == 2)?;
+        EXTRA_NUMBERS.contains(&n).then_some(Pattern::Extra(n))
     }
 
-    /// Position in [`Pattern::ALL`].
-    pub fn index(self) -> usize {
-        Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
+    /// Its number: its place in ← → order, from 00 (Sync); your own, theirs.
+    pub fn number(self) -> u8 {
+        match self {
+            Pattern::Extra(n) => n,
+            p => Self::ALL.iter().position(|q| *q == p).unwrap_or(0) as u8,
+        }
     }
 
-    /// The next (or previous) pattern, wrapping.
-    pub fn step(self, forward: bool) -> Pattern {
-        let n = Self::ALL.len();
-        let i = self.index();
-        Self::ALL[if forward {
+    /// The pattern numbered `n` ([`Pattern::number`]), if there can be one.
+    pub fn from_number(n: u8) -> Option<Pattern> {
+        Self::ALL
+            .get(usize::from(n))
+            .copied()
+            .or_else(|| EXTRA_NUMBERS.contains(&n).then_some(Pattern::Extra(n)))
+    }
+
+    /// The next (or previous) pattern, wrapping: the built-in ones, then your own whose
+    /// numbers are in `extras` (in order).
+    pub fn step(self, forward: bool, extras: &[u8]) -> Pattern {
+        let order: Vec<Pattern> = Self::ALL
+            .into_iter()
+            .chain(extras.iter().map(|n| Pattern::Extra(*n)))
+            .collect();
+        let n = order.len();
+        let i = order.iter().position(|p| *p == self).unwrap_or(0);
+        order[if forward {
             (i + 1) % n
         } else {
             (i + n - 1) % n
@@ -226,7 +255,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             })
         }
         Pattern::White => Box::new(solid([255, 255, 255])),
-        Pattern::Black => Box::new(solid([0, 0, 0])),
+        // Your own: drawn from its file; black where there's none.
+        Pattern::Black | Pattern::Extra(_) => Box::new(solid([0, 0, 0])),
         Pattern::Gray50 => Box::new(solid([128, 128, 128])),
         // Drawn from its file (a framing chart); this plain grid is only where no file is
         // read (tests, a scratch picture).
@@ -1252,12 +1282,27 @@ mod tests {
     fn stepping_wraps() {
         let last = Pattern::ALL[Pattern::ALL.len() - 1];
         assert_eq!(last, Pattern::Outline);
-        assert_eq!(Pattern::Sync.step(false), last);
-        assert_eq!(last.step(true), Pattern::Sync);
+        assert_eq!(Pattern::Sync.step(false, &[]), last);
+        assert_eq!(last.step(true, &[]), Pattern::Sync);
         // Sync, Grid, Color Bars, White, Black, Gray 50 %, Outline.
-        assert_eq!(Pattern::Sync.step(true), Pattern::Grid);
-        assert_eq!(Pattern::ColorBars.step(true), Pattern::White);
-        assert_eq!(Pattern::Black.step(true), Pattern::Gray50);
+        assert_eq!(Pattern::Sync.step(true, &[]), Pattern::Grid);
+        assert_eq!(Pattern::ColorBars.step(true, &[]), Pattern::White);
+        assert_eq!(Pattern::Black.step(true, &[]), Pattern::Gray50);
+        // Your own come after Outline, in their order, then back to Sync.
+        assert_eq!(last.step(true, &[7, 12]), Pattern::Extra(7));
+        assert_eq!(Pattern::Extra(7).step(true, &[7, 12]), Pattern::Extra(12));
+        assert_eq!(Pattern::Extra(12).step(true, &[7, 12]), Pattern::Sync);
+        assert_eq!(Pattern::Sync.step(false, &[7, 12]), Pattern::Extra(12));
+        // Names and numbers.
+        assert_eq!(Pattern::Extra(7).name(), "07");
+        assert_eq!(Pattern::from_name("07"), Some(Pattern::Extra(7)));
+        assert_eq!(Pattern::from_name("06"), None, "Outline isn't by number");
+        assert_eq!(Pattern::from_name("7"), None);
+        assert_eq!(Pattern::Sync.number(), 0);
+        assert_eq!(Pattern::Outline.number(), 6);
+        assert_eq!(Pattern::from_number(6), Some(Pattern::Outline));
+        assert_eq!(Pattern::from_number(42), Some(Pattern::Extra(42)));
+        assert_eq!(Pattern::from_number(100), None);
     }
 
     #[test]
@@ -1273,7 +1318,7 @@ mod tests {
             assert_eq!(Pattern::from_name(gone), None, "{gone}");
         }
         for p in Pattern::ALL {
-            assert_eq!(Pattern::from_name(p.name()), Some(p));
+            assert_eq!(Pattern::from_name(&p.name()), Some(p));
         }
     }
 

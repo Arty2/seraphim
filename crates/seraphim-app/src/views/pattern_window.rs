@@ -1542,6 +1542,12 @@ fn pattern_section(
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
         .chain(Pattern::ALL.into_iter().map(Some))
+        .chain(
+            app.folders
+                .extra_patterns()
+                .into_iter()
+                .map(|n| Some(Pattern::Extra(n))),
+        )
         .collect();
     egui::Grid::new("pattern_window_grid")
         .num_columns(4)
@@ -1549,7 +1555,10 @@ fn pattern_section(
         .show(ui, |ui| {
             for (i, p) in choices.iter().enumerate() {
                 let on = s.pattern == *p;
-                let label = p.map_or_else(|| t("pattern-none"), |p| t(p.text_id()));
+                let label = p.map_or_else(
+                    || t("pattern-none"),
+                    |p| app.folders.extra_label(p).unwrap_or_else(|| t(p.text_id())),
+                );
                 let mut resp =
                     super::patterns::tile(ui, *p, &label, on, mark_of(s, Section::Pattern));
                 // A pattern file that isn't an SVG: an orange outline, and why.

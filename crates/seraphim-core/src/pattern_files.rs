@@ -21,7 +21,12 @@ pub const FILE_PATTERNS: [Pattern; 5] = [
 
 /// The pattern's number: its place in ← → order, from 0 (Sync, which has no file).
 pub fn number(p: Pattern) -> usize {
-    p.index()
+    usize::from(p.number())
+}
+
+/// Whether a pattern is drawn from a file: the shipped pictures, and your own.
+pub fn is_file_pattern(p: Pattern) -> bool {
+    FILE_PATTERNS.contains(&p) || matches!(p, Pattern::Extra(_))
 }
 
 /// Whether an SVG is stretched to the screen.
@@ -73,21 +78,34 @@ pub fn pattern_of(file_name: &str) -> Option<Pattern> {
     if !file_name.to_ascii_lowercase().ends_with(".svg") {
         return None;
     }
-    FILE_PATTERNS.into_iter().find(|p| number(*p) == n)
+    let p = Pattern::from_number(u8::try_from(n).ok()?)?;
+    is_file_pattern(p).then_some(p)
 }
 
 /// The file each pattern is drawn from, from the folder's file names: the first (by
-/// name) numbered for it.
+/// name) numbered for it; the shipped pictures first, then your own by number.
 pub fn files_by_pattern(files: &[String]) -> Vec<(Pattern, String)> {
     let mut sorted: Vec<&String> = files.iter().collect();
     sorted.sort();
-    FILE_PATTERNS
-        .into_iter()
-        .filter_map(|p| {
-            let f = sorted.iter().find(|f| pattern_of(f) == Some(p))?;
-            Some((p, (*f).clone()))
-        })
-        .collect()
+    let mut out: Vec<(Pattern, String)> = Vec::new();
+    for f in sorted {
+        if let Some(p) = pattern_of(f)
+            && !out.iter().any(|(q, _)| *q == p)
+        {
+            out.push((p, f.clone()));
+        }
+    }
+    out.sort_by_key(|(p, _)| p.number());
+    out
+}
+
+/// The name your own pattern's file gives it: what follows its number, without the
+/// extension, dashes and underscores as spaces (`07_test-card.svg` → `test card`).
+pub fn display_name(file_name: &str) -> String {
+    let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    let bare = stem.get(2..).unwrap_or("");
+    bare.trim_start_matches(['_', '-', ' '])
+        .replace(['_', '-'], " ")
 }
 
 #[cfg(test)]
@@ -171,6 +189,31 @@ mod tests {
         assert!(stretches(
             b"<svg><image preserveAspectRatio=\"xMidYMid\"/></svg>"
         ));
+    }
+
+    #[test]
+    fn your_own_patterns_come_after_outline() {
+        let files: Vec<String> = [
+            "12_logo.svg",
+            "07_test-card.svg",
+            "07_other.svg",
+            "06_x.svg",
+            "02_bars.svg",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(
+            files_by_pattern(&files),
+            vec![
+                (Pattern::ColorBars, "02_bars.svg".to_owned()),
+                (Pattern::Extra(7), "07_other.svg".to_owned()),
+                (Pattern::Extra(12), "12_logo.svg".to_owned()),
+            ]
+        );
+        assert!(is_file_pattern(Pattern::Extra(7)) && !is_file_pattern(Pattern::Outline));
+        assert_eq!(display_name("07_test-card.svg"), "test card");
+        assert_eq!(display_name("12.svg"), "");
     }
 
     #[test]

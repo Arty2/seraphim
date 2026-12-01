@@ -44,7 +44,8 @@ Commands:
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   blackout <monitor> [on|off|toggle]
-  pattern <monitor> <name|off>        black, gray, white, color_bars, grid, outline, sync
+  pattern <monitor> <name|off>        sync, grid, color_bars, white, black, gray, outline,
+                                      or 07 … 99: your own (assets\\patterns\\07_….svg)
   audience <monitor> [on|off|toggle]
   timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | up | clock | pause | reset
                   | message <text> | off     (0 or up: a stopwatch)

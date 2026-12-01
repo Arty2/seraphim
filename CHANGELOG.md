@@ -37,6 +37,7 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Your own patterns: an SVG numbered 07 to 99 in `assets\patterns\` (`07_test-card.svg`) is a pattern after Outline, named in the Show panel by its file (`test card`), in ← → order by number, and `07` in scripts (`seraphim-cli pattern 1 07`)
 - Right-click any blackout eye: Black Out All Other Screens (leaving only that one showing), or Show All Other Screens; both fade
 - Alt+1 … Alt+5 over a screen (its tile, or the Show panel) put the recent media on it, Live: 1 the one in use, 2 to 5 the ones before it
 - Timer: a stopwatch, counting up from 0:00 (type 0, or the mode button: Timer → Clock → Stopwatch; Home does the same). Start, Pause, Reset and −1 +1 −5 +10 work on it; it has no warning and rings nothing

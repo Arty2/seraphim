@@ -365,6 +365,10 @@ screens, Identify side by side) need a second extended screen.
       choose it as media: nothing plays and the Show panel says it's a JPEG inside;
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
+- [ ] **Your own patterns**: copy any SVG into `assets\patterns\` as `07_test-card.svg`:
+      within two seconds the Show panel lists "test card" after Outline, with its
+      preview; ← → on a screen goes Outline → test card → Sync; `seraphim-cli pattern 1
+      07` shows it. A PNG renamed `08_x.svg`: an orange outline, as for the shipped ones.
 - [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
       other screen fades to black, 2 stays; right-click again → Show All Other Screens.
 - [ ] **Recent media keys**: with three pictures used before, point at a tile and press

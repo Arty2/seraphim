@@ -668,7 +668,7 @@ mod pattern_name {
 
     pub fn serialize<S: Serializer>(p: &Option<Pattern>, s: S) -> Result<S::Ok, S::Error> {
         match p {
-            Some(p) => s.serialize_some(p.name()),
+            Some(p) => s.serialize_some(&p.name()),
             None => s.serialize_none(),
         }
     }

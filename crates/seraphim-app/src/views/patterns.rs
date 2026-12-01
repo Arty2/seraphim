@@ -190,10 +190,10 @@ pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
 /// as a file from its file, so a replaced one shows as it is (black with no file).
 pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
     let painter = ui.painter_at(r);
-    let files: Option<std::sync::Arc<std::collections::HashMap<&'static str, TextureHandle>>> = ui
+    let files: Option<std::sync::Arc<std::collections::HashMap<Pattern, TextureHandle>>> = ui
         .ctx()
         .data(|d| d.get_temp(egui::Id::unique(FILE_PREVIEWS_KEY)));
-    if let Some(tex) = p.and_then(|p| files.as_ref()?.get(p.name()).cloned()) {
+    if let Some(tex) = p.and_then(|p| files.as_ref()?.get(&p).cloned()) {
         painter.image(
             tex.id(),
             r,
@@ -214,7 +214,12 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         }
         // A pattern kept as a file, with no file to draw it from: black, as on screen.
         Some(
-            Pattern::Grid | Pattern::ColorBars | Pattern::White | Pattern::Black | Pattern::Gray50,
+            Pattern::Grid
+            | Pattern::ColorBars
+            | Pattern::White
+            | Pattern::Black
+            | Pattern::Gray50
+            | Pattern::Extra(_),
         ) => {
             solid(Color32::BLACK);
         }
