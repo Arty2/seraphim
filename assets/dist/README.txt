@@ -21,8 +21,9 @@ seraphim.exe --demo). It uses made-up monitors and changes nothing.
 
 Seraphim makes two folders beside itself on first run:
   sounds\     the soundboard, one file per button, numbered (01 Bell.wav, 02 Chime.wav,
-              03 Three Bells.wav, then 04 onwards for your own; Ctrl+1 ... Ctrl+9 play the first nine). Replace a file, keeping
-              its number, to change that button's sound.
+              03 Three Bells.wav, then 04 onwards for your own; Ctrl+1 ... Ctrl+9
+              play the first nine). Replace a file, keeping its number, to change that
+              button's sound.
   patterns\   the test patterns that are pictures, as SVG files numbered in the order
               the arrow keys go through them. Replace one, keeping its number, to change
               that pattern.
