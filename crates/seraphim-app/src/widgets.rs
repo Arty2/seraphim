@@ -963,16 +963,20 @@ pub enum LiveMark {
     Waiting,
 }
 
-/// A Live red (light, to read on dark).
-pub const LIVE_RED: Color32 = Color32::from_rgb(0xff, 0x6b, 0x72);
-
 /// Outlines `r` for what's chosen in a section: solid red while Live, dashed accent
 /// while waiting on Stage, plain accent otherwise.
-pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind) {
+///
+/// `radius` rounds the solid outlines, to follow a rounded button.
+pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius: u8) {
     let p = ui.painter();
     match mark {
         LiveMark::Live => {
-            p.rect_stroke(r, CornerRadius::ZERO, Stroke::new(2.0, LIVE_RED), kind);
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::LIVE_RED),
+                kind,
+            );
         }
         LiveMark::Waiting => {
             let r = if kind == StrokeKind::Outside {
@@ -995,7 +999,12 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind) {
             ));
         }
         LiveMark::None => {
-            p.rect_stroke(r, CornerRadius::ZERO, Stroke::new(2.0, theme::ACCENT), kind);
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::ACCENT),
+                kind,
+            );
         }
     }
 }
@@ -1005,7 +1014,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind) {
 pub fn live_tag(ui: &Ui, heading: Rect, mark: LiveMark, live: &str, waiting: &str) {
     let (text, color) = match mark {
         LiveMark::None => return,
-        LiveMark::Live => (format!("● {live}"), LIVE_RED),
+        LiveMark::Live => (format!("● {live}"), theme::LIVE_RED),
         LiveMark::Waiting => (waiting.to_owned(), theme::ACCENT),
     };
     let g = ui

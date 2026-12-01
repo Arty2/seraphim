@@ -343,8 +343,10 @@ $A = 0
 $B = 0
 $AHeld = $false
 if ($CanRun) {
-    # Something held on Stage counts double: the checks would replace it.
-    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask + 2 * $(if ($x.staged) { @($x.staged).Count } else { 0 }) }
+    # Sections switched to Stage (`held`; older apps: `staged`) count double: the checks
+    # would replace what waits, or put the switch back to Live.
+    $heldOf = { param($x) @($(if ($x.held) { $x.held } elseif ($x.staged) { $x.staged } else { @() }) | Where-Object { $_ }) }
+    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
     if ($Free.Count -gt 0) {
@@ -352,7 +354,7 @@ if ($CanRun) {
         $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
         # Real screens with something held on Stage: the checks that set patterns and
         # timers would replace it, so they're left out there.
-        $AHeld = (-not $Demo) -and $Free[0].staged -and @($Free[0].staged).Count -gt 0
+        $AHeld = (-not $Demo) -and @(& $heldOf $Free[0]).Count -gt 0
         if (-not $Demo) {
             Write-Host ("Testing on monitor(s) {0}: patterns, blackouts and a countdown for a few seconds each, then each is put back as it was." -f (($A, $B | Select-Object -Unique) -join ', '))
         }
@@ -365,13 +367,19 @@ if ($CanRun) {
 function Restore-Screens {
     foreach ($n in ($A, $B | Select-Object -Unique)) {
         $was = Get-Screen $Before $n
-        # Sections the checks held on Stage go Live again, then those held before go back.
-        Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null
+        # Sections held on Stage before: `state` leaves them out of pattern and clock, so
+        # they're left alone here (setting or clearing them would replace what waits).
+        $held = @(& $heldOf $was)
         Invoke-Cli @('blackout', "$n", $(if ($was.blackout) { 'on' } else { 'off' })) | Out-Null
-        Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'off' })) | Out-Null
+        if ($held -notcontains 'pattern') {
+            Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'off' })) | Out-Null
+        }
         Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
-        if (-not $was.clock) { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
-        foreach ($section in @($was.staged | Where-Object { $_ })) {
+        if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
+        # Where the Stage / Live checks ran, what they left on Stage goes Live: after the
+        # changes above, so nothing they set shows on the way. Then those held before go back.
+        if ($n -eq $A -and -not $AHeld) { Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null }
+        foreach ($section in $held) {
             Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
         }
     }

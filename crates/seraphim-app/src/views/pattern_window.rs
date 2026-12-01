@@ -421,7 +421,7 @@ const STAGE_FILL: egui::Color32 = egui::Color32::from_rgb(0x0f, 0x24, 0x3a);
 /// The Live half while on: a dark red, its text a light red.
 const LIVE_FILL: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x12, 0x15);
 /// The Live half's text and ring while on: a light red, readable on [`LIVE_FILL`].
-const LIVE_TEXT: egui::Color32 = egui::Color32::from_rgb(0xff, 0x6b, 0x72);
+const LIVE_TEXT: egui::Color32 = theme::LIVE_RED;
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
     out.push(Command::Screen(m.gdi_name.clone(), e));
@@ -809,6 +809,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             big,
             mark_of(s, Section::Media),
             egui::StrokeKind::Inside,
+            0,
         );
     } else {
         frame(ui, big, false, resp.hovered() && chosen);
@@ -1299,6 +1300,7 @@ fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &m
                     resp.rect,
                     mark_of(s, Section::Mask),
                     egui::StrokeKind::Inside,
+                    theme::BUTTON_RADIUS,
                 );
             }
             if resp.clicked() {

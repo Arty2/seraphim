@@ -5089,8 +5089,15 @@ impl SeraphimApp {
                     .filter(|x| held.staged.get(*x) && held.has(*x))
                     .map(seraphim_core::show::Section::name)
                     .collect();
+                // Every Stage switch, empty sections too, so a script can put them back.
+                let switched: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
                 json!({
                     "staged": staged,
+                    "held": switched,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,

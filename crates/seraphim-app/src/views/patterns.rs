@@ -60,6 +60,7 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
             rect,
             crate::widgets::LiveMark::Waiting,
             StrokeKind::Outside,
+            0,
         );
         tip = format!("{tip}\n{what}");
     }
@@ -115,7 +116,7 @@ pub(crate) fn tile(
         } else {
             crate::widgets::LiveMark::None
         };
-        crate::widgets::chosen_outline(ui, preview, mark, StrokeKind::Outside);
+        crate::widgets::chosen_outline(ui, preview, mark, StrokeKind::Outside, 0);
     } else {
         let border = if resp.hovered() {
             theme::TEXT2
