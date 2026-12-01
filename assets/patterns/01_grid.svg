@@ -10,67 +10,151 @@
   <rect x="-1200" y="-750" width="2400" height="1500" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="24 16"/>
   <line x1="-5000" y1="0" x2="5000" y2="0" stroke="#9e9e9e" stroke-width="3"/>
   <line x1="0" y1="-5000" x2="0" y2="5000" stroke="#9e9e9e" stroke-width="3"/>
-  <g fill="none" stroke="#b0b0b0" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="168.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(173.4 -11) scale(22)" d="M0.14 0.2 L0.34 0 L0.34 1"/>
-    <rect x="-11.6" y="-196" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -191) scale(22)" d="M0.14 0.2 L0.34 0 L0.34 1"/>
-    <rect x="-196.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-191.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-181.54 -11) scale(22)" d="M0.14 0.2 L0.34 0 L0.34 1"/>
-    <rect x="-16.66" y="164" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 169) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 169) scale(22)" d="M0.14 0.2 L0.34 0 L0.34 1"/>
-    <rect x="348.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(353.4 -11) scale(22)" d="M0.04 0.24 C0.04 -0.04 0.56 -0.06 0.56 0.26 C0.56 0.5 0.04 0.7 0.04 1 L0.58 1"/>
-    <rect x="-11.6" y="-376" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -371) scale(22)" d="M0.04 0.24 C0.04 -0.04 0.56 -0.06 0.56 0.26 C0.56 0.5 0.04 0.7 0.04 1 L0.58 1"/>
-    <rect x="-376.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-371.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-361.54 -11) scale(22)" d="M0.04 0.24 C0.04 -0.04 0.56 -0.06 0.56 0.26 C0.56 0.5 0.04 0.7 0.04 1 L0.58 1"/>
-    <rect x="-16.66" y="344" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 349) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 349) scale(22)" d="M0.04 0.24 C0.04 -0.04 0.56 -0.06 0.56 0.26 C0.56 0.5 0.04 0.7 0.04 1 L0.58 1"/>
-    <rect x="528.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(533.4 -11) scale(22)" d="M0.05 0.1 C0.18 -0.04 0.55 -0.02 0.55 0.25 C0.55 0.42 0.4 0.47 0.25 0.47 C0.42 0.47 0.58 0.55 0.58 0.74 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-11.6" y="-556" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -551) scale(22)" d="M0.05 0.1 C0.18 -0.04 0.55 -0.02 0.55 0.25 C0.55 0.42 0.4 0.47 0.25 0.47 C0.42 0.47 0.58 0.55 0.58 0.74 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-556.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-551.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-541.54 -11) scale(22)" d="M0.05 0.1 C0.18 -0.04 0.55 -0.02 0.55 0.25 C0.55 0.42 0.4 0.47 0.25 0.47 C0.42 0.47 0.58 0.55 0.58 0.74 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-16.66" y="524" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 529) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 529) scale(22)" d="M0.05 0.1 C0.18 -0.04 0.55 -0.02 0.55 0.25 C0.55 0.42 0.4 0.47 0.25 0.47 C0.42 0.47 0.58 0.55 0.58 0.74 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="708.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(713.4 -11) scale(22)" d="M0.44 1 L0.44 0 L0.02 0.7 L0.6 0.7"/>
-    <rect x="-11.6" y="-736" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -731) scale(22)" d="M0.44 1 L0.44 0 L0.02 0.7 L0.6 0.7"/>
-    <rect x="-736.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-731.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-721.54 -11) scale(22)" d="M0.44 1 L0.44 0 L0.02 0.7 L0.6 0.7"/>
-    <rect x="-16.66" y="704" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 709) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 709) scale(22)" d="M0.44 1 L0.44 0 L0.02 0.7 L0.6 0.7"/>
-    <rect x="888.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(893.4 -11) scale(22)" d="M0.54 0 L0.1 0 L0.06 0.44 C0.2 0.37 0.58 0.36 0.58 0.7 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-11.6" y="-916" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -911) scale(22)" d="M0.54 0 L0.1 0 L0.06 0.44 C0.2 0.37 0.58 0.36 0.58 0.7 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-916.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-911.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-901.54 -11) scale(22)" d="M0.54 0 L0.1 0 L0.06 0.44 C0.2 0.37 0.58 0.36 0.58 0.7 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="-16.66" y="884" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 889) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 889) scale(22)" d="M0.54 0 L0.1 0 L0.06 0.44 C0.2 0.37 0.58 0.36 0.58 0.7 C0.58 1.04 0.18 1.04 0.04 0.9"/>
-    <rect x="1068.4" y="-16" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(1073.4 -11) scale(22)" d="M0.5 0.04 C0.24 -0.02 0.04 0.24 0.04 0.64 C0.04 0.9 0.18 1 0.32 1 C0.5 1 0.58 0.86 0.58 0.68 C0.58 0.5 0.46 0.4 0.32 0.4 C0.17 0.4 0.04 0.5 0.04 0.64"/>
-    <rect x="-11.6" y="-1096" width="23.2" height="32" fill="#000"/>
-    <path transform="translate(-6.6 -1091) scale(22)" d="M0.5 0.04 C0.24 -0.02 0.04 0.24 0.04 0.64 C0.04 0.9 0.18 1 0.32 1 C0.5 1 0.58 0.86 0.58 0.68 C0.58 0.5 0.46 0.4 0.32 0.4 C0.17 0.4 0.04 0.5 0.04 0.64"/>
-    <rect x="-1096.66" y="-16" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-1091.66 -11) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1081.54 -11) scale(22)" d="M0.5 0.04 C0.24 -0.02 0.04 0.24 0.04 0.64 C0.04 0.9 0.18 1 0.32 1 C0.5 1 0.58 0.86 0.58 0.68 C0.58 0.5 0.46 0.4 0.32 0.4 C0.17 0.4 0.04 0.5 0.04 0.64"/>
-    <rect x="-16.66" y="1064" width="33.32" height="32" fill="#000"/>
-    <path transform="translate(-11.66 1069) scale(22)" d="M0.04 0.55 L0.3 0.55"/>
-    <path transform="translate(-1.54 1069) scale(22)" d="M0.5 0.04 C0.24 -0.02 0.04 0.24 0.04 0.64 C0.04 0.9 0.18 1 0.32 1 C0.5 1 0.58 0.86 0.58 0.68 C0.58 0.5 0.46 0.4 0.32 0.4 C0.17 0.4 0.04 0.5 0.04 0.64"/>
+  <g fill="#b0b0b0">
+    <rect x="167" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="184.8" y="-16" width="3.2" height="16"/>
+    <rect x="184.8" y="0" width="3.2" height="16"/>
+    <rect x="-13" y="-201" width="26" height="42" fill="#000"/>
+    <rect x="4.8" y="-196" width="3.2" height="16"/>
+    <rect x="4.8" y="-180" width="3.2" height="16"/>
+    <rect x="-205" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-200" y="-1.6" width="16" height="3.2"/>
+    <rect x="-163.2" y="-16" width="3.2" height="16"/>
+    <rect x="-163.2" y="0" width="3.2" height="16"/>
+    <rect x="-25" y="159" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="178.4" width="16" height="3.2"/>
+    <rect x="16.8" y="164" width="3.2" height="16"/>
+    <rect x="16.8" y="180" width="3.2" height="16"/>
+    <rect x="347" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="352" y="-16" width="16" height="3.2"/>
+    <rect x="364.8" y="-16" width="3.2" height="16"/>
+    <rect x="352" y="12.8" width="16" height="3.2"/>
+    <rect x="352" y="0" width="3.2" height="16"/>
+    <rect x="352" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-381" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-376" width="16" height="3.2"/>
+    <rect x="4.8" y="-376" width="3.2" height="16"/>
+    <rect x="-8" y="-347.2" width="16" height="3.2"/>
+    <rect x="-8" y="-360" width="3.2" height="16"/>
+    <rect x="-8" y="-361.6" width="16" height="3.2"/>
+    <rect x="-385" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-380" y="-1.6" width="16" height="3.2"/>
+    <rect x="-356" y="-16" width="16" height="3.2"/>
+    <rect x="-343.2" y="-16" width="3.2" height="16"/>
+    <rect x="-356" y="12.8" width="16" height="3.2"/>
+    <rect x="-356" y="0" width="3.2" height="16"/>
+    <rect x="-356" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="339" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="358.4" width="16" height="3.2"/>
+    <rect x="4" y="344" width="16" height="3.2"/>
+    <rect x="16.8" y="344" width="3.2" height="16"/>
+    <rect x="4" y="372.8" width="16" height="3.2"/>
+    <rect x="4" y="360" width="3.2" height="16"/>
+    <rect x="4" y="358.4" width="16" height="3.2"/>
+    <rect x="527" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="532" y="-16" width="16" height="3.2"/>
+    <rect x="544.8" y="-16" width="3.2" height="16"/>
+    <rect x="544.8" y="0" width="3.2" height="16"/>
+    <rect x="532" y="12.8" width="16" height="3.2"/>
+    <rect x="532" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-561" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-556" width="16" height="3.2"/>
+    <rect x="4.8" y="-556" width="3.2" height="16"/>
+    <rect x="4.8" y="-540" width="3.2" height="16"/>
+    <rect x="-8" y="-527.2" width="16" height="3.2"/>
+    <rect x="-8" y="-541.6" width="16" height="3.2"/>
+    <rect x="-565" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-560" y="-1.6" width="16" height="3.2"/>
+    <rect x="-536" y="-16" width="16" height="3.2"/>
+    <rect x="-523.2" y="-16" width="3.2" height="16"/>
+    <rect x="-523.2" y="0" width="3.2" height="16"/>
+    <rect x="-536" y="12.8" width="16" height="3.2"/>
+    <rect x="-536" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="519" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="538.4" width="16" height="3.2"/>
+    <rect x="4" y="524" width="16" height="3.2"/>
+    <rect x="16.8" y="524" width="3.2" height="16"/>
+    <rect x="16.8" y="540" width="3.2" height="16"/>
+    <rect x="4" y="552.8" width="16" height="3.2"/>
+    <rect x="4" y="538.4" width="16" height="3.2"/>
+    <rect x="707" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="724.8" y="-16" width="3.2" height="16"/>
+    <rect x="724.8" y="0" width="3.2" height="16"/>
+    <rect x="712" y="-16" width="3.2" height="16"/>
+    <rect x="712" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-741" width="26" height="42" fill="#000"/>
+    <rect x="4.8" y="-736" width="3.2" height="16"/>
+    <rect x="4.8" y="-720" width="3.2" height="16"/>
+    <rect x="-8" y="-736" width="3.2" height="16"/>
+    <rect x="-8" y="-721.6" width="16" height="3.2"/>
+    <rect x="-745" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-740" y="-1.6" width="16" height="3.2"/>
+    <rect x="-703.2" y="-16" width="3.2" height="16"/>
+    <rect x="-703.2" y="0" width="3.2" height="16"/>
+    <rect x="-716" y="-16" width="3.2" height="16"/>
+    <rect x="-716" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="699" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="718.4" width="16" height="3.2"/>
+    <rect x="16.8" y="704" width="3.2" height="16"/>
+    <rect x="16.8" y="720" width="3.2" height="16"/>
+    <rect x="4" y="704" width="3.2" height="16"/>
+    <rect x="4" y="718.4" width="16" height="3.2"/>
+    <rect x="887" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="892" y="-16" width="16" height="3.2"/>
+    <rect x="904.8" y="0" width="3.2" height="16"/>
+    <rect x="892" y="12.8" width="16" height="3.2"/>
+    <rect x="892" y="-16" width="3.2" height="16"/>
+    <rect x="892" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-921" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-916" width="16" height="3.2"/>
+    <rect x="4.8" y="-900" width="3.2" height="16"/>
+    <rect x="-8" y="-887.2" width="16" height="3.2"/>
+    <rect x="-8" y="-916" width="3.2" height="16"/>
+    <rect x="-8" y="-901.6" width="16" height="3.2"/>
+    <rect x="-925" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-920" y="-1.6" width="16" height="3.2"/>
+    <rect x="-896" y="-16" width="16" height="3.2"/>
+    <rect x="-883.2" y="0" width="3.2" height="16"/>
+    <rect x="-896" y="12.8" width="16" height="3.2"/>
+    <rect x="-896" y="-16" width="3.2" height="16"/>
+    <rect x="-896" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="879" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="898.4" width="16" height="3.2"/>
+    <rect x="4" y="884" width="16" height="3.2"/>
+    <rect x="16.8" y="900" width="3.2" height="16"/>
+    <rect x="4" y="912.8" width="16" height="3.2"/>
+    <rect x="4" y="884" width="3.2" height="16"/>
+    <rect x="4" y="898.4" width="16" height="3.2"/>
+    <rect x="1067" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="1072" y="-16" width="16" height="3.2"/>
+    <rect x="1084.8" y="0" width="3.2" height="16"/>
+    <rect x="1072" y="12.8" width="16" height="3.2"/>
+    <rect x="1072" y="0" width="3.2" height="16"/>
+    <rect x="1072" y="-16" width="3.2" height="16"/>
+    <rect x="1072" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-1101" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-1096" width="16" height="3.2"/>
+    <rect x="4.8" y="-1080" width="3.2" height="16"/>
+    <rect x="-8" y="-1067.2" width="16" height="3.2"/>
+    <rect x="-8" y="-1080" width="3.2" height="16"/>
+    <rect x="-8" y="-1096" width="3.2" height="16"/>
+    <rect x="-8" y="-1081.6" width="16" height="3.2"/>
+    <rect x="-1105" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-1100" y="-1.6" width="16" height="3.2"/>
+    <rect x="-1076" y="-16" width="16" height="3.2"/>
+    <rect x="-1063.2" y="0" width="3.2" height="16"/>
+    <rect x="-1076" y="12.8" width="16" height="3.2"/>
+    <rect x="-1076" y="0" width="3.2" height="16"/>
+    <rect x="-1076" y="-16" width="3.2" height="16"/>
+    <rect x="-1076" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="1059" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="1078.4" width="16" height="3.2"/>
+    <rect x="4" y="1064" width="16" height="3.2"/>
+    <rect x="16.8" y="1080" width="3.2" height="16"/>
+    <rect x="4" y="1092.8" width="16" height="3.2"/>
+    <rect x="4" y="1080" width="3.2" height="16"/>
+    <rect x="4" y="1064" width="3.2" height="16"/>
+    <rect x="4" y="1078.4" width="16" height="3.2"/>
   </g>
   <rect x="-900" y="-750" width="1800" height="1500" fill="none" stroke="#00ffff" stroke-width="7"/>
   <rect x="-1200" y="-675" width="2400" height="1350" fill="none" stroke="#d400d4" stroke-width="7"/>

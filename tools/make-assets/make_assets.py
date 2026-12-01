@@ -211,37 +211,38 @@ def color_bars():
 
 # --- The Grid: a framing chart ------------------------------------------------------------
 
-# Simple one-stroke digits for the chart's numbers (SVGs are drawn without fonts here),
-# each in a box 0.6 wide and 1 tall, y down.
-DIGIT_PATHS = {
-    "1": "M0.14 0.2 L0.34 0 L0.34 1",
-    "2": "M0.04 0.24 C0.04 -0.04 0.56 -0.06 0.56 0.26 C0.56 0.5 0.04 0.7 0.04 1 L0.58 1",
-    "3": "M0.05 0.1 C0.18 -0.04 0.55 -0.02 0.55 0.25 C0.55 0.42 0.4 0.47 0.25 0.47 "
-         "C0.42 0.47 0.58 0.55 0.58 0.74 C0.58 1.04 0.18 1.04 0.04 0.9",
-    "4": "M0.44 1 L0.44 0 L0.02 0.7 L0.6 0.7",
-    "5": "M0.54 0 L0.1 0 L0.06 0.44 C0.2 0.37 0.58 0.36 0.58 0.7 C0.58 1.04 0.18 1.04 0.04 0.9",
-    "6": "M0.5 0.04 C0.24 -0.02 0.04 0.24 0.04 0.64 C0.04 0.9 0.18 1 0.32 1 "
-         "C0.5 1 0.58 0.86 0.58 0.68 C0.58 0.5 0.46 0.4 0.32 0.4 C0.17 0.4 0.04 0.5 0.04 0.64",
-    "-": "M0.04 0.55 L0.3 0.55",
-}
-LABEL_H = 22  # a number's height, chart units
-# A character's width (of the height): a digit's, the minus sign's; and the gap after.
-CHAR_W = {"-": 0.34}
-DIGIT_W = 0.6
-CHAR_GAP = 0.12
+# The chart's numbers as seven-segment digits, as the Sync pattern draws its own (Seraphim's
+# `patterns::sync::number`): a digit half as wide as it's tall, strokes a tenth of its
+# height, a quarter of its height between digits. SVGs are drawn without fonts here.
+SEGMENTS = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101,
+            0b0000111, 0b1111111, 0b1101111]
+LABEL_H = 32  # a number's height, chart units
+
+
+def seven_segment(ch, x, y, h):
+    """A digit (or minus) as rectangles (x, y, w, h), its box from (x, y), `h` tall."""
+    w, t, half = h / 2, max(h / 10, 2), h / 2
+    segs = [(x, y, w, t), (x + w - t, y, t, half), (x + w - t, y + half, t, h - half),
+            (x, y + h - t, w, t), (x, y + half, t, h - half), (x, y, t, half),
+            (x, y + half - t / 2, w, t)]
+    if ch == "-":
+        return [segs[6]]
+    bits = SEGMENTS[int(ch)]
+    return [s for i, s in enumerate(segs) if bits & (1 << i)]
 
 
 def label(text, cx, cy):
-    """`text` centered on (cx, cy): a black box behind it, then its strokes."""
-    widths = [CHAR_W.get(ch, DIGIT_W) for ch in text]
-    w = (sum(widths) + CHAR_GAP * (len(text) - 1)) * LABEL_H
-    out = (f'    <rect x="{cx - w / 2 - 5:g}" y="{cy - LABEL_H / 2 - 5:g}" '
-           f'width="{w + 10:g}" height="{LABEL_H + 10:g}" fill="#000"/>\n')
+    """`text` centered on (cx, cy): a black box behind it, then its segments."""
+    h = LABEL_H
+    advance = h / 2 + h / 4
+    w = len(text) * advance - h / 4
+    out = (f'    <rect x="{cx - w / 2 - 5:g}" y="{cy - h / 2 - 5:g}" '
+           f'width="{w + 10:g}" height="{h + 10:g}" fill="#000"/>\n')
     x = cx - w / 2
-    for ch, cw in zip(text, widths):
-        out += (f'    <path transform="translate({x:g} {cy - LABEL_H / 2:g}) scale({LABEL_H})" '
-                f'd="{DIGIT_PATHS[ch]}"/>\n')
-        x += (cw + CHAR_GAP) * LABEL_H
+    for ch in text:
+        for (sx, sy, sw, sh) in seven_segment(ch, x, cy - h / 2, h):
+            out += f'    <rect x="{sx:g}" y="{sy:g}" width="{sw:g}" height="{sh:g}"/>\n'
+        x += advance
     return out
 
 
@@ -271,7 +272,7 @@ def grid():
   <rect x="-1200" y="-750" width="2400" height="1500" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="24 16"/>
   <line x1="-5000" y1="0" x2="5000" y2="0" stroke="#9e9e9e" stroke-width="3"/>
   <line x1="0" y1="-5000" x2="0" y2="5000" stroke="#9e9e9e" stroke-width="3"/>
-  <g fill="none" stroke="#b0b0b0" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="#b0b0b0">
 {labels}  </g>
   <rect x="-900" y="-750" width="1800" height="1500" fill="none" stroke="#00ffff" stroke-width="7"/>
   <rect x="-1200" y="-675" width="2400" height="1350" fill="none" stroke="#d400d4" stroke-width="7"/>
