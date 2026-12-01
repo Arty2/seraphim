@@ -1,9 +1,10 @@
 //! Text drawn from a font's outlines, for the timer's digits.
 //!
 //! The timer uses the UI's font, handed over by the app ([`use_timer_font`]): Segoe UI
-//! Bold from Windows. No font is bundled. The outlines are read with `ttf-parser` and filled here with an anti-aliasing
-//! rasterizer (coverage accumulated per pixel, as `font-rs` does), so the same digits
-//! come out on every screen, in a screenshot and in a tile, with no system font.
+//! Bold from Windows. No font is bundled. The outlines are read with `skrifa` (which egui
+//! reads its fonts with too) and filled here with an anti-aliasing rasterizer (coverage
+//! accumulated per pixel, as `font-rs` does), so the same digits come out on every
+//! screen, in a screenshot and in a tile.
 
 use crate::model::IRect;
 
