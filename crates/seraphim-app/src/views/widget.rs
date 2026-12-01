@@ -119,6 +119,7 @@ fn tiles(
         super::layers::paint(ui, app, m, r);
         super::canvas::self_marker(ui, app, m, r);
         super::find_mouse::paint(ui, app, m, r);
+        super::find_mouse::pointer(ui, app, m, r);
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }

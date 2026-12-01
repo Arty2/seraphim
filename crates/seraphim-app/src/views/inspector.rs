@@ -741,18 +741,30 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
 fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("sec-role"));
-    // Primary, as staged: switched on here (one monitor always is, so it can't be
-    // switched off; a duplicate can't be).
+    // Primary, as staged: switched on here (one monitor always is; a duplicate can't
+    // be). Switched off, the primary passes to the other monitor when there are just
+    // two; with more, another is made primary instead.
     let primary = app.staging.target(&m.key).map_or(m.primary, |s| s.primary);
-    let can = !primary && m.mirror_of.is_none() && !app.read_only();
+    let others: Vec<&seraphim_core::staging::MonitorSetup> = app
+        .staging
+        .targets()
+        .iter()
+        .filter(|o| o.key != m.key && o.mirror_of.is_none())
+        .collect();
+    let hand_over = (primary && others.len() == 1).then(|| others[0].key.clone());
+    let can = (!primary || hand_over.is_some()) && m.mirror_of.is_none() && !app.read_only();
     edit_row(ui, &t("k-primary"), primary != m.primary, |ui| {
-        let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(if primary {
-            "primary-toggle-on-tip"
-        } else {
-            "primary-toggle-tip"
-        }));
+        let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(
+            match (primary, hand_over.is_some()) {
+                (true, true) => "primary-toggle-pass-tip",
+                (true, false) => "primary-toggle-on-tip",
+                (false, _) => "primary-toggle-tip",
+            },
+        ));
         if can && resp.clicked() {
-            out.push(Command::StagePrimary(m.key.clone()));
+            out.push(Command::StagePrimary(
+                hand_over.unwrap_or_else(|| m.key.clone()),
+            ));
         }
     });
     let audience = app.is_audience(&m.key);

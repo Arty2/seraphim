@@ -32,8 +32,48 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         egui::Id::unique(("pattern_swatch", &m.key)),
         Sense::click(),
     );
-    paint_preview(ui, rect.shrink(2.0), active);
-    let border = if active.is_some() {
+    // What the screen shows: its pattern; else its picture (or a video's icon), or the
+    // timer's icon; else the crossed square.
+    let live = app
+        .screen_id(&m.gdi_name)
+        .map(|id| app.show.live(&id))
+        .unwrap_or_default();
+    let inner = rect.shrink(2.0);
+    let showing = if active.is_some() {
+        paint_preview(ui, inner, active);
+        true
+    } else if live.media.is_some() {
+        ui.painter()
+            .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        match &app.pattern_image {
+            Some(img) => {
+                let [w, h] = img.texture.size();
+                let fit = (inner.width() / w.max(1) as f32).min(inner.height() / h.max(1) as f32);
+                let at = Rect::from_center_size(inner.center(), vec2(w as f32, h as f32) * fit);
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(img.texture.id(), at, uv, Color32::WHITE);
+            }
+            None => crate::icons::Icon::Video.paint(
+                ui,
+                Rect::from_center_size(inner.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+                theme::TEXT,
+            ),
+        }
+        true
+    } else if live.clock.is_some() || !live.message.is_empty() {
+        ui.painter()
+            .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        crate::icons::Icon::Timer.paint(
+            ui,
+            Rect::from_center_size(inner.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+            theme::TEXT,
+        );
+        true
+    } else {
+        paint_preview(ui, inner, None);
+        false
+    };
+    let border = if showing {
         theme::accent()
     } else if resp.hovered() {
         theme::TEXT2
@@ -51,6 +91,7 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
             "pattern-on-tip",
             &[("name", app.i18n.t(p.text_id()).into())],
         ),
+        None if showing => app.i18n.t("show-square-tip"),
         None => app.i18n.t("pattern-tip"),
     };
     // Something held on Stage for this screen: a dashed accent outline, and what.

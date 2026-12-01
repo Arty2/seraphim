@@ -93,6 +93,16 @@ choice!(
     default WidgetMode
 );
 choice!(
+    /// Settings → Preview → Pointer in Previews: drawn larger (as big as over a window),
+    /// as captured (tiny on a small preview), or not at all.
+    PreviewCursor { Larger = "larger", Actual = "actual", Off = "off" } default Larger
+);
+choice!(
+    /// Settings → Preview → Overlays on Previews: a screen's own picture (pattern, clock,
+    /// media, mask) see-through on its tile, so the windows behind show, or solid.
+    PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
+);
+choice!(
     /// Settings → Window & Tray → Accent Color: Seraphim's cyan or Windows' own accent.
     Accent { Cyan = "cyan", Windows = "windows" } default Cyan
 );
@@ -410,7 +420,10 @@ pub struct PreviewSettings {
     pub background: BackgroundPreview,
     pub pause_when_hidden: bool,
     pub quality: PreviewQuality,
-    pub show_cursor: bool,
+    /// The pointer on the previews.
+    pub cursor: PreviewCursor,
+    /// A screen's own picture on its tile: see-through or solid.
+    pub overlays: PreviewOverlays,
     pub widget_fps: u32,
 }
 
@@ -539,7 +552,8 @@ impl Default for Settings {
                 background: BackgroundPreview::default(),
                 pause_when_hidden: true,
                 quality: PreviewQuality::default(),
-                show_cursor: false,
+                cursor: PreviewCursor::default(),
+                overlays: PreviewOverlays::default(),
                 widget_fps: 10,
             },
             canvas: CanvasSettings {
@@ -642,7 +656,8 @@ impl Settings {
         v.choice("preview", "background", &mut p.background);
         v.bool("preview", "pause_when_hidden", &mut p.pause_when_hidden);
         v.choice("preview", "quality", &mut p.quality);
-        v.bool("preview", "show_cursor", &mut p.show_cursor);
+        v.choice("preview", "cursor", &mut p.cursor);
+        v.choice("preview", "overlays", &mut p.overlays);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
 
         let c = &mut self.canvas;
@@ -1777,6 +1792,8 @@ mod tests {
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Windows;
+        s.preview.cursor = PreviewCursor::Off;
+        s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;

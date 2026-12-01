@@ -12,7 +12,8 @@ use egui::{
 };
 use seraphim_core::settings::{
     Accent, BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
-    NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
+    NUDGE_STEPS, PreviewCursor, PreviewOverlays, PreviewQuality, SHAKE_DISTANCES, Settings,
+    WIDGET_FPS,
 };
 
 use seraphim_core::shortcut::Shortcut;
@@ -398,7 +399,25 @@ fn page(
                         s.preview.quality = v;
                     }
                 });
-                toggle_row(ui, &t("set-show-cursor"), None, &mut s.preview.show_cursor);
+                row(ui, &t("set-cursor"), Some(&t("set-cursor-sub")), |ui| {
+                    let opts = [
+                        (PreviewCursor::Larger, t("cursor-larger")),
+                        (PreviewCursor::Actual, t("cursor-actual")),
+                        (PreviewCursor::Off, t("cursor-off")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.preview.cursor, &opts, CONTROL_W) {
+                        s.preview.cursor = v;
+                    }
+                });
+                row(ui, &t("set-overlays"), Some(&t("set-overlays-sub")), |ui| {
+                    let opts = [
+                        (PreviewOverlays::Translucent, t("overlays-translucent")),
+                        (PreviewOverlays::Opaque, t("overlays-opaque")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.preview.overlays, &opts, CONTROL_W) {
+                        s.preview.overlays = v;
+                    }
+                });
                 row(ui, &t("set-widget-fps"), None, |ui| {
                     let opts: Vec<_> = WIDGET_FPS
                         .iter()

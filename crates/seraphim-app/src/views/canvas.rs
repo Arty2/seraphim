@@ -61,6 +61,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
             panic_eye(ui, app, rect, out);
+            show_button(ui, app, rect, out);
         });
 }
 
@@ -91,13 +92,46 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
             crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    // A click is (nearly) instant; held for a second, or double-clicked, they fade.
+    // A click fades; double-clicked or held, they switch at once.
     use crate::widgets::Clicks;
     let held = crate::widgets::long_press(ui, &resp, at);
     match (held, crate::widgets::single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::FadePanic),
-        (_, Some(Clicks::Single)) => out.push(Command::Panic),
+        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::Panic),
+        (_, Some(Clicks::Single)) => out.push(Command::FadePanic),
         _ => {}
+    }
+}
+
+/// Show, top right of the canvas: opens the Show panel for the selected monitor (or the
+/// primary when none is selected); lit while the panel is open.
+fn show_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let at = Rect::from_min_size(
+        pos2(rect.right() - 12.0 - theme::BUTTON_H, rect.top() + 10.0),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let open = app.pattern_window.is_some();
+    let tip = app.i18n.t("show-button-tip");
+    let clicked = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            crate::widgets::Btn::icon(Icon::FitToScreen)
+                .on(open)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        let target = if open {
+            None
+        } else {
+            app.selected.clone().or_else(|| {
+                app.monitors()
+                    .iter()
+                    .find(|m| m.primary)
+                    .map(|m| m.key.clone())
+            })
+        };
+        out.push(Command::OpenPatternWindow(target));
     }
 }
 
@@ -149,11 +183,30 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     } else {
         Vec::new()
     };
+    // Joined pairs: the following screen drawn its gap away from the leading one, or
+    // over it by the overlap, to scale (the desktop has them touching).
+    let joined_shift = |m: &Monitor| -> (f64, f64) {
+        app.joins
+            .iter()
+            .filter_map(|j| seraphim_core::join::span(j, all))
+            .find(|s| s.slices[1].0 == m.key)
+            .map_or((0.0, 0.0), |s| {
+                let d = -f64::from(s.overlap_px);
+                match s.axis {
+                    seraphim_core::join::Axis::Across => (d, 0.0),
+                    seraphim_core::join::Axis::Down => (0.0, d),
+                }
+            })
+    };
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
                 .iter()
-                .map(|m| RectF::from(m.rect))
+                .map(|m| {
+                    let (dx, dy) = joined_shift(m);
+                    let r = RectF::from(m.rect);
+                    RectF::new(r.x + dx, r.y + dy, r.w, r.h)
+                })
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
@@ -361,7 +414,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(&(si, di), &left)| {
             (
                 &all[di],
-                self::floating(placed[si].header, left as f32, box_w, rect),
+                self::floating(placed[si].header, left as f32, box_w, rect, &rects),
             )
         })
         .collect();
@@ -507,6 +560,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
 }
 
+/// How much of a screen's own picture (pattern, clock, media, mask) a translucent tile
+/// shows over the windows behind it.
+const TRANSLUCENT_OVERLAYS: f32 = 0.6;
+
 /// Where the canvas's audio row may start, from the canvas's left: right of the
 /// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
 const AUDIO_ROW_LEFT: f32 = 200.0;
@@ -523,8 +580,10 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
 );
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
-/// Space between the eye button and the header's right end.
+/// Space between the screen's square and the header's right end.
 const EYE_MARGIN: f32 = 6.0;
+/// Space between the blackout eye and the screen's square.
+const EYE_GAP: f32 = 2.0;
 
 /// Width of labels placed beside a tile (no room above or below), and their gap from it.
 const SIDE_W: f32 = 200.0;
@@ -663,15 +722,23 @@ struct Floating {
     to: egui::Pos2,
 }
 
-/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), in the
+/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), just
+/// above the header of the monitor it copies; where a tile is in the way there, in the
 /// strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and header.
-fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect, tiles: &[Rect]) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
         vec2(BADGE, BADGE),
     );
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    let top = canvas.top() + 8.0;
+    let strip = canvas.top() + 8.0;
+    let near = (source_header.top() - FLOAT_DROP - box_h).max(strip);
+    let near_box = Rect::from_min_size(pos2(left, near), vec2(box_w, box_h));
+    let top = if tiles.iter().any(|t| t.intersects(near_box.expand(2.0))) {
+        strip
+    } else {
+        near
+    };
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
     let badge = Rect::from_min_size(
@@ -707,6 +774,9 @@ fn cable(ui: &Ui, f: &Floating) {
     );
     ui.painter().add(curve);
 }
+
+/// How far above its source's header a duplicate's box floats, for the cable between.
+const FLOAT_DROP: f32 = 28.0;
 
 /// The least the cable's handles reach, so a short drop still curves rather than kinks.
 const CABLE_MIN_REACH: f32 = 24.0;
@@ -762,12 +832,16 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    // An audience screen's tile has a red (tally) border, selected or not.
+    // An audience screen's tile has a red (tally) border; a blacked-out one a black
+    // border; the selected one the accent over either.
     let audience = app.is_audience(&m.key);
-    let border = if audience {
-        theme::DANGER
-    } else if selected {
+    let black = app.is_blacked_out(&m.gdi_name);
+    let border = if selected {
         theme::accent()
+    } else if black {
+        Color32::BLACK
+    } else if audience {
+        theme::DANGER
     } else {
         theme::LINE2
     };
@@ -800,7 +874,13 @@ fn tile(
     // What the screen shows over its desktop (clock, mask, pattern), which capture
     // leaves out of the preview.
     if same_shape {
-        super::layers::paint(ui, app, now, inner);
+        // See-through by default (Settings → Preview), so the windows behind show, as a
+        // blackout does.
+        let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        if app.settings.preview.overlays == seraphim_core::settings::PreviewOverlays::Translucent {
+            layers.multiply_opacity(TRANSLUCENT_OVERLAYS);
+        }
+        super::layers::paint(&layers, app, now, inner);
     }
     // Blacked out: the preview still shows what's under the overlay, dimmed.
     if app.is_blacked_out(&m.gdi_name) {
@@ -822,16 +902,19 @@ fn tile(
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
     }
+    // On the tile's edge, half in and half out: where two tiles touch, their borders lie
+    // on the same line, one border between them, not two side by side.
     let p = ui.painter();
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
         Stroke::new(if audience { 3.0 } else { 2.0 }, border),
-        StrokeKind::Inside,
+        StrokeKind::Middle,
     );
 
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
+        super::find_mouse::pointer(ui, app, now, inner);
     }
     if app.identify_demo {
         identify_mark(ui, m, inner);
@@ -920,6 +1003,8 @@ fn header(
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     let (fill, stroke) = if selected {
         (theme::accent(), theme::accent())
+    } else if app.is_blacked_out(&m.gdi_name) {
+        (Color32::BLACK, Color32::BLACK)
     } else {
         (
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
@@ -948,11 +1033,17 @@ fn header(
             .on_hover_text(what);
     }
 
-    // Blackout eye at the right, centred on the badge (kept in the compact header too):
-    // as big as the badge, so its hover shows the whole button, and kept in from the
-    // edge so it doesn't touch a neighbour's header.
-    let eye = Rect::from_center_size(
+    // At the right, centered on the badge's line (kept in the compact header too): the
+    // blackout eye, then the square showing what's on the screen (as big as the badge;
+    // a click opens the Show panel), kept in from the edge so it doesn't touch a
+    // neighbor's header.
+    let square = Rect::from_center_size(
         pos2(rect.right() - EYE_MARGIN - BADGE / 2.0, badge.center().y),
+        vec2(BADGE, BADGE),
+    );
+    super::patterns::swatch(ui, app, m, square, out);
+    let eye = Rect::from_center_size(
+        pos2(square.left() - EYE_GAP - BADGE / 2.0, badge.center().y),
         vec2(BADGE, BADGE),
     );
     crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
@@ -963,6 +1054,10 @@ fn header(
     // Right-click the number: the Windows menu for this monitor. Double-click: mark it
     // as a screen the audience sees, or not.
     badge_resp.context_menu(|ui| windows_menu(ui, app, m, out));
+    // A click selects it, as its title does.
+    if badge_resp.clicked() && !app.read_only() {
+        out.push(Command::Select(m.key.clone()));
+    }
     if badge_resp.double_clicked() {
         out.push(Command::ToggleAudience(m.key.clone()));
     }
@@ -1013,8 +1108,9 @@ fn header(
             "audience-hold-tip"
         })
     );
-    // ☐ stages this monitor as primary (mirrors can't be); held for a second or
-    // double-clicked, ☐ or ★ marks it as an audience screen, or not.
+    // The mark: a click does nothing; double-clicked, it marks the screen as one the
+    // audience sees, or not; held, it stages this monitor as the primary (mirrors can't
+    // be).
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
     let resp = ui.interact(
         marker,
@@ -1029,15 +1125,11 @@ fn header(
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
     let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
     let resp = resp.on_hover_text(tip);
-    use crate::widgets::Clicks;
-    match (held, crate::widgets::single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => {
-            out.push(Command::ToggleAudience(m.key.clone()));
-        }
-        (_, Some(Clicks::Single)) if can_stage => {
-            out.push(Command::StagePrimary(m.key.clone()));
-        }
-        _ => {}
+    if held && can_stage {
+        out.push(Command::StagePrimary(m.key.clone()));
+    }
+    if resp.double_clicked() {
+        out.push(Command::ToggleAudience(m.key.clone()));
     }
 
     // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).
@@ -1290,6 +1382,33 @@ pub(crate) fn interactive(
         Id::unique(("interactive", &now.key)),
         Sense::click_and_drag(),
     );
+    // A click brings the window under it forward (once it's clearly not a double-click);
+    // a double-click runs that window's double-click action without bringing it forward.
+    let clicked_id = Id::unique(("clicked_window", &now.key));
+    let under = |p: Option<egui::Pos2>| {
+        p.and_then(|p| to_desktop(map, p))
+            .and_then(|at| app.windows.iter().find(|w| contains(&w.rect, at)))
+            .map(|w| w.hwnd)
+    };
+    if resp.clicked()
+        && let Some(h) = under(resp.interact_pointer_pos())
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, h));
+    }
+    match crate::widgets::single_or_double(ui, &resp) {
+        Some(crate::widgets::Clicks::Double) => {
+            ui.ctx().data_mut(|d| d.remove::<isize>(clicked_id));
+            if let Some(h) = under(resp.interact_pointer_pos()) {
+                out.push(Command::RunPreferred(h));
+            }
+        }
+        Some(crate::widgets::Clicks::Single) => {
+            if let Some(h) = ui.ctx().data_mut(|d| d.remove_temp::<isize>(clicked_id)) {
+                out.push(Command::FocusWindow(h));
+            }
+        }
+        None => {}
+    }
     // Right-click a window: its menu, for the window under the pointer at the click (the
     // pointer then moves onto the menu).
     let menu_id = Id::unique(("window_menu", &now.key));
@@ -1348,19 +1467,22 @@ pub(crate) fn interactive(
     let Some(w) = app.windows.iter().find(|w| contains(&w.rect, at)) else {
         return;
     };
-    if let Some(hl) = to_canvas(inner, now.rect, w.rect) {
-        // Purple for a borderless window, as its menu item.
-        let colour = if w.borderless {
-            theme::BORDERLESS
-        } else {
-            theme::accent()
-        };
-        ui.painter().with_clip_rect(inner).rect_stroke(
-            hl,
-            CornerRadius::ZERO,
-            Stroke::new(2.0, colour),
-            StrokeKind::Inside,
-        );
+    // Outlined on every preview it's on (a window across two monitors, on both). Purple
+    // for a borderless window, as its menu item.
+    let colour = if w.borderless {
+        theme::BORDERLESS
+    } else {
+        theme::accent()
+    };
+    for (tile, screen) in map {
+        if let Some(hl) = to_canvas(*tile, *screen, w.rect) {
+            ui.painter().with_clip_rect(*tile).rect_stroke(
+                hl,
+                CornerRadius::ZERO,
+                Stroke::new(2.0, colour),
+                StrokeKind::Inside,
+            );
+        }
     }
     let tip = if w.elevated {
         app.i18n
@@ -1369,11 +1491,6 @@ pub(crate) fn interactive(
         w.title.clone()
     };
     let resp = resp.on_hover_text_at_pointer(tip);
-    if resp.double_clicked() {
-        out.push(Command::RunPreferred(w.hwnd));
-    } else if resp.clicked() {
-        out.push(Command::FocusWindow(w.hwnd));
-    }
     if resp.drag_started() {
         let d = WinDrag {
             hwnd: w.hwnd,
@@ -1408,6 +1525,18 @@ fn window_menu(
     }
     if menu_row(ui, Some(Icon::ArrowDown), &t("win-back"), None, true).clicked() {
         act(ui, out, WindowCommand::SendToBack);
+    }
+    // Always on Top: the pin, filled and in the accent while on.
+    let pin = if w.topmost {
+        Icon::PinFilled
+    } else {
+        Icon::Pin
+    };
+    let tint = w.topmost.then(theme::accent);
+    if crate::widgets::menu_row_tinted(ui, Some(pin), &t("win-on-top"), None, !w.elevated, tint)
+        .clicked()
+    {
+        act(ui, out, WindowCommand::OnTop(!w.topmost));
     }
     menu_separator(ui);
     // Keystrokes reach only apps that don't run as administrator.
@@ -1468,27 +1597,15 @@ fn window_menu(
         act(ui, out, WindowCommand::Borderless);
     }
     menu_separator(ui);
-    if menu_row(
-        ui,
-        Some(Icon::ShrinkScreen),
-        &t("win-restore"),
-        None,
-        w.maximized,
-    )
-    .clicked()
-    {
-        act(ui, out, WindowCommand::Restore);
-    }
-    if menu_row(
-        ui,
-        Some(Icon::Maximize),
-        &t("win-maximize"),
-        None,
-        !w.maximized,
-    )
-    .clicked()
-    {
-        act(ui, out, WindowCommand::Maximize);
+    // One item by the window's state: Restore (two squares) while maximized, else
+    // Maximize.
+    let (icon, label, cmd) = if w.maximized {
+        (Icon::Copy, t("win-restore"), WindowCommand::Restore)
+    } else {
+        (Icon::Maximize, t("win-maximize"), WindowCommand::Maximize)
+    };
+    if menu_row(ui, Some(icon), &label, None, true).clicked() {
+        act(ui, out, cmd);
     }
     if menu_row(ui, Some(Icon::Subtract), &t("win-minimize"), None, true).clicked() {
         act(ui, out, WindowCommand::Minimize);

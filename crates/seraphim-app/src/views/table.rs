@@ -627,6 +627,7 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         c.key == m.key && c.rect.w == m.rect.w && c.rect.h == m.rect.h && c.rotation == m.rotation
     }) {
         super::find_mouse::paint(ui, app, now, r);
+        super::find_mouse::pointer(ui, app, now, r);
     }
     ui.painter().rect_stroke(
         r,

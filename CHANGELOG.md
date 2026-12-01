@@ -46,6 +46,22 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Canvas: joined monitors are drawn with their gap between them, or overlapping by their overlap, to scale (Pixels)
+- Tiles that touch share one border instead of two side by side
+- The mark before a tile's title is a circle (was a square); an audience screen's, a disk in a circle. Double-click it: audience on or off; hold it: make the monitor the primary; a click does nothing
+- Clicking a tile's number selects the monitor, as its title does
+- With two monitors, switching Primary off on one (Inspector) makes the other the primary
+- The blackout eye is larger and has no background when hovered; clicking an eye (a tile's, the Inspector's or the panic eye) fades, double-clicking or holding it switches at once (the other way round before); holding takes 0.6 s (was 1 s)
+- A blacked-out monitor's tile has a black outline and number box (the accent when selected)
+- A square right of each tile's eye shows what's on the screen (its pattern, picture or video, or the timer); a click opens the Show panel
+- A screen's pattern, clock, picture and mask on its tile are see-through, so the windows behind show (Settings → Preview → Overlays on Previews: Translucent, the default, or Opaque)
+- Settings → Preview → Pointer in Previews: Larger (the default: drawn as big as over a window), Actual (shrunk with the preview) or Off
+- A duplicate's floating header sits just above the monitor it copies (when nothing's in the way), not at the top of the canvas
+- Hovering a window that spans two monitors outlines all of it, on both tiles
+- Window menu: Always on Top (a pin, lit while on); one Maximize or Restore item by the window's state (Restore with the two-squares icon)
+- Double-clicking a window on a preview maximizes or restores it without bringing it to the front
+- A window dragged onto the monitor Seraphim's window is on goes behind Seraphim; with Seraphim maximized there, in front but not maximized
+- Show button in the canvas's top-right corner: opens the Show panel for the selected monitor (lit while it's open)
 - The accent is Carbon's cyan (was blue), with a setting: Settings → Window & Tray → Accent Color, Cyan or the color Windows uses
 - Dropdown menus are as wide as their longest item, and at least as wide as the dropdown (they were often far wider); the sound output menu too
 - The halo behind a tile's labels fades out softly (it was stepped), and there's none where no preview is behind them

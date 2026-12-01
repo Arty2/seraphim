@@ -174,6 +174,7 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
                 elevated: false,
                 exe: kind.exe().to_owned(),
                 borderless: false,
+                topmost: false,
             });
         }
     }

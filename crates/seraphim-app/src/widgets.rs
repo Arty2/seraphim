@@ -828,10 +828,7 @@ pub fn blackout_eye(
     // Senses drags too: egui hands a press held past its click time to a drag, and the
     // tile under the eye drags, which would end the long press before it's done.
     let resp = ui.interact(rect, id, Sense::click_and_drag());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
-    }
+    // No background on hover: the eye itself lights.
     let (icon, color) = if on {
         (Icon::ViewOff, theme::accent())
     } else if resp.hovered() {
@@ -839,7 +836,7 @@ pub fn blackout_eye(
     } else {
         (Icon::View, theme::TEXT3)
     };
-    let s = theme::ICON_SMALL.min(rect.width());
+    let s = EYE_ICON.min(rect.width());
     icon.paint(
         ui,
         Rect::from_center_size(rect.center(), Vec2::splat(s)),
@@ -855,17 +852,20 @@ pub fn blackout_eye(
     if paused && !on {
         return;
     }
-    // A click is (nearly) instant; held for a second, or double-clicked, it fades.
+    // A click fades; double-clicked, or held, it switches at once.
     match (held, single_or_double(ui, &resp)) {
         (true, _) | (_, Some(Clicks::Double)) => {
-            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+            out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
         }
         (_, Some(Clicks::Single)) => {
-            out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
+            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
         }
         _ => {}
     }
 }
+
+/// The blackout eye's icon: larger than the other small icons, as it's the one to find.
+const EYE_ICON: f32 = 20.0;
 
 /// A click told apart from a double-click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -904,7 +904,7 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
 }
 
 /// How long a press must last to count as a long press (a fade, not a click).
-pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
+pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// True once, when `resp` has been held down for [`LONG_PRESS`]; meanwhile a ring fills
 /// around `rect` to show it's coming.
@@ -1214,6 +1214,12 @@ pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color:
     } else if primary {
         Icon::StarFilled.paint(ui, rect, color);
     } else {
-        Icon::Checkbox.paint(ui, rect, color);
+        // A circle, as the audience mark's ring without its disk.
+        let r = rect.width().min(rect.height()) / 2.0 - MARKER_RING / 2.0;
+        ui.painter()
+            .circle_stroke(rect.center(), r, Stroke::new(MARKER_RING, color));
     }
 }
+
+/// The plain monitor mark's line, as the audience ring's.
+const MARKER_RING: f32 = 1.5;

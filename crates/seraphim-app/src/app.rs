@@ -1036,7 +1036,23 @@ impl SeraphimApp {
                         }
                         _ => None,
                     };
-                    seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then);
+                    // Onto the monitor Seraphim is on: behind Seraphim, or, with Seraphim
+                    // maximized there, in front but restored.
+                    let mine = self.self_rect.zip(self.hwnd).filter(|(me, _)| {
+                        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+                        let (mx, my) = (me.x + me.w / 2, me.y + me.h / 2);
+                        self.monitors().iter().any(|m| {
+                            m.mirror_of.is_none()
+                                && m.rect.contains(cx, cy)
+                                && m.rect.contains(mx, my)
+                        })
+                    });
+                    match mine {
+                        Some((_, me)) => {
+                            seraphim_win::winlist::send_beside(hwnd, rect, me.0, self.maximized)
+                        }
+                        None => seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then),
+                    }
                 }
                 self.windows_at = None;
             }
@@ -2920,6 +2936,7 @@ impl SeraphimApp {
             WindowCommand::Borderless => {
                 self.windows[i].borderless = !self.windows[i].borderless;
             }
+            WindowCommand::OnTop(on) => self.windows[i].topmost = on,
             WindowCommand::Maximize => {
                 let w = &self.windows[i];
                 let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
@@ -4364,7 +4381,8 @@ impl SeraphimApp {
                     rect: m.rect,
                     width,
                     interval_ms,
-                    cursor: s.preview.show_cursor,
+                    // Larger: drawn over the preview instead (`find_mouse::pointer`).
+                    cursor: s.preview.cursor == seraphim_core::settings::PreviewCursor::Actual,
                 }
             })
             .collect()
