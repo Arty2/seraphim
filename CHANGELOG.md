@@ -51,7 +51,7 @@
 - Buttons with only an icon are square. Media: the four fits fill the row, the chosen one with its name
 - Pin: an outlined pin, filled while on; with the panel docked, Pin floats it and pins it in one go
 - Masks: a contrast button after the shapes makes the bars white or black (black by default)
-- Countdown on the screen: bigger digits (less margin), the marks above them half as large and yellow while paused, and 1 as wide as the other digits (a foot and a flag), so the time sits centered
+- Countdown on the screen: bigger digits (less margin), the marks above them half as large and yellow while paused, and 1 as wide as the other digits (a foot and a flag), so the time sits centered; overtime's + as wide as a digit, its strokes as thick
 - The Timer's message shows without a clock or countdown too, in the middle of the screen; clearing the timer keeps it (Hide or an empty Send takes it away). `seraphim-cli timer <monitor> message …` works on any screen, and `state` gives it as each screen's `message` (was `clock.message`)
 - Patterns in the order Black, Gray 50 %, White, Color Bars, Grid, Outline, Motion (← → and the files' numbers follow: `01 Black.svg` … `04 Color Bars.svg`; earlier files are renamed, keeping what's in them). US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray` (`colour_bars` and `grey` still work)
 - The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`, which still works)

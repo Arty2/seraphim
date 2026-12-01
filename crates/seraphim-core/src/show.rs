@@ -839,9 +839,9 @@ pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
 const CUE_MARK_PARTS: i32 = 6;
 
 /// Room left free on each side of the digits for overtime's `+`, in digit heights: the
-/// `+` (3/8) and its gap (1/10). Less would let a long countdown's `+` run off the
-/// screen.
-const PLUS_ROOM: f32 = 0.475;
+/// `+` (as wide as a digit, 1/2) and its gap (1/10). Less would let a long countdown's
+/// `+` run off the screen.
+const PLUS_ROOM: f32 = 0.6;
 
 /// The share of the area's width the digits (with [`PLUS_ROOM`]) may take.
 const DIGITS_OF_WIDTH: f32 = 0.96;
@@ -906,7 +906,8 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
         }
     }
     if face.plus {
-        let s = w * 3 / 4;
+        // As wide as a digit, its strokes as thick as theirs.
+        let s = w;
         // Right beside the first digit (a stroke's width away), inside the area.
         let px = (x0 - s - t).max(area.x);
         let py = y + (h - s) / 2;
