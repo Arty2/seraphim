@@ -92,13 +92,12 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
             crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    // A click fades; double-clicked or held, they switch at once.
+    // A click fades; a double-click switches at once.
     use crate::widgets::Clicks;
-    let held = crate::widgets::long_press(ui, &resp, at);
-    match (held, crate::widgets::single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::Panic),
-        (_, Some(Clicks::Single)) => out.push(Command::FadePanic),
-        _ => {}
+    match crate::widgets::single_or_double(ui, &resp) {
+        Some(Clicks::Double) => out.push(Command::Panic),
+        Some(Clicks::Single) => out.push(Command::FadePanic),
+        None => {}
     }
 }
 

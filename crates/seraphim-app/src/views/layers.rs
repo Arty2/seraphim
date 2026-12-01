@@ -86,13 +86,20 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             .map_or(IRect::new(0, 0, w as i32, h as i32), |mk| mk.visible(w, h));
         let face = c.face(seraphim_win::os::now());
         let (fills, line) = seraphim_core::show::clock_fills(&face, area);
-        for f in &fills {
-            let [cr, cg, cb] = f.rgb;
-            p.rect_filled(
-                map(f.rect),
-                CornerRadius::ZERO,
+        // Each segment as one shape (its outline), not the screen's pixel rows: a tile
+        // is small, and that's a few dozen shapes rather than thousands of rows.
+        let (pieces, _) = seraphim_core::show::clock_pieces(&face, area);
+        let point = |(x, y): (i32, i32)| {
+            let at = map(IRect::new(x, y, 0, 0));
+            at.min
+        };
+        for (piece, [cr, cg, cb]) in pieces {
+            let outline: Vec<egui::Pos2> = piece.outline().into_iter().map(point).collect();
+            p.add(egui::Shape::convex_polygon(
+                outline,
                 Color32::from_rgb(cr, cg, cb),
-            );
+                egui::Stroke::NONE,
+            ));
         }
         // The cue marks above the digits, as on the screen.
         let cues = crate::app::Cues {
@@ -184,8 +191,12 @@ fn silhouette_texture(
         egui::TextureOptions::LINEAR,
     );
     ctx.data_mut(|d| {
-        d.get_temp_mut_or_default::<Cache>(id)
-            .insert(key, tex.clone());
+        let cache = d.get_temp_mut_or_default::<Cache>(id);
+        // Old sizes' textures are let go (dropping a handle frees it).
+        if cache.len() >= crate::app::MARK_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(key, tex.clone());
     });
     Some(tex)
 }

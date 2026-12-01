@@ -868,6 +868,25 @@ const DIGIT_GAP_PARTS: i32 = 5;
 /// Also returns where the message line goes: under the digits, the same whether there's
 /// a message or not.
 pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
+    let (pieces, line) = clock_pieces(face, area);
+    let fills = pieces
+        .into_iter()
+        .flat_map(|(piece, rgb)| {
+            piece
+                .rects()
+                .into_iter()
+                .map(move |rect| Fill { rect, rgb })
+        })
+        .collect();
+    (fills, line)
+}
+
+/// The clock's shapes as [`clock_fills`] lays them out, each a whole, and where the
+/// message line goes.
+///
+/// The digits' pointed segments, the colon's squares, the +'s arms: for drawing them as
+/// shapes (a tile's small picture) rather than pixel rows.
+pub fn clock_pieces(face: &Face, area: IRect) -> (Vec<(Piece, [u8; 3])>, IRect) {
     let chars: Vec<char> = face.digits.chars().collect();
     let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
     let colons = chars.len() as i32 - digits;
@@ -895,17 +914,14 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     let mut x = x0;
     for c in &chars {
         if let Some(d) = c.to_digit(10) {
-            out.extend(segments(d as u8, x, y, w, h, t).map(|rect| Fill { rect, rgb }));
+            out.extend(segments(d as u8, x, y, w, h, t).map(|piece| (piece, rgb)));
             x += w + gap;
         } else {
             if face.colon {
                 let dot = t + t / 2;
                 let cx = x + (colon_w - dot) / 2 - gap / 2;
                 for fy in [y + h / 3 - dot / 2, y + 2 * h / 3 - dot / 2] {
-                    out.push(Fill {
-                        rect: IRect::new(cx, fy, dot, dot),
-                        rgb,
-                    });
+                    out.push((Piece::Square(IRect::new(cx, fy, dot, dot)), rgb));
                 }
             }
             x += colon_w;
@@ -918,10 +934,24 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
         let px = (x0 - s - t).max(area.x);
         let py = y + (h - s) / 2;
         // Its arms pointed, as the digits' segments are.
-        let arms = pointed_bar(px, px + s, py + (s - t) / 2, t)
-            .into_iter()
-            .chain(pointed_upright(py, py + s, px + (s - t) / 2, t));
-        out.extend(arms.map(|rect| Fill { rect, rgb }));
+        out.push((
+            Piece::Bar {
+                x0: px,
+                x1: px + s,
+                top: py + (s - t) / 2,
+                t,
+            },
+            rgb,
+        ));
+        out.push((
+            Piece::Upright {
+                y0: py,
+                y1: py + s,
+                left: px + (s - t) / 2,
+                t,
+            },
+            rgb,
+        ));
     }
     // Two thirds of the digits' height, kept inside the area (a long message is shrunk
     // to its width where it's drawn).
@@ -959,27 +989,90 @@ const SEGMENTS: [u8; 10] = [
 /// slanting at 45°, so two meet at a corner along its diagonal with a small gap between
 /// them. Each slanted segment is laid down as one-pixel rows (or columns), so the
 /// slants are exact on the screen.
-fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
+fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = Piece> {
     let bits = SEGMENTS[usize::from(d.min(9))];
     let g = (t / SEGMENT_GAP_PARTS).max(1);
     let half = h / 2;
     let tip = t / 2;
-    let bar = |x0: i32, x1: i32, top: i32| pointed_bar(x0, x1, top, t);
-    let upright = |y0: i32, y1: i32, left: i32| pointed_upright(y0, y1, left, t);
-    let (l, r) = (x + tip + g, x + w - tip - g);
-    let segs: [Vec<IRect>; 7] = [
-        bar(l, r, y),
+    let bar = |top: i32| Piece::Bar {
+        x0: x + tip + g,
+        x1: x + w - tip - g,
+        top,
+        t,
+    };
+    let upright = |y0: i32, y1: i32, left: i32| Piece::Upright { y0, y1, left, t };
+    let segs = [
+        bar(y),
         upright(y + tip + g, y + half - g, x + w - t),
         upright(y + half + g, y + h - tip - g, x + w - t),
-        bar(l, r, y + h - t),
+        bar(y + h - t),
         upright(y + half + g, y + h - tip - g, x),
         upright(y + tip + g, y + half - g, x),
-        bar(l, r, y + half - tip),
+        bar(y + half - tip),
     ];
     segs.into_iter()
         .enumerate()
         .filter(move |(s, _)| bits & (1 << s) != 0)
-        .flat_map(|(_, rects)| rects)
+        .map(|(_, piece)| piece)
+}
+
+/// One shape of the clock ([`clock_pieces`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Piece {
+    /// A square: a colon's dot.
+    Square(IRect),
+    /// A bar across from `x0` to `x1` (its points), `t` thick from `top`, its ends
+    /// pointed at 45°.
+    Bar { x0: i32, x1: i32, top: i32, t: i32 },
+    /// An upright from `y0` to `y1` (its points), `t` wide from `left`, its ends pointed.
+    Upright { y0: i32, y1: i32, left: i32, t: i32 },
+}
+
+impl Piece {
+    /// The piece as rectangles to fill: itself for a square; one-pixel rows (or
+    /// columns) for a pointed one, so its slants are exact on the screen.
+    pub fn rects(self) -> Vec<IRect> {
+        match self {
+            Piece::Square(r) => vec![r],
+            Piece::Bar { x0, x1, top, t } => pointed_bar(x0, x1, top, t),
+            Piece::Upright { y0, y1, left, t } => pointed_upright(y0, y1, left, t),
+        }
+    }
+
+    /// Its outline, corners in order (a square's four, a pointed piece's six), for
+    /// drawing it as one shape.
+    pub fn outline(self) -> Vec<(i32, i32)> {
+        match self {
+            Piece::Square(r) => vec![
+                (r.x, r.y),
+                (r.right(), r.y),
+                (r.right(), r.bottom()),
+                (r.x, r.bottom()),
+            ],
+            Piece::Bar { x0, x1, top, t } => {
+                let (m, k) = (top + t / 2, t / 2);
+                vec![
+                    (x0, m),
+                    (x0 + k, top),
+                    (x1 - k, top),
+                    (x1, m),
+                    (x1 - k, top + t),
+                    (x0 + k, top + t),
+                ]
+            }
+            Piece::Upright { y0, y1, left, t } => {
+                let (m, k) = (left + t / 2, t / 2);
+                vec![
+                    (m, y0),
+                    (left + t, y0 + k),
+                    (left + t, y1 - k),
+                    (m, y1),
+                    (left, y1 - k),
+                    (left, y0 + k),
+                ]
+            }
+        }
+    }
 }
 
 /// A bar across from `x0` to `x1` (its points), `t` thick from `top`, in one-pixel rows.
@@ -1420,7 +1513,33 @@ mod tests {
         // The + hangs left; the digits don't move.
         let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
         let (without, msg_b) = clock_fills(&face("00:42", false), area);
-        assert!(with_plus.len() > without.len());
+        // The + is exactly two arms, a bar and an upright as long as a digit is wide,
+        // crossing at their middles, left of the digits.
+        let pieces = |plus| clock_pieces(&face("00:42", plus), area).0;
+        let extra: Vec<Piece> = pieces(true)
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| !pieces(false).iter().any(|(q, _)| q == p))
+            .collect();
+        let first_x = without.iter().map(|f| f.rect.x).min().unwrap();
+        match extra.as_slice() {
+            [
+                Piece::Bar { x0, x1, top, t },
+                Piece::Upright {
+                    y0,
+                    y1,
+                    left,
+                    t: t2,
+                },
+            ] => {
+                assert_eq!(x1 - x0, y1 - y0, "arms as long as each other");
+                assert_eq!(t, t2);
+                assert_eq!(x0 + (x1 - x0 - t) / 2, *left, "upright in the bar's middle");
+                assert_eq!(y0 + (y1 - y0 - t) / 2, *top, "bar in the upright's middle");
+                assert!(*x1 < first_x, "left of the digits");
+            }
+            other => panic!("the + is two arms, not {other:?}"),
+        }
         assert_eq!(msg_a, msg_b, "the message line doesn't move either");
         for f in &without {
             assert!(with_plus.contains(f));

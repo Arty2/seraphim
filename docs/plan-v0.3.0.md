@@ -8,9 +8,8 @@ built (questions at the end). UI changes are mocked up first in
 
 Numbers are for reference in review (they say nothing about order).
 
-**Status (2026-12-01):** everything here is built (Linux-checked; not yet run on Windows)
-except **K2** (blackouts and patterns on the GPU), left for when it can be tested on
-Windows.
+**Status (2026-12-01):** everything here is built (Linux-checked; not yet run on Windows).
+K2 (blackouts and patterns on the GPU) was dropped as overkill.
 
 ---
 
@@ -206,11 +205,12 @@ Windows.
 
 - **K1** Blackout wins over everything on the screen (media, pattern, timer, …): still
   not so in some case. Bug.
-- **K2** Blackouts and patterns drawn on the GPU (and the clock / timer if possible).
+- ~~**K2** Blackouts and patterns drawn on the GPU (and the clock / timer if possible).~~
+  Dropped: overkill.
 - **K3** Fading a blackout out on the screen Seraphim is on: a black flash over
   Seraphim's window. Bug.
 - **K4** Clicking an eye fades by default; double-click switches at once (swapping
-  today's long press).
+  today's long press). Holding an eye does nothing now, the panic eye included.
 - **K5** Long press shorter (audience mark, and the blackout's).
 
 ## L. Inspector

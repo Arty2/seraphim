@@ -106,10 +106,9 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joins: Vec<Join>,
     /// The screens the audience sees, by their keys: loading the profile marks them (and
-    /// only them), as joins are set. `None` in a profile from before they were kept:
-    /// loading it leaves the marks as they are.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audience: Option<Vec<MonitorKey>>,
+    /// only them), as joins are set.
+    #[serde(default)]
+    pub audience: Vec<MonitorKey>,
 }
 
 /// Why a profile file couldn't be read.
@@ -159,30 +158,28 @@ impl Profile {
             stored,
             displays,
             joins: Vec::new(),
-            audience: None,
+            audience: Vec::new(),
         }
     }
 
     /// The same profile, storing which screens the audience sees.
     pub fn with_audience(mut self, audience: &[MonitorKey]) -> Self {
-        self.audience = Some(audience.to_vec());
+        self.audience = audience.to_vec();
         self
     }
 
     /// The profile's audience screens among the connected monitors (those matched to
-    /// one of its displays); `None` when the profile doesn't keep them.
-    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Option<Vec<MonitorKey>> {
+    /// one of its displays).
+    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
         let m = match_monitors(self, monitors, by);
-        let kept = self.audience.as_ref()?;
-        let marked = kept
+        self.audience
             .iter()
             .filter_map(|k| {
                 let pi = self.displays.iter().position(|d| &d.key == k)?;
                 let &(_, mi) = m.pairs.iter().find(|&&(p, _)| p == pi)?;
                 Some(monitors[mi].key.clone())
             })
-            .collect();
-        Some(marked)
+            .collect()
     }
 
     /// The same profile, storing `joins`.
@@ -371,6 +368,21 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
         })
         .sum();
     per_monitor + m.extra.len()
+}
+
+/// How many connected screens' audience marks differ from the profile's (`audience`:
+/// the screens marked now).
+pub fn audience_differences(
+    profile: &Profile,
+    audience: &[MonitorKey],
+    monitors: &[Monitor],
+    by: MatchBy,
+) -> usize {
+    let saved = profile.audience_for(monitors, by);
+    monitors
+        .iter()
+        .filter(|m| saved.contains(&m.key) != audience.contains(&m.key))
+        .count()
 }
 
 /// How many joins differ between the profile (for the connected monitors) and `joins`:
@@ -688,30 +700,25 @@ mod tests {
     #[test]
     fn audience_round_trips_and_maps_to_connected_monitors() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let by = MatchBy::ModelAndSerial;
         let p = Profile::from_current("Show", &ms, Stored::default())
             .with_audience(std::slice::from_ref(&ms[1].key));
         let back = Profile::from_json(&p.to_json()).unwrap();
         assert_eq!(back, p, "audience written and read back");
-        assert_eq!(
-            p.audience_for(&ms, MatchBy::ModelAndSerial),
-            Some(vec![ms[1].key.clone()])
-        );
+        assert_eq!(p.audience_for(&ms, by), vec![ms[1].key.clone()]);
         // The audience screen missing: nothing to mark.
-        assert_eq!(
-            p.audience_for(&ms[..1], MatchBy::ModelAndSerial),
-            Some(vec![])
-        );
-        // None marked is kept too (loading it unmarks every screen)…
-        let none = Profile::from_current("Desk", &ms, Stored::default()).with_audience(&[]);
+        assert!(p.audience_for(&ms[..1], by).is_empty());
+        // None marked: loading it unmarks every screen.
+        let none = Profile::from_current("Desk", &ms, Stored::default());
         let back = Profile::from_json(&none.to_json()).unwrap();
+        assert!(back.audience_for(&ms, by).is_empty());
+        // Marks changed since: one difference per screen.
         assert_eq!(
-            back.audience_for(&ms, MatchBy::ModelAndSerial),
-            Some(vec![])
+            audience_differences(&p, std::slice::from_ref(&ms[1].key), &ms, by),
+            0
         );
-        // …unlike a profile from before marks were kept, which leaves them be.
-        let plain = Profile::from_current("Old", &ms, Stored::default());
-        assert!(!plain.to_json().contains("audience"));
-        assert_eq!(plain.audience_for(&ms, MatchBy::ModelAndSerial), None);
+        assert_eq!(audience_differences(&p, &[], &ms, by), 1);
+        assert_eq!(audience_differences(&p, &[ms[0].key.clone()], &ms, by), 2);
     }
 
     #[test]

@@ -850,25 +850,28 @@ pub fn blackout_eye(
         (true, false) => app.i18n.t("blackout-off-tip"),
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
-    let held = long_press(ui, &resp, rect);
     let resp = resp.on_hover_text(tip);
     if paused && !on {
         return;
     }
-    // A click fades; double-clicked, or held, it switches at once.
-    match (held, single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => {
+    // A click fades; a double-click switches at once.
+    match single_or_double(ui, &resp) {
+        Some(Clicks::Double) => {
             out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
         }
-        (_, Some(Clicks::Single)) => {
+        Some(Clicks::Single) => {
             out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
         }
-        _ => {}
+        None => {}
     }
 }
 
 /// The blackout eye's icon: larger than the other small icons, as it's the one to find.
 const EYE_ICON: f32 = 20.0;
+
+/// How long past the double-click time a waiting single click may still act; later, it's
+/// dropped (whatever it was for has moved on).
+const CLICK_STALE_SECS: f64 = 0.5;
 
 /// A click told apart from a double-click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -893,6 +896,11 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
     }
     let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
     match pending {
+        // Not looked at while it was due (the pointer went elsewhere): too late to act on.
+        Some(at) if now - at > wait + CLICK_STALE_SECS => {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            None
+        }
         Some(at) if now - at >= wait => {
             ui.ctx().data_mut(|d| d.remove::<f64>(id));
             Some(Clicks::Single)

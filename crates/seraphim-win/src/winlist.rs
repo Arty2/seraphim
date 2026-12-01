@@ -355,6 +355,11 @@ pub fn send_beside(
     then: Option<WindowCommand>,
 ) {
     off_thread("move-window", move || {
+        let topmost = |w: isize| {
+            // SAFETY: a plain query on a window handle.
+            unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+        };
+        let was_topmost = topmost(hwnd);
         move_to(hwnd, rect, me_maximized);
         if let Some(cmd) = then {
             run_now(hwnd, cmd);
@@ -375,6 +380,19 @@ pub fn send_beside(
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
+                // Just below a topmost Seraphim (pinned, or over its overlays), Windows
+                // makes it topmost too: not what it was, so back to the normal band.
+                if !was_topmost && topmost(hwnd) {
+                    let _ = SetWindowPos(
+                        h(hwnd),
+                        Some(HWND_NOTOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
             }
         }
     });

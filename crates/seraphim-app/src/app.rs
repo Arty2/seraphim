@@ -479,6 +479,8 @@ pub struct SeraphimApp {
     /// Set while the mute fade itself changes the sound (so that isn't taken as the user
     /// changing it, which would cancel the fade).
     mute_fading_step: bool,
+    /// An unmute fading in: until when, and the level it's going to.
+    unmuting: Option<(std::time::Instant, f32)>,
     /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
     /// after the first frame.
     hide_after_first_frame: bool,
@@ -710,6 +712,7 @@ impl SeraphimApp {
             mute_after: None,
             unmute_to: None,
             mute_fading_step: false,
+            unmuting: None,
             hide_after_first_frame: in_tray,
             self_rect: None,
             previews: if demo {
@@ -1208,7 +1211,12 @@ impl SeraphimApp {
             }
             // Any other change to the sound while a mute fades out cancels it (the fade's
             // own steps come through `fade_mute` / `finish_mute`, flagged).
-            c @ (Command::SetMute(false) | Command::SetVolume(_) | Command::RampVolume(_))
+            // Unmuted another way (the keyboard's Mute key) mid-fade: back to the level
+            // from before, as Seraphim's own unmute.
+            Command::SetMute(false) if self.mute_after.is_some() && !self.mute_fading_step => {
+                self.fade_mute(ctx, false);
+            }
+            c @ (Command::SetVolume(_) | Command::RampVolume(_))
                 if self.mute_after.is_some() && !self.mute_fading_step =>
             {
                 self.mute_after = None;
@@ -2919,12 +2927,7 @@ impl SeraphimApp {
             |p| p.stored,
         );
         // Which screens the audience sees goes with the setup.
-        let audience: Vec<MonitorKey> = self
-            .monitors()
-            .iter()
-            .filter(|m| self.show.is_audience(&m.key.id()))
-            .map(|m| m.key.clone())
-            .collect();
+        let audience = self.audience_keys();
         let mut p = Profile::from_current(name, self.monitors(), stored)
             .with_joins(&self.joins)
             .with_audience(&audience);
@@ -3129,6 +3132,15 @@ impl SeraphimApp {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
+    /// The connected screens marked as ones the audience sees.
+    pub(crate) fn audience_keys(&self) -> Vec<MonitorKey> {
+        self.monitors()
+            .iter()
+            .filter(|m| self.show.is_audience(&m.key.id()))
+            .map(|m| m.key.clone())
+            .collect()
+    }
+
     /// What isn't saved, for the exit prompt: the active profile's name and how many of
     /// its settings differ, or `None` when no profile is saved at all. Only asked when
     /// [`needs_save`](Self::needs_save).
@@ -3136,7 +3148,13 @@ impl SeraphimApp {
         let p = self.active_profile()?;
         let by = self.settings.profiles.match_by;
         let n = seraphim_core::profiles::differences(p, self.monitors(), by)
-            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by);
+            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
+            + seraphim_core::profiles::audience_differences(
+                p,
+                &self.audience_keys(),
+                self.monitors(),
+                by,
+            );
         Some((p.name.clone(), n))
     }
 
@@ -3159,6 +3177,12 @@ impl SeraphimApp {
                 .is_empty()
                 && seraphim_core::profiles::differences(p, self.monitors(), by)
                     + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
+                    + seraphim_core::profiles::audience_differences(
+                        p,
+                        &self.audience_keys(),
+                        self.monitors(),
+                        by,
+                    )
                     > 0
         })
     }
@@ -3361,21 +3385,20 @@ impl SeraphimApp {
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
         // Joins and audience marks are Seraphim's own: in effect at once, nothing to
-        // apply. (A profile from before audience marks were kept leaves them as they are.)
+        // apply.
         let joins = p.joins_for(monitors, by);
-        let audience = p.audience_for(monitors, by).map(|marked| {
-            monitors
-                .iter()
-                .map(|m| (m.key.id(), marked.contains(&m.key)))
-                .collect::<Vec<_>>()
-        });
+        let marked = p.audience_for(monitors, by);
+        let audience: Vec<(String, bool)> = monitors
+            .iter()
+            .map(|m| (m.key.id(), marked.contains(&m.key)))
+            .collect();
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
-        for (id, on) in audience.into_iter().flatten() {
+        for (id, on) in audience {
             self.show.set_audience(&id, on);
         }
     }
@@ -4038,8 +4061,14 @@ impl SeraphimApp {
         self.mute_fading_step = true;
         if mute {
             // Already fading out: the level to come back to stays the one from before.
+            // Fading in from an unmute: the level it was going to.
             if self.mute_after.is_none() {
-                let level = s.volume;
+                let now = std::time::Instant::now();
+                let level = self
+                    .unmuting
+                    .take()
+                    .filter(|(until, _)| *until > now)
+                    .map_or(s.volume, |(_, to)| to);
                 self.unmute_to = Some(level);
                 self.mute_after = Some((std::time::Instant::now() + fade, level));
                 if let Some(s) = &mut self.audio_state {
@@ -4058,6 +4087,7 @@ impl SeraphimApp {
                 .or_else(|| (s.volume > 0.0).then_some(s.volume))
                 .unwrap_or(seraphim_core::audio::UNMUTE_VOLUME);
             self.unmute_to = None;
+            self.unmuting = Some((std::time::Instant::now() + fade, to));
             self.dispatch(ctx, Command::SetVolume(0.0));
             self.dispatch(ctx, Command::SetMute(false));
             self.dispatch(ctx, Command::RampVolume(to));
@@ -6010,10 +6040,11 @@ fn icon_pixels(icon: crate::icons::Icon, side: u32) -> Option<std::sync::Arc<egu
         )
         .ok()?,
     );
-    cache
-        .lock()
-        .ok()?
-        .insert((icon.name(), side), std::sync::Arc::clone(&img));
+    let mut cache = cache.lock().ok()?;
+    if cache.len() >= MARK_CACHE_MAX {
+        cache.clear();
+    }
+    cache.insert((icon.name(), side), std::sync::Arc::clone(&img));
     Some(img)
 }
 
@@ -6093,12 +6124,17 @@ pub fn mark_silhouette(
         }
     }
     let out = std::sync::Arc::new(out);
-    cache
-        .lock()
-        .ok()?
-        .insert((icon.name(), side, grow), std::sync::Arc::clone(&out));
+    let mut cache = cache.lock().ok()?;
+    // Sizes come and go (a mask dragged changes the clock's): only the latest few kept.
+    if cache.len() >= MARK_CACHE_MAX {
+        cache.clear();
+    }
+    cache.insert((icon.name(), side, grow), std::sync::Arc::clone(&out));
     Some(out)
 }
+
+/// The most cue-mark pictures (or silhouettes) kept at once, each a size of one icon.
+pub const MARK_CACHE_MAX: usize = 8;
 
 /// Ink in an icon's picture: alpha from here up counts as its lines.
 const SILHOUETTE_INK: u8 = 96;

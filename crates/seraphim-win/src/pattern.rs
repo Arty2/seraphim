@@ -37,8 +37,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
-    KillTimer, LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor, SetForegroundWindow,
+    KillTimer, LWA_ALPHA, LWA_COLORKEY, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor, SetForegroundWindow,
     SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongW, ShowWindow,
     TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
     WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
@@ -782,7 +782,7 @@ fn sync_overlay(hwnd: HWND) {
 }
 
 fn create_overlay(owner: HWND) -> Option<HWND> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, LWA_COLORKEY};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     // SAFETY: class registration and window creation on this thread; plain calls after.
     unsafe {
         let mut r = RECT::default();
@@ -1865,9 +1865,20 @@ fn step_window_fade(hwnd: HWND) {
     let alpha = (f32::from(from) + (f32::from(to) - f32::from(from)) * e).round() as u8;
     let done = t >= 1.0;
     WINDOW_ALPHA.with(|a| a.set((alpha, (!done).then_some((from, to, start, ms)))));
-    // SAFETY: our own window, on its own thread.
+    // The clock over a video is a window of its own: it fades with this one.
+    let overlay = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.overlay));
+    // SAFETY: our own windows, on their own thread.
     unsafe {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        if let Some(ov) = overlay {
+            let ov = HWND(ov as *mut std::ffi::c_void);
+            let flags = if alpha == 255 {
+                LWA_COLORKEY
+            } else {
+                LWA_COLORKEY | LWA_ALPHA
+            };
+            let _ = SetLayeredWindowAttributes(ov, OVERLAY_KEY, alpha, flags);
+        }
         if done {
             let _ = KillTimer(Some(hwnd), WINDOW_FADE_TIMER);
             if alpha == 255 {

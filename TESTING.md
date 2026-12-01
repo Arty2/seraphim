@@ -278,8 +278,7 @@ screens, Identify side by side) need a second extended screen.
       Show panel. Overlays see-through (Settings → Preview → Overlays on Previews:
       Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
       tile at its real size.
-- [ ] **Eyes**: a click fades, a double-click or a hold (0.6 s) switches at once; the
-      panic eye too.
+- [ ] **Eyes**: a click fades, a double-click switches at once; the panic eye too.
 - [ ] **Windows on previews**: a window across two monitors is outlined on both; its
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
