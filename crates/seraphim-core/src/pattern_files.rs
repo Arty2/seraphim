@@ -11,22 +11,36 @@
 use crate::patterns::Pattern;
 
 /// The patterns kept as files.
-pub const FILE_PATTERNS: [Pattern; 4] = [
+pub const FILE_PATTERNS: [Pattern; 5] = [
+    Pattern::Grid,
     Pattern::ColorBars,
     Pattern::White,
     Pattern::Black,
     Pattern::Gray50,
 ];
 
-/// The pattern's number: its place in ← → order, from 1.
+/// The pattern's number: its place in ← → order, from 0 (Sync, which has no file).
 pub fn number(p: Pattern) -> usize {
-    p.index() + 1
+    p.index()
+}
+
+/// Whether an SVG asks to be stretched to the screen (`preserveAspectRatio="none"` on
+/// its root), rather than drawn at its own shape in the middle.
+pub fn stretches(svg: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(&svg[..svg.len().min(crate::filetype::HEAD_LEN)]);
+    text.find("<svg")
+        .and_then(|i| text[i..].find('>').map(|j| &text[i..i + j]))
+        .is_some_and(|root| {
+            root.contains("preserveAspectRatio=\"none\"")
+                || root.contains("preserveAspectRatio='none'")
+        })
 }
 
 /// The shipped file name of a pattern kept as a file: its number, two digits, an
 /// underscore and its name (`01_black.svg`); `None` for one drawn by Seraphim.
 pub fn file_name(p: Pattern) -> Option<String> {
     let name = match p {
+        Pattern::Grid => "grid",
         Pattern::ColorBars => "color-bars",
         Pattern::White => "white",
         Pattern::Black => "black",
@@ -79,23 +93,27 @@ mod tests {
             assert_eq!(pattern_of(&name), Some(p), "{name}");
             let svg = std::fs::read_to_string(shipped("patterns").join(&name))
                 .unwrap_or_else(|e| panic!("{name} shipped: {e}"));
-            assert!(svg.starts_with("<svg ") && svg.contains("preserveAspectRatio=\"none\""));
+            assert!(svg.starts_with("<svg "));
+            // The grid keeps its shape; the colors and bars fill the screen.
+            assert_eq!(stretches(svg.as_bytes()), p != Pattern::Grid, "{name}");
         }
+        assert_eq!(file_name(Pattern::Grid).as_deref(), Some("01_grid.svg"));
         assert_eq!(
             file_name(Pattern::ColorBars).as_deref(),
-            Some("04_color-bars.svg")
+            Some("02_color-bars.svg")
         );
-        assert_eq!(file_name(Pattern::Black).as_deref(), Some("01_black.svg"));
+        assert_eq!(file_name(Pattern::Black).as_deref(), Some("04_black.svg"));
         assert_eq!(
             file_name(Pattern::Gray50).as_deref(),
-            Some("02_gray-50.svg")
+            Some("05_gray-50.svg")
         );
+        assert_eq!(number(Pattern::Sync), 0, "Sync first, number 00");
         // Drawn by Seraphim: no file.
-        for p in [Pattern::Grid, Pattern::Outline, Pattern::Sync] {
+        for p in [Pattern::Outline, Pattern::Sync] {
             assert!(file_name(p).is_none());
         }
         // The shipped bars are the ones Seraphim measures against.
-        let bars = std::fs::read_to_string(shipped("patterns").join("04_color-bars.svg")).unwrap();
+        let bars = std::fs::read_to_string(shipped("patterns").join("02_color-bars.svg")).unwrap();
         assert_eq!(
             bars.matches("<rect").count(),
             crate::patterns::smpte_bars().len()
@@ -129,22 +147,24 @@ mod tests {
         let files: Vec<String> = [
             "03-snow.SVG",
             "03_white.svg",
-            "05_grid.svg",
-            "01_black.png",
-            "02 gray.svg",
+            "06_outline.svg",
+            "00_sync.svg",
+            "01_grid.png",
+            "05 gray.svg",
             "033.svg",
             "notes.txt",
         ]
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-        // Only the number counts; for two with one number the first by name; Grid isn't a
-        // file pattern; a PNG and a three-digit number aren't taken.
+        // Only the number counts; for two with one number the first by name; Sync (00)
+        // and Outline (06) aren't file patterns; a PNG and a three-digit number aren't
+        // taken.
         assert_eq!(
             files_by_pattern(&files),
             vec![
                 (Pattern::White, "03-snow.SVG".to_owned()),
-                (Pattern::Gray50, "02 gray.svg".to_owned()),
+                (Pattern::Gray50, "05 gray.svg".to_owned()),
             ]
         );
         assert_eq!(pattern_of("3-white.svg"), None);

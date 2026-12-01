@@ -213,23 +213,10 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }
         // A pattern kept as a file, with no file to draw it from: black, as on screen.
-        Some(Pattern::ColorBars | Pattern::White | Pattern::Black | Pattern::Gray50) => {
+        Some(
+            Pattern::Grid | Pattern::ColorBars | Pattern::White | Pattern::Black | Pattern::Gray50,
+        ) => {
             solid(Color32::BLACK);
-        }
-        Some(Pattern::Grid) => {
-            solid(Color32::BLACK);
-            let step = (r.width() / 8.0).max(3.0);
-            let s = Stroke::new(1.0, Color32::WHITE);
-            let mut x = r.left();
-            while x <= r.right() {
-                painter.vline(x, r.y_range(), s);
-                x += step;
-            }
-            let mut y = r.top();
-            while y <= r.bottom() {
-                painter.hline(r.x_range(), y, s);
-                y += step;
-            }
         }
         Some(Pattern::Outline) => {
             // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both

@@ -36,7 +36,7 @@ The assets folder holds Seraphim's sounds and patterns. You can change these fil
                      plays the next entry, and Ctrl+Shift goes back one.
   assets\patterns\   The test patterns that are pictures, as SVG files. They are
                      numbered in the order the arrow keys go through them, from
-                     01_black.svg to 04_color-bars.svg. To change a pattern, replace its
+                     01_grid.svg to 05_gray-50.svg. To change a pattern, replace its
                      file and keep the number. If a file is missing, that pattern shows
                      black.
 

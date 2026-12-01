@@ -268,34 +268,36 @@ fn listing(dir: &Path) -> Listing {
 /// An SVG drawn stretched to `w`×`h`, as top-down BGRA over black (the patterns'
 /// format); `None` when it can't be read.
 pub fn render_svg(svg: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
-    let drawn = egui_extras::image::load_svg_bytes_with_size(
-        svg,
-        egui::SizeHint::Size {
-            width: w.max(1),
-            height: h.max(1),
-            maintain_aspect_ratio: false,
-        },
-        &resvg::usvg::Options::default(),
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
+    let (w, h) = (w.max(1), h.max(1));
+    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+    let size = tree.size();
+    let (sx, sy) = (w as f32 / size.width(), h as f32 / size.height());
+    // Stretched to the screen, or at its own shape in the middle (its drawing carries on
+    // past its edges, as a grid's does), as the file asks.
+    let transform = if seraphim_core::pattern_files::stretches(svg) {
+        tiny_skia::Transform::from_scale(sx, sy)
+    } else {
+        let s = sx.min(sy);
+        tiny_skia::Transform::from_row(
+            s,
+            0.0,
+            0.0,
+            s,
+            (w as f32 - size.width() * s) / 2.0,
+            (h as f32 - size.height() * s) / 2.0,
+        )
+    };
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    // Premultiplied RGBA over black, as top-down BGRA.
+    Some(
+        pixmap
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.blue(), p.green(), p.red(), 255])
+            .collect(),
     )
-    .ok()?;
-    let [dw, dh] = drawn.size;
-    let (w, h) = (w.max(1) as usize, h.max(1) as usize);
-    let mut out = vec![0u8; w * h * 4];
-    for y in 0..h {
-        for x in 0..w {
-            let d = (y * w + x) * 4;
-            out[d + 3] = 255;
-            if x >= dw || y >= dh {
-                continue;
-            }
-            // Premultiplied: the colour over black as it is.
-            let c = drawn.pixels[y * dw + x];
-            out[d] = c.b();
-            out[d + 1] = c.g();
-            out[d + 2] = c.r();
-        }
-    }
-    Some(out)
 }
 
 /// A pattern file drawn small, for its tile in the pattern window.

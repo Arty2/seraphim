@@ -421,7 +421,7 @@ try {
         Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'gray', 'white', 'color_bars', 'grid', 'outline', 'sync') {
+        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'outline') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -431,7 +431,7 @@ try {
             $shot = Save-ScreenShot $A "pattern-$p"
             Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
         }
-        # Color bars: SMPTE RP 219, drawn from assets\patterns\04_color-bars.svg: the 40 % gray
+        # Color bars: SMPTE RP 219, drawn from assets\patterns\02_color-bars.svg: the 40 % gray
         # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
         $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
         if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-color_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
@@ -504,7 +504,7 @@ try {
     }
     Check 'the patterns folder has the shipped pattern files' {
         if (-not $root) { return 'no folder found' }
-        $missing = @('01_black.svg', '02_gray-50.svg', '03_white.svg', '04_color-bars.svg') | Where-Object { -not (Test-Path (Join-Path $root "assets\patterns\$_")) }
+        $missing = @('01_grid.svg', '02_color-bars.svg', '03_white.svg', '04_black.svg', '05_gray-50.svg') | Where-Object { -not (Test-Path (Join-Path $root "assets\patterns\$_")) }
         if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
 

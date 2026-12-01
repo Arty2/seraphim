@@ -27,13 +27,13 @@ pub enum Pattern {
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
     pub const ALL: [Pattern; 7] = [
+        Pattern::Sync,
+        Pattern::Grid,
+        Pattern::ColorBars,
+        Pattern::White,
         Pattern::Black,
         Pattern::Gray50,
-        Pattern::White,
-        Pattern::ColorBars,
-        Pattern::Grid,
         Pattern::Outline,
-        Pattern::Sync,
     ];
 
     /// UI text id of the name.
@@ -228,6 +228,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
         Pattern::White => Box::new(solid([255, 255, 255])),
         Pattern::Black => Box::new(solid([0, 0, 0])),
         Pattern::Gray50 => Box::new(solid([128, 128, 128])),
+        // Drawn from its file (a framing chart); this plain grid is only where no file is
+        // read (tests, a scratch picture).
         Pattern::Grid => {
             // Lines every 1/16 of the width (square cells), plus the edges.
             let step = (w / 16).max(8);
@@ -991,11 +993,13 @@ mod tests {
     #[test]
     fn stepping_wraps() {
         let last = Pattern::ALL[Pattern::ALL.len() - 1];
-        assert_eq!(Pattern::Black.step(false), last);
-        assert_eq!(last.step(true), Pattern::Black);
-        // Black, Gray 50 %, White, then Color Bars.
+        assert_eq!(last, Pattern::Outline);
+        assert_eq!(Pattern::Sync.step(false), last);
+        assert_eq!(last.step(true), Pattern::Sync);
+        // Sync, Grid, Color Bars, White, Black, Gray 50 %, Outline.
+        assert_eq!(Pattern::Sync.step(true), Pattern::Grid);
+        assert_eq!(Pattern::ColorBars.step(true), Pattern::White);
         assert_eq!(Pattern::Black.step(true), Pattern::Gray50);
-        assert_eq!(Pattern::White.step(true), Pattern::ColorBars);
     }
 
     #[test]

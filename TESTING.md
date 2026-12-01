@@ -373,11 +373,12 @@ screens, Identify side by side) need a second extended screen.
       Rename a picture to `06_bad.m3u` and press Ctrl+6: orange outline, "isn't a
       playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
       plays: it fades out.
-- [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
-      Grid, Outline, Sync; ← → on a screen goes through them in that order (the
-      script checks the bars, crosshair and names).
-- [ ] **Patterns folder**: `assets\patterns\` has `01_black.svg`, `02_gray-50.svg`,
-      `03_white.svg`, `04_color-bars.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
+- [ ] **Patterns**: the Show panel lists OFF, Sync, Grid, Color Bars, White, Black,
+      Gray 50 %, Outline; ← → on a screen goes through them in that order (the script
+      checks the bars, crosshair and names). The Grid is a framing chart whose squares
+      stay square on any screen shape (16:9, 16:10, 5:4), the grid filling the sides.
+- [ ] **Patterns folder**: `assets\patterns\` has `01_grid.svg`, `02_color-bars.svg`,
+      `03_white.svg`, `04_black.svg`, `05_gray-50.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
       White redraws orange. Delete it: the tile and the screen show black (Seraphim
       writes nothing back).
