@@ -267,6 +267,8 @@ const USAGE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Facts from startup, shown in Settings → Debug.
 pub struct Startup {
+    /// Started by Windows (`--tray`): the window starts hidden, in the tray.
+    pub in_tray: bool,
     pub dirs: DataDirs,
     /// How `seraphim.conf` was read.
     pub settings_load: String,
@@ -550,6 +552,7 @@ impl SeraphimApp {
             .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
 
         let demo = startup.demo.is_some();
+        let in_tray = startup.in_tray;
         let plays_sounds = startup
             .demo
             .as_ref()
@@ -584,6 +587,11 @@ impl SeraphimApp {
 
         // The soundboard and the pattern files, beside the app; sounds the settings kept
         // by name (before the numbered folder) move in, and the list is let go.
+        // A Startup shortcut from an earlier version is written again, so it starts
+        // Seraphim in the tray too.
+        if settings.window.start_with_windows && !demo {
+            seraphim_win::shell::set_autostart(true);
+        }
         let folders = crate::folders::Folders::open(&startup.dirs, &settings.sounds.custom);
         // Kept while any of them couldn't be moved in, to try again at the next start.
         if folders.legacy_moved {
@@ -675,7 +683,7 @@ impl SeraphimApp {
             settings_open: false,
             live_geometry,
             maximized: false,
-            hidden: false,
+            hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
             // The demo fills this in right after.
@@ -2886,7 +2894,16 @@ impl SeraphimApp {
             },
             |p| p.stored,
         );
-        let mut p = Profile::from_current(name, self.monitors(), stored).with_joins(&self.joins);
+        // Which screens the audience sees goes with the setup.
+        let audience: Vec<MonitorKey> = self
+            .monitors()
+            .iter()
+            .filter(|m| self.show.is_audience(&m.key.id()))
+            .map(|m| m.key.clone())
+            .collect();
+        let mut p = Profile::from_current(name, self.monitors(), stored)
+            .with_joins(&self.joins)
+            .with_audience(&audience);
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -3319,14 +3336,25 @@ impl SeraphimApp {
         };
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
-        // Joins are Seraphim's own: in effect at once, nothing to apply.
+        // Joins and audience marks are Seraphim's own: in effect at once, nothing to
+        // apply. (A profile from before audience marks were kept leaves them as they are.)
         let joins = p.joins_for(monitors, by);
+        let audience = (!p.audience.is_empty()).then(|| {
+            let marked = p.audience_for(monitors, by);
+            monitors
+                .iter()
+                .map(|m| (m.key.id(), marked.contains(&m.key)))
+                .collect::<Vec<_>>()
+        });
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
+        for (id, on) in audience.into_iter().flatten() {
+            self.show.set_audience(&id, on);
+        }
     }
 
     fn import_profiles(&mut self) {

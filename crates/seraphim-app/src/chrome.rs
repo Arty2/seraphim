@@ -251,6 +251,10 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .on_hover_cursor(CursorIcon::PointingHand);
     // Settings → About: the changelog, and the update when there is one.
     if resp.clicked() {
+        // With the changelog unfolded.
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(crate::dialogs::settings::changelog_open_id(), true);
+        });
         out.push(Command::OpenSettingsAt(
             seraphim_core::settings::SettingsSection::About,
         ));

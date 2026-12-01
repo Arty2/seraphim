@@ -174,8 +174,9 @@ fn tiles(
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
 }
 
-/// Hover controls over a dark gradient: Interactive and the frame rate (left), the FPS
-/// readout, Pin and exit (right), and the resize grip in the bottom-right corner.
+/// Hover controls over a dark gradient: Interactive and the frame rate (left), the
+/// readout, Pin and exit (right). No visible grip: the widget resizes from its edges and
+/// corners, as the full window does.
 fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let band = Rect::from_min_size(rect.min, vec2(rect.width(), CONTROLS_H));
@@ -281,31 +282,4 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
-    resize_grip(ui, rect, out);
-}
-
-/// The corner grip: drag it to resize the widget (down to its minimum, which keeps room
-/// for the buttons).
-fn resize_grip(ui: &mut Ui, rect: Rect, out: &mut Vec<Command>) {
-    const SIZE: f32 = 16.0;
-    let grip = Rect::from_min_max(rect.max - vec2(SIZE, SIZE), rect.max);
-    let resp = ui
-        .interact(grip, Id::unique("widget_resize"), Sense::drag())
-        .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
-    if resp.drag_started() {
-        out.push(Command::BeginResize(egui::ResizeDirection::SouthEast));
-    }
-    // Three short diagonal strokes, as on Windows' own size grips.
-    let p = ui.painter();
-    let stroke = Stroke::new(1.0, theme::TEXT3);
-    for k in 1..=3 {
-        let d = k as f32 * 4.0;
-        p.line_segment(
-            [
-                pos2(grip.right() - d, grip.bottom() - 2.0),
-                pos2(grip.right() - 2.0, grip.bottom() - d),
-            ],
-            stroke,
-        );
-    }
 }

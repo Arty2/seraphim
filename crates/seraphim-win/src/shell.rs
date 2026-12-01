@@ -337,6 +337,8 @@ fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
     unsafe {
         let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shortcut.SetPath(&HSTRING::from(exe.as_path()))?;
+        // Started with Windows, it waits in the tray.
+        shortcut.SetArguments(w!("--tray"))?;
         shortcut.SetWorkingDirectory(&HSTRING::from(dir))?;
         shortcut.SetDescription(w!("Seraphim"))?;
         shortcut

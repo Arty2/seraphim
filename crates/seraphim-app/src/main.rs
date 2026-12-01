@@ -204,7 +204,10 @@ fn run(
     let settings_path = dirs.settings_file();
     let (settings, settings_load, settings_fixes, settings_writable) =
         load_settings(&settings_path);
+    // `--tray` (Start with Windows): the window starts hidden, Seraphim in the tray.
+    let in_tray = demo.is_none() && std::env::args().any(|a| a == "--tray");
     let startup = app::Startup {
+        in_tray,
         dirs,
         settings_load,
         settings_fixes,
@@ -220,7 +223,8 @@ fn run(
         .with_min_inner_size(MIN_SIZE)
         .with_inner_size(DEFAULT_SIZE)
         // The full window is never on top; only the pinned widget is.
-        .with_window_level(app::window_level(false));
+        .with_window_level(app::window_level(false))
+        .with_visible(!in_tray);
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),

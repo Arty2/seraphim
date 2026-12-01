@@ -25,13 +25,15 @@ use crate::{debug, theme};
 use seraphim_core::settings::SettingsSection as Section;
 
 const WIDTH: f32 = 820.0;
-const MAX_HEIGHT: f32 = 560.0;
+const MAX_HEIGHT: f32 = 760.0;
 const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
 /// The changelog's height when unfolded: most of the page, so it reads without
 /// scrolling the page too.
+/// The unfolded changelog is at least this tall, points; it takes the page's whole
+/// height when there's more.
 const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
@@ -132,10 +134,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
 
             nav_list(ui, app, nav, &mut state);
+            reset_button(ui, app, nav, out);
             ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
                 page(ui, app, &mut s, &mut state, out)
             });
-            dialog_footer(ui, app, footer, out);
+            dialog_footer(ui, app, footer);
         });
 
     // Esc while recording a shortcut cancels the recording, not the window. (The flag is
@@ -196,19 +199,13 @@ fn dialog_header(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comma
     }
 }
 
-fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect) {
     let inner = rect.shrink2(vec2(14.0, 0.0));
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(inner)
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
-            if Btn::new(Icon::Reset, &app.i18n.t("reset-defaults"))
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::ResetSettings);
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(app.i18n.t("settings-saved"))
@@ -218,6 +215,50 @@ fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comma
             });
         },
     );
+}
+
+/// Reset Defaults at the foot of the section list, as wide as it, with the same margin
+/// left, right and below. It asks again: the first click turns it into "Click Again to
+/// Reset" for a few seconds.
+fn reset_button(ui: &mut Ui, app: &SeraphimApp, nav: Rect, out: &mut Vec<Command>) {
+    const ASK_SECS: f64 = 4.0;
+    let margin = 8.0;
+    let r = Rect::from_min_max(
+        pos2(nav.left() + margin, nav.bottom() - margin - theme::BUTTON_H),
+        pos2(nav.right() - margin, nav.bottom() - margin),
+    );
+    let id = Id::unique("reset_defaults_asked");
+    let now = ui.input(|i| i.time);
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .is_some_and(|t| now - t < ASK_SECS);
+    let label = app.i18n.t(if asked {
+        "reset-defaults-again"
+    } else {
+        "reset-defaults"
+    });
+    let clicked = ui
+        .scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            Btn::new(Icon::Reset, &label)
+                .kind(if asked { Kind::Danger } else { Kind::Normal })
+                .min_width(r.width())
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        if asked {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            out.push(Command::ResetSettings);
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(id, now));
+        }
+    }
+    if asked {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(ASK_SECS));
+    }
 }
 
 fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
@@ -328,7 +369,7 @@ fn page(
                 toggle_row(
                     ui,
                     &t("set-autostart"),
-                    None,
+                    Some(&t("set-autostart-sub")),
                     &mut s.window.start_with_windows,
                 );
                 toggle_row(
@@ -539,10 +580,8 @@ fn page(
                     Some(&t("set-countdown-sub")),
                     |ui| {
                         let secs = |x: u32| app.i18n.t_args("seconds-value", &[("s", x.into())]);
-                        let mut opts: Vec<_> = [15u32, 20, 30, 45, 60, 90, 120]
-                            .iter()
-                            .map(|&x| (x, secs(x)))
-                            .collect();
+                        let mut opts: Vec<_> =
+                            [15u32, 30, 60].iter().map(|&x| (x, secs(x))).collect();
                         // A value set in the file (any in range) shows as itself.
                         let now = s.safety.revert_seconds;
                         if !opts.iter().any(|(v, _)| *v == now) {
@@ -625,6 +664,7 @@ fn page(
                             Btn::new(Icon::DocumentImport, &t("import"))
                                 .enabled(false)
                                 .show(ui);
+                            // The same folder icon as Media's Show in Folder.
                             if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
                                 let _ = std::fs::create_dir_all(&app.startup.dirs.root);
                                 out.push(Command::Open(folder.clone()));
@@ -762,7 +802,6 @@ fn page(
                     );
                 }
 
-                caps(ui, &t("mouse-edges"));
                 row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
                     let opts = [
                         (MouseEdges::Off, t("mouse-edges-off")),
@@ -1349,65 +1388,69 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .color(theme::TEXT3),
     );
     ui.add_space(12.0);
-    // Updates: ask now, and what the last check found.
+    // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
+    // and on its line, at the right, Check for Updates.
+    let open_id = changelog_open_id();
+    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
     ui.horizontal(|ui| {
-        let can = app.settings.window.check_updates;
-        let tip = if can {
-            t("check-updates-tip")
+        let icon = if open {
+            Icon::ChevronDown
         } else {
-            t("check-updates-off-tip")
+            Icon::ChevronRight
         };
-        // The button says what the last check found: Checking… while it runs, Up to Date
-        // (with a check mark) when there's nothing newer; otherwise Check for Updates.
-        let checking = app.update.is_none() && app.update_status == "checking";
-        let current = app.update.is_none() && app.update_status.contains("up to date");
-        let (icon, label) = if checking {
-            (Icon::Renew, t("update-checking"))
-        } else if current {
-            (Icon::Checkmark, t("update-up-to-date"))
-        } else {
-            (Icon::Renew, t("check-updates"))
-        };
-        if Btn::new(icon, &label)
-            .enabled(can && !checking)
-            .tip(&tip)
+        if Btn::new(icon, &t("about-changelog"))
+            .kind(Kind::Quiet)
+            .tip(&t(if open {
+                "changelog-hide"
+            } else {
+                "changelog-show"
+            }))
             .show(ui)
             .clicked()
         {
-            out.push(Command::CheckUpdates);
+            ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
         }
-        let status = match &app.update {
-            Some(u) => app
-                .i18n
-                .t_args("update-available", &[("tag", u.tag.clone().into())]),
-            None => String::new(),
-        };
-        ui.label(RichText::new(status).color(theme::TEXT3));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let can = app.settings.window.check_updates;
+            let tip = if can {
+                t("check-updates-tip")
+            } else {
+                t("check-updates-off-tip")
+            };
+            // What the last check found: Checking… while it runs (the button keeps its
+            // width), Up to Date with a check mark when there's nothing newer.
+            let checking = app.update.is_none() && app.update_status == "checking";
+            let current = app.update.is_none() && app.update_status.contains("up to date");
+            let (icon, label) = if checking {
+                (Icon::Renew, t("update-checking"))
+            } else if current {
+                (Icon::Checkmark, t("update-up-to-date"))
+            } else {
+                (Icon::Renew, t("check-updates"))
+            };
+            if Btn::new(icon, &label)
+                .min_width(UPDATE_BUTTON_W)
+                .enabled(can && !checking)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::CheckUpdates);
+            }
+            if let Some(u) = &app.update {
+                ui.label(
+                    RichText::new(
+                        app.i18n
+                            .t_args("update-available", &[("tag", u.tag.clone().into())]),
+                    )
+                    .color(theme::TEXT3),
+                );
+            }
+        });
     });
     if let Some(u) = &app.update {
         ui.add_space(8.0);
         crate::chrome::update_notice(ui, app, u, out);
-    }
-    ui.add_space(12.0);
-    // Folded until clicked, so its own scroll doesn't catch the page's.
-    let open_id = Id::unique("about_changelog_open");
-    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
-    let icon = if open {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-    if Btn::new(icon, &t("about-changelog"))
-        .kind(Kind::Quiet)
-        .tip(&t(if open {
-            "changelog-hide"
-        } else {
-            "changelog-show"
-        }))
-        .show(ui)
-        .clicked()
-    {
-        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
     }
     if open {
         Frame::new()
@@ -1416,14 +1459,26 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
+                // As tall as the page shows (three times what it was), so it reads as a
+                // page of its own.
+                let tall = (ui.clip_rect().height() - 24.0).max(CHANGELOG_H);
                 ScrollArea::vertical()
                     .id_salt("about_changelog")
-                    .max_height(CHANGELOG_H)
+                    .max_height(tall)
                     .auto_shrink([false, true])
                     .show(ui, crate::chrome::render_changelog);
             });
     }
 }
+
+/// Whether Settings → About's changelog is unfolded (the version in the title bar opens
+/// Settings with it unfolded).
+pub fn changelog_open_id() -> Id {
+    Id::unique("about_changelog_open")
+}
+
+/// Check for Updates keeps this width whatever it says (Checking…, Up to Date).
+const UPDATE_BUTTON_W: f32 = 170.0;
 
 /// Read-only debug report, with a labelled Copy button above it (outside the text, which
 /// would otherwise take the click for selecting) that says Copied for a moment after.
