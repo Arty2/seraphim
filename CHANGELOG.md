@@ -39,7 +39,7 @@
 ### Added
 - Your own patterns: an SVG numbered 07 to 99 in `assets\patterns\` (`07_test-card.svg`) is a pattern after Outline, named in the Show panel by its file (`test card`), in ← → order by number, and `07` in scripts (`seraphim-cli pattern 1 07`)
 - Right-click any blackout eye: Black Out All Other Screens (leaving only that one showing), or Show All Other Screens; both fade
-- Alt+1 … Alt+5 over a screen (its tile, or the Show panel) put the recent media on it, Live: 1 the one in use, 2 to 5 the ones before it
+- Alt+1 … Alt+5 over a screen (its tile, or the Show panel) put the recent media on it, Live: 1 the one in use, 2 to 5 the ones before it; Alt+0 takes its pattern away (None)
 - Timer: a stopwatch, counting up from 0:00 (type 0, or the mode button: Timer → Clock → Stopwatch; Home does the same). Start, Pause, Reset and −1 +1 −5 +10 work on it; it has no warning and rings nothing
 - `seraphim-cli sound <n>` plays soundboard button n (a playlist: the next entry), `sound <n> back` and `sound <n> stop` as Ctrl+Shift and Stop, `sound stop` stops every sound; `timer <monitor> 15 | 18:30 | 0` as typed in the Show panel, and `timer <monitor> up` for a stopwatch
 - Soundboard: right-click a button for Play, Loop, Stop and Replace…, with their keys. A looping button plays again from the start when it ends (a playlist from its first entry); a dimmed circle round its icon shows it, in the accent color round the moving bars while it plays. Kept in the settings

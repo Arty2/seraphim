@@ -787,7 +787,7 @@ fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
-/// switches Timer → Clock → Stopwatch, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -825,6 +825,13 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         }
         if i.consume_key(none, Key::Delete) {
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
+        }
+        // Alt+0: no pattern on this screen.
+        if i.consume_key(Modifiers::ALT, Key::Num0) {
+            out.push(Command::ShowPattern {
+                gdi_name: m.gdi_name.clone(),
+                pattern: None,
+            });
         }
         // Alt+1 … Alt+5: the recent media (1 the one in use, then the ones before it) on
         // this screen, Live.
