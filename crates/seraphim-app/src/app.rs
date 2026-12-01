@@ -5895,7 +5895,8 @@ fn render_whole(
                 .mask
                 .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
             let face = c.face(now);
-            let (fills, rect) = seraphim_core::show::clock_fills(&face, area);
+            let art = seraphim_core::show::clock_art(&face, area);
+            let rect = art.message;
             // Paused: PAUSED in yellow where the message goes; else the message.
             let text = if face.paused {
                 Some(seraphim_win::pattern::Text {
@@ -5912,7 +5913,7 @@ fn render_whole(
             };
             let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
             let marks = cue_icons(&face, countdown, st.cues);
-            let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
+            let at = seraphim_core::show::cue_marks(art.digits, area, marks.len());
             for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
                 // A mark over the one before hides it there: its silhouette in black
                 // first, a little larger, then the mark.
@@ -5926,7 +5927,7 @@ fn render_whole(
                 }
                 paint_icon(&mut pixels, w, h, icon, r, rgb);
             }
-            (text, fills)
+            (text, art.fills())
         }
         _ => (None, Vec::new()),
     };

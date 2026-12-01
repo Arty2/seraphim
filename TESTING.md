@@ -301,8 +301,9 @@ screens, Identify side by side) need a second extended screen.
       the Changelog line; the version in the title bar opens the changelog unfolded;
       Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
 - [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
-- [ ] **Countdown**: LCD segments with pointed ends; with Heads Up and Time's Up both
-      on, the front bell hides the one behind.
+- [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
+      the colon and overtime's + centered on the digits' height; with Heads Up and Time's
+      Up both on, the front bell hides the one behind (bells 1.3× the earlier size).
 - [ ] **Video volume**: play a video with sound (Mute off). The % field beside Mute: 50 %
       quieter, 150 % and 200 % louder than the file (with mpv), each change fading over the
       Fade Time, no clicks; dragging the field follows smoothly. Without mpv (Windows'
@@ -348,18 +349,19 @@ screens, Identify side by side) need a second extended screen.
       where they were (labels move inside the tiles and back).
 - [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
       to mark it as audience: red border; again: it's unmarked. Say if it can't be.
-- [ ] **Sounds folder**: beside seraphim.exe, `assets\sounds\` has `01-ding.wav`,
-      `02-bells.wav`, `03-announcement.wav` (from the zip). Listen to each: a ding, three
-      theater bells, the announcement chime. Copy any MP3 in as `01-gong.mp3` and delete
-      `01-ding.wav`: within two seconds the first button plays the gong (and a
-      countdown's Heads Up rings it). Delete `02-bells.wav`: its button is empty.
-      Drop a sound on button 5: `05-<name>` appears (spaces made dashes); drop another
+- [ ] **Sounds folder**: beside seraphim.exe, `assets\sounds\` has `01_ding.wav`,
+      `02_bells.wav`, `03_announcement.wav` (from the zip). Listen to each: a ding, the
+      call bell ringing once (at the ding's pitch), the announcement chime. Rename one
+      to `02 my bell.wav`: still button 2. Copy any MP3 in as `01_gong.mp3` and delete
+      `01_ding.wav`: within two seconds the first button plays the gong (and a
+      countdown's Heads Up rings it). Delete `02_bells.wav`: its button is empty.
+      Drop a sound on button 5: `05_<name>` appears (spaces made dashes); drop another
       on it: the first moves to `assets\sounds\replaced\`.
 - [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
       Grid, Outline, Motion; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).
-- [ ] **Patterns folder**: `assets\patterns\` has `01-black.svg`, `02-gray-50.svg`,
-      `03-white.svg`, `04-color-bars.svg`. Edit `03-white.svg`'s fill to `#ff8800`:
+- [ ] **Patterns folder**: `assets\patterns\` has `01_black.svg`, `02_gray-50.svg`,
+      `03_white.svg`, `04_color-bars.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
       White redraws orange. Delete it: the tile and the screen show black (Seraphim
       writes nothing back).
@@ -424,8 +426,7 @@ Apply for these (see "Apply" below for that).
 - [ ] **Countdown marks**: Heads Up and Time's Up on, a 3-minute countdown: the bell and
       the bell with a dot above the digits, small, the second over the first and a little
       right of it (on the tile too); at 2:00 orange, the bell gone, the other orange;
-      past zero (Overtime) both gone. Pause: digits, marks and PAUSED yellow. The digits'
-      segments stand apart, as on an LCD.
+      past zero (Overtime) both gone. Pause: digits, marks and PAUSED yellow.
 - [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
       the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
 - [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the

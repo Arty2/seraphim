@@ -68,34 +68,33 @@ def wav(path, samples):
     path.write_bytes(header + data)
 
 
+# The call bell's gong: its strike note and its overtones (ratio, level), inharmonic as a
+# bell's are. The ding is one strike of the same gong, so the two sound alike.
+GONG_FREQ = 1046.5  # C6
+GONG_PARTIALS = [(1.0, 1.0), (2.76, 0.5), (5.40, 0.25), (8.93, 0.12)]
+
+
+def gong(t):
+    return sum(level * math.sin(TAU * GONG_FREQ * ratio * t) for ratio, level in GONG_PARTIALS)
+
+
 def ding():
-    """A desk bell's ding: one bright strike of a small brass bell, its overtones
-    inharmonic as a bell's are, dying away over a second and a half."""
-    freq = 1318.5  # E6
-    # (ratio to the strike note, level, how much faster than it fades)
-    partials = [(1.0, 1.0, 1.0), (2.32, 0.45, 1.6), (4.25, 0.25, 2.4), (6.63, 0.12, 3.5)]
-    decay = 2.2
+    """One strike of the call bell's gong, left to ring out over a second and a half."""
+    decay = 2.6
     secs = 1.6
     out = []
     for i in range(int(secs * RATE)):
         t = i / RATE
         attack = min(t / 0.0015, 1.0)
-        v = sum(
-            level * math.exp(-t * decay * fade) * math.sin(TAU * freq * ratio * t)
-            for ratio, level, fade in partials
-        )
-        # The strike's metallic tick, gone within ~20 ms.
-        v += 0.3 * math.exp(-t * 180) * math.sin(TAU * freq * 5.9 * t)
-        out.append(v * attack)
+        out.append(attack * math.exp(-t * decay) * gong(t))
     return out
 
 
-def call_bell_ring(secs):
-    """An electric call bell ringing for `secs`: a clapper striking a small gong about
-    twenty times a second, each strike setting it ringing again, then left to die away
-    once the current stops."""
-    freq = 1046.5  # C6, a bright gong
-    partials = [(1.0, 1.0), (2.76, 0.5), (5.40, 0.25), (8.93, 0.12)]
+def bells():
+    """A theater's electric call bell ringing once, the call before the curtain: a
+    clapper striking the gong about twenty times a second for a second and a half, each
+    strike setting it ringing again, then left to die away once the current stops."""
+    secs = 1.5
     strikes_per_sec = 21.0
     decay = 9.0  # how fast the gong dies between strikes, and after
     after = 0.6  # the ringing out once the bell stops
@@ -108,19 +107,7 @@ def call_bell_ring(secs):
         if t < secs and t >= next_strike:
             amp = min(amp + 0.55, 1.0)
             next_strike += 1.0 / strikes_per_sec
-        tone = sum(level * math.sin(TAU * freq * ratio * t) for ratio, level in partials)
-        out.append(amp * tone)
-    return out
-
-
-def bells():
-    """Three rings of a theater's electric call bell, a short pause between them: the
-    call before the curtain."""
-    ring = call_bell_ring(1.1)
-    step = int(1.6 * RATE)
-    out = []
-    for k in range(3):
-        add_at(out, ring, k * step)
+        out.append(amp * gong(t))
     return out
 
 
@@ -220,12 +207,12 @@ def color_bars():
 def main():
     SOUNDS.mkdir(parents=True, exist_ok=True)
     PATTERNS.mkdir(parents=True, exist_ok=True)
-    for name, make in [("01-ding.wav", ding), ("02-bells.wav", bells),
-                       ("03-announcement.wav", announcement)]:
+    for name, make in [("01_ding.wav", ding), ("02_bells.wav", bells),
+                       ("03_announcement.wav", announcement)]:
         wav(SOUNDS / name, finish(make()))
         print("wrote", (SOUNDS / name).relative_to(ROOT))
-    for name, text in [("01-black.svg", solid((0, 0, 0))), ("02-gray-50.svg", solid((128,) * 3)),
-                       ("03-white.svg", solid((255,) * 3)), ("04-color-bars.svg", color_bars())]:
+    for name, text in [("01_black.svg", solid((0, 0, 0))), ("02_gray-50.svg", solid((128,) * 3)),
+                       ("03_white.svg", solid((255,) * 3)), ("04_color-bars.svg", color_bars())]:
         (PATTERNS / name).write_text(text, encoding="utf-8", newline="\n")
         print("wrote", (PATTERNS / name).relative_to(ROOT))
 

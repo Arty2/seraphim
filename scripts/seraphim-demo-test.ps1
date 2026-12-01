@@ -431,7 +431,7 @@ try {
             $shot = Save-ScreenShot $A "pattern-$p"
             Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
         }
-        # Color bars: SMPTE RP 219, drawn from assets\patterns\04-color-bars.svg: the 40 % gray
+        # Color bars: SMPTE RP 219, drawn from assets\patterns\04_color-bars.svg: the 40 % gray
         # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
         $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
         if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-color_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
@@ -499,12 +499,12 @@ try {
     $root = $roots | Where-Object { Test-Path (Join-Path $_ 'assets\sounds') } | Select-Object -First 1
     Check 'the sounds folder has the shipped sounds' {
         if (-not $root) { return "no assets\sounds folder in: $($roots -join ', ')" }
-        $missing = @('01-ding.wav', '02-bells.wav', '03-announcement.wav') | Where-Object { -not (Test-Path (Join-Path $root "assets\sounds\$_")) }
+        $missing = @('01_ding.wav', '02_bells.wav', '03_announcement.wav') | Where-Object { -not (Test-Path (Join-Path $root "assets\sounds\$_")) }
         if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
     Check 'the patterns folder has the shipped pattern files' {
         if (-not $root) { return 'no folder found' }
-        $missing = @('01-black.svg', '02-gray-50.svg', '03-white.svg', '04-color-bars.svg') | Where-Object { -not (Test-Path (Join-Path $root "assets\patterns\$_")) }
+        $missing = @('01_black.svg', '02_gray-50.svg', '03_white.svg', '04_color-bars.svg') | Where-Object { -not (Test-Path (Join-Path $root "assets\patterns\$_")) }
         if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
 

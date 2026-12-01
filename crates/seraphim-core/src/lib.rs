@@ -13,6 +13,7 @@ pub mod edges;
 pub mod edid;
 pub mod findmouse;
 pub mod gamut;
+pub mod glyphs;
 pub mod history;
 pub mod join;
 pub mod layout;

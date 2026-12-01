@@ -789,151 +789,233 @@ pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
 /// A paused countdown's digits and PAUSED: Carbon yellow 30.
 pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
 
-/// Where the Heads Up and Time's Up marks go above the digits [`clock_fills`] drew in `area`.
+/// Where the Heads Up and Time's Up marks go above the clock's digits (`digits`, as
+/// [`ClockArt::digits`]) in `area`.
 ///
-/// Squares a sixth of a digit tall, centered on the area as the digits are, a little
-/// above them. `n` marks, each a little right of the one before and over it (drawn
-/// after it), so two take little room; none when there are no digits.
-pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
-    if n == 0 || fills.is_empty() {
+/// Squares [`CUE_MARK_PCT`] of the digits' height, centered on the area as the digits
+/// are, a little above them. `n` marks, each a little right of the one before and over
+/// it (drawn after it), so two take little room; none when there are no digits.
+pub fn cue_marks(digits: IRect, area: IRect, n: usize) -> Vec<IRect> {
+    if n == 0 || digits.h <= 0 {
         return Vec::new();
     }
-    let top = fills.iter().map(|f| f.rect.y).min().unwrap_or(0);
-    let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap_or(0);
-    let side = ((bottom - top) / CUE_MARK_PARTS).max(8);
-    let gap = side / 2;
+    let side = (digits.h * CUE_MARK_PCT / 100).max(8);
+    let gap = side / 3;
     let step = side * CUE_MARK_STEP / 100;
     let n = n as i32;
     let row = side + (n - 1) * step;
     let x0 = area.x + (area.w - row) / 2;
-    let y = (top - gap - side).max(area.y);
+    let y = (digits.y - gap - side).max(area.y);
     (0..n)
         .map(|i| IRect::new(x0 + i * step, y, side, side))
         .collect()
 }
 
-/// A cue mark's side, as a part of the digits' height.
-const CUE_MARK_PARTS: i32 = 6;
+/// A cue mark's side, percent of the digits' height.
+const CUE_MARK_PCT: i32 = 22;
 
 /// How far right each cue mark sits of the one before, percent of its side: they
 /// overlap.
 const CUE_MARK_STEP: i32 = 55;
 
-/// Room left free on each side of the digits for overtime's `+`, in digit heights: the
-/// `+` (as wide as a digit, 1/2) and its gap (1/10). Less would let a long countdown's
-/// `+` run off the screen.
-const PLUS_ROOM: f32 = 0.6;
+/// The gap between overtime's `+` and the first digit, as a part of the digits' height.
+const PLUS_GAP_PARTS: f32 = 10.0;
 
-/// The share of the area's width the digits (with [`PLUS_ROOM`]) may take.
+/// The room each side of the colon's dots, as a share of the digits' height.
+const COLON_SPACE: f32 = 0.1;
+
+/// The share of the area's width the digits (with room for the `+` each side) may take.
 const DIGITS_OF_WIDTH: f32 = 0.96;
 
 /// The share of the area's height the digits may take, leaving room for the marks above
 /// and the message under them.
 const DIGITS_OF_HEIGHT: i32 = 50;
 
-/// The gap after each digit, as a part of the digits' height.
-const DIGIT_GAP_PARTS: i32 = 5;
-
-/// The clock's digits as rectangles, large and centred in `area`.
-///
-/// Seven-segment digits of one width (so nothing shifts as they change), colons as two
-/// squares centred on the digits' height, and overtime's `+` hanging to the left without
-/// moving the digits.
-///
-/// Also returns where the message line goes: under the digits, the same whether there's
-/// a message or not.
-pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
-    let (pieces, line) = clock_pieces(face, area);
-    let fills = pieces
-        .into_iter()
-        .flat_map(|(piece, rgb)| {
-            piece
-                .rects()
-                .into_iter()
-                .map(move |rect| Fill { rect, rgb })
-        })
-        .collect();
-    (fills, line)
+/// What a glyph of the clock is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlyphKind {
+    Digit,
+    Colon,
+    Plus,
 }
 
-/// The clock's shapes as [`clock_fills`] lays them out, each a whole, and where the
-/// message line goes.
-///
-/// The digits' pointed segments, the colon's squares, the +'s arms: for drawing them as
-/// shapes (a tile's small picture) rather than pixel rows.
-pub fn clock_pieces(face: &Face, area: IRect) -> (Vec<(Piece, [u8; 3])>, IRect) {
-    let chars: Vec<char> = face.digits.chars().collect();
-    let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
-    let colons = chars.len() as i32 - digits;
-    // In units of the digit height: a digit is 0.5 wide plus its gap; a colon 0.3; and
-    // room on each side for overtime's + (with its gap), so it's never off screen.
-    let gap_units = 1.0 / DIGIT_GAP_PARTS as f32;
-    let units_w = digits as f32 * (0.5 + gap_units) + colons as f32 * 0.3 + 2.0 * PLUS_ROOM;
-    let by_width = (area.w as f32 * DIGITS_OF_WIDTH / units_w.max(1.0)) as i32;
-    let by_height = area.h * DIGITS_OF_HEIGHT / 100;
-    let h = by_width.min(by_height).max(8);
-    let w = h / 2;
-    let gap = h / DIGIT_GAP_PARTS;
-    let colon_w = h * 3 / 10;
-    let total = digits * (w + gap) - gap + colons * colon_w;
-    let x0 = area.x + (area.w - total) / 2;
-    // The marks above, the digits, and the message's text under them (its line is two
-    // thirds of the digits' height, the text 80 % of that, centered in it), centered
-    // together. The room is kept whether there's a message or not, so nothing moves.
-    let marks = h / CUE_MARK_PARTS + h / (2 * CUE_MARK_PARTS);
-    let block = marks + h + h / 4 + h * 3 / 5;
-    let y = area.y + ((area.h - block) / 2).max(0) + marks;
-    let rgb = face.band.rgb();
-    let t = (h / 10).max(2);
-    let mut out = Vec::with_capacity(chars.len() * 7 + 2);
-    let mut x = x0;
-    for c in &chars {
-        if let Some(d) = c.to_digit(10) {
-            out.extend(segments(d as u8, x, y, w, h, t).map(|piece| (piece, rgb)));
-            x += w + gap;
-        } else {
-            if face.colon {
-                let dot = t + t / 2;
-                let cx = x + (colon_w - dot) / 2 - gap / 2;
-                for fy in [y + h / 3 - dot / 2, y + 2 * h / 3 - dot / 2] {
-                    out.push((Piece::Square(IRect::new(cx, fy, dot, dot)), rgb));
-                }
-            }
-            x += colon_w;
+/// One glyph of the clock, filled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockGlyph {
+    pub kind: GlyphKind,
+    pub mask: crate::glyphs::Mask,
+    pub rgb: [u8; 3],
+}
+
+/// The clock drawn in an area ([`clock_art`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockArt {
+    pub glyphs: Vec<ClockGlyph>,
+    /// The digits' row: from the first digit's cell to the last's, a figure tall.
+    pub digits: IRect,
+    /// Where the message line goes, under the digits (the same with or without one).
+    pub message: IRect,
+}
+
+impl ClockArt {
+    /// The glyphs blended onto a top-down BGRA picture `w` × `h`.
+    pub fn paint(&self, buf: &mut [u8], w: u32, h: u32) {
+        for g in &self.glyphs {
+            g.mask.blend(buf, w, h, g.rgb);
         }
     }
-    if face.plus {
-        // As wide as a digit, its strokes as thick as theirs.
-        let s = w;
-        // Right beside the first digit (a stroke's width away), inside the area.
-        let px = (x0 - s - t).max(area.x);
-        let py = y + (h - s) / 2;
-        // Its arms pointed, as the digits' segments are.
-        out.push((
-            Piece::Bar {
-                x0: px,
-                x1: px + s,
-                top: py + (s - t) / 2,
-                t,
-            },
-            rgb,
-        ));
-        out.push((
-            Piece::Upright {
-                y0: py,
-                y1: py + s,
-                left: px + (s - t) / 2,
-                t,
-            },
-            rgb,
-        ));
+
+    /// The glyphs as solid one-pixel rows, for a surface that can't blend.
+    pub fn fills(&self) -> Vec<Fill> {
+        self.glyphs
+            .iter()
+            .flat_map(|g| {
+                g.mask
+                    .runs()
+                    .into_iter()
+                    .map(move |rect| Fill { rect, rgb: g.rgb })
+            })
+            .collect()
+    }
+}
+
+/// The clock, large and centered in `area`, in the timer's font
+/// ([`crate::glyphs::timer_font`]).
+///
+/// Every digit has a cell as wide as the widest, its glyph centered in it (the font's
+/// tabular figures where it names them), so nothing shifts as they change; the colon and overtime's `+`
+/// are centered on the digits' height, the `+` hanging to the left without moving them.
+pub fn clock_art(face: &Face, area: IRect) -> ClockArt {
+    match crate::glyphs::timer_font() {
+        Some(font) => clock_art_in(font, face, area),
+        None => ClockArt {
+            glyphs: Vec::new(),
+            digits: IRect::default(),
+            message: area,
+        },
+    }
+}
+
+/// [`clock_art`] in another font (for comparing weights).
+pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) -> ClockArt {
+    let glyph = |c: char| {
+        let name = match c {
+            '0'..='9' => {
+                const NAMES: [&str; 10] = [
+                    "zero.tf", "one.tf", "two.tf", "three.tf", "four.tf", "five.tf", "six.tf",
+                    "seven.tf", "eight.tf", "nine.tf",
+                ];
+                NAMES[c as usize - '0' as usize]
+            }
+            '+' => "plus.tf",
+            _ => "colon.tf",
+        };
+        font.glyph(name, c)
+    };
+    let cap = font.cap_height();
+    let digit_adv = ('0'..='9')
+        .filter_map(glyph)
+        .map(|g| font.advance(g))
+        .fold(0.0_f32, f32::max)
+        .max(cap * 0.5);
+    // The colon's cell: its ink with room each side (heavy weights' dots are wider than
+    // the font's own colon leaves room for), the ink centered in it.
+    let colon_ink = glyph(':')
+        .and_then(|g| font.bounds(g))
+        .map_or(cap * 0.15, |b| b.x_max - b.x_min);
+    let colon_adv = colon_ink + 2.0 * cap * COLON_SPACE;
+    let plus = glyph('+');
+    let plus_w = plus
+        .and_then(|g| font.bounds(g))
+        .map_or(digit_adv, |b| b.x_max - b.x_min);
+    let chars: Vec<char> = face.digits.chars().collect();
+    let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as f32;
+    let colons = chars.len() as f32 - digits;
+    // In font units: the row, and room each side for overtime's + and its gap (so it's
+    // never off screen and the digits stay centered).
+    let gap_u = cap / PLUS_GAP_PARTS;
+    let row_u = digits * digit_adv + colons * colon_adv;
+    let units_w = row_u + 2.0 * (plus_w + gap_u);
+    let by_width = area.w as f32 * DIGITS_OF_WIDTH / units_w.max(1.0);
+    let by_height = (area.h * DIGITS_OF_HEIGHT / 100) as f32 / cap;
+    let scale = by_width.min(by_height).max(8.0 / cap);
+    let h = (cap * scale).round() as i32;
+    let total = (row_u * scale).round() as i32;
+    let x0 = area.x + (area.w - total) / 2;
+    // The marks above, the digits, and the message's text under them (its line is two
+    // thirds of the digits' height), centered together. The room is kept whether there's
+    // a message or not, so nothing moves.
+    let marks = h * CUE_MARK_PCT / 100 + h * CUE_MARK_PCT / 300;
+    let block = marks + h + h / 4 + h * 3 / 5;
+    let y = area.y + ((area.h - block) / 2).max(0) + marks;
+    let baseline = (y + h) as f32;
+    let middle = y as f32 + h as f32 / 2.0;
+    let rgb = face.band.rgb();
+    // A glyph centered on the digits' height, with its pen at `x`.
+    let centered = |g, x: f32| {
+        let b = font.bounds(g)?;
+        font.render(g, scale, x, middle + (b.y_min + b.y_max) / 2.0 * scale)
+    };
+    let mut out = Vec::with_capacity(chars.len() + 1);
+    let mut x = x0 as f32;
+    for c in &chars {
+        let Some(g) = glyph(*c) else { continue };
+        if c.is_ascii_digit() {
+            let pen = x + (digit_adv - font.advance(g)) / 2.0 * scale;
+            if let Some(mask) = font.render(g, scale, pen.round(), baseline) {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Digit,
+                    mask,
+                    rgb,
+                });
+            }
+            x += digit_adv * scale;
+        } else {
+            let left_bearing = font.bounds(g).map_or(0.0, |b| b.x_min);
+            let pen = x + (cap * COLON_SPACE - left_bearing) * scale;
+            if face.colon
+                && let Some(mask) = centered(g, pen.round())
+            {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Colon,
+                    mask,
+                    rgb,
+                });
+            }
+            x += colon_adv * scale;
+        }
+    }
+    if face.plus
+        && let Some(g) = plus
+        && let Some(b) = font.bounds(g)
+    {
+        // Its ink ends a gap before the first digit's cell, inside the area.
+        let right = x0 as f32 - gap_u * scale;
+        let pen = (right - b.x_max * scale).max(area.x as f32 - b.x_min * scale);
+        if let Some(mask) = centered(g, pen.round()) {
+            out.push(ClockGlyph {
+                kind: GlyphKind::Plus,
+                mask,
+                rgb,
+            });
+        }
     }
     // Two thirds of the digits' height, kept inside the area (a long message is shrunk
     // to its width where it's drawn).
     let top = y + h + h / 4;
     let tall = (h * 2 / 3).min(area.bottom() - top).max(12);
-    let message = IRect::new(area.x, top, area.w, tall);
-    (out, message)
+    ClockArt {
+        glyphs: out,
+        digits: IRect::new(x0, y, total, h),
+        message: IRect::new(area.x, top, area.w, tall),
+    }
+}
+
+/// The clock's glyphs as solid one-pixel rows ([`ClockArt::fills`]), and where the
+/// message line goes.
+pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
+    let art = clock_art(face, area);
+    (art.fills(), art.message)
 }
 
 /// Where a message goes with no clock: the line it would have under the digits, centered
@@ -947,139 +1029,9 @@ pub fn message_alone(area: IRect) -> IRect {
         paused: false,
         warned: false,
     };
-    let (_, line) = clock_fills(&face, area);
+    let line = clock_art(&face, area).message;
     IRect::new(line.x, area.y + (area.h - line.h) / 2, line.w, line.h)
 }
-
-/// Segments a–g of each digit: a top, b top right, c bottom right, d bottom, e bottom
-/// left, f top left, g middle.
-const SEGMENTS: [u8; 10] = [
-    0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
-    0b1111111, 0b1101111,
-];
-
-/// A digit's rectangles in the box at `x`, `y`, `w`×`h`, strokes `t` thick.
-///
-/// Seven separate segments, as an LCD draws them: each ends in a point, its sides
-/// slanting at 45°, so two meet at a corner along its diagonal with a small gap between
-/// them. Each slanted segment is laid down as one-pixel rows (or columns), so the
-/// slants are exact on the screen.
-fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = Piece> {
-    let bits = SEGMENTS[usize::from(d.min(9))];
-    let g = (t / SEGMENT_GAP_PARTS).max(1);
-    let half = h / 2;
-    let tip = t / 2;
-    let bar = |top: i32| Piece::Bar {
-        x0: x + tip + g,
-        x1: x + w - tip - g,
-        top,
-        t,
-    };
-    let upright = |y0: i32, y1: i32, left: i32| Piece::Upright { y0, y1, left, t };
-    let segs = [
-        bar(y),
-        upright(y + tip + g, y + half - g, x + w - t),
-        upright(y + half + g, y + h - tip - g, x + w - t),
-        bar(y + h - t),
-        upright(y + half + g, y + h - tip - g, x),
-        upright(y + tip + g, y + half - g, x),
-        bar(y + half - tip),
-    ];
-    segs.into_iter()
-        .enumerate()
-        .filter(move |(s, _)| bits & (1 << s) != 0)
-        .map(|(_, piece)| piece)
-}
-
-/// One shape of the clock ([`clock_pieces`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Piece {
-    /// A square: a colon's dot.
-    Square(IRect),
-    /// A bar across from `x0` to `x1` (its points), `t` thick from `top`, its ends
-    /// pointed at 45°.
-    Bar { x0: i32, x1: i32, top: i32, t: i32 },
-    /// An upright from `y0` to `y1` (its points), `t` wide from `left`, its ends pointed.
-    Upright { y0: i32, y1: i32, left: i32, t: i32 },
-}
-
-impl Piece {
-    /// The piece as rectangles to fill: itself for a square; one-pixel rows (or
-    /// columns) for a pointed one, so its slants are exact on the screen.
-    pub fn rects(self) -> Vec<IRect> {
-        match self {
-            Piece::Square(r) => vec![r],
-            Piece::Bar { x0, x1, top, t } => pointed_bar(x0, x1, top, t),
-            Piece::Upright { y0, y1, left, t } => pointed_upright(y0, y1, left, t),
-        }
-    }
-
-    /// Its outline, corners in order (a square's four, a pointed piece's six), for
-    /// drawing it as one shape.
-    pub fn outline(self) -> Vec<(i32, i32)> {
-        match self {
-            Piece::Square(r) => vec![
-                (r.x, r.y),
-                (r.right(), r.y),
-                (r.right(), r.bottom()),
-                (r.x, r.bottom()),
-            ],
-            Piece::Bar { x0, x1, top, t } => {
-                let (m, k) = (top + t / 2, t / 2);
-                vec![
-                    (x0, m),
-                    (x0 + k, top),
-                    (x1 - k, top),
-                    (x1, m),
-                    (x1 - k, top + t),
-                    (x0 + k, top + t),
-                ]
-            }
-            Piece::Upright { y0, y1, left, t } => {
-                let (m, k) = (left + t / 2, t / 2);
-                vec![
-                    (m, y0),
-                    (left + t, y0 + k),
-                    (left + t, y1 - k),
-                    (m, y1),
-                    (left, y1 - k),
-                    (left, y0 + k),
-                ]
-            }
-        }
-    }
-}
-
-/// A bar across from `x0` to `x1` (its points), `t` thick from `top`, in one-pixel rows.
-fn pointed_bar(x0: i32, x1: i32, top: i32, t: i32) -> Vec<IRect> {
-    (0..t)
-        .filter_map(|r| {
-            let inset = slant(r, t);
-            let (a, b) = (x0 + inset, x1 - inset);
-            (b > a).then(|| IRect::new(a, top + r, b - a, 1))
-        })
-        .collect()
-}
-
-/// An upright from `y0` to `y1` (its points), `t` wide from `left`, in one-pixel columns.
-fn pointed_upright(y0: i32, y1: i32, left: i32, t: i32) -> Vec<IRect> {
-    (0..t)
-        .filter_map(|c| {
-            let inset = slant(c, t);
-            let (a, b) = (y0 + inset, y1 - inset);
-            (b > a).then(|| IRect::new(left + c, a, 1, b - a))
-        })
-        .collect()
-}
-
-/// How far in from a segment's point its row (or column) `i` of `t` starts: none at its
-/// middle, half its thickness at its edges (a 45° slant).
-fn slant(i: i32, t: i32) -> i32 {
-    ((2 * i + 1 - t).abs()) / 2
-}
-
-/// The gap between a digit's segments, as a part of their thickness.
-const SEGMENT_GAP_PARTS: i32 = 3;
 
 /// Paints `fills` onto a top-down BGRA picture `w` wide.
 pub fn paint(buf: &mut [u8], w: u32, fills: &[Fill]) {
@@ -1133,8 +1085,7 @@ pub fn compose(
         .mask
         .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
     if let Some(c) = &screen.clock {
-        let (fills, _) = clock_fills(&c.face(now), visible);
-        paint(&mut buf, w, &fills);
+        clock_art(&c.face(now), visible).paint(&mut buf, w, h);
     }
     if let Some(m) = screen.mask {
         let bars: Vec<Fill> = m
@@ -1372,6 +1323,9 @@ mod tests {
 
     #[test]
     fn the_message_line_sits_under_the_digits_inside_the_area() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let face = Face {
             digits: "15:00".into(),
             plus: false,
@@ -1412,6 +1366,9 @@ mod tests {
 
     #[test]
     fn a_message_alone_is_centered() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         for area in [
             IRect::new(0, 0, 1920, 1080),
             IRect::new(100, 50, 1080, 1920),
@@ -1428,6 +1385,9 @@ mod tests {
 
     #[test]
     fn overtimes_plus_stays_on_screen_beside_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let face = Face {
             digits: "88:88".into(),
             plus: true,
@@ -1441,23 +1401,32 @@ mod tests {
             IRect::new(0, 0, 1080, 1920),
             IRect::new(0, 0, 640, 480),
         ] {
-            let (fills, _) = clock_fills(&face, area);
-            let left = fills.iter().map(|f| f.rect.x).min().unwrap();
-            let right = fills.iter().map(|f| f.rect.right()).max().unwrap();
-            assert!(
-                left >= area.x && right <= area.right(),
-                "{area:?}: on screen"
-            );
-            // The + is the leftmost shape; the first digit starts close after it.
-            let plus = fills.iter().min_by_key(|f| f.rect.x).unwrap().rect;
-            let first_digit = fills
+            let art = clock_art(&face, area);
+            let left = art.glyphs.iter().map(|g| g.mask.rect.x).min().unwrap();
+            let right = art
+                .glyphs
                 .iter()
-                .filter(|f| f.rect.x > plus.right())
-                .map(|f| f.rect.x)
-                .min()
+                .map(|g| g.mask.rect.right())
+                .max()
                 .unwrap();
             assert!(
-                first_digit - plus.right() < plus.w,
+                left >= area.x - 1 && right <= area.right() + 1,
+                "{area:?}: on screen"
+            );
+            // The + is left of the digits, close by.
+            let plus = art
+                .glyphs
+                .iter()
+                .find(|g| g.kind == GlyphKind::Plus)
+                .unwrap()
+                .mask
+                .rect;
+            assert!(
+                plus.right() <= art.digits.x + 1,
+                "{area:?}: left of the digits"
+            );
+            assert!(
+                art.digits.x - plus.right() < art.digits.h / 4,
                 "{area:?}: the + sits right by the digits"
             );
         }
@@ -1465,6 +1434,9 @@ mod tests {
 
     #[test]
     fn digits_stay_put_as_they_change() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let area = IRect::new(0, 0, 1920, 1080);
         let face = |d: &str, plus| Face {
             digits: d.into(),
@@ -1474,80 +1446,63 @@ mod tests {
             paused: false,
             warned: false,
         };
-        // 1 lights a subset of 8's segments: drawn at the same places, every digit is
-        // as wide, and nothing moves as the digits change.
-        let (ones, _) = clock_fills(&face("11:11", false), area);
-        let (eights, _) = clock_fills(&face("88:88", false), area);
-        assert!(ones.iter().all(|f| eights.contains(f)));
-        // The segments don't touch: an LCD's.
-        for (i, a) in eights.iter().enumerate() {
-            for b in &eights[i + 1..] {
-                assert!(a.rect.intersect(&b.rect).is_none(), "{a:?} and {b:?} touch");
-            }
-        }
-        // The + hangs left; the digits don't move.
-        let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
-        let (without, msg_b) = clock_fills(&face("00:42", false), area);
-        // The + is exactly two arms, a bar and an upright as long as a digit is wide,
-        // crossing at their middles, left of the digits.
-        let pieces = |plus| clock_pieces(&face("00:42", plus), area).0;
-        let extra: Vec<Piece> = pieces(true)
-            .into_iter()
-            .map(|(p, _)| p)
-            .filter(|p| !pieces(false).iter().any(|(q, _)| q == p))
-            .collect();
-        let first_x = without.iter().map(|f| f.rect.x).min().unwrap();
-        match extra.as_slice() {
-            [
-                Piece::Bar { x0, x1, top, t },
-                Piece::Upright {
-                    y0,
-                    y1,
-                    left,
-                    t: t2,
-                },
-            ] => {
-                assert_eq!(x1 - x0, y1 - y0, "arms as long as each other");
-                assert_eq!(t, t2);
-                assert_eq!(x0 + (x1 - x0 - t) / 2, *left, "upright in the bar's middle");
-                assert_eq!(y0 + (y1 - y0 - t) / 2, *top, "bar in the upright's middle");
-                assert!(*x1 < first_x, "left of the digits");
-            }
-            other => panic!("the + is two arms, not {other:?}"),
-        }
-        assert_eq!(msg_a, msg_b, "the message line doesn't move either");
-        for f in &without {
-            assert!(with_plus.contains(f));
+        // Tabular figures: every digit in the same cell, so the row and the colon don't
+        // move as the digits change.
+        let ones = clock_art(&face("11:11", false), area);
+        let eights = clock_art(&face("88:88", false), area);
+        assert_eq!(ones.digits, eights.digits);
+        let colon = |a: &ClockArt| {
+            a.glyphs
+                .iter()
+                .find(|g| g.kind == GlyphKind::Colon)
+                .unwrap()
+                .mask
+                .rect
+        };
+        assert_eq!(colon(&ones), colon(&eights));
+        // The + hangs left; the digits and the message line don't move.
+        let with_plus = clock_art(&face("00:42", true), area);
+        let without = clock_art(&face("00:42", false), area);
+        assert_eq!(with_plus.digits, without.digits);
+        assert_eq!(with_plus.message, without.message);
+        assert_eq!(with_plus.glyphs.len(), without.glyphs.len() + 1);
+        for g in &without.glyphs {
+            assert!(with_plus.glyphs.contains(g));
         }
     }
 
     #[test]
-    fn colon_is_centred_on_the_digits() {
+    fn the_colon_and_plus_are_centered_on_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let area = IRect::new(0, 0, 1000, 500);
         let face = Face {
             digits: "12:34".into(),
-            plus: false,
-            band: Band::Normal,
+            plus: true,
+            band: Band::Over,
             colon: true,
             paused: false,
             warned: false,
         };
-        let (fills, _) = clock_fills(&face, area);
-        let top = fills.iter().map(|f| f.rect.y).min().unwrap();
-        let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap();
-        // The two colon dots: the small squares.
-        let dots: Vec<IRect> = fills
-            .iter()
-            .map(|f| f.rect)
-            .filter(|r| r.w == r.h)
-            .collect();
-        assert_eq!(dots.len(), 2);
-        let mid = (dots[0].y + dots[1].bottom()) / 2;
-        assert!(
-            (mid - (top + bottom) / 2).abs() <= 2,
-            "{mid} vs {}",
-            (top + bottom) / 2
-        );
+        let art = clock_art(&face, area);
+        let mid = art.digits.y * 2 + art.digits.h;
+        // Its ink's middle (the mask has a pixel of room each side).
+        for kind in [GlyphKind::Colon, GlyphKind::Plus] {
+            let r = art
+                .glyphs
+                .iter()
+                .find(|g| g.kind == kind)
+                .unwrap()
+                .mask
+                .rect;
+            let ink_mid = r.y * 2 + r.h;
+            assert!(
+                (ink_mid - mid).abs() <= 3,
+                "{kind:?}: {r:?} vs {:?}",
+                art.digits
+            );
+        }
     }
 
     #[test]
@@ -1726,14 +1681,17 @@ mod tests {
 
     #[test]
     fn cue_marks_sit_centred_above_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let face = Clock::new(ClockMode::Minutes { secs: 900 }).face(Now {
             unix: 0,
             local_secs: 0,
         });
         let area = IRect::new(0, 0, 1920, 1080);
-        let (fills, _) = clock_fills(&face, area);
-        let top = fills.iter().map(|f| f.rect.y).min().unwrap();
-        let marks = cue_marks(&fills, area, 2);
+        let art = clock_art(&face, area);
+        let top = art.glyphs.iter().map(|g| g.mask.rect.y).min().unwrap();
+        let marks = cue_marks(art.digits, area, 2);
         assert_eq!(marks.len(), 2);
         assert!(
             marks
@@ -1742,6 +1700,6 @@ mod tests {
         );
         let mid = (marks[0].x + marks[1].right()) / 2;
         assert!((mid - 960).abs() <= 1, "centred: {mid}");
-        assert!(cue_marks(&fills, area, 0).is_empty());
+        assert!(cue_marks(art.digits, area, 0).is_empty());
     }
 }

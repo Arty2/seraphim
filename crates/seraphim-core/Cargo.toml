@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 thiserror.workspace = true
+# The timer's digits: the UI font's outlines (handed over by the app), read in pure Rust.
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "glyph-names"] }
 
 [dev-dependencies]
 proptest = "1"

@@ -1,7 +1,8 @@
 //! Patterns as files, in the `assets\patterns\` folder beside the app.
 //!
 //! An SVG for each pattern that is a picture (Black, Gray 50 %, White, Color Bars),
-//! numbered in the order ← → goes through them (`01-black.svg`). They come in the release
+//! numbered in the order ← → goes through them (`01_black.svg`; only the number
+//! counts, the rest of the name is free). They come in the release
 //! zip (made by `tools/make-assets`); Seraphim draws from them, stretched to the screen,
 //! so a pattern is switched by replacing its file (keep the number), and one with no file
 //! shows black. Grid, Outline and Motion are drawn to the screen's exact pixels and stay
@@ -22,8 +23,8 @@ pub fn number(p: Pattern) -> usize {
     p.index() + 1
 }
 
-/// The shipped file name of a pattern kept as a file: its number, two digits, a dash
-/// and its name (`01-black.svg`); `None` for one drawn by Seraphim.
+/// The shipped file name of a pattern kept as a file: its number, two digits, an
+/// underscore and its name (`01_black.svg`); `None` for one drawn by Seraphim.
 pub fn file_name(p: Pattern) -> Option<String> {
     let name = match p {
         Pattern::ColorBars => "color-bars",
@@ -32,21 +33,17 @@ pub fn file_name(p: Pattern) -> Option<String> {
         Pattern::Gray50 => "gray-50",
         _ => return None,
     };
-    Some(format!("{:02}-{name}.svg", number(p)))
+    Some(format!("{:02}_{name}.svg", number(p)))
 }
 
-/// The pattern a file in the folder is for, by the number in front of its name (two
-/// digits, a dash; any name after it), if that pattern is kept as a file and the file
-/// is an SVG.
+/// The pattern a file in the folder is for, by the number its name starts with
+/// ([`crate::sounds::leading_number`]; any name after it), if that pattern is kept as a
+/// file and the file is an SVG.
 pub fn pattern_of(file_name: &str) -> Option<Pattern> {
-    let (num, rest) = file_name.split_at_checked(2)?;
-    if !num.bytes().all(|b| b.is_ascii_digit())
-        || !rest.starts_with('-')
-        || !file_name.to_ascii_lowercase().ends_with(".svg")
-    {
+    let n = crate::sounds::leading_number(file_name)?;
+    if !file_name.to_ascii_lowercase().ends_with(".svg") {
         return None;
     }
-    let n: usize = num.parse().ok()?;
     FILE_PATTERNS.into_iter().find(|p| number(*p) == n)
 }
 
@@ -86,19 +83,19 @@ mod tests {
         }
         assert_eq!(
             file_name(Pattern::ColorBars).as_deref(),
-            Some("04-color-bars.svg")
+            Some("04_color-bars.svg")
         );
-        assert_eq!(file_name(Pattern::Black).as_deref(), Some("01-black.svg"));
+        assert_eq!(file_name(Pattern::Black).as_deref(), Some("01_black.svg"));
         assert_eq!(
             file_name(Pattern::Gray50).as_deref(),
-            Some("02-gray-50.svg")
+            Some("02_gray-50.svg")
         );
         // Drawn by Seraphim: no file.
         for p in [Pattern::Grid, Pattern::Outline, Pattern::Motion] {
             assert!(file_name(p).is_none());
         }
         // The shipped bars are the ones Seraphim measures against.
-        let bars = std::fs::read_to_string(shipped("patterns").join("04-color-bars.svg")).unwrap();
+        let bars = std::fs::read_to_string(shipped("patterns").join("04_color-bars.svg")).unwrap();
         assert_eq!(
             bars.matches("<rect").count(),
             crate::patterns::smpte_bars().len()
@@ -115,11 +112,11 @@ mod tests {
         files.sort();
         assert_eq!(
             files,
-            ["01-ding.wav", "02-bells.wav", "03-announcement.wav"]
+            ["01_ding.wav", "02_bells.wav", "03_announcement.wav"]
         );
         let slots = crate::sounds::slots(&files);
-        assert_eq!(slots[crate::sounds::DING].as_deref(), Some("01-ding.wav"));
-        assert_eq!(slots[crate::sounds::BELLS].as_deref(), Some("02-bells.wav"));
+        assert_eq!(slots[crate::sounds::DING].as_deref(), Some("01_ding.wav"));
+        assert_eq!(slots[crate::sounds::BELLS].as_deref(), Some("02_bells.wav"));
         for f in &files {
             let w = std::fs::read(shipped("sounds").join(f)).unwrap();
             assert_eq!(&w[..4], b"RIFF", "{f}");
@@ -131,20 +128,24 @@ mod tests {
     fn files_are_found_by_their_number() {
         let files: Vec<String> = [
             "03-snow.SVG",
-            "03-white.svg",
-            "05-grid.svg",
-            "01-black.png",
+            "03_white.svg",
+            "05_grid.svg",
+            "01_black.png",
             "02 gray.svg",
+            "033.svg",
             "notes.txt",
         ]
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-        // The first by name; Grid isn't a file pattern; a PNG and a name with a space
-        // after the number aren't taken.
+        // Only the number counts; for two with one number the first by name; Grid isn't a
+        // file pattern; a PNG and a three-digit number aren't taken.
         assert_eq!(
             files_by_pattern(&files),
-            vec![(Pattern::White, "03-snow.SVG".to_owned())]
+            vec![
+                (Pattern::White, "03-snow.SVG".to_owned()),
+                (Pattern::Gray50, "02 gray.svg".to_owned()),
+            ]
         );
         assert_eq!(pattern_of("3-white.svg"), None);
     }

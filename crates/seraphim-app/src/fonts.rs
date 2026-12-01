@@ -24,6 +24,33 @@ const BODY_LIGHT: &[&str] = &[
     "segoeui.ttf",
 ];
 const MONO: &[&str] = &["CascadiaMono.ttf", "consola.ttf"];
+/// The timer's digits on the screens: the UI's own fonts, bold first.
+const TIMER: &[&str] = &["segoeuib.ttf", "seguisb.ttf", "SegUIVar.ttf", "segoeui.ttf"];
+
+/// Hands the UI's font, bold, to the timer ([`seraphim_core::glyphs::use_timer_font`])
+/// before any screen draws one: Segoe UI Bold, else the other Segoe UI files, else egui's
+/// built-in font (as the UI falls back to it). No font is bundled.
+pub fn install_timer() {
+    let read = TIMER.iter().find_map(|file| {
+        let bytes = std::fs::read(Path::new(FONTS_DIR).join(file)).ok()?;
+        let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        seraphim_core::glyphs::use_timer_font(bytes).then_some(*file)
+    });
+    match read {
+        Some(file) => tracing::debug!("timer font {file}"),
+        None => {
+            let builtin = FontDefinitions::default()
+                .font_data
+                .into_values()
+                .next()
+                .map(|d| -> &'static [u8] {
+                    Box::leak((*d.font).as_ref().to_vec().into_boxed_slice())
+                });
+            let ok = builtin.is_some_and(seraphim_core::glyphs::use_timer_font);
+            tracing::warn!(builtin = ok, "Segoe UI not found for the timer");
+        }
+    }
+}
 
 pub fn install(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();

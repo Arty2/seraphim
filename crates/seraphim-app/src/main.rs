@@ -62,6 +62,8 @@ fn main() {
     };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+    // Before any screen draws a timer.
+    fonts::install_timer();
     if let Some(d) = &dirs {
         seraphim_win::crash::install(d.logs.clone(), seraphim_core::VERSION);
     }

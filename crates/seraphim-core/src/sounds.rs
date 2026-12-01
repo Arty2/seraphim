@@ -1,7 +1,7 @@
 //! The soundboard: the files in the `assets\sounds\` folder beside the app.
 //!
-//! Numbered by button (`01-ding.wav`, `02-bells.wav`, `03-announcement.wav`, then the
-//! user's own), played once each from the bar at the window's right (the first nine with
+//! Numbered by button (`01_ding.wav`, `02_bells.wav`, `03_announcement.wav`, then the
+//! user's own; only the number counts, the rest of the name is free), played once each from the bar at the window's right (the first nine with
 //! Ctrl+1 … Ctrl+9). The shipped ones come in the release zip (made by `tools/make-assets`);
 //! replacing a file switches its sound, and a missing one leaves its button empty.
 //! Windows plays them, decoding whatever it supports: WAV, MP3, WMA, AAC/M4A, FLAC.
@@ -47,43 +47,57 @@ pub fn click_wav() -> Vec<u8> {
     wav(&samples)
 }
 
-/// The button (0-based) a file in the sounds folder is for.
-///
-/// Its name starts with the button's number, two digits, then a dash (`05-applause.mp3`
-/// is the fifth button, Ctrl+5). `None` for any other file, or one that isn't a sound.
-pub fn slot_of(file_name: &str) -> Option<usize> {
-    let (num, rest) = file_name.split_at_checked(2)?;
-    if !num.bytes().all(|b| b.is_ascii_digit()) || !rest.starts_with('-') {
+/// The number a file's name starts with: two digits, then anything but a third digit
+/// (`05_applause.mp3`, `05-applause.mp3`, `05 applause.mp3`, `05.mp3`). `None` for 00 or
+/// a name without one.
+pub fn leading_number(file_name: &str) -> Option<usize> {
+    let b = file_name.as_bytes();
+    if b.len() < 2
+        || !b[..2].iter().all(u8::is_ascii_digit)
+        || b.get(2).is_some_and(u8::is_ascii_digit)
+    {
         return None;
     }
+    let n = usize::from(b[0] - b'0') * 10 + usize::from(b[1] - b'0');
+    (n > 0).then_some(n)
+}
+
+/// The button (0-based) a file in the sounds folder is for.
+///
+/// Its name starts with the button's number, two digits ([`leading_number`]; anything
+/// may follow: `05_applause.mp3` is the fifth button, Ctrl+5). `None` for any other
+/// file, or one that isn't a sound.
+pub fn slot_of(file_name: &str) -> Option<usize> {
+    let n = leading_number(file_name)?;
     let ext = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
     if !SOUND_TYPES.contains(&ext.as_str()) {
         return None;
     }
-    let n: usize = num.parse().ok()?;
-    (1..=MAX_SLOTS).contains(&n).then(|| n - 1)
+    (n <= MAX_SLOTS).then(|| n - 1)
 }
 
-/// `name` as button `slot`'s file: the button's number and a dash in front
-/// (`05-applause.mp3`), replacing a number it had, its spaces made dashes.
+/// The separators a number may have after it, taken off for a button's name.
+const SEPARATORS: [char; 3] = ['_', '-', ' '];
+
+/// `name` without the number in front (and the separator after it), if it has one.
+fn bare(name: &str) -> &str {
+    if leading_number(name).is_some() {
+        let rest = &name[2..];
+        rest.strip_prefix(SEPARATORS).unwrap_or(rest)
+    } else {
+        name
+    }
+}
+
+/// `name` as button `slot`'s file: the button's number and an underscore in front
+/// (`05_applause.mp3`), replacing a number it had, its spaces made dashes.
 pub fn numbered(slot: usize, name: &str) -> String {
-    let bare = name
-        .split_at_checked(3)
-        .filter(|(num, _)| {
-            num.as_bytes()[..2].iter().all(u8::is_ascii_digit)
-                && (num.ends_with('-') || num.ends_with(' '))
-        })
-        .map_or(name, |(_, rest)| rest);
-    format!("{:02}-{}", slot + 1, bare.replace(' ', "-"))
+    format!("{:02}_{}", slot + 1, bare(name).replace(' ', "-"))
 }
 
 /// The name a button shows: its file's name without the number in front.
 pub fn display_name(file_name: &str) -> &str {
-    if slot_of(file_name).is_some() {
-        &file_name[3..]
-    } else {
-        file_name
-    }
+    bare(file_name)
 }
 
 /// The buttons' files, in order, from the files in the sounds folder (`files`); `None`
@@ -166,37 +180,48 @@ mod tests {
         // A file numbered 05 is the fifth button; 10 the tenth (no key); unnumbered
         // files, other types and 00 are left out.
         let s = slots(&names(&[
-            "01-ding.wav",
+            "01_ding.wav",
             "05-applause.mp3",
-            "10-last.flac",
+            "10 last.flac",
             "notes.txt",
             "06-readme.txt",
             "00-zero.wav",
             "applause.mp3",
         ]));
-        assert_eq!(s[DING].as_deref(), Some("01-ding.wav"));
+        assert_eq!(s[DING].as_deref(), Some("01_ding.wav"));
         assert_eq!(s[4].as_deref(), Some("05-applause.mp3"));
-        assert_eq!(s[9].as_deref(), Some("10-last.flac"));
+        assert_eq!(s[9].as_deref(), Some("10 last.flac"));
         assert_eq!(s.len(), 11, "one empty after the tenth");
         assert_eq!(s.iter().flatten().count(), 3);
-        // The first by name wins.
-        let s = slots(&names(&["02-gong.mp3", "02-another.wav"]));
+        // Two for one number: the first by name wins.
+        let s = slots(&names(&["02_gong.mp3", "02-another.wav"]));
         assert_eq!(s[BELLS].as_deref(), Some("02-another.wav"));
     }
 
     #[test]
     fn numbers_in_names() {
-        assert_eq!(slot_of("05-Applause.MP3"), Some(4));
+        // Only the number counts.
+        for name in [
+            "05_Applause.MP3",
+            "05-applause.mp3",
+            "05 applause.mp3",
+            "05.mp3",
+            "05x.wav",
+        ] {
+            assert_eq!(slot_of(name), Some(4), "{name}");
+        }
         assert_eq!(slot_of("5-applause.mp3"), None);
-        assert_eq!(slot_of("05 applause.mp3"), None);
+        assert_eq!(slot_of("055-applause.mp3"), None);
         assert_eq!(slot_of("00-zero.wav"), None);
-        assert_eq!(numbered(4, "applause.mp3"), "05-applause.mp3");
-        assert_eq!(numbered(9, "07-applause.mp3"), "10-applause.mp3");
+        assert_eq!(numbered(4, "applause.mp3"), "05_applause.mp3");
+        assert_eq!(numbered(9, "07-applause.mp3"), "10_applause.mp3");
+        assert_eq!(numbered(9, "07_applause.mp3"), "10_applause.mp3");
         assert_eq!(
             numbered(5, "big hall applause.mp3"),
-            "06-big-hall-applause.mp3"
+            "06_big-hall-applause.mp3"
         );
-        assert_eq!(display_name("05-applause.mp3"), "applause.mp3");
+        assert_eq!(display_name("05_applause.mp3"), "applause.mp3");
+        assert_eq!(display_name("05 applause.mp3"), "applause.mp3");
         assert_eq!(display_name("applause.mp3"), "applause.mp3");
     }
 

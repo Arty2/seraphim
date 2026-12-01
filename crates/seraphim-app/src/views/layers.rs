@@ -85,22 +85,27 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             .mask
             .map_or(IRect::new(0, 0, w as i32, h as i32), |mk| mk.visible(w, h));
         let face = c.face(seraphim_win::os::now());
-        let (fills, line) = seraphim_core::show::clock_fills(&face, area);
-        // Each segment as one shape (its outline), not the screen's pixel rows: a tile
-        // is small, and that's a few dozen shapes rather than thousands of rows.
-        let (pieces, _) = seraphim_core::show::clock_pieces(&face, area);
-        let point = |(x, y): (i32, i32)| {
-            let at = map(IRect::new(x, y, 0, 0));
-            at.min
+        // Drawn at the tile's own pixels (the screen's size would be thousands of times
+        // the work), then laid over the tile: glyphs, marks and message alike.
+        let on_tile = map(area);
+        let ppp = ui.ctx().pixels_per_point();
+        let small = IRect::new(
+            0,
+            0,
+            (on_tile.width() * ppp).round().max(1.0) as i32,
+            (on_tile.height() * ppp).round().max(1.0) as i32,
+        );
+        let art = seraphim_core::show::clock_art(&face, small);
+        let back = |ir: IRect| {
+            Rect::from_min_size(
+                on_tile.min + vec2(ir.x as f32 / ppp, ir.y as f32 / ppp),
+                vec2(ir.w as f32 / ppp, ir.h as f32 / ppp),
+            )
         };
-        for (piece, [cr, cg, cb]) in pieces {
-            let outline: Vec<egui::Pos2> = piece.outline().into_iter().map(point).collect();
-            p.add(egui::Shape::convex_polygon(
-                outline,
-                Color32::from_rgb(cr, cg, cb),
-                egui::Stroke::NONE,
-            ));
-        }
+        let tex = clock_texture(ui.ctx(), &m.key.id(), &face, &art, small);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        p.image(tex.id(), on_tile, uv, Color32::WHITE);
+        let line = art.message;
         // The cue marks above the digits, as on the screen.
         let cues = crate::app::Cues {
             heads_up: app.settings.sounds.chime_at_warning,
@@ -108,24 +113,25 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         };
         let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
         let marks = crate::app::cue_icons(&face, countdown, cues);
-        let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
+        let at = seraphim_core::show::cue_marks(art.digits, small, marks.len());
         for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {
             // Over the one before: its silhouette in black first, hiding that one
             // there, as on the screen.
             if i > 0 {
-                let grow = crate::app::mark_grow(r.w);
+                let grow = crate::app::mark_grow((r.w as f32 / ppp) as i32);
                 let g = grow as i32;
-                let side = r.w.min(r.h).max(1) as u32;
+                let side = ((r.w.min(r.h) as f32 / ppp).round() as u32).max(1);
                 if let Some(tex) = silhouette_texture(ui.ctx(), icon, side, grow) {
-                    let at = map(IRect::new(r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g));
+                    let gp = (g as f32 * ppp) as i32;
+                    let at = back(IRect::new(r.x - gp, r.y - gp, r.w + 2 * gp, r.h + 2 * gp));
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                     p.image(tex.id(), at, uv, Color32::BLACK);
                 }
             }
-            icon.paint(ui, map(r), Color32::from_rgb(cr, cg, cb));
+            icon.paint(ui, back(r), Color32::from_rgb(cr, cg, cb));
         }
         if face.paused {
-            message(ui, &p, &app.i18n.t("show-paused"), map(line));
+            message(ui, &p, &app.i18n.t("show-paused"), back(line));
         } else if !screen.message.is_empty() {
             message(ui, &p, &screen.message, map(line));
         }
@@ -142,6 +148,50 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             p.rect_filled(map(b), CornerRadius::ZERO, Color32::from_rgb(mr, mg, mb));
         }
     }
+}
+
+/// The clock's glyphs as a texture `small` big, made again only when they change (one per
+/// screen and size).
+fn clock_texture(
+    ctx: &egui::Context,
+    screen: &str,
+    face: &seraphim_core::show::Face,
+    art: &seraphim_core::show::ClockArt,
+    small: IRect,
+) -> egui::TextureHandle {
+    let key = format!(
+        "{}|{}|{}|{:?}",
+        face.digits, face.plus, face.colon, face.band
+    );
+    let id = egui::Id::unique(("clock-tile", screen, small.w, small.h));
+    if let Some((k, tex)) = ctx.data(|d| d.get_temp::<(String, egui::TextureHandle)>(id))
+        && k == key
+    {
+        return tex;
+    }
+    let (w, h) = (small.w as usize, small.h as usize);
+    let mut px = vec![Color32::TRANSPARENT; w * h];
+    for g in &art.glyphs {
+        let r = g.mask.rect;
+        let [cr, cg, cb] = g.rgb;
+        for my in 0..r.h {
+            for mx in 0..r.w {
+                let (x, y) = (r.x + mx, r.y + my);
+                let a = g.mask.alpha[(my * r.w + mx) as usize];
+                if a > 0 && (0..small.w).contains(&x) && (0..small.h).contains(&y) {
+                    px[y as usize * w + x as usize] =
+                        Color32::from_rgba_unmultiplied(cr, cg, cb, a);
+                }
+            }
+        }
+    }
+    let tex = ctx.load_texture(
+        format!("clock-tile-{screen}-{}x{}", small.w, small.h),
+        egui::ColorImage::new([w, h], px),
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
+    tex
 }
 
 /// The clock's message on the tile, as the screen draws it: grey, centred in its line at
