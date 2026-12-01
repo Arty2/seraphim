@@ -13,10 +13,21 @@ use seraphim_core::show::{ClockMode, MASK_PRESETS, Mask, Screen, Section};
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, caps_heading};
+use crate::widgets::{Btn, Kind, LiveMark, caps_heading, chosen_outline, live_tag};
 
 /// The content's width: four pattern tiles across.
 const WIDTH: f32 = 4.0 * 76.0;
+/// Whether a section's content is on the screen, waiting on Stage, or not set.
+fn mark_of(s: &Screen, section: Section) -> LiveMark {
+    if !s.has(section) {
+        LiveMark::None
+    } else if s.staged.get(section) {
+        LiveMark::Waiting
+    } else {
+        LiveMark::Live
+    }
+}
+
 /// Draws one of the panel's sections.
 type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>);
 
@@ -422,7 +433,14 @@ fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
 /// message.
 fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-clock"));
+    let heading = caps_heading(ui, &t("pw-clock"));
+    live_tag(
+        ui,
+        heading,
+        mark_of(s, Section::Timer),
+        &t("show-live"),
+        &t("show-waiting"),
+    );
     stage_switch(ui, app, m, s, Section::Timer, out);
     let clock = s.clock.as_ref();
     let mode = clock.map(|c| c.mode);
@@ -721,7 +739,14 @@ fn message_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, shown: &str, out: &m
 /// shown as such; Choose…, Show in Folder, and Play, Loop and Mute (for videos); the fit.
 fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-media"));
+    let heading = caps_heading(ui, &t("pw-media"));
+    live_tag(
+        ui,
+        heading,
+        mark_of(s, Section::Media),
+        &t("show-live"),
+        &t("show-waiting"),
+    );
     stage_switch(ui, app, m, s, Section::Media, out);
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
@@ -778,7 +803,16 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         None => placeholder(ui, big),
     }
-    frame(ui, big, on, resp.hovered() && chosen);
+    if on {
+        chosen_outline(
+            ui,
+            big,
+            mark_of(s, Section::Media),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        frame(ui, big, false, resp.hovered() && chosen);
+    }
     if chosen {
         let resp = resp
             .on_hover_text(t(if on {
@@ -1227,7 +1261,14 @@ fn frame(ui: &Ui, r: Rect, on: bool, hovered: bool) {
 /// or a pattern. One of the screen's own shape would do nothing, so it's greyed out.
 fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-masks"));
+    let heading = caps_heading(ui, &t("pw-masks"));
+    live_tag(
+        ui,
+        heading,
+        mark_of(s, Section::Mask),
+        &t("show-live"),
+        &t("show-waiting"),
+    );
     stage_switch(ui, app, m, s, Section::Mask, out);
     let (sw, sh) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
     // The presets and a field for your own, all the same width; a lit one, clicked,
@@ -1245,14 +1286,22 @@ fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &m
             } else {
                 t("pw-mask-same-tip")
             };
-            if Btn::text(&label)
+            let resp = Btn::text(&label)
                 .on(on)
                 .min_width(each)
                 .enabled(useful || on)
                 .tip(&tip)
-                .show(ui)
-                .clicked()
-            {
+                .show(ui);
+            // The chosen shape: red while Live, dashed while waiting on Stage.
+            if on {
+                chosen_outline(
+                    ui,
+                    resp.rect,
+                    mark_of(s, Section::Mask),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if resp.clicked() {
                 edit(out, m, ScreenEdit::Mask((!on).then_some(mask)));
             }
         }
@@ -1305,7 +1354,14 @@ fn pattern_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-patterns"));
+    let heading = caps_heading(ui, &t("pw-patterns"));
+    live_tag(
+        ui,
+        heading,
+        mark_of(s, Section::Pattern),
+        &t("show-live"),
+        &t("show-waiting"),
+    );
     stage_switch(ui, app, m, s, Section::Pattern, out);
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
@@ -1318,7 +1374,8 @@ fn pattern_section(
             for (i, p) in choices.iter().enumerate() {
                 let on = s.pattern == *p;
                 let label = p.map_or_else(|| t("pattern-none"), |p| t(p.text_id()));
-                if super::patterns::tile(ui, *p, &label, on).clicked() {
+                if super::patterns::tile(ui, *p, &label, on, mark_of(s, Section::Pattern)).clicked()
+                {
                     out.push(Command::ShowPattern {
                         gdi_name: m.gdi_name.clone(),
                         pattern: match p {

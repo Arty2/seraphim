@@ -46,13 +46,23 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         Stroke::new(1.0, border),
         StrokeKind::Inside,
     );
-    let tip = match active {
+    let mut tip = match active {
         Some(p) => app.i18n.t_args(
             "pattern-on-tip",
             &[("name", app.i18n.t(p.text_id()).into())],
         ),
         None => app.i18n.t("pattern-tip"),
     };
+    // Something held on Stage for this screen: a dashed accent outline, and what.
+    if let Some(what) = waiting_list(app, m) {
+        crate::widgets::chosen_outline(
+            ui,
+            rect,
+            crate::widgets::LiveMark::Waiting,
+            StrokeKind::Outside,
+        );
+        tip = format!("{tip}\n{what}");
+    }
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -62,24 +72,63 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     }
 }
 
+/// "Waiting on Stage: Pattern, Media" for the sections of `m`'s screen held on Stage with
+/// something in them; `None` when nothing waits.
+pub fn waiting_list(app: &SeraphimApp, m: &Monitor) -> Option<String> {
+    use seraphim_core::show::Section;
+    let s = app.show.screen(&m.key.id());
+    let names: Vec<String> = Section::ALL
+        .into_iter()
+        .filter(|x| s.staged.get(*x) && s.has(*x))
+        .map(|x| {
+            app.i18n.t(match x {
+                Section::Timer => "pw-clock",
+                Section::Media => "pw-media",
+                Section::Mask => "pw-masks",
+                Section::Pattern => "pw-patterns",
+            })
+        })
+        .collect();
+    (!names.is_empty()).then(|| {
+        app.i18n
+            .t_args("show-waiting-tip", &[("what", names.join(", ").into())])
+    })
+}
+
 /// A picker tile: preview above, name below.
-pub(crate) fn tile(ui: &mut Ui, p: Option<Pattern>, label: &str, selected: bool) -> egui::Response {
+///
+/// A pattern chosen shows whether it's on the screen or waiting (`mark`); OFF chosen is
+/// plain accent.
+pub(crate) fn tile(
+    ui: &mut Ui,
+    p: Option<Pattern>,
+    label: &str,
+    selected: bool,
+    mark: crate::widgets::LiveMark,
+) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(68.0, 62.0), Sense::click());
     let preview = Rect::from_min_size(r.min, vec2(68.0, 40.0));
     paint_preview(ui, preview, p);
-    let border = if selected {
-        theme::ACCENT
-    } else if resp.hovered() {
-        theme::TEXT2
+    if selected {
+        let mark = if p.is_some() {
+            mark
+        } else {
+            crate::widgets::LiveMark::None
+        };
+        crate::widgets::chosen_outline(ui, preview, mark, StrokeKind::Outside);
     } else {
-        theme::LINE2
-    };
-    ui.painter().rect_stroke(
-        preview,
-        CornerRadius::ZERO,
-        Stroke::new(if selected { 2.0 } else { 1.0 }, border),
-        StrokeKind::Outside,
-    );
+        let border = if resp.hovered() {
+            theme::TEXT2
+        } else {
+            theme::LINE2
+        };
+        ui.painter().rect_stroke(
+            preview,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, border),
+            StrokeKind::Outside,
+        );
+    }
     let g = crate::widgets::truncated(
         ui,
         label,

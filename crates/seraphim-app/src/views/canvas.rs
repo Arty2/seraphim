@@ -936,6 +936,16 @@ fn header(
         stroke,
         link.is_dock_or_adapter(),
     );
+    // Something held on Stage for this screen: a small accent dot on the number's corner.
+    if let Some(what) = super::patterns::waiting_list(app, m) {
+        let dot = Rect::from_center_size(badge.right_top() + vec2(-1.0, 1.0), vec2(9.0, 9.0));
+        ui.painter().circle_filled(dot.center(), 4.0, theme::ACCENT);
+        ui.painter()
+            .circle_stroke(dot.center(), 4.0, Stroke::new(1.5, theme::CANVAS));
+        let _ = ui
+            .interact(dot, Id::unique(("waiting", &m.key)), Sense::hover())
+            .on_hover_text(what);
+    }
 
     // Blackout eye at the right, centred on the badge (kept in the compact header too):
     // as big as the badge, so its hover shows the whole button, and kept in from the

@@ -39,6 +39,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Show panel: what's on the screen and what waits are marked apart. A section's heading says ● Live or Waiting; the chosen pattern, picture or mask has a red outline while Live and a dashed one while waiting on Stage. A tile's number (and the Inspector's pattern square) gets a mark while anything waits, its tooltip saying what
 - Settings descriptions rewritten in plain English (Store Monitor … is now Save Monitor …)
 - The pattern window is the **Show panel**: its own title bar (the monitor, ▾ to pick another, Pin, Dock, Close), then Stage · Black · Live, and the Timer, Media, Masks and Patterns sections, each with a Stage | Live switch. A section on Stage keeps its settings without showing; editing it doesn't put it Live. Stage holds every section, Live puts them all back, Black fades the screen to black. Pin keeps the floating panel on top (it always follows the selected monitor). Scripts (`seraphim-cli pattern`, `timer`) put their section Live
 - Timer: no OFF (the switch does that); Reset with a skip-back icon; −1 +1 −5 +10 minutes; Heads Up (was Warning), Ending (was End Sound) and one button for zero, Overtime by default or Fade Out (was Black)

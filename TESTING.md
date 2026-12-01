@@ -369,6 +369,11 @@ Apply for these (see "Apply" below for that).
 - [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
       tile and the panel's picture; Y −100: up; double-click either: centred. The same
       with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).
+- [ ] **Live and Waiting marks**: in the Show panel, choose Grid (Patterns Live): its tile
+      has a red outline and the heading says ● Live. Stage the Patterns section: the
+      outline turns dashed cyan, the heading says Waiting, the tile's number on the
+      canvas gets a cyan dot (tooltip: what's waiting) and the Inspector's pattern square
+      a dashed outline. Live again: all back. The same for a mask and a picture.
 - [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bullhorn and
       the bells above the digits (on the tile too); at 2:00 orange, the bullhorn gone,
       the bells orange; past zero (Overtime) both gone. Pause: digits yellow and PAUSED
