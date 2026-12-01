@@ -110,8 +110,11 @@ impl Mask {
 
 /// A font, parsed.
 pub struct Font<'a> {
-    face: ttf_parser::Face<'a>,
+    font: skrifa::FontRef<'a>,
 }
+
+/// A glyph of a [`Font`].
+pub type GlyphId = skrifa::GlyphId;
 
 impl std::fmt::Debug for Font<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -129,50 +132,70 @@ pub struct Bounds {
 }
 
 impl<'a> Font<'a> {
-    /// The font in `data`; `None` when it isn't one.
+    /// The font in `data`; `None` when it isn't one (or has no outlines).
     pub fn parse(data: &'a [u8]) -> Option<Self> {
-        ttf_parser::Face::parse(data, 0)
-            .ok()
-            .map(|face| Self { face })
+        use skrifa::MetadataProvider;
+        let font = skrifa::FontRef::new(data).ok()?;
+        // No outline for a zero: a bitmap or color-only font, nothing to fill.
+        font.outline_glyphs().get(font.charmap().map('0')?)?;
+        Some(Self { font })
+    }
+
+    fn metrics(&self) -> skrifa::metrics::Metrics {
+        use skrifa::MetadataProvider;
+        self.font.metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        )
+    }
+
+    fn glyph_metrics(&self) -> skrifa::metrics::GlyphMetrics<'a> {
+        use skrifa::MetadataProvider;
+        self.font.glyph_metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        )
     }
 
     /// Font units per em.
     pub fn units_per_em(&self) -> f32 {
-        f32::from(self.face.units_per_em())
+        f32::from(self.metrics().units_per_em)
     }
 
     /// The height of a capital (and of a figure), font units.
     pub fn cap_height(&self) -> f32 {
-        self.face
-            .capital_height()
-            .map_or(self.units_per_em() * 0.7, f32::from)
+        self.metrics()
+            .cap_height
+            .filter(|h| *h > 0.0)
+            .unwrap_or(self.units_per_em() * 0.7)
     }
 
-    /// A glyph by its name (`zero.tf`, Inter's tabular zero), else by the character.
-    pub fn glyph(&self, name: &str, fallback: char) -> Option<ttf_parser::GlyphId> {
-        self.face
-            .glyph_index_by_name(name)
-            .or_else(|| self.face.glyph_index(fallback))
+    /// The glyph for a character.
+    pub fn glyph(&self, c: char) -> Option<GlyphId> {
+        use skrifa::MetadataProvider;
+        self.font.charmap().map(c)
     }
 
     /// How far the glyph moves the pen, font units.
-    pub fn advance(&self, g: ttf_parser::GlyphId) -> f32 {
-        self.face.glyph_hor_advance(g).map_or(0.0, f32::from)
+    pub fn advance(&self, g: GlyphId) -> f32 {
+        self.glyph_metrics().advance_width(g).unwrap_or(0.0)
     }
 
     /// The glyph's ink box, font units; `None` for an empty one.
-    pub fn bounds(&self, g: ttf_parser::GlyphId) -> Option<Bounds> {
-        self.face.glyph_bounding_box(g).map(|b| Bounds {
-            x_min: f32::from(b.x_min),
-            y_min: f32::from(b.y_min),
-            x_max: f32::from(b.x_max),
-            y_max: f32::from(b.y_max),
+    pub fn bounds(&self, g: GlyphId) -> Option<Bounds> {
+        let b = self.glyph_metrics().bounds(g)?;
+        (b.x_max > b.x_min && b.y_max > b.y_min).then_some(Bounds {
+            x_min: b.x_min,
+            y_min: b.y_min,
+            x_max: b.x_max,
+            y_max: b.y_max,
         })
     }
 
     /// The glyph filled at `scale` pixels per font unit, its origin (pen position on the
     /// baseline) at (`x`, `y`) in the picture. `None` for an empty glyph.
-    pub fn render(&self, g: ttf_parser::GlyphId, scale: f32, x: f32, y: f32) -> Option<Mask> {
+    pub fn render(&self, g: GlyphId, scale: f32, x: f32, y: f32) -> Option<Mask> {
+        use skrifa::MetadataProvider;
         let b = self.bounds(g)?;
         let left = (x + b.x_min * scale).floor() as i32 - 1;
         let top = (y - b.y_max * scale).floor() as i32 - 1;
@@ -188,7 +211,16 @@ impl<'a> Font<'a> {
             start: (0.0, 0.0),
             at: (0.0, 0.0),
         };
-        self.face.outline_glyph(g, &mut path)?;
+        let outline = self.font.outline_glyphs().get(g)?;
+        outline
+            .draw(
+                skrifa::outline::DrawSettings::unhinted(
+                    skrifa::instance::Size::unscaled(),
+                    skrifa::instance::LocationRef::default(),
+                ),
+                &mut path,
+            )
+            .ok()?;
         Some(Mask {
             rect: IRect::new(left, top, w, h),
             alpha: r.coverage(),
@@ -228,7 +260,7 @@ impl Path<'_> {
     }
 }
 
-impl ttf_parser::OutlineBuilder for Path<'_> {
+impl skrifa::outline::OutlinePen for Path<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
         let p = self.pt(x, y);
         self.start = p;
@@ -240,8 +272,8 @@ impl ttf_parser::OutlineBuilder for Path<'_> {
         self.to(p);
     }
 
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        let (p0, p1, p2) = (self.at, self.pt(x1, y1), self.pt(x, y));
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let (p0, p1, p2) = (self.at, self.pt(cx0, cy0), self.pt(x, y));
         let n = self.steps(&[p0, p1, p2]);
         for i in 1..=n {
             let t = i as f32 / n as f32;
@@ -254,8 +286,8 @@ impl ttf_parser::OutlineBuilder for Path<'_> {
         }
     }
 
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let (p0, p1, p2, p3) = (self.at, self.pt(x1, y1), self.pt(x2, y2), self.pt(x, y));
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (p0, p1, p2, p3) = (self.at, self.pt(cx0, cy0), self.pt(cx1, cy1), self.pt(x, y));
         let n = self.steps(&[p0, p1, p2, p3]);
         for i in 1..=n {
             let t = i as f32 / n as f32;
@@ -375,7 +407,7 @@ mod tests {
             return;
         }
         let f = timer_font().unwrap();
-        let zero = f.glyph("zero.tf", '0').unwrap();
+        let zero = f.glyph('0').unwrap();
         let scale = 100.0 / f.cap_height();
         let m = f.render(zero, scale, 10.0, 110.0).unwrap();
         let at = |x: i32, y: i32| m.alpha[((y - m.rect.y) * m.rect.w + (x - m.rect.x)) as usize];

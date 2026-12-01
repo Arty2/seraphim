@@ -882,8 +882,8 @@ impl ClockArt {
 /// The clock, large and centered in `area`, in the timer's font
 /// ([`crate::glyphs::timer_font`]).
 ///
-/// Every digit has a cell as wide as the widest, its glyph centered in it (the font's
-/// tabular figures where it names them), so nothing shifts as they change; the colon and overtime's `+`
+/// Every digit has a cell as wide as the widest, its glyph centered in it (tabular
+/// figures, whatever the font's own), so nothing shifts as they change; the colon and overtime's `+`
 /// are centered on the digits' height, the `+` hanging to the left without moving them.
 pub fn clock_art(face: &Face, area: IRect) -> ClockArt {
     match crate::glyphs::timer_font() {
@@ -899,18 +899,11 @@ pub fn clock_art(face: &Face, area: IRect) -> ClockArt {
 /// [`clock_art`] in another font (for comparing weights).
 pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) -> ClockArt {
     let glyph = |c: char| {
-        let name = match c {
-            '0'..='9' => {
-                const NAMES: [&str; 10] = [
-                    "zero.tf", "one.tf", "two.tf", "three.tf", "four.tf", "five.tf", "six.tf",
-                    "seven.tf", "eight.tf", "nine.tf",
-                ];
-                NAMES[c as usize - '0' as usize]
-            }
-            '+' => "plus.tf",
-            _ => "colon.tf",
-        };
-        font.glyph(name, c)
+        font.glyph(if c.is_ascii_digit() || c == '+' {
+            c
+        } else {
+            ':'
+        })
     };
     let cap = font.cap_height();
     let digit_adv = ('0'..='9')
