@@ -697,7 +697,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
             if Btn::text(label)
                 .min_width(quarter)
-                .enabled(countdown.is_some())
+                .enabled(timed)
                 .tip(&app.i18n.t_args(
                     if secs > 0 {
                         "pw-more-tip"

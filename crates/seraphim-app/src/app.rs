@@ -970,19 +970,10 @@ impl SeraphimApp {
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
             Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
             Command::BlackoutOthers(keep, on) => {
-                // Not a duplicate, nor any screen where the kept one is (a blackout there
-                // would cover it too).
-                let kept = self
-                    .monitors()
-                    .iter()
-                    .find(|m| m.gdi_name == keep)
-                    .map(|m| m.rect);
                 let others: Vec<String> = self
-                    .monitors()
-                    .iter()
-                    .filter(|m| m.mirror_of.is_none() && Some(m.rect) != kept)
-                    .map(|m| m.gdi_name.clone())
-                    .filter(|g| *g != keep && self.is_blacked_out(g) != on)
+                    .others_than(&keep)
+                    .into_iter()
+                    .filter(|g| self.is_blacked_out(g) != on)
                     .collect();
                 for g in others {
                     self.fade_blackout(ctx, g);
@@ -2158,7 +2149,8 @@ impl SeraphimApp {
         let Some(images) = self.folders.take_scans() else {
             return;
         };
-        // ← → on the screens go through your own patterns too, those that can be drawn.
+        // ← → on the screens go through your own patterns too (those that can't be drawn
+        // show black, as the built-in file patterns do).
         seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
         let previews: std::collections::HashMap<
             seraphim_core::patterns::Pattern,
@@ -2669,7 +2661,9 @@ impl SeraphimApp {
                 None => match next.filter(|_| now.playlist) {
                     Some(k) => self.play_entry(slot, now.file, now.entries, k, true),
                     // Looping: from the top again (a playlist from its first entry).
-                    None if self.settings.sounds.looping(slot) => {
+                    None if slot >= seraphim_core::sounds::BUILT_IN
+                        && self.settings.sounds.looping(slot) =>
+                    {
                         self.play_entry(slot, now.file, now.entries, 0, now.playlist);
                     }
                     // Played to its end: the next press starts it again from the top.
@@ -3814,8 +3808,12 @@ impl SeraphimApp {
                     Some((on, d)) if *on == g => d.clone(),
                     _ => String::new(),
                 };
+                // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+                // (`timer_keys`), and a plain-digit match would take them.
                 for (n, key) in DIGIT_KEYS.iter().enumerate() {
-                    if i.consume_key(none, *key) && digits.len() < seraphim_core::show::TYPED_DIGITS
+                    if !i.modifiers.alt
+                        && i.consume_key(none, *key)
+                        && digits.len() < seraphim_core::show::TYPED_DIGITS
                     {
                         digits.push(char::from(b'0' + n as u8));
                     }
@@ -5511,6 +5509,22 @@ impl SeraphimApp {
         }
     }
 
+    /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
+    /// every other, but no duplicate, nor any screen where `keep` is (a blackout there
+    /// would cover it too).
+    pub fn others_than(&self, keep: &str) -> Vec<String> {
+        let kept = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == keep)
+            .map(|m| m.rect);
+        self.monitors()
+            .iter()
+            .filter(|m| m.gdi_name != keep && m.mirror_of.is_none() && Some(m.rect) != kept)
+            .map(|m| m.gdi_name.clone())
+            .collect()
+    }
+
     /// The screens a request names (display names), or why there are none.
     fn control_targets(
         &self,
@@ -5731,11 +5745,9 @@ impl SeraphimApp {
                 let [keep] = gdis.as_slice() else {
                     return Reply::failed("blackout others: name one screen");
                 };
-                let others_out = self
-                    .monitors()
-                    .iter()
-                    .filter(|m| m.gdi_name != *keep && m.mirror_of.is_none())
-                    .all(|m| self.is_blacked_out(&m.gdi_name));
+                let others = self.others_than(keep);
+                let others_out =
+                    !others.is_empty() && others.iter().all(|g| self.is_blacked_out(g));
                 let on = match state {
                     Switch::On => true,
                     Switch::Off => false,

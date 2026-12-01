@@ -265,6 +265,10 @@ pub fn parse_time(s: &str) -> Option<u32> {
 pub fn parse(words: &[String]) -> Result<Request, String> {
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     match w.as_slice() {
+        ["blackout", "others", t, ..] if matches!(*t, "on" | "off" | "toggle") => {
+            Err("blackout others <monitor> [on|off|toggle]".into())
+        }
+        ["blackout", "others"] => Err("blackout others <monitor> [on|off|toggle]".into()),
         ["blackout", "others", t, rest @ ..] if rest.len() <= 1 => Ok(Request::BlackoutOthers {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
@@ -537,6 +541,8 @@ mod tests {
             })
         );
         p("media 1 9").unwrap_err();
+        p("blackout others").unwrap_err();
+        p("blackout others on").unwrap_err();
         assert_eq!(
             p("pattern 1 none"),
             Ok(Request::Pattern {

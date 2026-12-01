@@ -385,7 +385,7 @@ screens, Identify side by side) need a second extended screen.
       `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
       others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
       at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
-- [ ] **Loop**: right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
+- [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
       Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends; Stop
       (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping

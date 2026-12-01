@@ -85,7 +85,13 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     let mut tip = match active {
         Some(p) => app.i18n.t_args(
             "pattern-on-tip",
-            &[("name", app.i18n.t(p.text_id()).into())],
+            &[(
+                "name",
+                app.folders
+                    .extra_label(p)
+                    .unwrap_or_else(|| app.i18n.t(p.text_id()))
+                    .into(),
+            )],
         ),
         None if showing => app.i18n.t("show-square-tip"),
         None => app.i18n.t("pattern-tip"),

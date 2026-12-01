@@ -855,12 +855,7 @@ pub fn blackout_eye(
     egui::Popup::context_menu(&resp)
         .frame(popup_frame())
         .show(|ui| {
-            let others = app
-                .monitors()
-                .iter()
-                .filter(|m| m.gdi_name != gdi && m.mirror_of.is_none())
-                .map(|m| m.gdi_name.as_str())
-                .collect::<Vec<_>>();
+            let others = app.others_than(gdi);
             let any_out = others.iter().any(|g| app.is_blacked_out(g));
             let all_out = !others.is_empty() && others.iter().all(|g| app.is_blacked_out(g));
             if menu_row(

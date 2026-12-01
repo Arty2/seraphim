@@ -99,7 +99,9 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 3.0,
             ));
         }
-        let looping = sound.is_some() && app.settings.sounds.looping(i);
+        let looping = sound.is_some()
+            && i >= seraphim_core::sounds::BUILT_IN
+            && app.settings.sounds.looping(i);
         let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
         // Looping: a circle round the icon, dimmed; in the accent while it plays.
         if looping {
@@ -189,7 +191,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         }
         // Right-click: Play, Loop, Stop and Replace…, with their keys.
         if sound.is_some() {
-            slot_menu(&resp, app, i, looping, on, out);
+            slot_menu(&resp, app, i, looping, on, list, out);
         }
         ui.add_space(6.0);
     }
@@ -239,16 +241,13 @@ fn slot_menu(
     i: usize,
     looping: bool,
     playing: bool,
+    list: bool,
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
     let keyed = i < seraphim_core::sounds::KEYED_SLOTS;
     let play_key = keyed.then(|| format!("Ctrl+{}", key_digit(i)));
     // A playlist's Ctrl+Shift goes back an entry rather than stopping.
-    let list = seraphim_core::sounds::slots(&app.folders.sound_files)
-        .get(i)
-        .and_then(Option::as_deref)
-        .is_some_and(seraphim_core::playlist::is_playlist);
     let stop_key = (keyed && !list).then(|| format!("Ctrl+Shift+{}", key_digit(i)));
     egui::Popup::context_menu(resp)
         .frame(popup_frame())
@@ -258,9 +257,12 @@ fn slot_menu(
                 out.push(Command::PlaySound(i));
                 ui.close();
             }
+            // The built-in sounds (the ding, the bells the countdown rings, the
+            // announcement) neither loop nor get replaced here, as dropping skips them.
+            let own = i >= seraphim_core::sounds::BUILT_IN;
             let tick = looping.then_some(Icon::Checkmark);
             let tint = looping.then(theme::accent);
-            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), None, true, tint).clicked() {
+            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), None, own, tint).clicked() {
                 out.push(Command::SetLooping(i, !looping));
                 ui.close();
             }
@@ -276,7 +278,7 @@ fn slot_menu(
                 out.push(Command::StopSound(i));
                 ui.close();
             }
-            if menu_row(ui, None, &t("sound-menu-replace"), None, true).clicked() {
+            if menu_row(ui, None, &t("sound-menu-replace"), None, own).clicked() {
                 out.push(Command::ChooseSound(i));
                 ui.close();
             }
