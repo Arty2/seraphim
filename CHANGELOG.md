@@ -45,6 +45,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Window menu presets: IrfanView 32-bit (Enter) and the Photos app of earlier Windows 11 (`microsoft.photos.exe`, F11), beside IrfanView 64-bit (Enter), VLC (F) and Photos (F11). Settings → Canvas → Add Presets puts any missing ones into an existing list
 - No reading of files from earlier test builds: old pattern-file numbers, a message kept in the clock, the soundboard's old list of sounds, the old pattern names (`colour_bars`, `grey`, `blend_check`), `seraphim-cli stage` and the Run-key Start with Windows are gone; such files start fresh
 - Settings: Reset Defaults sits at the foot of the section list, as wide as it, and asks again (Click Again to Reset); About: Check for Updates on the Changelog's line, at the right, keeping its width; the version in the title bar opens the changelog unfolded, now as tall as the page; Keep-or-Revert: 15, 30 or 60 s; Start with Windows starts Seraphim in the tray; Mouse Between Screens is Mouse Assist, one row
 - Profiles keep which screens the audience sees, and loading one marks them (and unmarks the rest); Manage Profiles: Update from Current is as wide as Import and Export All

@@ -21,18 +21,20 @@ pub const BUILT_IN_KEYS: [&str; 3] = ["F11", "Shift+F5", "Ctrl+L"];
 ///
 /// Executable, its keystroke, and what the app is. They're what [`WindowActions::default`] starts with; Settings →
 /// Canvas → Window Menu edits the list and can put these back.
-pub const PRESETS: [(&str, &str, &str); 16] = [
+pub const PRESETS: [(&str, &str, &str); 18] = [
     ("acrord32.exe", "Ctrl+L", "Adobe Acrobat Reader"),
     ("chrome.exe", "F11", "Google Chrome"),
     ("deckcraft.exe", "F5", "ArtCraft DeckCraft"),
     ("desktopeditors.exe", "Ctrl+F5", "ONLYOFFICE (Presentation)"),
     ("firefox.exe", "F11", "Mozilla Firefox"),
+    ("i_view32.exe", "Enter", "IrfanView (32-bit)"),
     ("i_view64.exe", "Enter", "IrfanView"),
     (
         "microsoft.media.player.exe",
         "F11",
         "Windows 11 Media Player",
     ),
+    ("microsoft.photos.exe", "F11", "Windows Photos (earlier Windows 11)"),
     ("mpv.exe", "F", "mpv"),
     ("msedge.exe", "F11", "Microsoft Edge"),
     ("pdfcraft.exe", "Ctrl+L", "ArtCraft PdfCraft"),
