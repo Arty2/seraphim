@@ -1,17 +1,21 @@
 //! The soundboard: a bell, a three-tone announcement chime, three bells, and slots for
-//! the user's own sounds, played once each from the bar at the window's right (Ctrl+1 …
-//! Ctrl+9, Ctrl+0).
+//! the user's own sounds, played once each from the bar at the window's right (the first
+//! nine with Ctrl+1 … Ctrl+9).
 //!
 //! The buttons are the files in the `sounds\` folder beside the app, numbered by button
-//! (`01 Bell.wav` … `10 …`): replacing a file switches its sound. The three built-in
+//! (`01 Bell.wav` … `99 …`): replacing a file switches its sound. The three built-in
 //! sounds are made here as WAV files (so nothing is bundled) and written there when
 //! missing; Windows plays them like any other (`seraphim-win::sound`), decoding whatever
 //! it supports: WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
 
-/// How many buttons: the built-in sounds, then the user's slots, one per Ctrl+digit
-/// (Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth). Seven of the user's, as before the third
-/// built-in sound.
-pub const SLOTS: usize = 10;
+/// The fewest buttons there are: the built-in sounds and the user's, one per Ctrl+digit
+/// (Ctrl+1 … Ctrl+9). More come as files are added (always one empty to add another),
+/// up to [`MAX_SLOTS`].
+pub const SLOTS: usize = 9;
+/// The buttons with a key: Ctrl+1 … Ctrl+9.
+pub const KEYED_SLOTS: usize = 9;
+/// The most buttons: a file's number has two digits.
+pub const MAX_SLOTS: usize = 99;
 /// The built-in sounds, first on the bar: the bell, the chime, the three bells.
 pub const BUILT_IN: usize = 3;
 /// The chime's button: rung when a countdown turns to its warning, if asked for.
@@ -20,8 +24,8 @@ pub const CHIME: usize = 1;
 pub const BELL: usize = 0;
 /// The Three Bells' button: rung when a countdown reaches zero, if asked for.
 pub const THREE_BELLS: usize = 2;
-/// The user's slots: after the built-in sounds.
-pub const CUSTOM_SLOTS: usize = SLOTS - BUILT_IN;
+/// The user's slots kept by name in settings before the numbered folder (seven).
+pub const CUSTOM_SLOTS: usize = 7;
 
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
@@ -107,7 +111,7 @@ pub fn slot_of(file_name: &str) -> Option<usize> {
         return None;
     }
     let n: usize = num.parse().ok()?;
-    (1..=SLOTS).contains(&n).then(|| n - 1)
+    (1..=MAX_SLOTS).contains(&n).then(|| n - 1)
 }
 
 /// `name` as button `slot`'s file: the button's number in front (`05 Applause.mp3`),
@@ -135,13 +139,16 @@ pub fn display_name(file_name: &str) -> &str {
 
 /// The buttons' sounds, in order, from the files in the sounds folder (`files`).
 ///
-/// Each button plays the first file numbered for it ([`slot_of`]). A built-in
+/// At least [`SLOTS`] buttons, and one empty after the last file (to add another), up
+/// to [`MAX_SLOTS`]. Each button plays the first file numbered for it ([`slot_of`]). A built-in
 /// button with no file of its own plays its sound (written to the folder when first
 /// played); its own default file reads as the built-in sound.
 pub fn slots(files: &[String]) -> Vec<Option<Sound>> {
     let mut sorted: Vec<&String> = files.iter().collect();
     sorted.sort();
-    (0..SLOTS)
+    let last = sorted.iter().filter_map(|f| slot_of(f)).max();
+    let count = last.map_or(SLOTS, |l| (l + 2).max(SLOTS)).min(MAX_SLOTS);
+    (0..count)
         .map(|slot| {
             let file = sorted.iter().find(|f| slot_of(f) == Some(slot));
             match (file, built_in(slot)) {
@@ -399,6 +406,9 @@ mod tests {
         // An empty folder: the built-in sounds, the rest empty.
         let s = slots(&[]);
         assert_eq!(s.len(), SLOTS);
+        // More files, more buttons: one empty after the last.
+        assert_eq!(slots(&names(&["12 More.wav"])).len(), 13);
+        assert_eq!(slots(&names(&["99 Last.wav"])).len(), MAX_SLOTS);
         assert_eq!(
             s[..BUILT_IN],
             [
@@ -409,19 +419,20 @@ mod tests {
         );
         assert!(s[BUILT_IN..].iter().all(Option::is_none));
         // The defaults read as built in; a file numbered 05 is the fifth button; 10 the
-        // tenth (Ctrl+0); unnumbered files, other types and 11+ are left out.
+        // tenth (no key); unnumbered files and other types are left out.
         let s = slots(&names(&[
             "01 Bell.wav",
             "05 Applause.mp3",
             "10 Last.flac",
             "notes.txt",
             "06 readme.txt",
-            "11 Too Far.wav",
+            "00 Zero.wav",
             "Applause.mp3",
         ]));
         assert_eq!(s[0], Some(Sound::Bell));
         assert_eq!(s[4], Some(Sound::File("05 Applause.mp3".into())));
         assert_eq!(s[9], Some(Sound::File("10 Last.flac".into())));
+        assert_eq!(s.len(), 11, "one empty after the tenth");
         assert_eq!(s.iter().flatten().count(), BUILT_IN + 2);
         // A built-in replaced by another file plays that file; the first by name wins.
         let s = slots(&names(&["02 Gong.mp3", "02 Another.wav"]));

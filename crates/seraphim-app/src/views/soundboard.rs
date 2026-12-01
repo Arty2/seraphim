@@ -24,7 +24,6 @@ pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 const VOLUME_H: f32 = 30.0;
 /// The volume menu's width and row height: just room for "100 %".
 const MENU_W: f32 = 64.0;
-const MENU_ROW_H: f32 = 26.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::right("soundboard")
@@ -68,6 +67,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let playing = app.sound_playing();
     let time = ui.input(|i| i.time);
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+    let ctrl = ui.input(|i| i.modifiers.command);
     let mut rects: Vec<(usize, Rect)> = Vec::with_capacity(sounds.len());
     for (i, sound) in sounds.iter().enumerate() {
         let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
@@ -115,14 +115,16 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             };
             icon.paint(ui, icon_rect, color);
         }
-        // The key's digit in the corner.
-        ui.painter().text(
-            r.right_bottom() + vec2(-3.0, -2.0),
-            Align2::RIGHT_BOTTOM,
-            key_digit(i).to_string(),
-            egui::FontId::proportional(9.0),
-            theme::TEXT3,
-        );
+        // The key's digit close to the icon, while Ctrl is held (the first nine).
+        if ctrl && i < seraphim_core::sounds::KEYED_SLOTS {
+            ui.painter().text(
+                icon_rect.right_bottom() + vec2(3.0, 2.0),
+                Align2::LEFT_BOTTOM,
+                key_digit(i).to_string(),
+                egui::FontId::proportional(9.0),
+                theme::TEXT2,
+            );
+        }
         let name = match sound {
             Some(Sound::Bell) => app.i18n.t("sound-bell"),
             Some(Sound::Chime) => app.i18n.t("sound-chime"),
@@ -130,16 +132,24 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             Some(Sound::File(n)) => seraphim_core::sounds::display_name(n).to_owned(),
             None => app.i18n.t("sound-empty"),
         };
-        let tip = app.i18n.t_args(
-            "sound-tip",
-            &[("name", name.into()), ("n", key_digit(i).into())],
-        );
-        let resp = resp.on_hover_text(tip);
-        if sound.is_some() && resp.clicked() {
-            out.push(Command::PlaySound(i));
-        }
-        if sound.is_some() {
-            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let tip = if i < seraphim_core::sounds::KEYED_SLOTS {
+            app.i18n.t_args(
+                "sound-tip",
+                &[("name", name.into()), ("n", key_digit(i).into())],
+            )
+        } else {
+            name
+        };
+        let resp = resp
+            .on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        // A sound plays; an empty slot asks for a file.
+        if resp.clicked() {
+            out.push(if sound.is_some() {
+                Command::PlaySound(i)
+            } else {
+                Command::ChooseSound(i)
+            });
         }
         ui.add_space(6.0);
     }
@@ -151,59 +161,42 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-/// "80 %" in a fixed box (no fill or outline until hovered), with a narrow menu of
-/// 100 % … 0 % in steps of 10.
+/// The soundboard's volume in its narrow box: drag it or type it, double-click for
+/// 100 %, right-click for the presets (0, 25, 50, 75, 100 %), as the canvas's combo.
 fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     let pct = app.settings.sounds.volume_pct;
+    let mut v = pct;
+    let tip = app.i18n.t("sound-volume-tip");
     let resp = ui
-        .interact(at, Id::unique("soundboard_volume"), Sense::click())
-        .on_hover_text(app.i18n.t("sound-volume-tip"))
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(at, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+        .put(
+            at,
+            egui::DragValue::new(&mut v)
+                .range(0..=100)
+                .speed(1.0)
+                .suffix(" %"),
+        )
+        .on_hover_text(&tip);
+    if resp.double_clicked() {
+        out.push(Command::SetSoundVolume(100));
+    } else if resp.changed() {
+        out.push(Command::SetSoundVolume(v));
     }
-    ui.painter().text(
-        at.center(),
-        Align2::CENTER_CENTER,
-        format!("{pct} %"),
-        theme::small(),
-        theme::TEXT,
-    );
-    egui::Popup::menu(&resp)
+    egui::Popup::context_menu(&resp)
         .frame(popup_frame())
-        .align(egui::RectAlign::TOP_END)
-        .gap(4.0)
-        .width(MENU_W)
         .show(|ui| {
-            ui.set_width(MENU_W);
-            for step in (0..=10u32).rev().map(|s| s * 10) {
-                let (r, item) = ui.allocate_exact_size(vec2(MENU_W, MENU_ROW_H), Sense::click());
-                if item.hovered() {
-                    ui.painter()
-                        .rect_filled(r, CornerRadius::same(4), theme::HOVER);
-                }
-                let color = if step == pct {
-                    theme::accent()
-                } else {
-                    theme::TEXT
-                };
-                ui.painter().text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    format!("{step} %"),
-                    theme::body(),
-                    color,
-                );
-                if item.clicked() {
-                    out.push(Command::SetSoundVolume(step));
+            let w = crate::widgets::choice_menu_width(ui, ["100 %"], MENU_W);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            for p in crate::widgets::VOLUME_PRESETS {
+                if crate::widgets::menu_item(ui, &format!("{p} %"), p == pct).clicked() {
+                    out.push(Command::SetSoundVolume(p));
                     ui.close();
                 }
             }
         });
 }
 
-/// The digit of button `i`'s key: 1 … 9, then 0 for the tenth (Ctrl+0).
+/// The digit of button `i`'s key: 1 … 9.
 fn key_digit(i: usize) -> usize {
-    (i + 1) % 10
+    i + 1
 }

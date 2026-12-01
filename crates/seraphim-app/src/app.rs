@@ -116,6 +116,8 @@ pub enum Command {
     /// Fades the volume to a level (the volume menu), over Settings' fade time.
     RampVolume(f32),
     SetMute(bool),
+    /// Mute fading out over the Fade Time, or unmute fading back in to the level before.
+    FadeMute(bool),
     /// Makes this audio endpoint the default output.
     SetOutput(String),
     /// Bottom bar Save: overwrite the active profile with the current setup, or ask for a
@@ -185,6 +187,8 @@ pub enum Command {
     SetVideoVolume(u32),
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
+    /// Choose a sound file for an empty soundboard slot (copied in under its number).
+    ChooseSound(usize),
     /// The soundboard's volume, percent.
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
@@ -463,6 +467,11 @@ pub struct SeraphimApp {
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<seraphim_core::settings::Accent>,
+    /// A mute fading out: when the sound reaches nothing, and the level to keep for
+    /// unmuting (`fade_mute`).
+    mute_after: Option<(std::time::Instant, f32)>,
+    /// The level an unmute fades back to.
+    unmute_to: Option<f32>,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
@@ -681,6 +690,8 @@ impl SeraphimApp {
             last_escape: None,
             capture_excluded: None,
             accent_applied: None,
+            mute_after: None,
+            unmute_to: None,
             self_rect: None,
             previews: if demo {
                 Previews::still()
@@ -1194,6 +1205,7 @@ impl SeraphimApp {
                     }
                 }
             }
+            Command::FadeMute(mute) => self.fade_mute(ctx, mute),
             Command::SetMute(m) => {
                 if let Some(a) = &self.audio {
                     a.set_mute(m);
@@ -1426,6 +1438,18 @@ impl SeraphimApp {
                 }
             }
             Command::PlaySound(i) => self.play_sound(i),
+            Command::ChooseSound(slot) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        self.i18n.t("filter-sounds"),
+                        seraphim_core::sounds::SOUND_TYPES,
+                    )
+                    .pick_file()
+                    && let Err(e) = self.folders.put_sound(slot, &path)
+                {
+                    tracing::error!(error = %e, file = %crate::redact::path(&path), "soundboard: copying a sound");
+                }
+            }
             Command::SetBellsAtZero(on) => {
                 self.settings.sounds.bells_at_zero = on;
                 // The marks above the digits change.
@@ -3902,6 +3926,51 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
+    /// Mute fades the sound out over the Fade Time and then mutes, keeping the level for
+    /// later (Windows keeps it too, under the mute); unmute fades in from nothing to it.
+    fn fade_mute(&mut self, ctx: &Context, mute: bool) {
+        let Some(s) = &self.audio_state else {
+            return;
+        };
+        let fade = std::time::Duration::from_millis(u64::from(self.settings.test_pattern.fade_ms));
+        if mute {
+            let level = s.volume;
+            self.unmute_to = Some(level);
+            self.mute_after = Some((std::time::Instant::now() + fade, level));
+            if let Some(s) = &mut self.audio_state {
+                // Shown as 0 % at once.
+                s.muted = true;
+            }
+            self.dispatch(ctx, Command::RampVolume(0.0));
+        } else {
+            self.mute_after = None;
+            let to = self
+                .unmute_to
+                .take()
+                .filter(|v| *v > 0.0)
+                .or_else(|| (s.volume > 0.0).then_some(s.volume))
+                .unwrap_or(seraphim_core::audio::UNMUTE_VOLUME);
+            self.dispatch(ctx, Command::SetVolume(0.0));
+            self.dispatch(ctx, Command::SetMute(false));
+            self.dispatch(ctx, Command::RampVolume(to));
+        }
+    }
+
+    /// The end of a mute's fade: muted, and the level put back under the mute.
+    fn finish_mute(&mut self, ctx: &Context) {
+        let Some((at, level)) = self.mute_after else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now < at {
+            ctx.request_repaint_after(at - now);
+            return;
+        }
+        self.mute_after = None;
+        self.dispatch(ctx, Command::SetMute(true));
+        self.dispatch(ctx, Command::SetVolume(level));
+    }
+
     /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
     /// or Windows' own (cyan when it can't be read, and in demo mode).
     fn accent_setting(&mut self, ctx: &Context) {
@@ -4513,6 +4582,7 @@ impl eframe::App for SeraphimApp {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.capture_setting();
         self.accent_setting(ctx);
+        self.finish_mute(ctx);
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }
@@ -4747,7 +4817,7 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
-        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9, Ctrl+0.
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9.
         if !ctx.egui_wants_keyboard_input() {
             use egui::{Key, KeyboardShortcut, Modifiers};
             let keys = [
@@ -4760,7 +4830,6 @@ impl eframe::App for SeraphimApp {
                 Key::Num7,
                 Key::Num8,
                 Key::Num9,
-                Key::Num0,
             ];
             ctx.input_mut(|i| {
                 for (n, key) in keys.into_iter().enumerate() {

@@ -354,8 +354,11 @@ pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
 }
 
 fn badge_width(text_w: f32) -> f32 {
-    (text_w + 10.0).max(18.0)
+    text_w.max(BADGE_TWO_DIGITS) + 10.0
 }
+
+/// Room for two digits in a count badge, so it keeps its width from 1 to 99.
+const BADGE_TWO_DIGITS: f32 = 14.0;
 
 /// A vertical divider between button groups (`.vd`).
 pub fn divider(ui: &mut Ui) {
@@ -1223,3 +1226,77 @@ pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color:
 
 /// The plain monitor mark's line, as the audience ring's.
 const MARKER_RING: f32 = 1.5;
+
+/// What a [`volume_combo`] was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumePick {
+    /// Dragged or typed: follow at once.
+    Set(u32),
+    /// A preset, or 100 % by a double-click: worth a fade.
+    Preset(u32),
+}
+
+/// The presets in a volume menu, loudest first.
+pub const VOLUME_PRESETS: [u32; 5] = [100, 75, 50, 25, 0];
+
+/// A volume as a combo field, `width` wide: drag the percentage or type it, ▾ for the
+/// presets (0, 25, 50, 75, 100 %), double-click for 100 %.
+pub fn volume_combo(
+    ui: &mut Ui,
+    pct: u32,
+    range: std::ops::RangeInclusive<u32>,
+    width: f32,
+    tip: &str,
+) -> Option<VolumePick> {
+    let mut picked = None;
+    let chevron_w = COMBO_CHEVRON_W;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let mut v = pct;
+        let field = ui
+            .add_sized(
+                vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
+                egui::DragValue::new(&mut v)
+                    .range(range.clone())
+                    .speed(1.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text(tip);
+        if field.double_clicked() {
+            picked = Some(VolumePick::Preset(100.min(*range.end())));
+        } else if field.changed() {
+            picked = Some(VolumePick::Set(v));
+        }
+        let (r, resp) = ui.allocate_exact_size(vec2(chevron_w, theme::BUTTON_H), Sense::click());
+        let resp = resp.on_hover_text(tip);
+        if resp.hovered() {
+            ui.painter()
+                .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+        }
+        Icon::ChevronDown.paint(
+            ui,
+            Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
+            theme::TEXT3,
+        );
+        egui::Popup::menu(&resp)
+            .frame(popup_frame())
+            .align(egui::RectAlign::TOP_END)
+            .gap(4.0)
+            .show(|ui| {
+                let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| format!("{p} %")).collect();
+                let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
+                ui.set_min_width(w);
+                ui.set_max_width(w);
+                for (p, label) in VOLUME_PRESETS.iter().zip(&labels) {
+                    if menu_item(ui, label, *p == pct).clicked() {
+                        picked = Some(VolumePick::Preset(*p));
+                        ui.close();
+                    }
+                }
+            });
+    });
+    picked
+}
+
+/// A combo field's ▾, at its right end.
+const COMBO_CHEVRON_W: f32 = 22.0;

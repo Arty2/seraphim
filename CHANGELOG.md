@@ -46,6 +46,11 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Bottom bar: Queue and Apply together as wide as the Inspector, right above it; Undo · Redo · History just left of it, then Discard. The Queue's count keeps its width up to 99. With no profile saved yet, the profile button says Manage Profiles
+- Keep-or-revert: Revert comes first and is the default (Enter), then Keep Changes
+- Volume (the canvas's, the soundboard's and a video's): a combo field: drag or type the percentage, ▾ for 0, 25, 50, 75 or 100 % (on the soundboard, right-click), double-click for 100 %. On the canvas: the output, the volume, then Mute (the slider is gone)
+- Mute fades the sound out over the Fade Time, unmute fades it back in to the level before; muted shows 0 %
+- Soundboard: Ctrl+1 … Ctrl+9 (no Ctrl+0); more buttons come as sound files are added (always one empty to add another, up to 99), scrolling when they don't fit; the key digits sit by the icons and show only while Ctrl is held; clicking an empty slot asks for a sound file
 - Canvas: joined monitors are drawn with their gap between them, or overlapping by their overlap, to scale (Pixels)
 - Tiles that touch share one border instead of two side by side
 - The mark before a tile's title is a circle (was a square); an audience screen's, a disk in a circle. Double-click it: audience on or off; hold it: make the monitor the primary; a click does nothing

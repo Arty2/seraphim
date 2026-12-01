@@ -43,21 +43,22 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .color(theme::TEXT2),
             );
             ui.add_space(14.0);
+            // Revert first, and the default (Enter); Keep Changes to its right.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::new(Icon::Checkmark, &t("keep"))
+                if Btn::new(Icon::Checkmark, &t("keep")).show(ui).clicked() {
+                    out.push(Command::KeepApplied);
+                }
+                if Btn::new(Icon::Undo, &t("revert"))
                     .kind(Kind::Primary)
                     .show(ui)
                     .clicked()
                 {
-                    out.push(Command::KeepApplied);
-                }
-                if Btn::text(&t("revert")).show(ui).clicked() {
                     out.push(Command::RevertApplied);
                 }
             });
         });
-    // Esc reverts, like Windows' own dialog.
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // Esc or Enter reverts, like Windows' own dialog.
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
         out.push(Command::RevertApplied);
     }
 }

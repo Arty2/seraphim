@@ -1062,28 +1062,24 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
         // video plays with sound, as on the canvas.
-        let mut vol = tp.video_volume_pct;
         let mute_w = theme::BUTTON_H;
-        let r = ui
+        let w = (ui.available_width() - mute_w - ui.spacing().item_spacing.x).max(40.0);
+        let tip = t("pw-video-volume-tip");
+        let picked = ui
             .add_enabled_ui(is_video, |ui| {
-                ui.add_sized(
-                    vec2(
-                        (ui.available_width() - mute_w - ui.spacing().item_spacing.x).max(40.0),
-                        theme::BUTTON_H,
-                    ),
-                    egui::DragValue::new(&mut vol)
-                        .range(seraphim_core::settings::VIDEO_VOLUME)
-                        .speed(1.0)
-                        .suffix(" %"),
+                crate::widgets::volume_combo(
+                    ui,
+                    tp.video_volume_pct,
+                    seraphim_core::settings::VIDEO_VOLUME,
+                    w,
+                    &tip,
                 )
             })
-            .inner
-            .on_hover_text(t("pw-video-volume-tip"));
-        if r.changed() {
-            out.push(Command::SetVideoVolume(vol));
-        }
-        if r.double_clicked() {
-            out.push(Command::SetVideoVolume(100));
+            .inner;
+        if let Some(crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v)) =
+            picked
+        {
+            out.push(Command::SetVideoVolume(v));
         }
         mute_button(ui, app, is_video, playing, out);
     });

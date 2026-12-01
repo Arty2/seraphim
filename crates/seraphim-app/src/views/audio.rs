@@ -16,10 +16,9 @@ use seraphim_core::model::Monitor;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
-use crate::widgets::{Btn, menu_item, popup_frame, truncated};
+use crate::widgets::{popup_frame, truncated};
 use crate::{specs, theme};
 
-const SLIDER_W: f32 = 90.0;
 /// The volume menu button's width: fits "100 %" and its chevron, so the row doesn't shift
 /// as the number changes.
 const VOLUME_W: f32 = 92.0;
@@ -48,32 +47,18 @@ pub fn controls(
             .layout(Layout::right_to_left(Align::Center)),
         |ui| {
             ui.spacing_mut().item_spacing.x = theme::BUTTON_GAP;
-            // Right to left: mute, output, volume, slider.
+            // Right to left: mute, the volume, the output (left to right: the output,
+            // the volume, mute). Mute and unmute fade.
             let warn = to_speakerless(app, state);
             if mute_button(ui, app, state, warn).clicked() {
-                let (volume, muted) = state.toggle_mute();
-                if let Some(v) = volume {
-                    out.push(Command::SetVolume(v));
-                }
-                out.push(Command::SetMute(muted));
+                out.push(Command::FadeMute(!state.is_silenced()));
             }
-
-            // Narrow canvas: drop the slider first, then the volume menu, so the row
-            // never runs into the Pixels / Physical button.
-            let room = rect.width();
+            // Narrow canvas: the volume goes first, so the row never runs into the
+            // Pixels / Physical button.
+            if rect.width() >= 330.0 {
+                volume_combo(ui, app, state, out);
+            }
             output_dropdown(ui, app, state, out);
-            if room >= 330.0 {
-                volume_dropdown(ui, app, state, out);
-            }
-            if room >= 450.0
-                && let Some(v) = slider(ui, state.volume, state.muted, &app.i18n.t("volume-tip"))
-            {
-                // Moving the volume while muted unmutes, as Windows' own slider does.
-                if state.muted {
-                    out.push(Command::SetMute(false));
-                }
-                out.push(Command::SetVolume(v));
-            }
         },
     );
     Placed {
@@ -146,109 +131,33 @@ fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -
         .on_hover_text(tip)
 }
 
-/// The volume slider (`.vsl`): drag or click to set; ← → / ↑ ↓ step 1 %, Shift 10 %.
-/// Dimmed while muted, and still works then (the caller unmutes).
-fn slider(ui: &mut Ui, volume: f32, dimmed: bool, tip: &str) -> Option<f32> {
-    let (rect, resp) = ui.allocate_exact_size(
-        vec2(SLIDER_W + 12.0, theme::BUTTON_H),
-        Sense::click_and_drag(),
-    );
-    let track = Rect::from_center_size(rect.center(), vec2(SLIDER_W, 4.0));
-    let a = if dimmed { theme::DISABLED_ALPHA } else { 1.0 };
-    let p = ui.painter();
-    p.rect_filled(
-        track,
-        CornerRadius::same(2),
-        Color32::from_rgb(0x45, 0x45, 0x45).gamma_multiply(a),
-    );
-    let x = track.left() + track.width() * volume.clamp(0.0, 1.0);
-    p.rect_filled(
-        Rect::from_min_max(track.min, pos2(x, track.bottom())),
-        CornerRadius::same(2),
-        theme::accent().gamma_multiply(a),
-    );
-    p.circle_filled(
-        pos2(x, track.center().y),
-        7.0,
-        Color32::from_rgb(0xe8, 0xe8, 0xe8).gamma_multiply(a),
-    );
-    let resp = resp.on_hover_text(tip);
-    if resp.clicked() || resp.drag_started() {
-        resp.request_focus();
-    }
-    if let Some(pos) = resp
-        .interact_pointer_pos()
-        .filter(|_| resp.dragged() || resp.clicked())
-    {
-        let v = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-        return Some((v * 100.0).round() / 100.0);
-    }
-    if resp.has_focus() {
-        keyboard_step(ui, resp.id, volume)
-    } else {
-        None
-    }
-}
-
-/// Arrow keys on a focused volume control. Locks the arrows to the widget, or egui
-/// would move keyboard focus to the neighbouring widget instead.
-fn keyboard_step(ui: &Ui, id: egui::Id, volume: f32) -> Option<f32> {
-    use egui::Key;
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            id,
-            egui::EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                ..Default::default()
-            },
-        );
-    });
-    ui.input(|i| {
-        let big = i.modifiers.shift;
-        if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp) {
-            Some(audio::step(volume, true, big))
-        } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown) {
-            Some(audio::step(volume, false, big))
-        } else {
-            None
-        }
-    })
-}
-
 /// "65 %" with a menu of 100 % … 0 % in 10 % steps, opening upwards.
-fn volume_dropdown(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
-    let pct = state.percent();
-    let label = app.i18n.t_args("volume-value", &[("pct", pct.into())]);
-    let resp = Btn::text(&label)
-        .chevron()
-        .min_width(VOLUME_W)
-        .tip(&app.i18n.t("volume-tip"))
-        .show(ui);
-    if resp.has_focus()
-        && let Some(v) = keyboard_step(ui, resp.id, state.volume)
-    {
-        out.push(Command::SetVolume(v));
+/// The volume as a combo field: drag or type it, ▾ for presets, double-click for 100 %.
+/// Muted, it shows 0 %; changing it then unmutes, as Windows' own slider does.
+fn volume_combo(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
+    let pct = if state.is_silenced() {
+        0
+    } else {
+        u32::from(state.percent())
+    };
+    let picked =
+        crate::widgets::volume_combo(ui, pct, 0..=100, VOLUME_W, &app.i18n.t("volume-tip"));
+    let Some(pick) = picked else {
+        return;
+    };
+    let (v, fade) = match pick {
+        crate::widgets::VolumePick::Set(v) => (v, false),
+        crate::widgets::VolumePick::Preset(v) => (v, true),
+    };
+    if state.muted && v > 0 {
+        out.push(Command::SetMute(false));
     }
-    egui::Popup::menu(&resp)
-        .frame(popup_frame())
-        .align(RectAlign::TOP_END)
-        .gap(4.0)
-        .width(resp.rect.width())
-        .show(|ui| {
-            ui.set_width(resp.rect.width());
-            for step in (0..=10u8).rev().map(|s| s * 10) {
-                let label = app.i18n.t_args("volume-value", &[("pct", step.into())]);
-                if menu_item(ui, &label, step == pct).clicked() {
-                    // A fade, not a jump; and choosing a level while muted unmutes.
-                    if state.muted && step > 0 {
-                        out.push(Command::SetMute(false));
-                    }
-                    out.push(Command::RampVolume(f32::from(step) / 100.0));
-                    ui.close();
-                }
-            }
-        });
+    let level = v as f32 / 100.0;
+    out.push(if fade {
+        Command::RampVolume(level)
+    } else {
+        Command::SetVolume(level)
+    });
 }
 
 /// The output dropdown: the default output's icon and name; the menu groups monitors and

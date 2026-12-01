@@ -18,7 +18,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .frame(
             Frame::new()
                 .fill(theme::BG2)
-                .inner_margin(Margin::symmetric(12, 0)),
+                .inner_margin(Margin::symmetric(MARGIN_X as i8, 0)),
         )
         .show(ui, |ui| {
             let narrow = ui.max_rect().width() < theme::NARROW_W;
@@ -56,7 +56,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     return;
                 }
                 let changes = app.staging.changes(app.monitors());
+                // Queue and Apply as wide as the Inspector, right above it (the soundboard
+                // is to its right); Undo · Redo · History just left of it.
+                let inspector = !narrow
+                    && app.settings.ui.inspector
+                    && app.settings.ui.view == seraphim_core::settings::View::Graphical;
+                let half = (theme::INSPECTOR_W - theme::BUTTON_GAP) / 2.0;
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if inspector {
+                        ui.add_space((crate::views::soundboard::WIDTH + 1.0 - MARGIN_X).max(0.0));
+                    }
                     // Apply becomes Confirm while the Staged list is open. Applying stays
                     // switched off until it has been tested on real hardware.
                     let apply_label = if app.staged_open {
@@ -70,7 +79,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     } else {
                         t("apply-off-tip")
                     };
-                    let apply = Btn::new(Icon::Checkmark, &apply_label).tip(&apply_tip);
+                    let mut apply = Btn::new(Icon::Checkmark, &apply_label).tip(&apply_tip);
+                    if inspector {
+                        apply = apply.min_width(half);
+                    }
                     // Not built in: a dashed outline, unlike "nothing to apply yet".
                     let apply = if can_apply {
                         apply.kind(Kind::Primary).enabled(!changes.is_empty())
@@ -84,6 +96,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     let staged = Btn::new(Icon::ListChecked, &t("staged"))
                         .count(changes.len())
                         .icon_only(narrow)
+                        .min_width(if inspector { half } else { 0.0 })
                         .on(app.staged_open)
                         .tip(&staged_tip)
                         .enabled(!changes.is_empty() || app.staged_open)
@@ -92,15 +105,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         out.push(Command::OpenStaged(!app.staged_open));
                     }
                     staged_list(ui, app, &changes, &staged, out);
-                    let discard_tip = t("discard-tip");
-                    if Btn::new(Icon::RowDelete, &t("discard"))
-                        .icon_only(narrow)
-                        .tip(&discard_tip)
-                        .enabled(!changes.is_empty())
-                        .show(ui)
-                        .clicked()
-                    {
-                        out.push(Command::DiscardStaged);
+                    if inspector {
+                        ui.add_space(INSPECTOR_GAP);
                     }
                     // Undo · Redo · History, left to right (this row is laid out right to
                     // left). Undo / Redo: staged edits first, then applied changes.
@@ -129,12 +135,27 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::Undo);
                     }
+                    let discard_tip = t("discard-tip");
+                    if Btn::new(Icon::RowDelete, &t("discard"))
+                        .icon_only(narrow)
+                        .tip(&discard_tip)
+                        .enabled(!changes.is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        out.push(Command::DiscardStaged);
+                    }
                     ui.add_space(8.0);
                     status_here(ui);
                 });
             });
         });
 }
+
+/// The bar's own padding at each end.
+const MARGIN_X: f32 = 12.0;
+/// Between Undo · Redo · History and the Queue / Apply pair over the Inspector.
+const INSPECTOR_GAP: f32 = 16.0;
 
 /// Profile button (dropdown of profiles + Manage Profiles…), Save, and + (Save As).
 /// The button always has its arrow and opens the menu, so Manage Profiles… is always one
@@ -143,7 +164,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let active = app.active_profile();
-    let label = active.map_or_else(|| t("profile-placeholder"), |p| p.name.clone());
+    // No profile saved yet: the menu's one useful item, Manage Profiles.
+    let label = match active {
+        Some(p) => p.name.clone(),
+        None if app.profiles.is_empty() => t("manage-profiles-title"),
+        None => t("profile-placeholder"),
+    };
     let tip = t("profile-tip");
     let mut btn = Btn::new(Icon::Template, &label)
         .min_width(if narrow { 170.0 } else { 220.0 })
