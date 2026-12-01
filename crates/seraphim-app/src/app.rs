@@ -1141,17 +1141,19 @@ impl SeraphimApp {
                             .position(|e| e.own == m.number)
                             .map(|i| maps.swap_remove(i).screens);
                         let title = m.nickname.clone().unwrap_or_else(|| model.clone());
-                        let subtitle = if map.is_some() {
-                            self.i18n.t("identify-extends")
-                        } else if m.nickname.is_some() {
-                            model
+                        // What its tile says: model, size, port and card; the mode; color.
+                        let (mode, colour) = crate::specs::tile_lines(&self.i18n, m);
+                        let lines = if map.is_some() {
+                            vec![self.i18n.t("identify-extends")]
                         } else {
-                            format!("{} × {}", m.mode.width, m.mode.height)
+                            vec![crate::specs::subtitle(&self.i18n, m), mode, colour]
                         };
                         seraphim_win::overlay::Label {
                             number: m.number,
                             title,
-                            subtitle,
+                            lines,
+                            primary: m.primary,
+                            audience: self.show.is_audience(&m.key.id()),
                             rect,
                             scale_pct: scale,
                             border: before == 0,
@@ -3387,6 +3389,12 @@ impl SeraphimApp {
         /// As quick as a double-click.
         const WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
         if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        // Esc turns Identify off first.
+        if self.identifying() && !ctx.egui_wants_keyboard_input() {
+            self.last_escape = None;
+            out.push(Command::Identify);
             return;
         }
         // The first Esc closes whatever is open; only Esc with nothing open counts.

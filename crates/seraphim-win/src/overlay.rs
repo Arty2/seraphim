@@ -42,6 +42,8 @@ const GREY: COLORREF = COLORREF(0x00A8_A8A8);
 /// Accent #33b1ff (Carbon Cyan 40) as COLORREF (0x00BBGGRR).
 const ACCENT: COLORREF = COLORREF(0x00FF_B133);
 const WHITE: COLORREF = COLORREF(0x00FF_FFFF);
+/// An audience screen's number box and border: Carbon red 60 (#da1e28).
+const AUDIENCE_RED: COLORREF = COLORREF(0x0028_1EDA);
 /// The other screens' fill on an arrangement map: a step lighter than the panel.
 const MAP_OTHER: COLORREF = COLORREF(0x0034_3434);
 /// An arrangement map's height, in squares: tall enough for a few rows of screens to read,
@@ -54,8 +56,14 @@ pub struct Label {
     pub number: u32,
     /// The nickname, or the model when there's none.
     pub title: String,
-    /// The model under a nickname; otherwise what else tells it apart (its resolution).
-    pub subtitle: String,
+    /// Up to three smaller lines under it, as the screen's tile has them: model, size,
+    /// port and graphics card; resolution, refresh rate and scale; color.
+    pub lines: Vec<String>,
+    /// The primary display: a star before the title.
+    pub primary: bool,
+    /// A screen the audience sees: its number box and border red, and its mark before
+    /// the title.
+    pub audience: bool,
     /// Desktop rectangle, physical pixels.
     pub rect: IRect,
     pub scale_pct: u16,
@@ -137,6 +145,8 @@ fn run_identify(labels: &[Label]) {
             let margin = MARGIN * i32::from(l.scale_pct.max(100)) / 100;
             // The border: four thin strips along the screen's edges (user data 0).
             if l.border {
+                // A red border for an audience screen (user data 1), else the accent.
+                let colour = isize::from(l.audience);
                 let t = BORDER * i32::from(l.scale_pct.max(100)) / 100;
                 let r = l.rect;
                 for (x, y, w, h) in [
@@ -161,6 +171,7 @@ fn run_identify(labels: &[Label]) {
                     ) else {
                         continue;
                     };
+                    SetWindowLongPtrW(strip, GWLP_USERDATA, colour);
                     let _ = SetLayeredWindowAttributes(strip, COLORREF(0), 240, LWA_ALPHA);
                     let _ = SetWindowDisplayAffinity(strip, WDA_EXCLUDEFROMCAPTURE);
                     let _ = ShowWindow(strip, SW_SHOWNOACTIVATE);
@@ -220,16 +231,17 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         let hdc = BeginPaint(hwnd, &mut ps);
         let mut rc = RECT::default();
         let _ = GetClientRect(hwnd, &mut rc);
-        let accent = CreateSolidBrush(ACCENT);
-        if data == 0 {
-            // A border strip.
-            FillRect(hdc, &rc, accent);
-            let _ = DeleteObject(accent.into());
+        if data == 0 || data == 1 {
+            // A border strip: the accent, or red for an audience screen.
+            let brush = CreateSolidBrush(if data == 1 { AUDIENCE_RED } else { ACCENT });
+            FillRect(hdc, &rc, brush);
+            let _ = DeleteObject(brush.into());
             let _ = EndPaint(hwnd, &ps);
             return LRESULT(0);
         }
         // SAFETY: set in `run_identify` to a `Label` that outlives the window.
         let label = &*(data as *const Label);
+        let accent = CreateSolidBrush(if label.audience { AUDIENCE_RED } else { ACCENT });
         let side = (rc.right - rc.left) / LABEL_WIDTH;
         if let Some(screens) = &label.map {
             paint_map(
@@ -292,39 +304,50 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );
 
-        // The names: the title over the subtitle, left-aligned in the panel.
+        // The names: the mark and the title over the smaller lines, left-aligned in the
+        // panel, as the tile shows them.
         let pad = side / 8;
         panel.left += pad;
         panel.right -= pad / 2;
-        let title_font = font(side * 24 / 100, FW_SEMIBOLD.0 as i32);
+        let title_font = font(side * 22 / 100, FW_SEMIBOLD.0 as i32);
         SelectObject(hdc, title_font.into());
         let mut title_rect = RECT {
-            top: rc.top + side * 22 / 100,
-            bottom: rc.top + side * 55 / 100,
+            top: rc.top + side * 8 / 100,
+            bottom: rc.top + side * 36 / 100,
             ..panel
         };
-        let mut title: Vec<u16> = label.title.encode_utf16().collect();
+        let mark = if label.primary {
+            "\u{2605} "
+        } else if label.audience {
+            "\u{25C9} "
+        } else {
+            ""
+        };
+        let mut title: Vec<u16> = format!("{mark}{}", label.title).encode_utf16().collect();
         DrawTextW(
             hdc,
             &mut title,
             &mut title_rect,
             DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        let sub_font = font(side * 15 / 100, FW_NORMAL.0 as i32);
+        let sub_font = font(side * 13 / 100, FW_NORMAL.0 as i32);
         SelectObject(hdc, sub_font.into());
         SetTextColor(hdc, GREY);
-        let mut sub_rect = RECT {
-            top: rc.top + side * 58 / 100,
-            bottom: rc.top + side * 80 / 100,
-            ..panel
-        };
-        let mut sub: Vec<u16> = label.subtitle.encode_utf16().collect();
-        DrawTextW(
-            hdc,
-            &mut sub,
-            &mut sub_rect,
-            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
+        for (i, line) in label.lines.iter().take(3).enumerate() {
+            let top = rc.top + side * (40 + 19 * i as i32) / 100;
+            let mut sub_rect = RECT {
+                top,
+                bottom: top + side * 18 / 100,
+                ..panel
+            };
+            let mut sub: Vec<u16> = line.encode_utf16().collect();
+            DrawTextW(
+                hdc,
+                &mut sub,
+                &mut sub_rect,
+                DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
         SelectObject(hdc, old);
         for f in [big, title_font, sub_font] {
             let _ = DeleteObject(f.into());

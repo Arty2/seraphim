@@ -46,6 +46,8 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Tabular view: the number (in its box) comes first, then one column for the mark (a circle, the audience's disk in a circle, the primary's star: double-click for audience, hold for primary), the preview, the blackout eye and the square of what the screen shows; previews show the screen's pattern, clock, picture and mask, its blackout and Seraphim's own window covered, as the tiles do; the name is edited in place as in the Inspector (the text--wrap icon after it starts it); the sound icon sits centered in its row; the table scrolls sideways when the columns don't fit
+- Identify: each screen's label shows what its tile does: the number in a red box for an audience screen (and a red border), the star or the audience mark before the name, then model, size, port and graphics card, the mode, and color. Esc turns Identify off
 - A pattern or picture fades in when it goes on an empty screen, and fades out when it's taken off (clicking the chosen one again), over the Fade Time, as one pattern crossfades to another
 - Inspector: the first tab has just its own padding before it (it had a margin too); Copy shows a check mark and Copied for a moment
 - Resolution and refresh rate menus: an asterisk after the native value (was "· native")

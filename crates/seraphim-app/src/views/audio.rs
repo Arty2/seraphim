@@ -530,7 +530,8 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
 
 /// The Sound cell for one monitor in the Tabular view.
 pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monitor, time: f64) {
-    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 64.0), Sense::hover());
+    // As tall as the row, so its icon sits centered on it.
+    let (r, resp) = ui.allocate_exact_size(vec2(44.0, ui.available_height()), Sense::hover());
     let monitors = std::slice::from_ref(m);
     let is_output = state
         .default_output()

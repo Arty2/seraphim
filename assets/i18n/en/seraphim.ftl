@@ -44,8 +44,8 @@ quit = Quit
 ## Bottom bar
 
 identify = Identify
-identify-tip = Identify displays: their numbers stay on the screens until you click again
-identify-off-tip = Stop identifying displays
+identify-tip = Identify displays: their numbers stay on the screens until you click again or press Esc
+identify-off-tip = Stop identifying displays (Esc)
 # Under the name on a duplicate queued to extend, over a map of where it goes.
 identify-extends = Extends here after Apply
 profile-placeholder = Profile

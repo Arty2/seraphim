@@ -562,7 +562,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
 
 /// How much of a screen's own picture (pattern, clock, media, mask) a translucent tile
 /// shows over the windows behind it.
-const TRANSLUCENT_OVERLAYS: f32 = 0.6;
+pub(crate) const TRANSLUCENT_OVERLAYS: f32 = 0.6;
 
 /// Where the canvas's audio row may start, from the canvas's left: right of the
 /// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
