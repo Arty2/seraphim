@@ -321,6 +321,8 @@ panel / pattern window), in the app, README and docs.
 9. **J2** SMPTE RP 219. Done.
 10. **Q10** Duplicate monitors, as read. Done.
 11. Sounds and patterns folders stay beside the app.
+14. No way to remove a timer: Stage hides it, a new Set replaces it. An empty section
+    held on Stage stays there; what's chosen next waits until Live.
 13. The panel is the Show panel. At zero: one button, Overtime by default, Fade Out when
     clicked.
 12. A playing video stays visible to screen capture (so the tiles show it; sharing apps
