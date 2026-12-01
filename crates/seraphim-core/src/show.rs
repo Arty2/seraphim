@@ -897,7 +897,7 @@ const CUE_MARK_PCT: i32 = 22;
 /// A stopwatch's laps line: its figures' height, and its gap above the count, percent
 /// of the count's height and of its own; in the room the cue marks have otherwise.
 const LAP_PCT: i32 = 13;
-const LAP_GAP_PCT: i32 = 60;
+const LAP_GAP_PCT: i32 = 90;
 
 /// How far right each cue mark sits of the one before, percent of its side: they
 /// overlap.
