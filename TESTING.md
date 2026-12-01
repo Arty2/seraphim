@@ -238,12 +238,12 @@ What the scripts check, so the lists below leave it out: Seraphim starts and ans
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the colour bars' SMPTE levels at five points, drawn from
 `patterns\`; Outline's red crosshair; Black all black; `blend_check` read as Outline; a
-removed `red` refused) and pattern off; the `sounds\` and `patterns\` folders and their
+removed `red` refused) and pattern off; Stage and Live (`live <monitor> pattern|all on|off`: held on Stage, the pattern leaves the screen, `state` lists it as staged, it comes back; an unknown section refused); a paused countdown in yellow; the `sounds\` and `patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
-(demo); a countdown starts, pauses, resets, shows a message, counts to a time, turns into
+(demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
 the clock and goes off; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back; and in demo mode a screenshot of each view. Then go through
+screen touched is put back (Stage included; on a real screen with something held on Stage, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)

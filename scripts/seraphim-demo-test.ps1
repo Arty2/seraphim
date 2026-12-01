@@ -221,6 +221,19 @@ public static class SeraphimTestWin32 {
         }
     }
 
+    // Pixels within `tol` of a colour (each of r, g, b), every other one across and down.
+    public static long CountNear(string file, int r, int g, int b, int tol) {
+        using (var bmp = new System.Drawing.Bitmap(file)) {
+            long n = 0;
+            for (int y = 0; y < bmp.Height; y += 2)
+                for (int x = 0; x < bmp.Width; x += 2) {
+                    var c = bmp.GetPixel(x, y);
+                    if (Math.Abs(c.R - r) <= tol && Math.Abs(c.G - g) <= tol && Math.Abs(c.B - b) <= tol) n++;
+                }
+            return n;
+        }
+    }
+
     // Whether a strongly red pixel lies within `radius` px of a point (fractions).
     public static bool RedNear(string file, double fx, double fy, int radius) {
         using (var bmp = new System.Drawing.Bitmap(file)) {
@@ -328,13 +341,18 @@ if ($CanRun) {
 # screens there are. Every one touched is put back as it was at the end.
 $A = 0
 $B = 0
+$AHeld = $false
 if ($CanRun) {
-    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask }
+    # Something held on Stage counts double: the checks would replace it.
+    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask + 2 * $(if ($x.staged) { @($x.staged).Count } else { 0 }) }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
     if ($Free.Count -gt 0) {
         $A = [int]$Free[0].number
         $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
+        # Real screens with something held on Stage: the checks that set patterns and
+        # timers would replace it, so they're left out there.
+        $AHeld = (-not $Demo) -and $Free[0].staged -and @($Free[0].staged).Count -gt 0
         if (-not $Demo) {
             Write-Host ("Testing on monitor(s) {0}: patterns, blackouts and a countdown for a few seconds each, then each is put back as it was." -f (($A, $B | Select-Object -Unique) -join ', '))
         }
@@ -347,10 +365,15 @@ if ($CanRun) {
 function Restore-Screens {
     foreach ($n in ($A, $B | Select-Object -Unique)) {
         $was = Get-Screen $Before $n
+        # Sections the checks held on Stage go Live again, then those held before go back.
+        Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null
         Invoke-Cli @('blackout', "$n", $(if ($was.blackout) { 'on' } else { 'off' })) | Out-Null
         Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'off' })) | Out-Null
         Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
         if (-not $was.clock) { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
+        foreach ($section in @($was.staged | Where-Object { $_ })) {
+            Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
+        }
     }
 }
 
@@ -385,58 +408,83 @@ try {
         if (-not (Get-Screen (Get-State) $A).blackout) { $true } else { 'still blacked out' }
     }
 
-    # Patterns: every one, by its CLI name (black is checked to be all black below).
-    foreach ($p in 'colour_bars', 'white', 'grey', 'grid', 'outline', 'motion') {
-        Check "pattern $p on $A" {
-            $r = Invoke-Cli @('pattern', "$A", $p)
+    if ($AHeld) {
+        Check "patterns on $A" { "not run: screen $A has something held on Stage, which they'd replace" }
+    } else {
+        # Patterns: every one, by its CLI name (black is checked to be all black below).
+        foreach ($p in 'colour_bars', 'white', 'grey', 'grid', 'outline', 'motion') {
+            Check "pattern $p on $A" {
+                $r = Invoke-Cli @('pattern', "$A", $p)
+                if ($r.Code -ne 0) { return "exit $($r.Code)" }
+                $now = (Get-Screen (Get-State) $A).pattern
+                if ($now -eq $p) { $true } else { "state says $now" }
+            }
+            $shot = Save-ScreenShot $A "pattern-$p"
+            Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+        }
+        # Colour bars: SMPTE RP 219, drawn from patterns\01 Colour Bars.svg: the 40 % grey
+        # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % grey bottom side.
+        $shot = Join-Path $Out ('screen-{0}-pattern-colour_bars.png' -f $A)
+        if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-colour_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
+        Check 'colour bars are SMPTE: grey sides, 75 % bars' {
+            foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.06, 0.62, 0, 255, 255), @(0.06, 0.9, 38, 38, 38))) {
+                $r = Test-ColourAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
+                if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
+            }
+            $true
+        } $shot
+        $shot = Get-ChildItem -Path $Out -Filter '*pattern-outline*.png' | Select-Object -First 1 -ExpandProperty FullName
+        Check 'outline has the red crosshair' {
+            if (-not $shot) { return 'no screenshot' }
+            if ([SeraphimTestWin32]::RedNear($shot, 0.5, 0.3, 3) -and [SeraphimTestWin32]::RedNear($shot, 0.3, 0.5, 3)) { $true } else { 'no red line through the middle' }
+        } $shot
+        Check "pattern black on $A" {
+            $r = Invoke-Cli @('pattern', "$A", 'black')
             if ($r.Code -ne 0) { return "exit $($r.Code)" }
             $now = (Get-Screen (Get-State) $A).pattern
-            if ($now -eq $p) { $true } else { "state says $now" }
+            if ($now -eq 'black') { $true } else { "state says $now" }
         }
-        $shot = Save-ScreenShot $A "pattern-$p"
-        Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
-    }
-    # Colour bars: SMPTE RP 219, drawn from patterns\01 Colour Bars.svg: the 40 % grey
-    # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % grey bottom side.
-    $shot = Join-Path $Out ('screen-{0}-pattern-colour_bars.png' -f $A)
-    if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-colour_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
-    Check 'colour bars are SMPTE: grey sides, 75 % bars' {
-        foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.06, 0.62, 0, 255, 255), @(0.06, 0.9, 38, 38, 38))) {
-            $r = Test-ColourAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
-            if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
+        $shot = Save-ScreenShot $A 'pattern-black'
+        Check "screen $A is all black on the black pattern" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+        Check 'blend_check (from before) shows outline' {
+            $r = Invoke-Cli @('pattern', "$A", 'blend_check')
+            if ($r.Code -ne 0) { return "exit $($r.Code)" }
+            $now = (Get-Screen (Get-State) $A).pattern
+            if ($now -eq 'outline') { $true } else { "state says $now" }
         }
-        $true
-    } $shot
-    $shot = Get-ChildItem -Path $Out -Filter '*pattern-outline*.png' | Select-Object -First 1 -ExpandProperty FullName
-    Check 'outline has the red crosshair' {
-        if (-not $shot) { return 'no screenshot' }
-        if ([SeraphimTestWin32]::RedNear($shot, 0.5, 0.3, 3) -and [SeraphimTestWin32]::RedNear($shot, 0.3, 0.5, 3)) { $true } else { 'no red line through the middle' }
-    } $shot
-    Check "pattern black on $A" {
-        $r = Invoke-Cli @('pattern', "$A", 'black')
-        if ($r.Code -ne 0) { return "exit $($r.Code)" }
-        $now = (Get-Screen (Get-State) $A).pattern
-        if ($now -eq 'black') { $true } else { "state says $now" }
-    }
-    $shot = Save-ScreenShot $A 'pattern-black'
-    Check "screen $A is all black on the black pattern" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
-    Check 'blend_check (from before) shows outline' {
-        $r = Invoke-Cli @('pattern', "$A", 'blend_check')
-        if ($r.Code -ne 0) { return "exit $($r.Code)" }
-        $now = (Get-Screen (Get-State) $A).pattern
-        if ($now -eq 'outline') { $true } else { "state says $now" }
-    }
-    Check 'a removed pattern (red) is refused (exit 3)' {
-        $r = Invoke-Cli @('pattern', "$A", 'red')
-        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
-    }
-    Check 'an unknown pattern is refused (exit 3)' {
-        $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
-        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
-    }
-    Check "pattern off on $A" {
-        Invoke-Cli @('pattern', "$A", 'off') | Out-Null
-        if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
+        Check 'a removed pattern (red) is refused (exit 3)' {
+            $r = Invoke-Cli @('pattern', "$A", 'red')
+            if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'an unknown pattern is refused (exit 3)' {
+            $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
+            if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+        }
+        # Stage and Live: a section held on Stage leaves the screen and comes back.
+        Check "live $A pattern off holds the pattern on Stage" {
+            Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
+            $s = Get-Screen (Get-State) $A
+            if (-not $s.pattern -and (@($s.staged) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', staged '$(@($s.staged) -join ',')'" }
+        }
+        Check "live $A pattern on shows it again" {
+            Invoke-Cli @('live', "$A", 'pattern', 'on') | Out-Null
+            $s = Get-Screen (Get-State) $A
+            if ($s.pattern -and @($s.staged).Count -eq 0) { $true } else { "pattern '$($s.pattern)', staged '$(@($s.staged) -join ',')'" }
+        }
+        Check "live $A all off, then all on" {
+            Invoke-Cli @('live', "$A", 'all', 'off') | Out-Null
+            if ((Get-Screen (Get-State) $A).pattern) { return 'all off: the pattern still shows' }
+            Invoke-Cli @('live', "$A", 'all', 'on') | Out-Null
+            if ((Get-Screen (Get-State) $A).pattern) { $true } else { 'all on: the pattern is gone' }
+        }
+        Check 'an unknown section is a usage error (exit 2)' {
+            $r = Invoke-Cli @('live', "$A", 'clock', 'on')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
+        Check "pattern off on $A" {
+            Invoke-Cli @('pattern', "$A", 'off') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
+        }
     }
 
     # The sounds and patterns folders: beside seraphim.exe (the demo: in its own
@@ -473,8 +521,8 @@ try {
 
     # Timers. A countdown already on the screen can't be put back as it was (where it
     # had got to, its message), so its timer checks are left out.
-    if ((Get-Screen $Before $A).clock) {
-        Check "timers on $A" { "not run: screen $A has a countdown of its own" }
+    if ((Get-Screen $Before $A).clock -or $AHeld) {
+        Check "timers on $A" { "not run: screen $A has a countdown of its own, or something held on Stage" }
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')
@@ -489,9 +537,17 @@ try {
         }
         $shot = Save-ScreenShot $A 'countdown'
         Check "screen $A shows the countdown (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
-        Check 'pause stops it, reset puts it back to 15:00' {
+        Check 'pause stops it' {
             Invoke-Cli @('timer', "$A", 'pause') | Out-Null
-            if ((Get-Screen (Get-State) $A).clock.running) { return 'still running' }
+            if ((Get-Screen (Get-State) $A).clock.running) { 'still running' } else { $true }
+        }
+        $shot = Save-ScreenShot $A 'countdown-paused'
+        Check 'a paused countdown is yellow (digits and PAUSED)' {
+            if (-not $shot) { return 'no screenshot' }
+            $n = [SeraphimTestWin32]::CountNear($shot, 0xf1, 0xc2, 0x1b, 24)
+            if ($n -gt 100) { $true } else { "$n yellow pixels" }
+        } $shot
+        Check 'reset puts it back to 15:00' {
             Invoke-Cli @('timer', "$A", 'reset') | Out-Null
             $c = (Get-Screen (Get-State) $A).clock
             if ($c.digits -eq '15:00' -and -not $c.running) { $true } else { "$($c.digits), running $($c.running)" }

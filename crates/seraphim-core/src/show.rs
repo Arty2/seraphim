@@ -461,7 +461,8 @@ pub struct Screen {
 }
 
 /// A section of a screen's layers, as the Show panel has them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Section {
     /// The clock or countdown.
     Timer,
@@ -474,6 +475,21 @@ pub enum Section {
 }
 
 impl Section {
+    /// Its name in scripts and `show.json`: `timer`, `media`, `mask`, `pattern`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Section::Timer => "timer",
+            Section::Media => "media",
+            Section::Mask => "mask",
+            Section::Pattern => "pattern",
+        }
+    }
+
+    /// The section with this [`Self::name`].
+    pub fn from_name(name: &str) -> Option<Section> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
     /// Every section, in the panel's order.
     pub const ALL: [Section; 4] = [
         Section::Timer,

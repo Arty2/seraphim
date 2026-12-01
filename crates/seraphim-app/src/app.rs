@@ -4957,6 +4957,40 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::Live {
+                target,
+                section,
+                state,
+            } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    let Some(id) = self.screen_id(&g) else {
+                        continue;
+                    };
+                    let staged = self.show.screen(&id).staged;
+                    let edit = match section {
+                        Some(sec) => ScreenEdit::Stage(
+                            sec,
+                            match state {
+                                Switch::On => false,
+                                Switch::Off => true,
+                                Switch::Toggle => !staged.get(sec),
+                            },
+                        ),
+                        None => ScreenEdit::StageAll(match state {
+                            Switch::On => false,
+                            Switch::Off => true,
+                            // Toggle: all on Stage unless something already is.
+                            Switch::Toggle => staged.is_none(),
+                        }),
+                    };
+                    self.dispatch(ctx, Command::Screen(g, edit));
+                }
+                Reply::ok()
+            }
             Request::Audience { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
@@ -5047,7 +5081,16 @@ impl SeraphimApp {
                 let id = m.key.id();
                 // What the screen shows: sections held on Stage aren't on it.
                 let s = self.show.live(&id);
+                // Sections held on Stage (set up, not shown), so a script can tell an
+                // empty screen from one with something waiting.
+                let held = self.show.screen(&id);
+                let staged: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x) && held.has(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
                 json!({
+                    "staged": staged,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,

@@ -79,6 +79,12 @@ pub enum Request {
     ProfileLoad {
         name: String,
     },
+    /// Puts a section (or every one, `None`) Live, or holds it on Stage (`Off`).
+    Live {
+        target: Target,
+        section: Option<crate::show::Section>,
+        state: Switch,
+    },
     /// What every screen shows now (for scripts and tests).
     State,
     /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute). An existing
@@ -229,6 +235,17 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             pattern: (*p != "off").then(|| (*p).to_owned()),
         }),
+        ["live", t, section, rest @ ..] if rest.len() <= 1 => Ok(Request::Live {
+            target: parse_target(t),
+            section: match *section {
+                "all" => None,
+                s => Some(
+                    crate::show::Section::from_name(s)
+                        .ok_or_else(|| format!("{s}: timer, media, mask, pattern or all"))?,
+                ),
+            },
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["profile", "load", name] => Ok(Request::ProfileLoad {
             name: (*name).to_owned(),
         }),
@@ -322,6 +339,35 @@ mod tests {
 
     fn words(s: &str) -> Vec<String> {
         s.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn parses_live() {
+        assert_eq!(
+            parse(&words("live 2 pattern off")),
+            Ok(Request::Live {
+                target: Target::Number(2),
+                section: Some(crate::show::Section::Pattern),
+                state: Switch::Off
+            })
+        );
+        assert_eq!(
+            parse(&words("live all all")),
+            Ok(Request::Live {
+                target: Target::All,
+                section: None,
+                state: Switch::Toggle
+            })
+        );
+        parse(&words("live 1 clock on")).unwrap_err();
+        // The wire: the section by its name.
+        let json = serde_json::to_string(&Request::Live {
+            target: Target::Number(1),
+            section: Some(crate::show::Section::Mask),
+            state: Switch::On,
+        })
+        .unwrap();
+        assert!(json.contains(r#""section":"mask""#), "{json}");
     }
 
     #[test]

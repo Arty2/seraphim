@@ -47,6 +47,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   pattern <monitor> <name|off>        colour_bars, white, black, grey, grid, outline, motion
   audience <monitor> [on|off|toggle]
   timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
+  live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
+                                      on: Live (shown); off: held on Stage (hidden)
   profile load <name>
   state                               What every screen shows (layers, clock, media)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
@@ -249,7 +251,8 @@ impl Args {
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "blackout" | "pattern" | "audience" | "timer" | "profile" | "state" | "screenshot",
+                "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
+                | "screenshot",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
