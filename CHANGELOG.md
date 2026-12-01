@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Settings: Esc while recording any shortcut cancels it (Panic and Blackout Here used to close the window); Esc in the search clears it without closing; a global shortcut can't take the countdown's keys; Reset Defaults clears shortcut messages; the folder buttons hide while searching; a hand-set keep-or-revert time shows in its menu; an extreme number in seraphim.conf no longer stops Seraphim from starting
 - Apply no longer empties Undo and Redo: after applying, Undo stages the setup from before (they still start over when a monitor is plugged in or out)
 - A countdown that fades the screen to black at zero (Black) stops at 0:00 instead of going on into overtime
 - Overtime's + sits right beside the digits and never off the screen's edge (the digits leave room for it)
@@ -37,6 +38,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Settings descriptions rewritten in plain English (Store Monitor … is now Save Monitor …)
 - The pattern window is the **Show panel**: its own title bar (the monitor, ▾ to pick another, Pin, Dock, Close), then Stage · Black · Live, and the Timer, Media, Masks and Patterns sections, each with a Stage | Live switch. A section on Stage keeps its settings without showing; editing it doesn't put it Live. Stage holds every section, Live puts them all back, Black fades the screen to black. Pin keeps the floating panel on top (it always follows the selected monitor). Scripts (`seraphim-cli pattern`, `timer`) put their section Live
 - Timer: no OFF (the switch does that); Reset with a skip-back icon; −1 +1 −5 +10 minutes; Heads Up (was Warning), Ending (was End Sound) and one button for zero, Overtime by default or Fade Out (was Black)
 - Media: File… and Show in Folder above the picture; Stop outlined; the volume, then Mute (red when muted, the moving levels while a video plays with sound); clicking a playing video's picture pauses it; no "Nothing chosen yet"
