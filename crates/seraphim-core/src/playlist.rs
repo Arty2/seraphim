@@ -47,11 +47,13 @@ impl Entry {
 }
 
 /// Why a playlist can't be played.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlaylistError {
     /// Not a text file (a binary file named `.m3u`).
+    #[error("not a text file")]
     NotText,
     /// Text, but no entries in it.
+    #[error("no entries")]
     Empty,
 }
 

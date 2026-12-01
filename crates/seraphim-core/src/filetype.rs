@@ -114,8 +114,6 @@ pub fn sniff(head: &[u8]) -> Option<Format> {
         Tiff
     } else if at(0, b"FUJIFILMCCD-RAW") {
         RawFuji
-    } else if at(0, b"\0\0\x01\0") {
-        Ico
     } else if at(0, b"RIFF") && at(8, b"WEBP") {
         WebP
     } else if at(0, b"RIFF") && at(8, b"AVI ") {
@@ -133,6 +131,10 @@ pub fn sniff(head: &[u8]) -> Option<Format> {
         }
     } else if at(4, b"moov") || at(4, b"mdat") || at(4, b"wide") || at(4, b"free") {
         IsoVideo
+    } else if at(0, b"\0\0\x01\0") && head.get(4..6).is_some_and(|n| n != [0, 0]) {
+        // An icon: reserved 0, type 1, and at least one image (after the ISO boxes, as
+        // a 256-byte first box starts the same way).
+        Ico
     } else if at(0, b"\x1a\x45\xdf\xa3") {
         Matroska
     } else if at(0, b"\x30\x26\xb2\x75\x8e\x66\xcf\x11") {
@@ -145,7 +147,9 @@ pub fn sniff(head: &[u8]) -> Option<Format> {
         Ogg
     } else if at(0, b"fLaC") {
         Flac
-    } else if at(0, b"ID3") || (head.len() >= 2 && head[0] == 0xff && head[1] & 0xe0 == 0xe0) {
+    } else if at(0, b"ID3")
+        || (head.len() >= 2 && head[0] == 0xff && head[1] & 0xe0 == 0xe0 && head[1] != 0xfe)
+    {
         Mp3
     } else if is_svg(head) {
         Svg
@@ -158,7 +162,25 @@ pub fn sniff(head: &[u8]) -> Option<Format> {
 /// an XML declaration, comments or a doctype) whose first element is `<svg`.
 fn is_svg(head: &[u8]) -> bool {
     let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
-    let text = String::from_utf8_lossy(head);
+    // Notepad's "Unicode": UTF-16 with its byte-order mark.
+    let utf16 = |be: bool, b: &[u8]| -> String {
+        let units: Vec<u16> = b
+            .chunks_exact(2)
+            .map(|c| {
+                if be {
+                    u16::from_be_bytes([c[0], c[1]])
+                } else {
+                    u16::from_le_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    let text = match head {
+        [0xff, 0xfe, rest @ ..] => utf16(false, rest).into(),
+        [0xfe, 0xff, rest @ ..] => utf16(true, rest).into(),
+        _ => String::from_utf8_lossy(head),
+    };
     let mut rest = text.trim_start();
     loop {
         if rest.starts_with("<svg") {
@@ -187,11 +209,13 @@ fn is_svg(head: &[u8]) -> bool {
 }
 
 /// Why a file isn't what its name says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Mismatch {
     /// Its contents are no format Seraphim knows.
+    #[error("its contents are no known format")]
     Unknown,
     /// It's this format, which isn't the kind wanted.
+    #[error("it's a {} file inside", .0.name())]
     Other(Format),
 }
 
@@ -248,6 +272,12 @@ mod tests {
         ts[0] = 0x47;
         ts[188] = 0x47;
         assert_eq!(sniff(&ts), Some(Format::MpegTs));
+        assert_eq!(sniff(b"\0\0\x01\0\x01\0\x20\x20"), Some(Format::Ico));
+        // A first ISO box of 256 bytes isn't an icon; a UTF-16 text isn't an MP3.
+        let mut mp4 = b"\0\0\x01\0ftypisom".to_vec();
+        mp4.extend_from_slice(&[0; 8]);
+        assert_eq!(sniff(&mp4), Some(Format::IsoVideo));
+        assert_ne!(sniff(b"\xff\xfe<\0s\0v\0g\0"), Some(Format::Mp3));
         assert_eq!(sniff(b""), None);
         assert_eq!(sniff(b"<html><body>"), None);
     }
@@ -261,6 +291,11 @@ mod tests {
         ] {
             assert_eq!(sniff(ok.as_bytes()), Some(Format::Svg), "{ok}");
         }
+        let wide: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain("<svg>".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(sniff(&wide), Some(Format::Svg), "UTF-16");
         for bad in [
             "<html><svg>",
             "<?xml version=\"1.0\"?><x/>",

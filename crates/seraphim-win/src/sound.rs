@@ -43,13 +43,16 @@ pub enum SoundEvent {
 }
 
 /// Why a sound failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
     /// Windows couldn't open it: its own message.
+    #[error("couldn't be opened: {0}")]
     Open(String),
     /// It opened but never started playing in time.
+    #[error("didn't start")]
     NoStart,
     /// It stopped with an error: Windows' message.
+    #[error("stopped with an error: {0}")]
     Broke(String),
 }
 /// No sound playing (the published slot).
@@ -217,13 +220,14 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                 volume: v,
             }) => {
                 volume = v;
-                for old in &mut voices {
-                    old.leaving = true;
-                    old.fade_to(0.0, FADE_MS);
-                }
-                let fading_in = !voices.is_empty();
+                // Opened first: one that can't be leaves what plays alone.
                 match open(&source) {
                     Ok(player) => {
+                        for old in &mut voices {
+                            old.leaving = true;
+                            old.fade_to(0.0, FADE_MS);
+                        }
+                        let fading_in = !voices.is_empty();
                         let start = if fading_in { 0.0 } else { 1.0 };
                         voices.push(Voice {
                             slot,

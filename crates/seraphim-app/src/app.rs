@@ -2225,20 +2225,6 @@ impl SeraphimApp {
         let path = self.media_path(&name);
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
-            // Its contents, not only its name: a picture renamed .mp4 isn't played.
-            if let Ok(head) = seraphim_core::filetype::read_head(&path)
-                && let Err(m) =
-                    seraphim_core::filetype::check(&head, seraphim_core::filetype::Kind::Video)
-            {
-                tracing::warn!(?m, "the chosen video isn't a video inside");
-                self.media_note = Some(crate::messages::wrong_media(
-                    &self.i18n,
-                    &file_name_of(&name),
-                    true,
-                    m,
-                ));
-                return;
-            }
             // Played by mpv or Windows in the output windows; nothing to decode here. A
             // link or a camera isn't a file: mpv says if it can't open it.
             if path.is_file() || seraphim_core::video::is_stream(&name) {
@@ -2249,6 +2235,12 @@ impl SeraphimApp {
                     for o in self.outputs.values() {
                         o.win.set_video_paused(false);
                     }
+                }
+                if path.is_file() && before.as_deref() != Some(name.as_str()) {
+                    // Its contents, not only its name: a picture renamed .mp4 is taken
+                    // away again when the worker finds it ([`Self::media_done`]).
+                    self.media_workers
+                        .check_video(ctx, name.clone(), path.clone());
                 }
                 self.pattern_video = Some(name);
             }
@@ -2341,6 +2333,21 @@ impl SeraphimApp {
                     }
                     self.reopen_patterns(ctx);
                 }
+                crate::media::Done::VideoChecked {
+                    name,
+                    mismatch: Some(m),
+                } if self.pattern_video.as_deref() == Some(name.as_str()) => {
+                    tracing::warn!(error = %m, "the chosen video isn't a video inside");
+                    self.media_note = Some(crate::messages::wrong_media(
+                        &self.i18n,
+                        &file_name_of(&name),
+                        true,
+                        m,
+                    ));
+                    self.pattern_video = None;
+                    self.reopen_patterns(ctx);
+                }
+                crate::media::Done::VideoChecked { .. } => {}
                 crate::media::Done::Thumb { name, image } => {
                     let tex = image.map(|mut i| {
                         crate::icons::guard_transparent(&mut i);
@@ -2480,27 +2487,27 @@ impl SeraphimApp {
         let is_list = playlist::is_playlist(&file);
         let name = seraphim_core::sounds::display_name(&file).to_owned();
         let entries = if is_list {
-            let read = std::fs::read(&path).map_err(|e| {
-                self.i18n.t_args(
-                    "sound-playlist-unread",
-                    &[
-                        ("name", name.clone().into()),
-                        ("error", e.to_string().into()),
-                    ],
-                )
-            });
-            match read.and_then(|b| {
-                playlist::parse_m3u(&b, &self.folders.sounds_dir).map_err(|e| {
-                    let id = match e {
-                        playlist::PlaylistError::NotText => "sound-playlist-not-text",
-                        playlist::PlaylistError::Empty => "sound-playlist-empty",
+            // Read by the folders' worker; not yet (just dropped): nothing for now.
+            let Some(read) = self.folders.playlists.get(&file) else {
+                return;
+            };
+            match read {
+                Ok(e) => e.clone(),
+                Err(problem) => {
+                    use crate::folders::PlaylistProblem;
+                    let why = match problem {
+                        PlaylistProblem::Bad(playlist::PlaylistError::NotText) => self
+                            .i18n
+                            .t_args("sound-playlist-not-text", &[("name", name.into())]),
+                        PlaylistProblem::Bad(playlist::PlaylistError::Empty) => self
+                            .i18n
+                            .t_args("sound-playlist-empty", &[("name", name.into())]),
+                        PlaylistProblem::Unread(e) => self.i18n.t_args(
+                            "sound-playlist-unread",
+                            &[("name", name.into()), ("error", e.clone().into())],
+                        ),
                     };
-                    self.i18n.t_args(id, &[("name", name.clone().into())])
-                })
-            }) {
-                Ok(e) => e,
-                Err(why) => {
-                    tracing::warn!(slot = i, "soundboard: a playlist can't be read");
+                    tracing::warn!(slot = i, ?problem, "soundboard: a playlist can't be read");
                     self.sound_notes.insert(i, why);
                     return;
                 }
@@ -2608,7 +2615,9 @@ impl SeraphimApp {
                         self.sound_at.insert(slot, (now.file, next.unwrap_or(0)));
                     }
                 }
-                None if entry.is_stream() => {
+                // An address that played to its end: on to the next entry if there's
+                // one; else a stream that stopped (a live one ends only when cut off).
+                None if entry.is_stream() && !(now.playlist && next.is_some()) => {
                     tracing::info!(slot, "soundboard: a stream stopped");
                     let note = self
                         .i18n

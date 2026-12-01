@@ -426,8 +426,7 @@ Apply for these (see "Apply" below for that).
       sections side by side under the title bar and Preview · Black · Live.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
       Clear; Clear: the timer leaves the screen and the field is empty to type again.
-      Heads Up on: at the warning the single bell rings; Time's Up on: the three bells at
-      zero.
+      Heads Up on: at the warning the ding rings; Time's Up on: the bell at zero.
 - [ ] **Media rotation**: a landscape picture as media, R: 90°: it stands upright on
       the screen, the tile and the panel's picture, fitted to its new shape; right-click R:
       back. A video with mpv turns too (Windows' player doesn't; the tooltip says so).

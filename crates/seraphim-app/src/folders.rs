@@ -30,9 +30,21 @@ pub type PatternNotes = HashMap<Pattern, (String, seraphim_core::filetype::Misma
 /// The patterns as read: their SVGs, tile previews, and the files that aren't SVGs.
 type PatternScan = (Svgs, Vec<(Pattern, egui::ColorImage)>, PatternNotes);
 
-/// What the folders' worker found changed: the sound files, and the patterns (`None`:
-/// they didn't change).
-type Scan = (Vec<String>, Option<PatternScan>);
+/// Why a playlist in the sounds folder can't be played.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistProblem {
+    /// It isn't a playlist inside, or lists nothing.
+    Bad(seraphim_core::playlist::PlaylistError),
+    /// It couldn't be read: the system's message.
+    Unread(String),
+}
+
+/// The sounds folder's playlists, read, by file name.
+pub type Playlists = HashMap<String, Result<Vec<seraphim_core::playlist::Entry>, PlaylistProblem>>;
+
+/// What the folders' worker found changed: the sound files and their playlists, and the
+/// patterns (`None`: they didn't change).
+type Scan = (Vec<String>, Playlists, Option<PatternScan>);
 
 /// The sounds and patterns folders and what was last seen in them.
 #[derive(Debug)]
@@ -43,6 +55,9 @@ pub struct Folders {
     pub patterns_dir: PathBuf,
     /// The sounds folder's file names (the soundboard: `seraphim_core::sounds::slots`).
     pub sound_files: Vec<String>,
+    /// Its playlists, read by the worker (never on the UI thread: one may be on a slow
+    /// share).
+    pub playlists: Playlists,
     /// The patterns drawn from files.
     pub svgs: Svgs,
     /// Pattern files whose contents aren't an SVG (they show black), for the Show panel.
@@ -66,6 +81,7 @@ impl Folders {
         );
         Self {
             sound_files,
+            playlists: HashMap::new(),
             svgs: Arc::new(HashMap::new()),
             pattern_notes: HashMap::new(),
             scans: None,
@@ -87,14 +103,16 @@ impl Folders {
         let spawned = std::thread::Builder::new()
             .name("folders".into())
             .spawn(move || {
-                let mut sounds_seen: Option<Vec<String>> = None;
+                let mut sounds_seen: Option<Listing> = None;
                 let mut patterns_seen: Option<Listing> = None;
                 loop {
-                    let sounds = names(&sounds_dir);
+                    let sounds = listing(&sounds_dir);
                     let patterns = read_patterns(&patterns_dir, &mut patterns_seen);
                     if sounds_seen.as_ref() != Some(&sounds) || patterns.is_some() {
-                        sounds_seen = Some(sounds.clone());
-                        if tx.send((sounds, patterns)).is_err() {
+                        let files: Vec<String> = sounds.iter().map(|(n, ..)| n.clone()).collect();
+                        let playlists = read_playlists(&sounds_dir, &files);
+                        sounds_seen = Some(sounds);
+                        if tx.send((files, playlists, patterns)).is_err() {
                             return;
                         }
                         wake.request_repaint();
@@ -111,8 +129,9 @@ impl Folders {
     /// Takes the worker's news. The new tile previews when the patterns changed.
     pub fn take_scans(&mut self) -> Option<Vec<(Pattern, egui::ColorImage)>> {
         let mut previews = None;
-        for (sounds, patterns) in self.scans.as_ref()?.try_iter().collect::<Vec<_>>() {
+        for (sounds, playlists, patterns) in self.scans.as_ref()?.try_iter().collect::<Vec<_>>() {
             self.sound_files = sounds;
+            self.playlists = playlists;
             if let Some((svgs, p, notes)) = patterns {
                 self.svgs = svgs;
                 self.pattern_notes = notes;
@@ -205,6 +224,22 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
 
 /// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
 const PREVIEW: (u32, u32) = (136, 80);
+
+/// The playlists among `files` in the sounds folder `dir`, read.
+fn read_playlists(dir: &Path, files: &[String]) -> Playlists {
+    files
+        .iter()
+        .filter(|f| seraphim_core::playlist::is_playlist(f))
+        .map(|f| {
+            let read = std::fs::read(dir.join(f))
+                .map_err(|e| PlaylistProblem::Unread(e.to_string()))
+                .and_then(|b| {
+                    seraphim_core::playlist::parse_m3u(&b, dir).map_err(PlaylistProblem::Bad)
+                });
+            (f.clone(), read)
+        })
+        .collect()
+}
 
 /// The files (not folders) in `dir`, by name.
 fn names(dir: &Path) -> Vec<String> {

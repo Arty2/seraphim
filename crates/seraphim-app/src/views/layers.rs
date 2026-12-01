@@ -95,17 +95,15 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             (on_tile.width() * ppp).round().max(1.0) as i32,
             (on_tile.height() * ppp).round().max(1.0) as i32,
         );
-        let art = seraphim_core::show::clock_art(&face, small);
+        let (tex, digits, line) = clock_texture(ui.ctx(), &m.key.id(), &face, small);
         let back = |ir: IRect| {
             Rect::from_min_size(
                 on_tile.min + vec2(ir.x as f32 / ppp, ir.y as f32 / ppp),
                 vec2(ir.w as f32 / ppp, ir.h as f32 / ppp),
             )
         };
-        let tex = clock_texture(ui.ctx(), &m.key.id(), &face, &art, small);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         p.image(tex.id(), on_tile, uv, Color32::WHITE);
-        let line = art.message;
         // The cue marks above the digits, as on the screen.
         let cues = crate::app::Cues {
             heads_up: app.settings.sounds.chime_at_warning,
@@ -113,7 +111,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         };
         let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
         let marks = crate::app::cue_icons(&face, countdown, cues);
-        let at = seraphim_core::show::cue_marks(art.digits, small, marks.len());
+        let at = seraphim_core::show::cue_marks(digits, small, marks.len());
         for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {
             // Over the one before: its silhouette in black first, hiding that one
             // there, as on the screen.
@@ -150,25 +148,39 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
     }
 }
 
-/// The clock's glyphs as a texture `small` big, made again only when they change (one per
-/// screen and size).
+/// How many clock pictures are kept per screen: its tile and the Show panel's preview.
+const CLOCK_SIZES_KEPT: usize = 2;
+
+/// One clock picture made for a tile: what it shows, the texture, and where its digits
+/// and message line are.
+type ClockPicture = (String, egui::TextureHandle, IRect, IRect);
+
+/// The clock drawn at `small` (a tile's own pixels) as a texture, with where its digits
+/// and message line are.
+///
+/// Drawn again only when what it shows or its size changes. A screen keeps its last
+/// [`CLOCK_SIZES_KEPT`] (its tile and the Show panel's preview), so a zoom leaves none
+/// behind.
 fn clock_texture(
     ctx: &egui::Context,
     screen: &str,
     face: &seraphim_core::show::Face,
-    art: &seraphim_core::show::ClockArt,
     small: IRect,
-) -> egui::TextureHandle {
+) -> (egui::TextureHandle, IRect, IRect) {
     let key = format!(
-        "{}|{}|{}|{:?}",
-        face.digits, face.plus, face.colon, face.band
+        "{}|{}|{}|{:?}|{}x{}",
+        face.digits, face.plus, face.colon, face.band, small.w, small.h
     );
-    let id = egui::Id::unique(("clock-tile", screen, small.w, small.h));
-    if let Some((k, tex)) = ctx.data(|d| d.get_temp::<(String, egui::TextureHandle)>(id))
-        && k == key
-    {
-        return tex;
+    let id = egui::Id::unique(("clock-tile", screen));
+    let mut kept: Vec<ClockPicture> = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    if let Some(i) = kept.iter().position(|(k, ..)| *k == key) {
+        let found = kept.remove(i);
+        let out = (found.1.clone(), found.2, found.3);
+        kept.insert(0, found);
+        ctx.data_mut(|d| d.insert_temp(id, kept));
+        return out;
     }
+    let art = seraphim_core::show::clock_art(face, small);
     let (w, h) = (small.w as usize, small.h as usize);
     let mut px = vec![Color32::TRANSPARENT; w * h];
     for g in &art.glyphs {
@@ -190,8 +202,10 @@ fn clock_texture(
         egui::ColorImage::new([w, h], px),
         egui::TextureOptions::LINEAR,
     );
-    ctx.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
-    tex
+    kept.insert(0, (key, tex.clone(), art.digits, art.message));
+    kept.truncate(CLOCK_SIZES_KEPT);
+    ctx.data_mut(|d| d.insert_temp(id, kept));
+    (tex, art.digits, art.message)
 }
 
 /// The clock's message on the tile, as the screen draws it: grey, centred in its line at

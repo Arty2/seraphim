@@ -36,6 +36,12 @@ pub enum Done {
         name: String,
         decoded: anyhow::Result<Decoded>,
     },
+    /// A chosen video checked ([`Workers::check_video`]): what it is inside instead, if
+    /// it isn't a video.
+    VideoChecked {
+        name: String,
+        mismatch: Option<seraphim_core::filetype::Mismatch>,
+    },
     /// A preview of a recent file (`None`: unreadable), by file name.
     Thumb {
         name: String,
@@ -83,6 +89,28 @@ impl Workers {
             });
         if let Err(e) = spawned {
             tracing::error!(error = %e, "media decoding not started");
+        }
+    }
+
+    /// Checks that the video `name` at `path` is a video inside (its first bytes), on a
+    /// worker: a file on a slow share never stalls the window.
+    pub fn check_video(&self, ctx: &egui::Context, name: String, path: PathBuf) {
+        let tx = self.tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("media-check".into())
+            .spawn(move || {
+                let mismatch = seraphim_core::filetype::read_head(&path)
+                    .ok()
+                    .and_then(|h| {
+                        seraphim_core::filetype::check(&h, seraphim_core::filetype::Kind::Video)
+                            .err()
+                    });
+                let _ = tx.send(Done::VideoChecked { name, mismatch });
+                wake.request_repaint();
+            });
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "video check not started");
         }
     }
 
