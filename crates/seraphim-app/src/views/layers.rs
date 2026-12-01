@@ -133,7 +133,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         if face.paused {
             message(ui, &p, &app.i18n.t("show-paused"), back(line));
         } else if !screen.message.is_empty() {
-            message(ui, &p, &screen.message, map(line));
+            message(ui, &p, &screen.message, back(line));
         }
     } else if !screen.message.is_empty() {
         let area = screen

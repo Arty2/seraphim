@@ -1506,9 +1506,8 @@ impl SeraphimApp {
                         .concat(),
                     )
                     .pick_file()
-                    && let Err(e) = self.folders.put_sound(slot, &path)
                 {
-                    tracing::error!(error = %e, file = %crate::redact::path(&path), "soundboard: copying a sound");
+                    self.put_sound(slot, &path);
                 }
             }
             Command::SetBellsAtZero(on) => {
@@ -2214,6 +2213,7 @@ impl SeraphimApp {
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
         let before = self.pattern_video.take();
+        self.media_note = None;
         // A full path, or a file inside `images\` (from earlier versions).
         if !Self::media_name_ok(&name) {
             if !name.is_empty() {
@@ -2223,7 +2223,6 @@ impl SeraphimApp {
             return;
         }
         let path = self.media_path(&name);
-        self.media_note = None;
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
             // Its contents, not only its name: a picture renamed .mp4 isn't played.
@@ -2501,7 +2500,7 @@ impl SeraphimApp {
             }) {
                 Ok(e) => e,
                 Err(why) => {
-                    tracing::warn!(slot = i, "soundboard: {why}");
+                    tracing::warn!(slot = i, "soundboard: a playlist can't be read");
                     self.sound_notes.insert(i, why);
                     return;
                 }
@@ -2538,16 +2537,19 @@ impl SeraphimApp {
             return;
         };
         self.sound_notes.remove(&slot);
-        if let Some(s) = &self.sounds {
+        let Some(id) = self.sounds.as_ref().map(|s| {
             s.play(
                 slot,
                 entry.location.clone(),
                 self.settings.sounds.volume_pct as f32 / 100.0,
-            );
-        }
+            )
+        }) else {
+            return;
+        };
         self.sound_at.insert(slot, (file.clone(), k));
         self.sound_now = Some(NowPlaying {
             slot,
+            id,
             file,
             entries,
             at: k,
@@ -2574,39 +2576,53 @@ impl SeraphimApp {
         else {
             return;
         };
+        use seraphim_win::sound::{Failure, SoundEvent};
         for ev in events {
-            let (slot, error) = match ev {
-                seraphim_win::sound::SoundEvent::Ended { slot } => (slot, None),
-                seraphim_win::sound::SoundEvent::Failed { slot, error } => (slot, Some(error)),
+            let (slot, id, failed) = match ev {
+                SoundEvent::Ended { slot, id } => (slot, id, None),
+                SoundEvent::Failed { slot, id, why } => (slot, id, Some(why)),
             };
-            let Some(now) = self.sound_now.take_if(|n| n.slot == slot) else {
+            // Only news of what plays now: a sound since replaced or restarted is done.
+            let Some(now) = self.sound_now.take_if(|n| n.slot == slot && n.id == id) else {
                 continue;
             };
             let entry = &now.entries[now.at];
             let label = entry.label().to_owned();
-            match error {
-                Some(error) => {
-                    tracing::warn!(slot, %error, "soundboard: a sound couldn't play");
-                    let why = self.i18n.t_args(
-                        "sound-failed",
-                        &[("name", label.into()), ("error", error.into())],
-                    );
-                    self.sound_notes.insert(slot, why);
+            let next = seraphim_core::playlist::after_end(&now.entries, now.at);
+            match failed {
+                Some(why) => {
+                    tracing::warn!(slot, ?why, "soundboard: a sound couldn't play");
+                    let note = match why {
+                        Failure::NoStart => self
+                            .i18n
+                            .t_args("sound-no-start", &[("name", label.into())]),
+                        Failure::Open(e) | Failure::Broke(e) => self.i18n.t_args(
+                            "sound-failed",
+                            &[("name", label.into()), ("error", e.into())],
+                        ),
+                    };
+                    self.sound_notes.insert(slot, note);
+                    // The next press tries the entry after, so one bad entry doesn't
+                    // block the rest.
+                    if now.playlist {
+                        self.sound_at.insert(slot, (now.file, next.unwrap_or(0)));
+                    }
                 }
                 None if entry.is_stream() => {
                     tracing::info!(slot, "soundboard: a stream stopped");
-                    let why = self
+                    let note = self
                         .i18n
                         .t_args("sound-stream-stopped", &[("name", label.into())]);
-                    self.sound_notes.insert(slot, why);
+                    self.sound_notes.insert(slot, note);
                 }
-                None => {
-                    if now.playlist
-                        && let Some(k) = seraphim_core::playlist::after_end(&now.entries, now.at)
-                    {
-                        self.play_entry(slot, now.file, now.entries, k, true);
+                None => match next.filter(|_| now.playlist) {
+                    Some(k) => self.play_entry(slot, now.file, now.entries, k, true),
+                    // Played to its end: the next press starts it again from the top.
+                    None if now.playlist => {
+                        self.sound_at.insert(slot, (now.file, 0));
                     }
-                }
+                    None => {}
+                },
             }
         }
     }
@@ -2643,8 +2659,32 @@ impl SeraphimApp {
             tracing::info!("soundboard: no free slot for a dropped sound");
             return;
         };
-        if let Err(e) = self.folders.put_sound(slot, path) {
-            tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
+        self.put_sound(slot, path);
+    }
+
+    /// Copies a sound or playlist onto button `slot`; why not, on the button, when it
+    /// can't be (the app's folder can't be written to, under Program Files).
+    fn put_sound(&mut self, slot: usize, path: &std::path::Path) {
+        match self.folders.put_sound(slot, path) {
+            Ok(()) => {
+                self.sound_notes.remove(&slot);
+            }
+            Err(e) => {
+                tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
+                let name = file_name_of(&path.to_string_lossy());
+                let note = self.i18n.t_args(
+                    "sound-not-saved",
+                    &[
+                        ("name", name.into()),
+                        (
+                            "folder",
+                            self.folders.sounds_dir.display().to_string().into(),
+                        ),
+                        ("error", e.to_string().into()),
+                    ],
+                );
+                self.sound_notes.insert(slot, note);
+            }
         }
     }
 
@@ -5151,21 +5191,35 @@ impl eframe::App for SeraphimApp {
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
         // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (stop all, fading).
         if !ctx.egui_wants_keyboard_input() {
-            use egui::{KeyboardShortcut, Modifiers};
-            ctx.input_mut(|i| {
-                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-                for (n, key) in DIGIT_KEYS[1..].iter().enumerate() {
-                    // Ctrl+Shift first: a Ctrl shortcut also takes Shift with it.
-                    if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, *key)) {
-                        cmds.push(Command::SoundBack(n));
-                    } else if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *key)) {
-                        cmds.push(Command::PlaySound(n));
-                    }
-                }
-                if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, DIGIT_KEYS[0])) {
-                    cmds.push(Command::StopSounds);
-                }
+            // By the physical digit key: with Shift held, most layouts report the shifted
+            // symbol (`!`, `@`, …) as the key, so Ctrl+Shift+1 would never match Num1.
+            let presses: Vec<(egui::Key, egui::Modifiers, usize)> = ctx.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Key {
+                            key,
+                            physical_key,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        } if modifiers.command && !modifiers.alt => {
+                            let at = physical_key.unwrap_or(*key);
+                            let digit = DIGIT_KEYS.iter().position(|d| *d == at)?;
+                            Some((*key, *modifiers, digit))
+                        }
+                        _ => None,
+                    })
+                    .collect()
             });
+            for (key, modifiers, digit) in presses {
+                ctx.input_mut(|i| i.consume_key(modifiers, key));
+                cmds.push(match (digit, modifiers.shift) {
+                    (0, _) => Command::StopSounds,
+                    (d, true) => Command::SoundBack(d - 1),
+                    (d, false) => Command::PlaySound(d - 1),
+                });
+            }
         }
 
         // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
@@ -5299,6 +5353,8 @@ fn file_name_of(name: &str) -> String {
 #[derive(Debug)]
 struct NowPlaying {
     slot: usize,
+    /// The player's id for it ([`seraphim_win::sound::Sounds::play`]).
+    id: u64,
     /// The button's file (a playlist, or the sound itself).
     file: String,
     entries: Vec<seraphim_core::playlist::Entry>,

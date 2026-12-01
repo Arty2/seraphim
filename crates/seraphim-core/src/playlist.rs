@@ -85,7 +85,7 @@ pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistErro
     }
     let text = match std::str::from_utf8(bytes) {
         Ok(t) => t.to_owned(),
-        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+        Err(_) => bytes.iter().map(|&b| cp1252(b)).collect(),
     };
     let mut out = Vec::new();
     let mut title = None;
@@ -104,10 +104,7 @@ pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistErro
             continue;
         }
         let location = match scheme(line) {
-            Some(s) if s.eq_ignore_ascii_case("file") => {
-                let path = line[s.len() + 3..].trim_start_matches('/');
-                percent_decoded(path).replace('/', "\\")
-            }
+            Some(s) if s.eq_ignore_ascii_case("file") => file_url_path(&line[s.len() + 3..]),
             Some(_) => line.to_owned(),
             None if is_absolute(line) => line.to_owned(),
             None => folder.join(line).to_string_lossy().into_owned(),
@@ -121,6 +118,20 @@ pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistErro
         Err(PlaylistError::Empty)
     } else {
         Ok(out)
+    }
+}
+
+/// Windows' Western code page (1252), as older players write playlists: Latin-1, but
+/// with curly quotes, dashes, € and others in 0x80–0x9F.
+fn cp1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9f => HIGH[usize::from(b - 0x80)],
+        _ => char::from(b),
     }
 }
 
@@ -147,6 +158,20 @@ pub fn written(entries: &[Entry]) -> String {
         out.push_str("\r\n");
     }
     out
+}
+
+/// The path a `file://` address names, from what follows `file://`: `/C:/x.mp3` (a
+/// local path), `localhost/C:/x.mp3` (the same) or `server/share/x.mp3` (a network
+/// path, `\\server\share\x.mp3`).
+fn file_url_path(rest: &str) -> String {
+    let rest = percent_decoded(rest).replace('/', "\\");
+    if let Some(local) = rest.strip_prefix('\\') {
+        return local.trim_start_matches('\\').to_owned();
+    }
+    match rest.split_once('\\') {
+        Some((host, path)) if host.eq_ignore_ascii_case("localhost") => path.to_owned(),
+        _ => format!("\\\\{rest}"),
+    }
 }
 
 /// `%20` and the like in a `file:///` address, decoded.
@@ -258,9 +283,23 @@ mod tests {
             parse_m3u(b"ID3\x03\x00\x00binary", folder()),
             Err(PlaylistError::NotText)
         );
-        // Older players' Western code page: read, not refused.
-        let e = parse_m3u(b"caf\xe9.mp3\n", folder()).unwrap();
+        // Older players' Western code page: read, not refused, its 0x80–0x9F too.
+        let e = parse_m3u(b"caf\xe9.mp3\nDon\x92t \x96 stop.mp3\n", folder()).unwrap();
         assert!(e[0].location.ends_with("café.mp3"));
+        assert!(
+            e[1].location.ends_with("Don’t – stop.mp3"),
+            "{}",
+            e[1].location
+        );
+        // File addresses: local, localhost and a network share.
+        let e = parse_m3u(
+            b"file:///C:/x.mp3\nfile://localhost/D:/y.mp3\nfile://nas/cues/intro.mp3\n",
+            folder(),
+        )
+        .unwrap();
+        assert_eq!(e[0].location, "C:\\x.mp3");
+        assert_eq!(e[1].location, "D:\\y.mp3");
+        assert_eq!(e[2].location, "\\\\nas\\cues\\intro.mp3");
         assert!(is_playlist("05_walk-in.M3U8") && !is_playlist("05_walk-in.mp3"));
     }
 

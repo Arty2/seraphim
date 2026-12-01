@@ -32,13 +32,25 @@ const STREAM_START_LIMIT: Duration = Duration::from_secs(20);
 /// Every fade, in and out, and every stop: one second.
 pub const FADE_MS: u32 = 1000;
 
-/// What happened to a sound, for the soundboard to show or act on.
+/// What happened to a sound, for the soundboard to show or act on. `id` is the one
+/// [`Sounds::play`] gave it, so news of a sound since replaced is told apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoundEvent {
-    /// Button `slot`'s sound came to its end by itself (not stopped or replaced).
-    Ended { slot: usize },
-    /// Button `slot`'s sound couldn't be played, or stopped with an error: why.
-    Failed { slot: usize, error: String },
+    /// The sound came to its end by itself (not stopped or replaced).
+    Ended { slot: usize, id: u64 },
+    /// The sound couldn't be played, or stopped with an error.
+    Failed { slot: usize, id: u64, why: Failure },
+}
+
+/// Why a sound failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Windows couldn't open it: its own message.
+    Open(String),
+    /// It opened but never started playing in time.
+    NoStart,
+    /// It stopped with an error: Windows' message.
+    Broke(String),
 }
 /// No sound playing (the published slot).
 const NONE: usize = usize::MAX;
@@ -46,6 +58,7 @@ const NONE: usize = usize::MAX;
 enum Cmd {
     Play {
         slot: usize,
+        id: u64,
         source: String,
         volume: f32,
     },
@@ -58,6 +71,8 @@ pub struct Sounds {
     tx: Sender<Cmd>,
     playing: Arc<AtomicUsize>,
     events: Receiver<SoundEvent>,
+    /// The last id [`Self::play`] gave.
+    last_id: std::cell::Cell<u64>,
 }
 
 impl std::fmt::Debug for Sounds {
@@ -84,17 +99,23 @@ impl Sounds {
             tx,
             playing,
             events,
+            last_id: std::cell::Cell::new(0),
         })
     }
 
     /// Plays `source` (a file's path, or a stream's address) once for button `slot` at
-    /// `volume` (0–1); one that plays already fades out while this one fades in.
-    pub fn play(&self, slot: usize, source: String, volume: f32) {
+    /// `volume` (0–1); one that plays already fades out while this one fades in. Its id,
+    /// which its [`SoundEvent`]s carry.
+    pub fn play(&self, slot: usize, source: String, volume: f32) -> u64 {
+        let id = self.last_id.get() + 1;
+        self.last_id.set(id);
         let _ = self.tx.send(Cmd::Play {
             slot,
+            id,
             source,
             volume: volume.clamp(0.0, 1.0),
         });
+        id
     }
 
     /// What happened since last asked: sounds that ended or failed.
@@ -128,6 +149,7 @@ impl Drop for Sounds {
 /// One sound playing (or starting), with its fade.
 struct Voice {
     slot: usize,
+    id: u64,
     player: IMFPMediaPlayer,
     started: Instant,
     /// How long it may take to start ([`START_LIMIT`], longer for a stream).
@@ -190,6 +212,7 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
         match cmd {
             Some(Cmd::Play {
                 slot,
+                id,
                 source,
                 volume: v,
             }) => {
@@ -204,6 +227,7 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                         let start = if fading_in { 0.0 } else { 1.0 };
                         voices.push(Voice {
                             slot,
+                            id,
                             player,
                             started: Instant::now(),
                             limit: if source.contains("://") {
@@ -222,7 +246,11 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                         });
                     }
                     Err(error) => {
-                        let _ = told.send(SoundEvent::Failed { slot, error });
+                        let _ = told.send(SoundEvent::Failed {
+                            slot,
+                            id,
+                            why: Failure::Open(error),
+                        });
                         wake();
                     }
                 }
@@ -256,12 +284,17 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                 let event = match (&state, ended, never) {
                     (Err(e), ..) => Some(SoundEvent::Failed {
                         slot: v.slot,
-                        error: e.message(),
+                        id: v.id,
+                        why: Failure::Broke(e.message()),
                     }),
-                    (_, true, _) => Some(SoundEvent::Ended { slot: v.slot }),
+                    (_, true, _) => Some(SoundEvent::Ended {
+                        slot: v.slot,
+                        id: v.id,
+                    }),
                     (_, _, true) => Some(SoundEvent::Failed {
                         slot: v.slot,
-                        error: "it didn't start".to_owned(),
+                        id: v.id,
+                        why: Failure::NoStart,
                     }),
                     _ => None,
                 };
@@ -316,7 +349,8 @@ fn open(source: &str) -> Result<IMFPMediaPlayer, String> {
             tracing::warn!(error = %e, "soundboard: can't play a sound");
             Err(e.message())
         }
-        _ => Err("no player".to_owned()),
+        // Created without an error, yet no player: as good as not opened.
+        _ => Err(String::new()),
     }
 }
 

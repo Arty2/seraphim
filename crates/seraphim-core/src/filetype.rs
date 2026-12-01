@@ -169,7 +169,13 @@ fn is_svg(head: &[u8]) -> bool {
         } else if rest.starts_with("<!--") {
             rest.find("-->").map(|i| i + 3)
         } else if rest.starts_with("<!") {
-            rest.find('>').map(|i| i + 1)
+            // A doctype may hold declarations in brackets (Illustrator's entities): past
+            // its closing bracket first.
+            let end = match (rest.find('['), rest.find('>')) {
+                (Some(b), Some(g)) if b < g => rest[b..].find(']').map(|c| b + c),
+                _ => Some(0),
+            };
+            end.and_then(|e| rest[e..].find('>').map(|i| e + i + 1))
         } else {
             None
         };
@@ -251,6 +257,7 @@ mod tests {
         for ok in [
             "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
             "\u{feff}<?xml version=\"1.0\"?>\n<!-- made by hand -->\n<!DOCTYPE svg>\n  <svg>",
+            "<?xml version=\"1.0\"?><!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x.dtd\" [<!ENTITY ns_flows \"http://ns.adobe.com/Flows/1.0/\">]><svg>",
         ] {
             assert_eq!(sniff(ok.as_bytes()), Some(Format::Svg), "{ok}");
         }
