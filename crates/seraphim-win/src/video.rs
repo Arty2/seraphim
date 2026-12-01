@@ -102,6 +102,25 @@ pub enum Engine {
     Windows,
 }
 
+/// Whether yt-dlp (which mpv uses for YouTube and other web video) is installed: beside
+/// Seraphim, beside mpv, or on PATH.
+pub fn has_ytdlp(mpv: Option<&Path>) -> bool {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(d) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        dirs.push(d);
+    }
+    if let Some(d) = mpv.and_then(Path::parent) {
+        dirs.push(d.to_path_buf());
+    }
+    if let Some(p) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&p));
+    }
+    dirs.iter().any(|d| d.join("yt-dlp.exe").is_file())
+}
+
 /// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
 /// Seraphim, in an `mpv…` folder there or one level up, then on PATH.
 pub fn find_mpv() -> Option<PathBuf> {
@@ -143,6 +162,9 @@ pub enum VideoError {
     /// Windows' player never started it: usually a codec extension is missing.
     #[error("Windows can't play it (a codec extension may be missing; mpv plays it)")]
     Unsupported,
+    /// A web link or a camera, which only mpv plays, and mpv isn't installed.
+    #[error("links and cameras play with mpv, which isn't installed")]
+    NeedsMpv,
 }
 
 /// What [`Video::tick`] noticed.
@@ -220,8 +242,18 @@ impl Video {
     ) -> Result<Self, VideoError> {
         let parent = HWND(parent as *mut std::ffi::c_void);
         let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
+        let stream = core_video::is_stream(&spec.path.to_string_lossy());
         let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
+            // A link or a camera: mpv's, or none.
+            other if stream => {
+                // SAFETY: our own child window, on this thread.
+                let _ = unsafe { DestroyWindow(host) };
+                return Err(match other {
+                    Some(Err(e)) => e,
+                    _ => VideoError::NeedsMpv,
+                });
+            }
             other => {
                 if let Some(Err(e)) = other {
                     tracing::warn!(error = %e, "video: mpv didn't start; trying Windows");

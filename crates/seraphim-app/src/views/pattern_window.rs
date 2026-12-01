@@ -854,6 +854,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
     });
     ui.add_space(6.0);
+    camera_and_link(ui, app, m, out);
 
     ui.horizontal(|ui| {
         // Play / Pause, Loop and Mute are for videos; pictures have none.
@@ -984,6 +985,109 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             out.push(Command::SetMediaOffset(x, y));
         }
     });
+    ui.add_space(6.0);
+}
+
+/// A camera as the media (No Camera first), and a web video by its link (YouTube and
+/// others, through yt-dlp). Both play with mpv only: without it they're off, and say why.
+fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let current = seraphim_core::video::camera_of(&app.settings.test_pattern.image);
+    let label = current.map_or_else(|| t("pw-no-camera"), str::to_owned);
+    let icon = if current.is_some() {
+        Icon::Video
+    } else {
+        Icon::VideoOff
+    };
+    let pick = Btn::new(icon, &label)
+        .chevron()
+        .min_width(WIDTH)
+        .enabled(app.mpv)
+        .tip(&t(if app.mpv {
+            "pw-camera-tip"
+        } else {
+            "pw-camera-mpv-tip"
+        }))
+        .show(ui);
+    if pick.clicked() {
+        out.push(Command::ListCameras);
+    }
+    egui::Popup::menu(&pick)
+        .frame(crate::widgets::popup_frame())
+        .width(WIDTH)
+        .show(|ui| {
+            if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
+                .clicked()
+            {
+                out.push(Command::UseCamera(None));
+                ui.close();
+            }
+            let listed = app.cameras.lock().ok().and_then(|l| l.clone());
+            match listed {
+                None => {
+                    let _ =
+                        crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
+                }
+                Some(list) if list.is_empty() => {
+                    let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-none"), None, false);
+                }
+                Some(list) => {
+                    for device in list {
+                        let on = current == Some(device.as_str());
+                        if crate::widgets::menu_row(
+                            ui,
+                            Some(Icon::Video),
+                            &device,
+                            on.then_some("✓"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            out.push(Command::UseCamera(Some(device.clone())));
+                            ui.close();
+                        }
+                    }
+                }
+            }
+        });
+    // A link: pasted, then Enter.
+    let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
+    let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let can = app.mpv && app.ytdlp;
+    let tip = t(match (app.mpv, app.ytdlp) {
+        (false, _) => "pw-link-mpv-tip",
+        (true, false) => "pw-link-ytdlp-tip",
+        (true, true) => "pw-link-tip",
+    });
+    let resp = ui
+        .add_enabled(
+            can,
+            crate::widgets::field(&mut typed)
+                .hint_text(t("pw-link-hint"))
+                .desired_width(WIDTH),
+        )
+        .on_hover_text(tip)
+        .on_disabled_hover_text(t(if app.mpv {
+            "pw-link-ytdlp-tip"
+        } else {
+            "pw-link-mpv-tip"
+        }));
+    let bad = !typed.trim().is_empty() && seraphim_core::video::parse_link(&typed).is_none();
+    if resp.lost_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+        && let Some(link) = seraphim_core::video::parse_link(&typed)
+    {
+        out.push(Command::UseLink(link));
+        typed.clear();
+    }
+    if bad {
+        ui.label(
+            RichText::new(t("pw-link-bad"))
+                .font(theme::small())
+                .color(theme::TEXT3),
+        );
+    }
+    ui.data_mut(|d| d.insert_temp(key, typed));
     ui.add_space(6.0);
 }
 

@@ -72,8 +72,41 @@ pub fn clamp_scale(scale: f64) -> f64 {
 
 /// Whether `name` (a file name or path) is a video, by its extension.
 pub fn is_video(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| VIDEO_TYPES.contains(&ext.to_ascii_lowercase().as_str()))
+    is_stream(name)
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| VIDEO_TYPES.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// Where a camera's picture comes from, for mpv: `av://dshow:video=<its name>`.
+const CAMERA_PREFIX: &str = "av://dshow:video=";
+
+/// Whether `name` is a stream rather than a file: a web link (played by mpv through
+/// yt-dlp, as YouTube's) or a camera ([`camera_source`]). Only mpv plays them.
+pub fn is_stream(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("av://")
+}
+
+/// The source mpv opens for the camera named `device`.
+pub fn camera_source(device: &str) -> String {
+    format!("{CAMERA_PREFIX}{device}")
+}
+
+/// The camera a source is, by its name; `None` for anything else.
+pub fn camera_of(source: &str) -> Option<&str> {
+    source.strip_prefix(CAMERA_PREFIX)
+}
+
+/// A web link as typed or pasted, if it is one: trimmed, `http(s)://` and a host.
+pub fn parse_link(text: &str) -> Option<String> {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    (host.contains('.') && !t.contains(char::is_whitespace)).then(|| t.to_owned())
 }
 
 /// Where a `vw`×`vh` video goes on a `w`×`h` screen, from the screen's corner.
@@ -438,5 +471,23 @@ mod tests {
             mpv_seek(-5.0),
             "{\"command\":[\"seek\",-5.0,\"relative\"]}\n"
         );
+    }
+
+    #[test]
+    fn streams_are_links_and_cameras() {
+        assert!(is_stream("https://www.youtube.com/watch?v=x") && is_video("https://a.b/c"));
+        let cam = camera_source("USB Camera");
+        assert_eq!(cam, "av://dshow:video=USB Camera");
+        assert!(is_stream(&cam) && is_video(&cam));
+        assert_eq!(camera_of(&cam), Some("USB Camera"));
+        assert_eq!(camera_of("clip.mp4"), None);
+        assert!(!is_stream("C:\\clips\\a.mp4") && is_video("a.MP4"));
+        assert_eq!(
+            parse_link("  https://youtu.be/abc  ").as_deref(),
+            Some("https://youtu.be/abc")
+        );
+        assert_eq!(parse_link("youtube.com/x"), None);
+        assert_eq!(parse_link("https://localhost"), None);
+        assert_eq!(parse_link("https://a.b/c d"), None);
     }
 }

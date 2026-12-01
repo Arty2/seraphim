@@ -167,6 +167,12 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// Shows a camera as the media (by its name), or none.
+    UseCamera(Option<String>),
+    /// Shows a web video (a YouTube link, say) as the media.
+    UseLink(String),
+    /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
+    ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
     Typed(Option<(String, String)>),
     /// Plays or pauses the video on every screen.
@@ -312,6 +318,12 @@ pub struct SeraphimApp {
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
+    /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
+    /// and cameras play only with mpv.
+    pub mpv: bool,
+    pub ytdlp: bool,
+    /// The cameras Windows has, once listed (a worker lists them when asked).
+    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// The video is paused (on every screen that shows it).
     pub video_paused: bool,
     /// "This video can't play" has been said for the current video.
@@ -559,6 +571,9 @@ impl SeraphimApp {
             settings.sounds.custom.clear();
         }
 
+        // Links and cameras play only with mpv (and web video needs yt-dlp too).
+        let mpv_exe = seraphim_win::video::find_mpv();
+
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
         for e in &profile_errors {
@@ -711,6 +726,9 @@ impl SeraphimApp {
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
+            mpv: mpv_exe.is_some(),
+            ytdlp: seraphim_win::video::has_ytdlp(mpv_exe.as_deref()),
+            cameras: std::sync::Arc::new(std::sync::Mutex::new(None)),
             video_paused: false,
             video_fail_told: false,
             imports_tx,
@@ -1346,6 +1364,42 @@ impl SeraphimApp {
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
+            Command::UseCamera(Some(device)) => {
+                // Kept as the media's source (it comes back after a restart), not in the
+                // recent list.
+                self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.load_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::UseCamera(None) => {
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.settings.test_pattern.image.clear();
+                    self.load_pattern_image(ctx);
+                    self.reopen_patterns(ctx);
+                }
+            }
+            Command::UseLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.use_recent_image(ctx, &link);
+                }
+            }
+            Command::ListCameras => {
+                let list = std::sync::Arc::clone(&self.cameras);
+                let wake = ctx.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("cameras".into())
+                    .spawn(move || {
+                        let found = seraphim_win::media::cameras();
+                        tracing::info!(cameras = found.len(), "cameras listed");
+                        if let Ok(mut l) = list.lock() {
+                            *l = Some(found);
+                        }
+                        wake.request_repaint();
+                    });
+                if let Err(e) = spawned {
+                    tracing::warn!(error = %e, "cameras not listed");
+                }
+            }
             Command::PlaySound(i) => self.play_sound(i),
             Command::SetBellsAtZero(on) => {
                 self.settings.sounds.bells_at_zero = on;
@@ -2021,8 +2075,9 @@ impl SeraphimApp {
         let path = self.media_path(&name);
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
-            // Played by mpv or Windows in the output windows; nothing to decode here.
-            if path.is_file() {
+            // Played by mpv or Windows in the output windows; nothing to decode here. A
+            // link or a camera isn't a file: mpv says if it can't open it.
+            if path.is_file() || seraphim_core::video::is_stream(&name) {
                 if before.as_deref() != Some(name.as_str()) {
                     // Another video: it plays, and may say once that it can't.
                     self.video_paused = false;
@@ -2124,7 +2179,7 @@ impl SeraphimApp {
     /// earlier versions) a file name in `images\`.
     pub fn media_path(&self, name: &str) -> PathBuf {
         let p = std::path::Path::new(name);
-        if p.is_absolute() {
+        if p.is_absolute() || seraphim_core::video::is_stream(name) {
             p.to_path_buf()
         } else {
             self.startup.dirs.images().join(name)
@@ -2136,6 +2191,7 @@ impl SeraphimApp {
     fn media_name_ok(name: &str) -> bool {
         !name.is_empty()
             && (std::path::Path::new(name).is_absolute()
+                || seraphim_core::video::is_stream(name)
                 || !(name.contains(['/', '\\', ':']) || name.starts_with('.')))
     }
 
@@ -2249,7 +2305,9 @@ impl SeraphimApp {
 
     /// Uses a picture or video from the recent list, where it is.
     fn use_recent_image(&mut self, ctx: &Context, name: &str) {
-        if !Self::media_name_ok(name) || !self.media_path(name).is_file() {
+        if !Self::media_name_ok(name)
+            || !(self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
+        {
             return;
         }
         self.settings.test_pattern.remember(name);
@@ -2325,6 +2383,10 @@ impl SeraphimApp {
         for name in missing {
             let path = self.media_path(&name);
             self.thumbs_asked.insert(name.clone());
+            // A link has no frame to read here: its place shows a video icon.
+            if seraphim_core::video::is_stream(&name) {
+                continue;
+            }
             self.media_workers
                 .thumb(ctx, name, path, RECENT_THUMB.0, RECENT_THUMB.1);
         }

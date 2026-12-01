@@ -43,6 +43,7 @@
 - Masks: no OFF; the presets and your own shape the same width
 - The Show panel, floating and stretched wider than tall: its four sections side by side
 - Motion also checks sound against picture: at the start of each second the bar's band flashes white and a click plays, so a delay between the projector and the speakers shows (by eye, or filmed with a phone)
+- Media: a camera's picture as the media (the camera menu, No Camera first), and web video (YouTube and others) by pasting its link; both play with mpv (links need yt-dlp too), and say so when it isn't there
 - Media: X and Y move the picture or video from the centre, in the screen's pixels (double-click: centred); the % size goes back to 100 % with a double-click, as the volume does
 - Countdowns: a paused one turns yellow with PAUSED under it; above the digits, the bullhorn while Heads Up is still to come and the bells while Ending is (orange once warned; gone in overtime), on the screen and the tile. Shorter countdowns warn later: at 0:30 for up to a minute, 1:00 for up to two, 2:00 for up to ten, 5:00 for longer
 - Timer keys, over a monitor's tile or its Show panel: Insert puts the cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home switches Timer and Clock, End turns Ending on or off, Page Down Heads Up, Delete fades the screen to black or back; in the panel, Enter starts or pauses once set

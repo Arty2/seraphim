@@ -355,6 +355,11 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
+- [ ] **Camera and links** (mpv beside Seraphim; yt-dlp for links): the camera menu lists
+      your cameras; pick one, put Media Live: its picture on the screen (and the tile).
+      No Camera: back to the picture. Paste a YouTube link, Enter: it plays; it's in the
+      recent row with a video icon. Without mpv both are off and say why; without yt-dlp
+      the link field says so.
 - [ ] **Motion sync**: Motion on a projector with sound through its speakers: each
       second the middle band flashes and a click plays; filmed at 120/240 fps with a
       phone, count the frames between the flash and the click (say how many, and the
