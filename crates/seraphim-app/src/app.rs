@@ -189,7 +189,7 @@ pub enum Command {
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
     SetBellsAtZero(bool),
-    /// The chime when a countdown turns orange, or not.
+    /// Heads Up: the bell when a countdown turns orange, or not.
     SetChimeAtWarning(bool),
     /// A screen fades to black when its countdown reaches zero, or not.
     SetFadeAtZero(bool),
@@ -1820,7 +1820,7 @@ impl SeraphimApp {
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
         // A countdown on a connected screen just turned orange or reached zero: the
-        // chime, the bells and the fade to black, each if asked for.
+        // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
             let mut warned = false;
@@ -1836,7 +1836,8 @@ impl SeraphimApp {
             let s = &self.settings.sounds;
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
-                self.play_sound(seraphim_core::sounds::CHIME);
+                // Heads Up: the single bell.
+                self.play_sound(seraphim_core::sounds::BELL);
             }
             if !zero.is_empty() && bells {
                 self.play_sound(seraphim_core::sounds::THREE_BELLS);
@@ -5682,17 +5683,17 @@ struct Imported {
     dropped: Option<Option<String>>,
 }
 
-/// Which countdown cues are on: Heads Up (the chime at the warning) and Ending (the three
+/// Which countdown cues are on: Heads Up (the bell at the warning) and Ending (the three
 /// bells at zero).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cues {
-    /// The chime at the warning is on.
+    /// The bell at the warning (Heads Up) is on.
     pub heads_up: bool,
     /// The three bells at zero are on.
     pub ending: bool,
 }
 
-/// The marks above a countdown's digits: the bullhorn while its Heads Up is still to
+/// The marks above a countdown's digits: the bell while its Heads Up is still to
 /// come, the bells while its Ending is (orange once warned); none for the clock or in
 /// overtime.
 pub fn cue_icons(
@@ -5707,7 +5708,7 @@ pub fn cue_icons(
     // The digits' own colours: white, then orange once warned.
     let white = seraphim_core::show::Band::Normal.rgb();
     if cues.heads_up && !face.warned {
-        out.push((crate::icons::Icon::Bullhorn, white));
+        out.push((crate::icons::Icon::Notification, white));
     }
     if cues.ending {
         let rgb = if face.warned {

@@ -233,10 +233,11 @@ pub struct SoundSettings {
     pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,
-    /// The Three Bells sound plays when a countdown reaches zero (the pattern window's
-    /// Clock / Timer).
+    /// Ending: the Three Bells sound plays when a countdown reaches zero (the Show
+    /// panel's Timer).
     pub bells_at_zero: bool,
-    /// The chime plays when a countdown turns to its warning (orange).
+    /// Heads Up: the bell plays when a countdown turns to its warning (orange). Its old
+    /// name stays, for the files already written.
     pub chime_at_warning: bool,
     /// A screen fades to black when its countdown reaches zero.
     pub fade_at_zero: bool,

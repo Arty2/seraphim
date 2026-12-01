@@ -366,6 +366,10 @@ Apply for these (see "Apply" below for that).
       setup). Change the pattern: no click left playing.
 - [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
       sections side by side under the title bar and Preview · Black · Live.
+- [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
+      Clear; Clear: the timer leaves the screen and the field is empty to type again.
+      Heads Up on: at the warning the single bell rings; Ending on: the three bells at
+      zero.
 - [ ] **Media rotation**: a landscape picture as media, R: 90°: it stands upright on
       the screen, the tile and the panel's picture, fitted to its new shape; right-click R:
       back. A video with mpv turns too (Windows' player doesn't; the tooltip says so).

@@ -478,13 +478,34 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         .data(|d| d.get_temp(last_key))
         .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
 
-    // Typed length or time · Set (Enter sets it too).
+    // Typed length or time · Set (Enter sets it too). Once set, the field shows the time
+    // running (it can't be typed in) and Set is Clear, which takes the timer away and
+    // empties the field for a new one.
     let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let parsed = seraphim_core::show::parse_typed(&typed);
     ui.horizontal(|ui| {
         let set_w = 64.0;
-        let hint = countdown.map_or_else(|| t("pw-typed-hint"), typed_label);
+        if let Some(c) = clock {
+            let mut shown = c.face(seraphim_win::os::now()).digits;
+            ui.add_enabled(
+                false,
+                crate::widgets::field(&mut shown).desired_width(WIDTH - set_w - gap),
+            );
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+            if Btn::text(&t("pw-clear"))
+                .min_width(set_w)
+                .tip(&t("pw-clear-tip"))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::Clock(None));
+                typed.clear();
+            }
+            return;
+        }
+        let hint = t("pw-typed-hint");
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(hint)
@@ -597,7 +618,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     let snd = &app.settings.sounds;
     ui.horizontal(|ui| {
         let heads_up = snd.chime_at_warning;
-        if Btn::new(Icon::Bullhorn, &t("pw-heads-up"))
+        if Btn::new(Icon::Notification, &t("pw-heads-up"))
             .on(heads_up)
             .min_width(third)
             .tip(&t(if heads_up {
@@ -702,17 +723,6 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
     });
     if insert {
         ctx.data_mut(|d| d.insert_temp(focus_typed_id(&m.gdi_name), true));
-    }
-}
-
-/// A countdown as it's typed: `15` (minutes) or `18:30` (the time it counts to).
-fn typed_label(mode: ClockMode) -> String {
-    match mode {
-        ClockMode::Minutes { secs } => (secs / 60).to_string(),
-        ClockMode::Until { minute_of_day } => {
-            format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)
-        }
-        ClockMode::Clock => String::new(),
     }
 }
 

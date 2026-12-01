@@ -139,9 +139,9 @@ Numbers are for reference in review (they say nothing about order).
 - **G2** Under Reset · Timer/Clock · Start, a row: −1, +1, −5, +10 (minutes).
 - **G3** Reset's icon: Carbon *skip--back*.
 - **G4** Set / Start / Ending / Send the same width, on a grid.
-- **G5** The row: **Heads Up** (was Warning: the chime, *bullhorn* icon) and **Ending**
-  (was End Sound: the three bells, *notification--new* icon); the single bell is
-  *notification*, everywhere (soundboard, timer, screen).
+- **G5** The row: **Heads Up** (was Warning: the single bell, *notification* icon) and
+  **Ending** (was End Sound: the three bells, *notification--new* icon), everywhere
+  (soundboard, timer, screen).
 - **G6** Beside them, one button for zero (was Black), showing what happens:
   **Overtime** (the default: counts on past zero, +, red) or, clicked, **Fade Out**
   (fades the screen to black and stops at 0:00).
