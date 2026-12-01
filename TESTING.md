@@ -265,6 +265,45 @@ the audience check and anything across two screens (sending windows, mouse betwe
 screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
+
+#### The rest of the v0.3.0 plan (built, not yet tried on Windows)
+- [ ] **Accent**: cyan everywhere; Settings → Window & Tray → Accent Color: Windows shows
+      Windows' own accent (Settings → Personalization → Colors).
+- [ ] **Menus**: every dropdown as wide as its longest item (the sound output menu too).
+- [ ] **Tiles**: joined pair with a gap: a gap between the tiles; an overlap: they
+      overlap. Touching tiles: one border between them. The mark before a title is a
+      circle (a disk in a circle for audience); double-click: audience; hold: primary;
+      a click on the number selects. A blacked-out tile: black outline and number box.
+      The square right of the eye shows the pattern / picture / timer; a click opens the
+      Show panel. Overlays see-through (Settings → Preview → Overlays on Previews:
+      Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
+      tile at its real size.
+- [ ] **Eyes**: a click fades, a double-click or a hold (0.6 s) switches at once; the
+      panic eye too.
+- [ ] **Windows on previews**: a window across two monitors is outlined on both; its
+      menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
+      without bringing it forward; dragged onto Seraphim's monitor it lands behind
+      Seraphim (Seraphim maximized there: in front, not maximized).
+- [ ] **Show button** top right of the canvas opens the Show panel.
+- [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
+      Manage Profiles. Keep-or-revert: Revert first, Enter reverts.
+- [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
+      the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
+      unmute fades back in to the level before.
+- [ ] **Soundboard**: Ctrl+1 … 9; a 12th file (`12 …`) adds buttons up to it plus one
+      empty; digits show only while Ctrl is held; an empty slot asks for a file.
+- [ ] **Fades**: a pattern or picture fades in on an empty screen and out when taken off
+      (a video too: check it plays normally once in).
+- [ ] **Tabular**: number first, mark, preview (with overlays), eye, square; the name is
+      edited in place; sideways scroll on a narrow window.
+- [ ] **Identify**: labels with model, size, port, card, mode, color; red for audience;
+      Esc ends it.
+- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates on
+      the Changelog line; the version in the title bar opens the changelog unfolded;
+      Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
+- [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
+- [ ] **Countdown**: LCD segments with pointed ends; with Heads Up and Time's Up both
+      on, the front bell hides the one behind.
 - [ ] **Video volume**: play a video with sound (Mute off). The % field beside Mute: 50 %
       quieter, 150 % and 200 % louder than the file (with mpv), each change fading over the
       Fade Time, no clicks; dragging the field follows smoothly. Without mpv (Windows'

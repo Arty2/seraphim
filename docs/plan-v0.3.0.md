@@ -8,6 +8,10 @@ built (questions at the end). UI changes are mocked up first in
 
 Numbers are for reference in review (they say nothing about order).
 
+**Status (2026-12-01):** everything here is built (Linux-checked; not yet run on Windows)
+except **K2** (blackouts and patterns on the GPU), left for when it can be tested on
+Windows.
+
 ---
 
 ## A. Look and feel, everywhere
