@@ -564,6 +564,9 @@ pub mod sync {
         pub missed: u32,
         /// The start of a second: the middle flashes white while the beep plays.
         pub flash: bool,
+        /// Where the hand was when Space was last pressed (a turn, 0 … 1): a red ghost
+        /// of it stays there, one at a time.
+        pub ghost: Option<f64>,
     }
 
     /// A rectangle to fill with a color (RGB).
@@ -577,6 +580,8 @@ pub mod sync {
     const BLACK: [u8; 3] = [0, 0, 0];
     /// Missed frames show amber, so they stand out from the rate.
     const AMBER: [u8; 3] = [241, 194, 27];
+    /// The ghost of the hand where Space was pressed.
+    const RED: [u8; 3] = [218, 30, 40];
 
     /// The four sides of the white edge.
     pub fn edges(w: u32, h: u32) -> [IRect; 4] {
@@ -686,6 +691,40 @@ pub mod sync {
         out
     }
 
+    /// How long after its vertical blank a frame drawn in a window shows, in refresh
+    /// periods, at the screen's middle (where the flash is).
+    ///
+    /// Windows' compositor shows a window's drawing at the second refresh after it (two
+    /// periods), and the picture is sent top to bottom (half a period more to reach the
+    /// middle).
+    pub const SHOWS_AFTER_PERIODS: f64 = 2.5;
+
+    /// Of a sample: how early a moment may land and still count as that sample.
+    const SAMPLE_TOLERANCE: f64 = 1e-6;
+
+    /// The moment a frame drawn now is seen, as seconds since the pattern's clock
+    /// started.
+    ///
+    /// `now` plus [`SHOWS_AFTER_PERIODS`] of the refresh `period` (seconds). The picture
+    /// is drawn for that moment, so the flash is seen on the second, as the click is
+    /// heard ([`click_value`]).
+    pub fn seen_at(now: f64, period: f64) -> f64 {
+        now + SHOWS_AFTER_PERIODS * period
+    }
+
+    /// The click's sample for an audio frame heard `t` seconds after the pattern's clock
+    /// started: the click (`click`, at `rate` Hz) starts on the first frame of each
+    /// whole second; silence otherwise.
+    pub fn click_value(t: f64, click: &[f32], rate: u32) -> f32 {
+        if t < 0.0 {
+            return 0.0;
+        }
+        // A hair added: a sample's own moment, as floating point gives it, can land a
+        // whisker before it.
+        let i = ((t - t.floor()) * f64::from(rate) + SAMPLE_TOLERANCE) as usize;
+        click.get(i).copied().unwrap_or(0.0)
+    }
+
     /// Where frame `frame` is, `t` seconds in.
     pub fn layout(_frame: u64, t: f64, hz: u32, missed: u32, _w: u32, _h: u32) -> SyncFrame {
         SyncFrame {
@@ -693,6 +732,7 @@ pub mod sync {
             hz,
             missed,
             flash: t.fract() < FLASH_SECS,
+            ghost: None,
         }
     }
 
@@ -716,6 +756,10 @@ pub mod sync {
             }
             Some(p) => {
                 out.extend(hand(w, h, p.turn).into_iter().map(|r| fill(r, BLACK)));
+                // The ghost moved: the old one goes.
+                if let Some(g) = p.ghost.filter(|g| Some(*g) != now.ghost) {
+                    out.extend(hand(w, h, g).into_iter().map(|r| fill(r, BLACK)));
+                }
                 if p.flash && !now.flash {
                     out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, BLACK)));
                 }
@@ -723,6 +767,10 @@ pub mod sync {
         }
         if now.flash {
             out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, WHITE)));
+        }
+        // The ghost each frame (the hand's erasing may cross it), under the hand.
+        if let Some(g) = now.ghost {
+            out.extend(hand(w, h, g).into_iter().map(|r| fill(r, RED)));
         }
         out.extend(hand(w, h, now.turn).into_iter().map(|r| fill(r, WHITE)));
         if prev.is_none_or(|p| (p.hz, p.missed) != (now.hz, now.missed)) {
@@ -842,6 +890,61 @@ pub mod sync {
                     prev = now;
                 }
             }
+        }
+
+        #[test]
+        fn the_click_starts_on_the_first_sample_of_each_second() {
+            let click = [1.0, 0.5, 0.25];
+            let rate = 48_000;
+            let at = |s: f64| click_value(s, &click, rate);
+            assert_eq!(at(3.0), 1.0);
+            assert_eq!(
+                at(3.0 + 0.5 / f64::from(rate)),
+                1.0,
+                "within its first sample"
+            );
+            assert_eq!(at(3.0 + 1.0 / f64::from(rate)), 0.5);
+            assert_eq!(at(3.0 + 3.0 / f64::from(rate)), 0.0, "after it: silence");
+            assert_eq!(at(3.0 - 0.5 / f64::from(rate)), 0.0, "just before: silence");
+            assert_eq!(at(-0.2), 0.0);
+            // The picture is drawn for when it's seen: 2.5 frames after now.
+            assert!((seen_at(10.0, 1.0 / 60.0) - (10.0 + 2.5 / 60.0)).abs() < 1e-12);
+            // A frame drawn just before its second is seen on it: the flash is in it.
+            let t = seen_at(4.0 - 2.5 / 60.0, 1.0 / 60.0);
+            assert!(layout(0, t, 60, 0, 1920, 1080).flash);
+        }
+
+        #[test]
+        fn space_leaves_one_red_ghost_of_the_hand() {
+            let (w, h) = (1920, 1080);
+            let mut a = layout(0, 0.3, 60, 0, w, h);
+            a.ghost = Some(0.25);
+            let first = fills(None, &a, w, h);
+            let red = |f: &[Fill]| f.iter().filter(|x| x.rgb == RED).count();
+            assert_eq!(red(&first), hand(w, h, 0.25).len());
+            // The next frame keeps it; a new press moves it, the old one erased.
+            let mut b = layout(1, 0.31, 60, 0, w, h);
+            b.ghost = a.ghost;
+            assert_eq!(red(&fills(Some(&a), &b, w, h)), hand(w, h, 0.25).len());
+            let mut c = layout(2, 0.32, 60, 0, w, h);
+            c.ghost = Some(0.6);
+            let moved = fills(Some(&b), &c, w, h);
+            for r in hand(w, h, 0.25) {
+                assert!(moved.contains(&Fill {
+                    rect: r,
+                    rgb: BLACK
+                }));
+            }
+            for r in hand(w, h, 0.6) {
+                assert!(moved.contains(&Fill { rect: r, rgb: RED }));
+            }
+            // The hand is drawn over the ghost.
+            let last_red = moved.iter().rposition(|f| f.rgb == RED).unwrap();
+            let first_hand = moved
+                .iter()
+                .position(|f| f.rgb == WHITE && hand(w, h, c.turn).contains(&f.rect))
+                .unwrap();
+            assert!(last_red < first_hand);
         }
 
         #[test]

@@ -423,8 +423,11 @@ Apply for these (see "Apply" below for that).
 - [ ] **Sync**: Sync on a projector with sound through its speakers: a dial marked 0 … 9
       (tenths) with hundredths ticks, the hand turning once a second; at 0 the middle
       flashes white and a beep plays. Film it with a phone: in the frame where the beep
-      is heard, read the hand (say how many hundredths, and the setup). Change the
-      pattern: no beep left playing.
+      is heard, read the hand (say how many hundredths, and the setup). Press Space
+      when you hear the beep: a red ghost of the hand stays where you saw it; Space
+      again moves it (only one). Through the computer's own speakers with a laptop
+      screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
+      together, with one beep. Change the pattern: no beep left playing.
 - [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
       sections side by side under the title bar and Preview · Black · Live.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads

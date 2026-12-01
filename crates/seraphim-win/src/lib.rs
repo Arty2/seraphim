@@ -22,6 +22,7 @@ pub mod overlay;
 pub mod pattern;
 pub mod shell;
 pub mod sound;
+pub mod sync_audio;
 pub mod update;
 pub mod usage;
 pub mod video;

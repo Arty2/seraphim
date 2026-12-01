@@ -28,24 +28,27 @@ pub const ANNOUNCEMENT: usize = 2;
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
 
-/// The click's sample rate, Hz.
-const RATE: u32 = 44_100;
 /// The click's loudest sample, of full scale: headroom so nothing clips.
 const PEAK: f32 = 0.6;
 
-/// A short click as a WAV, for the Sync pattern's sound / picture check: a few
-/// milliseconds of a high tone, sharp at the start so its moment is exact. Played from
-/// memory, never written to the folder.
-pub fn click_wav() -> Vec<u8> {
-    let n = (0.012 * RATE as f32) as usize;
-    let samples: Vec<f32> = (0..n)
+/// The Sync pattern's click as samples at `rate` Hz (−1 … 1): it starts at full level
+/// on its first sample, so its moment is that sample's.
+pub fn click(rate: u32) -> Vec<f32> {
+    let n = (CLICK_SECS * rate as f32) as usize;
+    (0..n)
         .map(|i| {
-            let t = i as f32 / RATE as f32;
-            (t * 2_000.0 * std::f32::consts::TAU).sin() * (-t * 400.0).exp() * PEAK
+            let t = i as f32 / rate as f32;
+            (t * CLICK_HZ * std::f32::consts::TAU).cos() * (-t * CLICK_DECAY).exp() * PEAK
         })
-        .collect();
-    wav(&samples)
+        .collect()
 }
+
+/// The click's length, seconds.
+const CLICK_SECS: f32 = 0.012;
+/// The click's pitch, Hz: high and short, so its moment is exact.
+const CLICK_HZ: f32 = 2_000.0;
+/// How fast the click dies, per second.
+const CLICK_DECAY: f32 = 400.0;
 
 /// The number a file's name starts with: two digits, then anything but a third digit
 /// (`05_applause.mp3`, `05-applause.mp3`, `05 applause.mp3`, `05.mp3`). `None` for 00 or
@@ -157,29 +160,6 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
         .find(|n| !taken(n))
 }
 
-/// 16-bit mono PCM WAV of `samples` (−1.0 … 1.0, clipped).
-fn wav(samples: &[f32]) -> Vec<u8> {
-    let data_len = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        let v = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,10 +256,9 @@ mod tests {
     }
 
     #[test]
-    fn the_click_is_a_short_wav() {
-        let w = click_wav();
-        assert_eq!(&w[..4], b"RIFF");
-        // 12 ms of 16-bit mono at 44.1 kHz, plus the header.
-        assert!(w.len() < 2_000, "{}", w.len());
+    fn the_click_is_short_and_starts_at_full_level() {
+        // Full level on its first sample: its moment is exact. 12 ms at 48 kHz.
+        let c = click(48_000);
+        assert!((c[0] - PEAK).abs() < 1e-6 && c.len() == 576);
     }
 }

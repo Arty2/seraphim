@@ -196,6 +196,9 @@ struct State {
     overlay: Option<isize>,
     /// Set by each paint: the Sync pattern then redraws in full.
     repainted: bool,
+    /// When Space was last pressed over the Sync pattern: its hand leaves a red ghost
+    /// where it was then.
+    sync_ghost: Option<Instant>,
     render: Render,
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -268,6 +271,7 @@ impl PatternWindow {
                         blend: Vec::new(),
                         overlay: None,
                         repainted: false,
+                        sync_ghost: None,
                         render,
                         events,
                         wake,
@@ -495,15 +499,24 @@ fn pump(hwnd: HWND) {
                     st.height,
                     st.gdi_name.clone(),
                     repainted,
+                    st.sync_ghost.take(),
                 )
             })
         });
         match shown {
-            Some((Some(Pattern::Sync), w, h, gdi, repainted)) => {
+            Some((Some(Pattern::Sync), w, h, gdi, repainted, ghost)) => {
                 let m = sync_loop.get_or_insert_with(|| SyncLoop::new(&gdi));
                 if repainted {
                     // The paint put the still picture back: draw everything again.
                     m.prev = None;
+                }
+                if let Some(at) = ghost {
+                    // Where the hand was seen when Space went down.
+                    m.ghost = Some(
+                        at.saturating_duration_since(sync_epoch().0)
+                            .as_secs_f64()
+                            .fract(),
+                    );
                 }
                 m.frame(hwnd, w, h);
             }
@@ -517,13 +530,25 @@ fn pump(hwnd: HWND) {
     }
 }
 
+/// The Sync pattern's clock: when it started, as an `Instant` and on the audio clock
+/// ([`seraphim_win::sync_audio::now_100ns`]). One for every screen, so all of them turn
+/// and flash together, and the click is on their seconds.
+fn sync_epoch() -> (Instant, u64) {
+    static EPOCH: std::sync::OnceLock<(Instant, u64)> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(|| (Instant::now(), crate::sync_audio::now_100ns()))
+}
+
 /// The Sync pattern's animation: waits for each refresh of its monitor, measures it, and
 /// draws what changed (`seraphim_core::patterns::sync`).
+///
+/// Each frame is drawn for the moment it will be seen
+/// (`seraphim_core::patterns::sync::seen_at`), and the click is placed in its own audio
+/// stream on the seconds of the same clock ([`crate::sync_audio`]): the flash is seen as
+/// the click is heard, as far as Seraphim's side goes.
 struct SyncLoop {
     /// The monitor's DXGI output, to wait for its own vertical blank; without one, DWM's
     /// composition clock stands in.
     output: Option<windows::Win32::Graphics::Dxgi::IDXGIOutput>,
-    start: Instant,
     frame: u64,
     last: Option<Instant>,
     /// Smoothed frame interval, seconds.
@@ -534,20 +559,20 @@ struct SyncLoop {
     long_run: u64,
     long_missed: u64,
     prev: Option<sync::SyncFrame>,
-    /// The click played with each flash (a WAV kept here while it plays); empty when
-    /// another screen's Sync has the sound ([`CLICKING`]).
-    click: Vec<u8>,
+    /// Where the hand's red ghost is (a turn), since Space was pressed.
+    ghost: Option<f64>,
+    /// The click stream; `None` when another screen's Sync has it ([`CLICKING`]).
+    clicker: Option<crate::sync_audio::SyncClick>,
 }
 
-/// Whether a Sync loop plays the clicks. Windows plays one such sound per process, so
-/// only the first screen showing Sync clicks; the others would cut it off.
+/// Whether a Sync loop plays the clicks: one stream for all the screens (they share one
+/// clock), so only one clicks.
 static CLICKING: AtomicBool = AtomicBool::new(false);
 
 impl SyncLoop {
     fn new(gdi_name: &str) -> Self {
-        Self {
+        let mut s = Self {
             output: dxgi_output(gdi_name),
-            start: Instant::now(),
             frame: 0,
             last: None,
             period: 0.0,
@@ -555,38 +580,26 @@ impl SyncLoop {
             long_run: 0,
             long_missed: 0,
             prev: None,
-            // The first Sync on any screen takes the click.
-            click: if CLICKING.swap(true, Ordering::SeqCst) {
-                Vec::new()
-            } else {
-                seraphim_core::sounds::click_wav()
-            },
-        }
+            ghost: None,
+            clicker: None,
+        };
+        s.take_click();
+        s
     }
 
-    /// Plays the click, at once (the flash's frame is being drawn).
-    fn click(&mut self) {
-        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        // The screen that had the click closed: this one takes it over.
-        if self.click.is_empty()
+    /// Starts the click stream if no other screen's Sync has it (the first, or the one
+    /// that had it closed).
+    fn take_click(&mut self) {
+        if self.clicker.is_none()
             && CLICKING
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
         {
-            self.click = seraphim_core::sounds::click_wav();
+            self.clicker = crate::sync_audio::SyncClick::start(sync_epoch().1);
+            if self.clicker.is_none() {
+                CLICKING.store(false, Ordering::SeqCst);
+            }
         }
-        if self.click.is_empty() {
-            return;
-        }
-        // SAFETY: the WAV lives in `self`, which outlives the sound (dropping the loop
-        // stops it first).
-        let _ = unsafe {
-            PlaySoundW(
-                windows::core::PCWSTR(self.click.as_ptr().cast()),
-                None,
-                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-            )
-        };
     }
 
     fn frame(&mut self, hwnd: HWND, w: u32, h: u32) {
@@ -624,17 +637,21 @@ impl SyncLoop {
         }
         self.last = Some(now);
         self.frame += 1;
+        self.take_click();
         let hz = if self.period > 0.0 {
             (1.0 / self.period).round() as u32
         } else {
             0
         };
-        let t = (now - self.start).as_secs_f64();
-        let m = sync::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
-        // A flash starts: the click with it, so a delay between them shows.
-        if m.flash && !self.prev.is_some_and(|p| p.flash) {
-            self.click();
-        }
+        // Drawn for the moment it's seen, on the clock the click keeps.
+        let period = if self.period > 0.0 {
+            self.period
+        } else {
+            1.0 / f64::from(SYNC_ASSUMED_HZ)
+        };
+        let t = sync::seen_at((now - sync_epoch().0).as_secs_f64(), period);
+        let mut m = sync::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
+        m.ghost = self.ghost;
         let fills = sync::fills(self.prev.as_ref(), &m, w, h);
         self.prev = Some(m);
         // SAFETY: our own window's DC, released before returning; brushes deleted.
@@ -661,18 +678,15 @@ impl SyncLoop {
 
 impl Drop for SyncLoop {
     fn drop(&mut self) {
-        use windows::Win32::Media::Audio::{PlaySoundW, SND_PURGE};
-        if self.click.is_empty() {
-            return;
+        // Stops the stream, and lets the next Sync click.
+        if self.clicker.take().is_some() {
+            CLICKING.store(false, Ordering::SeqCst);
         }
-        // Stops a click still playing before its WAV goes, and lets the next Sync
-        // click.
-        // SAFETY: plain call; no sound named.
-        let _ = unsafe { PlaySoundW(windows::core::PCWSTR::null(), None, SND_PURGE) };
-        CLICKING.store(false, Ordering::SeqCst);
     }
 }
 
+/// Before the refresh is measured (the first frame), this rate is assumed.
+const SYNC_ASSUMED_HZ: u32 = 60;
 /// The first frames only settle the measured interval; misses aren't counted yet.
 const SYNC_WARMUP: u64 = 30;
 /// Long waits in a row taken as a lower refresh rate rather than missed frames: far
@@ -1296,9 +1310,22 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     )
                 })
             });
+            let sync = STATE.with(|s| {
+                s.borrow()
+                    .as_ref()
+                    .is_some_and(|st| st.pattern == Some(Pattern::Sync))
+            });
             if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
+            } else if sync && key == VK_SPACE.0 {
+                // Over the Sync pattern, Space marks where the hand is seen: a red ghost
+                // of it stays there, one at a time.
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.sync_ghost = Some(Instant::now());
+                    }
+                });
             } else if has_video && key == VK_SPACE.0 {
                 // Space plays and pauses the video (a long-paused one's still: plays).
                 let paused = with_video(|v| {
