@@ -13,13 +13,12 @@ use crate::app::{Command, SeraphimApp};
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
-/// The Motion swatch's loop: steps a second (enough to read as movement, little redraw
-/// work), and steps in the loop (the lit cell walks across that many cells).
-const MOTION_PREVIEW_FPS: f64 = 8.0;
+/// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
+/// redraw.
+const SYNC_PREVIEW_FPS: f64 = 20.0;
 /// The Outline corner squares' distance from the edges, as a share of their side: the
 /// pattern's 16 px on a 108 px square (a 1080-line screen).
 const OUTLINE_MARGIN_SHARE: f32 = 16.0 / 108.0;
-const MOTION_PREVIEW_FRAMES: u64 = 8;
 
 /// The swatch button; opens the picker.
 pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut Vec<Command>) {
@@ -259,15 +258,12 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             painter.vline(r.center().x, r.y_range(), red);
             painter.hline(r.x_range(), r.center().y, red);
         }
-        Some(Pattern::Motion) => {
-            // A small loop, not the real thing: the edge, the lit ticker cell stepping
-            // along and the bar sweeping across, a few times a second.
+        Some(Pattern::Sync) => {
+            // The dial with its hand turning once a second and the flash at 0, as on the
+            // screen.
             let time = ui.input(|i| i.time);
-            let frame = (time * MOTION_PREVIEW_FPS) as u64 % MOTION_PREVIEW_FRAMES;
             ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(
-                    1.0 / MOTION_PREVIEW_FPS,
-                ));
+                .request_repaint_after(std::time::Duration::from_secs_f64(1.0 / SYNC_PREVIEW_FPS));
             solid(Color32::BLACK);
             painter.rect_stroke(
                 r,
@@ -275,27 +271,23 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
                 Stroke::new(1.0, Color32::WHITE),
                 StrokeKind::Inside,
             );
-            let inner = r.shrink(3.0);
-            let cells = MOTION_PREVIEW_FRAMES as f32;
-            let cell = inner.width() / cells;
-            let lit = Rect::from_min_size(
-                pos2(
-                    inner.left() + frame as f32 * cell,
-                    inner.top() + inner.height() * 0.1,
-                ),
-                vec2((cell - 1.0).max(1.0), inner.height() * 0.15),
+            let c = r.center();
+            let rad = r.width().min(r.height()) * 0.36;
+            let turn = time.fract() as f32;
+            if turn < seraphim_core::patterns::sync::FLASH_SECS as f32 * 2.0 {
+                painter.rect_filled(
+                    Rect::from_center_size(c, vec2(rad * 0.5, rad * 0.5)),
+                    CornerRadius::ZERO,
+                    Color32::WHITE,
+                );
+            }
+            painter.circle_stroke(c, rad, Stroke::new(1.0, Color32::WHITE));
+            let a = turn * std::f32::consts::TAU;
+            let dir = vec2(a.sin(), -a.cos());
+            painter.line_segment(
+                [c + dir * rad * 0.4, c + dir * rad * 0.85],
+                Stroke::new(1.5, Color32::WHITE),
             );
-            painter.rect_filled(lit, CornerRadius::ZERO, Color32::WHITE);
-            let bar_w = (inner.width() / 16.0).max(2.0);
-            let travel = inner.width() - bar_w;
-            let bar = Rect::from_min_size(
-                pos2(
-                    inner.left() + travel * frame as f32 / (cells - 1.0),
-                    inner.top() + inner.height() * 0.4,
-                ),
-                vec2(bar_w, inner.height() * 0.5),
-            );
-            painter.rect_filled(bar, CornerRadius::ZERO, Color32::WHITE);
         }
     }
 }

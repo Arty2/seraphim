@@ -5,7 +5,7 @@
 //! counts, the rest of the name is free). They come in the release
 //! zip (made by `tools/make-assets`); Seraphim draws from them, stretched to the screen,
 //! so a pattern is switched by replacing its file (keep the number), and one with no file
-//! shows black. Grid, Outline and Motion are drawn to the screen's exact pixels and stay
+//! shows black. Grid, Outline and Sync are drawn to the screen's exact pixels and stay
 //! built in. Pure: tested here.
 
 use crate::patterns::Pattern;
@@ -91,7 +91,7 @@ mod tests {
             Some("02_gray-50.svg")
         );
         // Drawn by Seraphim: no file.
-        for p in [Pattern::Grid, Pattern::Outline, Pattern::Motion] {
+        for p in [Pattern::Grid, Pattern::Outline, Pattern::Sync] {
             assert!(file_name(p).is_none());
         }
         // The shipped bars are the ones Seraphim measures against.

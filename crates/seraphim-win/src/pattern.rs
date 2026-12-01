@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
+use seraphim_core::patterns::{Pattern, find_mouse_ring, sync};
 use seraphim_core::show::Fill;
 
 use crate::video::{Tick, Video, VideoError, VideoSpec};
@@ -194,7 +194,7 @@ struct State {
     blend: Vec<u8>,
     /// The clock and text over a playing video ([`sync_overlay`]).
     overlay: Option<isize>,
-    /// Set by each paint: the Motion pattern then redraws in full.
+    /// Set by each paint: the Sync pattern then redraws in full.
     repainted: bool,
     render: Render,
     events: Sender<PatternEvent>,
@@ -470,11 +470,11 @@ fn create_pattern_window(rect: IRect, faded_in: bool) -> Option<HWND> {
     }
 }
 
-/// The window's message loop. While the Motion pattern shows it also animates, once per
-/// refresh of its monitor ([`Motion`]); otherwise it sleeps until a message comes.
+/// The window's message loop. While the Sync pattern shows it also animates, once per
+/// refresh of its monitor ([`SyncLoop`]); otherwise it sleeps until a message comes.
 fn pump(hwnd: HWND) {
     let mut msg = MSG::default();
-    let mut motion: Option<MotionLoop> = None;
+    let mut sync_loop: Option<SyncLoop> = None;
     loop {
         // SAFETY: standard message handling for this thread's window.
         unsafe {
@@ -499,8 +499,8 @@ fn pump(hwnd: HWND) {
             })
         });
         match shown {
-            Some((Some(Pattern::Motion), w, h, gdi, repainted)) => {
-                let m = motion.get_or_insert_with(|| MotionLoop::new(&gdi));
+            Some((Some(Pattern::Sync), w, h, gdi, repainted)) => {
+                let m = sync_loop.get_or_insert_with(|| SyncLoop::new(&gdi));
                 if repainted {
                     // The paint put the still picture back: draw everything again.
                     m.prev = None;
@@ -508,7 +508,7 @@ fn pump(hwnd: HWND) {
                 m.frame(hwnd, w, h);
             }
             Some(_) => {
-                motion = None;
+                sync_loop = None;
                 // SAFETY: plain call; returns when a message arrives.
                 let _ = unsafe { WaitMessage() };
             }
@@ -517,9 +517,9 @@ fn pump(hwnd: HWND) {
     }
 }
 
-/// The Motion pattern's animation: waits for each refresh of its monitor, measures it, and
-/// draws what changed (`seraphim_core::patterns::motion`).
-struct MotionLoop {
+/// The Sync pattern's animation: waits for each refresh of its monitor, measures it, and
+/// draws what changed (`seraphim_core::patterns::sync`).
+struct SyncLoop {
     /// The monitor's DXGI output, to wait for its own vertical blank; without one, DWM's
     /// composition clock stands in.
     output: Option<windows::Win32::Graphics::Dxgi::IDXGIOutput>,
@@ -533,17 +533,17 @@ struct MotionLoop {
     /// slower refresh rate, not missed frames.
     long_run: u64,
     long_missed: u64,
-    prev: Option<motion::Motion>,
+    prev: Option<sync::SyncFrame>,
     /// The click played with each flash (a WAV kept here while it plays); empty when
-    /// another screen's Motion has the sound ([`CLICKING`]).
+    /// another screen's Sync has the sound ([`CLICKING`]).
     click: Vec<u8>,
 }
 
-/// Whether a Motion loop plays the clicks. Windows plays one such sound per process, so
-/// only the first screen showing Motion clicks; the others would cut it off.
+/// Whether a Sync loop plays the clicks. Windows plays one such sound per process, so
+/// only the first screen showing Sync clicks; the others would cut it off.
 static CLICKING: AtomicBool = AtomicBool::new(false);
 
-impl MotionLoop {
+impl SyncLoop {
     fn new(gdi_name: &str) -> Self {
         Self {
             output: dxgi_output(gdi_name),
@@ -555,7 +555,7 @@ impl MotionLoop {
             long_run: 0,
             long_missed: 0,
             prev: None,
-            // The first Motion on any screen takes the click.
+            // The first Sync on any screen takes the click.
             click: if CLICKING.swap(true, Ordering::SeqCst) {
                 Vec::new()
             } else {
@@ -597,7 +597,7 @@ impl MotionLoop {
             // SAFETY: a plain wait for the next DWM composition.
         } || unsafe { DwmFlush() }.is_ok();
         if !waited {
-            std::thread::sleep(Duration::from_millis(MOTION_FALLBACK_MS));
+            std::thread::sleep(Duration::from_millis(SYNC_FALLBACK_MS));
         }
         let now = Instant::now();
         if let Some(last) = self.last {
@@ -607,10 +607,10 @@ impl MotionLoop {
             } else {
                 // A wait that took about two periods or more means frames went by unseen.
                 let lost = (dt / self.period).round() as u64;
-                if lost >= 2 && self.frame > MOTION_WARMUP {
+                if lost >= 2 && self.frame > SYNC_WARMUP {
                     self.long_run += 1;
                     self.long_missed += lost - 1;
-                    if self.long_run >= MOTION_RESYNC {
+                    if self.long_run >= SYNC_RESYNC {
                         // The refresh rate dropped: measure it again, nothing missed.
                         self.period = dt;
                         (self.long_run, self.long_missed) = (0, 0);
@@ -618,7 +618,7 @@ impl MotionLoop {
                 } else {
                     self.missed += std::mem::take(&mut self.long_missed);
                     self.long_run = 0;
-                    self.period += (dt - self.period) * MOTION_SMOOTHING;
+                    self.period += (dt - self.period) * SYNC_SMOOTHING;
                 }
             }
         }
@@ -630,12 +630,12 @@ impl MotionLoop {
             0
         };
         let t = (now - self.start).as_secs_f64();
-        let m = motion::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
+        let m = sync::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
         // A flash starts: the click with it, so a delay between them shows.
         if m.flash && !self.prev.is_some_and(|p| p.flash) {
             self.click();
         }
-        let fills = motion::fills(self.prev.as_ref(), &m, w, h);
+        let fills = sync::fills(self.prev.as_ref(), &m, w, h);
         self.prev = Some(m);
         // SAFETY: our own window's DC, released before returning; brushes deleted.
         unsafe {
@@ -659,13 +659,13 @@ impl MotionLoop {
     }
 }
 
-impl Drop for MotionLoop {
+impl Drop for SyncLoop {
     fn drop(&mut self) {
         use windows::Win32::Media::Audio::{PlaySoundW, SND_PURGE};
         if self.click.is_empty() {
             return;
         }
-        // Stops a click still playing before its WAV goes, and lets the next Motion
+        // Stops a click still playing before its WAV goes, and lets the next Sync
         // click.
         // SAFETY: plain call; no sound named.
         let _ = unsafe { PlaySoundW(windows::core::PCWSTR::null(), None, SND_PURGE) };
@@ -674,14 +674,14 @@ impl Drop for MotionLoop {
 }
 
 /// The first frames only settle the measured interval; misses aren't counted yet.
-const MOTION_WARMUP: u64 = 30;
+const SYNC_WARMUP: u64 = 30;
 /// Long waits in a row taken as a lower refresh rate rather than missed frames: far
 /// more than a stutter lasts, about half a second at 60 Hz.
-const MOTION_RESYNC: u64 = 30;
+const SYNC_RESYNC: u64 = 30;
 /// How fast the measured interval follows changes (exponential smoothing factor).
-const MOTION_SMOOTHING: f64 = 0.05;
+const SYNC_SMOOTHING: f64 = 0.05;
 /// Without any refresh signal, about 60 Hz.
-const MOTION_FALLBACK_MS: u64 = 16;
+const SYNC_FALLBACK_MS: u64 = 16;
 
 /// The DXGI output showing `gdi_name` (`\\.\DISPLAY1`), to wait for its vertical blank.
 fn dxgi_output(gdi_name: &str) -> Option<windows::Win32::Graphics::Dxgi::IDXGIOutput> {
@@ -1369,13 +1369,13 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         WM_SET_PATTERN => {
             let p = Pattern::ALL.get(wparam.0).copied();
             let fade_ms = u32::try_from(lparam.0).unwrap_or(0);
-            // What shows now (mid-fade: the blend), to fade from. The Motion pattern
+            // What shows now (mid-fade: the blend), to fade from. The Sync pattern
             // draws itself, so it never fades.
             let from = STATE.with(|s| {
                 let s = s.borrow();
                 let st = s.as_ref()?;
-                let motion = st.pattern == Some(Pattern::Motion) || p == Some(Pattern::Motion);
-                (fade_ms > 0 && !motion).then(|| {
+                let sync = st.pattern == Some(Pattern::Sync) || p == Some(Pattern::Sync);
+                (fade_ms > 0 && !sync).then(|| {
                     if st.fade.is_some() && st.blend.len() == st.pixels.len() {
                         st.blend.clone()
                     } else {

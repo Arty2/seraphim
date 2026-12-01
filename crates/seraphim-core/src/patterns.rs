@@ -18,9 +18,10 @@ pub enum Pattern {
     /// overscan, with a red crosshair at the middle; on joined projectors with an overlap,
     /// a black-to-white ramp over it that both show ([`blend_ramp`]), to line them up.
     Outline,
-    /// Moving: a frame ticker, a sweeping bar and the measured refresh rate and missed
-    /// frames ([`motion`]).
-    Motion,
+    /// Moving: a clock face turning once a second with a flash and a beep at 0, to read
+    /// how far the sound lags the picture, and the measured refresh rate and missed
+    /// frames ([`sync`]).
+    Sync,
 }
 
 impl Pattern {
@@ -32,7 +33,7 @@ impl Pattern {
         Pattern::ColorBars,
         Pattern::Grid,
         Pattern::Outline,
-        Pattern::Motion,
+        Pattern::Sync,
     ];
 
     /// UI text id of the name.
@@ -44,7 +45,7 @@ impl Pattern {
             Pattern::Gray50 => "pattern-grey",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
-            Pattern::Motion => "pattern-motion",
+            Pattern::Sync => "pattern-sync",
         }
     }
 
@@ -57,7 +58,7 @@ impl Pattern {
             Pattern::Gray50 => "gray",
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
-            Pattern::Motion => "motion",
+            Pattern::Sync => "sync",
         }
     }
 
@@ -276,22 +277,20 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 [0, 0, 0]
             }
         }),
-        // Black with the bar at rest in the middle: what the swatch shows; the window
-        // animates it ([`motion`]).
-        Pattern::Motion => {
-            let m = motion::layout(0, motion::MIDDLE_SECS, 0, 0, w as u32, h as u32);
-            let bar = m.bar;
-            let edge = motion::EDGE;
-            let (wi, hi) = (w as i32, h as i32);
-            Box::new(move |x, y| {
-                let (x, y) = (x as i32, y as i32);
-                let on_edge = x < edge || y < edge || x >= wi - edge || y >= hi - edge;
-                if on_edge || (x >= bar.x && x < bar.right() && y >= bar.y && y < bar.bottom()) {
-                    [255, 255, 255]
-                } else {
-                    [0, 0, 0]
+        // The dial with the hand at a quarter turn: what the swatch shows; the window
+        // animates it ([`sync`]).
+        Pattern::Sync => {
+            let (wu, hu) = (w as u32, h as u32);
+            let mut px = vec![[0u8; 3]; (wu * hu) as usize];
+            for f in sync::fills(None, &sync::layout(0, 0.25, 0, 0, wu, hu), wu, hu) {
+                let r = f.rect;
+                for y in r.y.max(0)..r.bottom().min(hu as i32) {
+                    for x in r.x.max(0)..r.right().min(wu as i32) {
+                        px[(y as u32 * wu + x as u32) as usize] = f.rgb;
+                    }
                 }
-            })
+            }
+            Box::new(move |x, y| px[(y as u32 * wu + x as u32) as usize])
         }
     };
     for y in 0..h {
@@ -512,68 +511,60 @@ pub fn blend_ramp(pixels: &mut [u8], width: u32, band: crate::model::IRect, acro
     }
 }
 
-/// The Motion pattern: what each frame draws, as rectangles.
+/// The Sync pattern: what each frame draws, as rectangles.
 ///
-/// Three bands on black inside a white edge: a ticker of [`motion::CELLS`] cells that
-/// lights the next one each frame (a photo of the screen shows skipped or repeated frames
-/// as gaps or doubles), a white bar sweeping across at a constant speed (stutter and blur
-/// show), and seven-segment digits with the measured refresh rate (Hz) and the frames
-/// missed so far. The edge shows whether the whole picture reaches the screen's sides
-/// (overscan). Digits are drawn from rectangles: test patterns carry no text.
-pub mod motion {
+/// A clock face that turns once a second: a hand sweeping over a dial marked in tenths
+/// (labeled 0 … 9) and hundredths of a second. Each second starts with the hand at 0, a
+/// white flash in the middle and a beep. Film the screen with its sound: in the frame
+/// where the beep is heard, the hand shows how late the sound is behind the picture, in
+/// hundredths (before 0, on the 9s side: the sound is early). Below, the measured refresh
+/// rate (Hz) and the frames missed so far; a white edge shows whether the whole picture
+/// reaches the screen's sides (overscan). Digits are drawn from rectangles: test patterns
+/// carry no text.
+pub mod sync {
     use crate::model::IRect;
+    use std::f64::consts::TAU;
 
-    /// Ticker cells across the screen.
-    pub const CELLS: u64 = 60;
-    /// One sweep of the bar across the screen, seconds.
-    const SWEEP_SECS: f64 = 2.0;
-    /// When the bar is halfway across (the still picture shows it there).
-    pub const MIDDLE_SECS: f64 = SWEEP_SECS / 2.0;
-
-    /// The bands' tops and heights, as shares of the screen's height: the ticker high up,
-    /// the bar in the middle, the digits low down, with black between so each reads on
-    /// its own. Changing them moves the bands; they mustn't overlap.
-    const TICKER_BAND: (f64, f64) = (0.12, 0.14);
-    const BAR_BAND: (f64, f64) = (0.36, 0.22);
-    const DIGITS_BAND: (f64, f64) = (0.68, 0.2);
-
-    /// Digit height as a share of the digits band (the rest is black above and below).
-    const DIGIT_FILL: (i32, i32) = (4, 5);
-    /// Left edges of the rate (3 digits) and missed count (4 digits), as shares of the
-    /// width, percent: the rate on the left, the count from just past the middle.
-    const RATE_LEFT_PCT: i32 = 10;
-    const MISSED_LEFT_PCT: i32 = 55;
-    /// Tallest digit, as a share of the width, percent: four digits (2.75 digit heights
-    /// wide) then end inside the screen, and three don't reach the count, on any screen
-    /// shape (portrait included). Raising it lets digits overlap on narrow screens.
-    const DIGIT_MAX_H_PCT: i32 = 15;
-    /// Bar width as a share of the screen's width (1/48th: thin enough to show blur,
-    /// wide enough to see from across the room).
-    const BAR_DIVISOR: i32 = 48;
     /// The white edge's thickness, pixels: as the Outline pattern's, so the two agree.
     pub const EDGE: i32 = 2;
-    /// Black between the edge and the bands, pixels, so the bar never touches the edge.
-    const EDGE_GAP: i32 = 8;
+    /// How long the flash lasts at the start of each second: a few frames.
+    pub const FLASH_SECS: f64 = 0.05;
+    /// The dial's ticks: hundredths of a second.
+    const TICKS: u32 = 100;
+    /// The dial's radius, as a share of the screen's shorter side.
+    const RADIUS: f64 = 0.33;
+    /// The dial's middle, as a share of the screen's height (above the middle, leaving
+    /// room for the rate below).
+    const CENTER_Y: f64 = 0.44;
+    /// Where the ticks start, as shares of the radius: tenths, half tenths, hundredths.
+    const TICK_IN: [f64; 3] = [0.84, 0.9, 0.94];
+    /// The hand's ends, as shares of the radius: clear of the flash and of the ticks, so
+    /// moving it never touches either.
+    const HAND: (f64, f64) = (0.4, 0.8);
+    /// The flash's half side, as a share of the radius.
+    const FLASH_HALF: f64 = 0.24;
+    /// The tenths' labels: their middles' distance from the dial's middle and their
+    /// height, as shares of the radius.
+    const LABEL_AT: f64 = 1.13;
+    const LABEL_H: f64 = 0.11;
+    /// The rate and missed-frames digits' height, as a share of the radius, and their
+    /// top below the dial's middle.
+    const DIGITS_H: f64 = 0.13;
+    const DIGITS_TOP: f64 = 1.32;
 
     /// One frame's moving parts.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct Motion {
-        /// The lit ticker cell.
-        pub cell: IRect,
-        /// The sweeping bar.
-        pub bar: IRect,
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct SyncFrame {
+        /// The hand's turn, 0 … 1 (0: pointing up, at 0).
+        pub turn: f64,
         /// Shown in the digits: measured refresh rate, Hz, and missed frames.
         pub hz: u32,
         pub missed: u32,
-        /// The start of a second: the bar's band flashes white while a click plays, so
-        /// a delay between picture and sound shows.
+        /// The start of a second: the middle flashes white while the beep plays.
         pub flash: bool,
     }
 
-    /// How long the flash lasts at the start of each second: a few frames.
-    pub const FLASH_SECS: f64 = 0.05;
-
-    /// A rectangle to fill with a colour (RGB).
+    /// A rectangle to fill with a color (RGB).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct Fill {
         pub rect: IRect,
@@ -597,49 +588,96 @@ pub mod motion {
         ]
     }
 
-    /// The bands, from the screen's size: (ticker, bar, digits), each as wide as the
-    /// screen inside the edge and its gap.
-    fn bands(w: u32, h: u32) -> (IRect, IRect, IRect) {
-        let (w, h) = (w as i32, h as i32);
-        let inset = EDGE + EDGE_GAP;
-        let band = |top: f64, height: f64| {
-            IRect::new(
-                inset,
-                (f64::from(h) * top) as i32,
-                (w - 2 * inset).max(1),
-                (f64::from(h) * height).max(1.0) as i32,
-            )
-        };
-        (
-            band(TICKER_BAND.0, TICKER_BAND.1),
-            band(BAR_BAND.0, BAR_BAND.1),
-            band(DIGITS_BAND.0, DIGITS_BAND.1),
-        )
+    /// The dial's middle and radius, pixels.
+    fn dial(w: u32, h: u32) -> (f64, f64, f64) {
+        let r = f64::from(w.min(h)) * RADIUS;
+        (f64::from(w) / 2.0, f64::from(h) * CENTER_Y, r)
     }
 
-    /// Where frame `frame` (`t` seconds in) puts the ticker cell and the bar.
-    pub fn layout(frame: u64, t: f64, hz: u32, missed: u32, w: u32, h: u32) -> Motion {
-        let (ticker, bar_band, _) = bands(w, h);
-        let cell_w = (ticker.w / CELLS as i32).max(1);
-        let i = (frame % CELLS) as i32;
-        let cell = IRect::new(
-            ticker.x + i * cell_w + 1,
-            ticker.y,
-            (cell_w - 2).max(1),
-            ticker.h,
-        );
-        let bar_w = (ticker.w / BAR_DIVISOR).max(4);
-        let travel = f64::from((bar_band.w - bar_w).max(1));
-        let phase = (t / SWEEP_SECS).fract();
-        let bar = IRect::new(
-            bar_band.x + (phase * travel) as i32,
-            bar_band.y,
-            bar_w,
-            bar_band.h,
-        );
-        Motion {
-            cell,
-            bar,
+    /// A stroke's thickness: a 120th of the radius, at least two pixels.
+    fn stroke(r: f64) -> i32 {
+        ((r / 120.0).round() as i32).max(2)
+    }
+
+    /// Squares `size` wide along the line from the middle at `turn`, from `from` to `to`
+    /// (shares of the radius): a radial line of rectangles.
+    fn radial(w: u32, h: u32, turn: f64, from: f64, to: f64, size: i32) -> Vec<IRect> {
+        let (cx, cy, r) = dial(w, h);
+        let (dx, dy) = ((turn * TAU).sin(), -(turn * TAU).cos());
+        let len = (to - from) * r;
+        let step = (f64::from(size) / 2.0).max(1.0);
+        let n = (len / step).ceil() as i32;
+        (0..=n)
+            .map(|i| {
+                let d = from * r + (f64::from(i) * step).min(len);
+                let (x, y) = (cx + dx * d, cy + dy * d);
+                IRect::new(
+                    (x - f64::from(size) / 2.0).round() as i32,
+                    (y - f64::from(size) / 2.0).round() as i32,
+                    size,
+                    size,
+                )
+            })
+            .collect()
+    }
+
+    /// The flash: a square in the dial's middle.
+    fn flash_rect(w: u32, h: u32) -> IRect {
+        let (cx, cy, r) = dial(w, h);
+        let half = (r * FLASH_HALF).round() as i32;
+        IRect::new(cx as i32 - half, cy as i32 - half, 2 * half, 2 * half)
+    }
+
+    /// The hand's squares at `turn`.
+    fn hand(w: u32, h: u32, turn: f64) -> Vec<IRect> {
+        let size = stroke(dial(w, h).2) * 3;
+        radial(w, h, turn, HAND.0, HAND.1, size)
+    }
+
+    /// Where the rate and missed-frames digits go: their top and height, and the left
+    /// edges of the rate and the count.
+    fn digits(w: u32, h: u32) -> (IRect, i32, i32) {
+        let (cx, cy, r) = dial(w, h);
+        let dh = ((r * DIGITS_H) as i32).max(10);
+        let top = (cy + r * DIGITS_TOP) as i32;
+        let dw = dh / 2 + dh / 4;
+        // Three digits, a gap of two, four digits: centered under the dial.
+        let total = 9 * dw;
+        let left = cx as i32 - total / 2;
+        let band = IRect::new(left, top, total, dh);
+        (band, left, left + 5 * dw)
+    }
+
+    /// The dial: its ticks (tenths longest, then half tenths, then hundredths) and the
+    /// tenths' labels, 0 … 9.
+    fn dial_marks(w: u32, h: u32) -> Vec<IRect> {
+        let t = stroke(dial(w, h).2);
+        let mut out = Vec::new();
+        for k in 0..TICKS {
+            let turn = f64::from(k) / f64::from(TICKS);
+            let (from, size) = if k % 10 == 0 {
+                (TICK_IN[0], t * 2)
+            } else if k % 5 == 0 {
+                (TICK_IN[1], t * 3 / 2)
+            } else {
+                (TICK_IN[2], t)
+            };
+            out.extend(radial(w, h, turn, from, 1.0, size));
+        }
+        let (cx, cy, r) = dial(w, h);
+        let lh = ((r * LABEL_H) as i32).max(8);
+        for k in 0..10 {
+            let a = f64::from(k) / 10.0 * TAU;
+            let (x, y) = (cx + a.sin() * r * LABEL_AT, cy - a.cos() * r * LABEL_AT);
+            out.extend(number(k, 1, x as i32 - lh / 4, y as i32 - lh / 2, lh));
+        }
+        out
+    }
+
+    /// Where frame `frame` is, `t` seconds in.
+    pub fn layout(_frame: u64, t: f64, hz: u32, missed: u32, _w: u32, _h: u32) -> SyncFrame {
+        SyncFrame {
+            turn: t.fract(),
             hz,
             missed,
             flash: t.fract() < FLASH_SECS,
@@ -648,64 +686,40 @@ pub mod motion {
 
     /// What to draw to go from `prev` (or a fresh screen) to `now`.
     ///
-    /// The old cell and bar blacked out, the new ones white, and the digits redrawn when
-    /// they changed. A fresh screen gets the edge too; nothing after touches it.
-    pub fn fills(prev: Option<&Motion>, now: &Motion, w: u32, h: u32) -> Vec<Fill> {
-        let (ticker, bar_band, digits) = bands(w, h);
+    /// The old hand blacked out and the new one drawn, the flash on or off, and the
+    /// digits redrawn when they changed. A fresh screen gets the edge and the dial too;
+    /// nothing after touches them.
+    pub fn fills(prev: Option<&SyncFrame>, now: &SyncFrame, w: u32, h: u32) -> Vec<Fill> {
+        let (band, rate_left, missed_left) = digits(w, h);
         let mut out = Vec::new();
+        let fill = |rect, rgb| Fill { rect, rgb };
         match prev {
             None => {
-                out.extend([ticker, bar_band, digits].map(|rect| Fill { rect, rgb: BLACK }));
-                out.extend(edges(w, h).map(|rect| Fill { rect, rgb: WHITE }));
+                out.push(fill(
+                    IRect::new(EDGE, EDGE, w as i32 - 2 * EDGE, h as i32 - 2 * EDGE),
+                    BLACK,
+                ));
+                out.extend(edges(w, h).map(|r| fill(r, WHITE)));
+                out.extend(dial_marks(w, h).into_iter().map(|r| fill(r, WHITE)));
             }
             Some(p) => {
-                out.push(Fill {
-                    rect: p.cell,
-                    rgb: BLACK,
-                });
-                // After a flash its whole band goes black again.
-                out.push(Fill {
-                    rect: if p.flash && !now.flash {
-                        bar_band
-                    } else {
-                        p.bar
-                    },
-                    rgb: BLACK,
-                });
+                out.extend(hand(w, h, p.turn).into_iter().map(|r| fill(r, BLACK)));
+                if p.flash && !now.flash {
+                    out.push(fill(flash_rect(w, h), BLACK));
+                }
             }
         }
         if now.flash {
-            out.push(Fill {
-                rect: bar_band,
-                rgb: WHITE,
-            });
+            out.push(fill(flash_rect(w, h), WHITE));
         }
-        out.push(Fill {
-            rect: now.cell,
-            rgb: WHITE,
-        });
-        out.push(Fill {
-            rect: now.bar,
-            rgb: WHITE,
-        });
+        out.extend(hand(w, h, now.turn).into_iter().map(|r| fill(r, WHITE)));
         if prev.is_none_or(|p| (p.hz, p.missed) != (now.hz, now.missed)) {
             if prev.is_some() {
-                out.push(Fill {
-                    rect: digits,
-                    rgb: BLACK,
-                });
+                out.push(fill(band, BLACK));
             }
-            let dh = (digits.h * DIGIT_FILL.0 / DIGIT_FILL.1)
-                .min(w as i32 * DIGIT_MAX_H_PCT / 100)
-                .max(10);
-            let top = digits.y + (digits.h - dh) / 2;
-            let left = w as i32 * RATE_LEFT_PCT / 100;
-            let right = w as i32 * MISSED_LEFT_PCT / 100;
-            out.extend(number(now.hz, 3, left, top, dh).map(|rect| Fill { rect, rgb: WHITE }));
-            let colour = if now.missed > 0 { AMBER } else { WHITE };
-            out.extend(
-                number(now.missed, 4, right, top, dh).map(|rect| Fill { rect, rgb: colour }),
-            );
+            out.extend(number(now.hz, 3, rate_left, band.y, band.h).map(|r| fill(r, WHITE)));
+            let color = if now.missed > 0 { AMBER } else { WHITE };
+            out.extend(number(now.missed, 4, missed_left, band.y, band.h).map(|r| fill(r, color)));
         }
         out
     }
@@ -723,11 +737,7 @@ pub mod motion {
         let text = format!("{value:0digits$}");
         let text: Vec<u8> = text
             .bytes()
-            .rev()
-            .take(digits)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
+            .skip(text.len().saturating_sub(digits))
             .collect();
         let w = h / 2;
         let t = (h / 10).max(2);
@@ -754,172 +764,96 @@ pub mod motion {
     mod tests {
         use super::*;
 
+        const SIZES: [(u32, u32); 3] = [(1920, 1080), (1080, 1920), (1280, 1024)];
+
         #[test]
-        fn the_edge_is_drawn_once_and_never_drawn_over() {
-            let (w, h) = (1920, 1080);
-            let inside = |r: &IRect| {
-                r.x >= EDGE && r.y >= EDGE && r.right() <= w - EDGE && r.bottom() <= h - EDGE
-            };
-            let first = fills(
-                None,
-                &layout(0, 0.0, 60, 0, w as u32, h as u32),
-                w as u32,
-                h as u32,
-            );
-            let edge: Vec<IRect> = first
-                .iter()
-                .filter(|f| !inside(&f.rect))
-                .map(|f| f.rect)
-                .collect();
-            assert_eq!(
-                edge,
-                edges(w as u32, h as u32),
-                "only the edge reaches the sides"
-            );
-            assert!(
-                first
-                    .iter()
-                    .filter(|f| !inside(&f.rect))
-                    .all(|f| f.rgb == WHITE)
-            );
-            // Every later frame, the bar at either end included, stays inside.
-            let mut prev = layout(0, 0.0, 60, 0, w as u32, h as u32);
-            for i in 1..400 {
-                let now = layout(
-                    i,
-                    f64::from(i as u32) * 0.0123,
-                    60,
-                    i as u32 % 3,
-                    w as u32,
-                    h as u32,
+        fn the_hand_turns_once_a_second_from_zero_at_the_top() {
+            for (w, h) in SIZES {
+                let (cx, cy, _) = dial(w, h);
+                let tip = |t: f64| *hand(w, h, layout(0, t, 60, 0, w, h).turn).last().unwrap();
+                let up = tip(3.0);
+                assert!((f64::from(up.x + up.w / 2) - cx).abs() <= 2.0 && f64::from(up.y) < cy);
+                let right = tip(3.25);
+                assert!(
+                    f64::from(right.x) > cx && (f64::from(right.y + right.h / 2) - cy).abs() <= 2.0
                 );
-                for f in fills(Some(&prev), &now, w as u32, h as u32) {
-                    assert!(inside(&f.rect), "frame {i}: {:?} touches the edge", f.rect);
-                }
-                prev = now;
+                assert_eq!(tip(0.5), tip(7.5), "once a second");
             }
         }
 
         #[test]
-        fn the_ticker_steps_one_cell_per_frame_and_wraps() {
-            let a = layout(0, 0.0, 60, 0, 1920, 1080);
-            let b = layout(1, 0.0, 60, 0, 1920, 1080);
-            let ticker = bands(1920, 1080).0;
-            assert_eq!(b.cell.x - a.cell.x, ticker.w / CELLS as i32);
-            assert_eq!(layout(CELLS, 0.0, 60, 0, 1920, 1080).cell, a.cell);
-        }
-
-        #[test]
-        fn the_bar_sweeps_at_constant_speed_and_stays_on_screen() {
-            let x = |t| layout(0, t, 60, 0, 1920, 1080).bar;
-            let (a, b, c) = (x(0.25), x(0.5), x(0.75));
-            // Equal steps, to the pixel the positions are rounded to.
-            assert!(((b.x - a.x) - (c.x - b.x)).abs() <= 1, "constant speed");
-            for i in 0..200 {
-                let r = x(f64::from(i) * 0.013);
-                assert!(r.x >= 0 && r.right() <= 1920, "{r:?}");
-            }
-        }
-
-        #[test]
-        fn each_second_starts_with_a_flash_of_the_bar_band() {
-            let (_, band, _) = bands(1920, 1080);
-            let on = layout(60, 3.01, 60, 0, 1920, 1080);
-            let off = layout(64, 3.07, 60, 0, 1920, 1080);
-            assert!(on.flash && !off.flash);
+        fn each_second_starts_with_the_flash() {
+            assert!(layout(0, 3.01, 60, 0, 1920, 1080).flash);
+            assert!(!layout(0, 3.07, 60, 0, 1920, 1080).flash);
+            let on = layout(0, 3.01, 60, 0, 1920, 1080);
+            let off = layout(0, 3.07, 60, 0, 1920, 1080);
             let white = Fill {
-                rect: band,
+                rect: flash_rect(1920, 1080),
                 rgb: WHITE,
             };
+            let black = Fill {
+                rect: flash_rect(1920, 1080),
+                rgb: BLACK,
+            };
             assert!(fills(Some(&off), &on, 1920, 1080).contains(&white));
-            // After it, the whole band goes black before the bar is drawn again.
-            let after = fills(Some(&on), &off, 1920, 1080);
-            assert!(after.contains(&Fill {
-                rect: band,
-                rgb: BLACK
-            }));
-            assert!(after.contains(&Fill {
-                rect: off.bar,
-                rgb: WHITE
-            }));
+            assert!(fills(Some(&on), &off, 1920, 1080).contains(&black));
         }
 
         #[test]
-        fn the_still_picture_has_the_bar_in_the_middle() {
-            let bar = layout(0, MIDDLE_SECS, 0, 0, 1920, 1080).bar;
-            let centre = bar.x + bar.w / 2;
-            assert!((centre - 960).abs() <= bar.w, "{bar:?}");
-        }
-
-        #[test]
-        fn fills_clear_the_old_and_draw_the_new() {
-            let a = layout(0, 0.5, 60, 0, 1920, 1080);
-            let first = fills(None, &a, 1920, 1080);
-            assert!(
-                first.iter().filter(|f| f.rgb == BLACK).count() >= 3,
-                "bands cleared"
-            );
-            let b = layout(1, 0.52, 60, 0, 1920, 1080);
-            let next = fills(Some(&a), &b, 1920, 1080);
-            assert!(next.contains(&Fill {
-                rect: a.cell,
-                rgb: BLACK
-            }));
-            assert!(next.contains(&Fill {
-                rect: b.cell,
-                rgb: WHITE
-            }));
-            assert!(next.contains(&Fill {
-                rect: b.bar,
-                rgb: WHITE
-            }));
-            // Same digits: not redrawn.
-            assert_eq!(next.len(), 4);
-            // A missed frame redraws the digits, amber.
-            let c = Motion { missed: 1, ..b };
-            assert!(
-                fills(Some(&b), &c, 1920, 1080)
-                    .iter()
-                    .any(|f| f.rgb == AMBER)
-            );
-        }
-
-        #[test]
-        fn digits_stay_apart_and_on_screen_in_portrait() {
-            for (w, h) in [(1080, 1920), (1920, 1080), (600, 2400)] {
-                let m = Motion {
-                    missed: 8888,
-                    ..layout(0, 0.5, 888, 0, w, h)
-                };
-                let rects: Vec<IRect> = fills(None, &m, w, h)
-                    .into_iter()
-                    .filter(|f| f.rgb != BLACK && f.rect != m.cell && f.rect != m.bar)
-                    .filter(|f| !edges(w, h).contains(&f.rect))
-                    .map(|f| f.rect)
-                    .collect();
-                let (rate, missed): (Vec<IRect>, Vec<IRect>) = rects
-                    .into_iter()
-                    .partition(|r: &IRect| r.x < w as i32 * MISSED_LEFT_PCT / 100);
-                let rate_right = rate.iter().map(|r| r.right()).max().unwrap();
-                let missed_left = missed.iter().map(|r| r.x).min().unwrap();
-                let missed_right = missed.iter().map(|r| r.right()).max().unwrap();
-                assert!(rate_right < missed_left, "{w}×{h}: the numbers overlap");
-                assert!(missed_right <= w as i32, "{w}×{h}: off the right edge");
+        fn moving_the_hand_never_touches_the_dial_the_flash_or_the_edge() {
+            for (w, h) in SIZES {
+                let marks = dial_marks(w, h);
+                let flash = flash_rect(w, h);
+                let mut prev = layout(0, 0.0, 60, 0, w, h);
+                for i in 1..200 {
+                    let now = layout(i, f64::from(i as u32) * 0.0173, 60, 0, w, h);
+                    for r in hand(w, h, now.turn) {
+                        assert!(
+                            r.x >= EDGE
+                                && r.y >= EDGE
+                                && r.right() <= w as i32 - EDGE
+                                && r.bottom() <= h as i32 - EDGE
+                        );
+                        assert!(
+                            r.intersect(&flash).is_none(),
+                            "{w}×{h}: hand over the flash"
+                        );
+                    }
+                    for f in fills(Some(&prev), &now, w, h) {
+                        if f.rgb == BLACK && f.rect != flash && f.rect != digits(w, h).0 {
+                            assert!(
+                                marks.iter().all(|m| m.intersect(&f.rect).is_none()),
+                                "{w}×{h}: erasing the hand hits the dial"
+                            );
+                        }
+                    }
+                    prev = now;
+                }
             }
         }
 
         #[test]
         fn digits_draw_the_right_segments() {
-            // "8" lights all seven, "1" two.
             assert_eq!(number(8, 1, 0, 0, 40).count(), 7);
             assert_eq!(number(1, 1, 0, 0, 40).count(), 2);
-            // 144 Hz in three digits: 2 + 4 + 4 segments.
             assert_eq!(number(144, 3, 0, 0, 40).count(), 10);
-            // Too long: the last digits.
             assert_eq!(
                 number(12345, 3, 0, 0, 40).count(),
                 number(345, 3, 0, 0, 40).count()
             );
+        }
+
+        #[test]
+        fn everything_fits_on_the_screen() {
+            for (w, h) in SIZES {
+                for f in fills(None, &layout(0, 0.3, 144, 1234, w, h), w, h) {
+                    let r = f.rect;
+                    assert!(
+                        r.x >= 0 && r.y >= 0 && r.right() <= w as i32 && r.bottom() <= h as i32,
+                        "{w}×{h}: {r:?}"
+                    );
+                }
+            }
         }
     }
 }

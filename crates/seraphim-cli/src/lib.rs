@@ -44,7 +44,7 @@ Commands:
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   blackout <monitor> [on|off|toggle]
-  pattern <monitor> <name|off>        black, gray, white, color_bars, grid, outline, motion
+  pattern <monitor> <name|off>        black, gray, white, color_bars, grid, outline, sync
   audience <monitor> [on|off|toggle]
   timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]

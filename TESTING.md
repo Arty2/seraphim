@@ -358,7 +358,7 @@ screens, Identify side by side) need a second extended screen.
       Drop a sound on button 5: `05_<name>` appears (spaces made dashes); drop another
       on it: the first moves to `assets\sounds\replaced\`.
 - [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
-      Grid, Outline, Motion; ← → on a screen goes through them in that order (the
+      Grid, Outline, Sync; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).
 - [ ] **Patterns folder**: `assets\patterns\` has `01_black.svg`, `02_gray-50.svg`,
       `03_white.svg`, `04_color-bars.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
@@ -401,10 +401,11 @@ Apply for these (see "Apply" below for that).
       No Camera: back to the picture. Paste a YouTube link, Enter: it plays; it's in the
       recent row with a video icon. Without mpv both are off and say why; without yt-dlp
       the link field says so.
-- [ ] **Motion sync**: Motion on a projector with sound through its speakers: each
-      second the middle band flashes and a click plays; filmed at 120/240 fps with a
-      phone, count the frames between the flash and the click (say how many, and the
-      setup). Change the pattern: no click left playing.
+- [ ] **Sync**: Sync on a projector with sound through its speakers: a dial marked 0 … 9
+      (tenths) with hundredths ticks, the hand turning once a second; at 0 the middle
+      flashes white and a beep plays. Film it with a phone: in the frame where the beep
+      is heard, read the hand (say how many hundredths, and the setup). Change the
+      pattern: no beep left playing.
 - [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
       sections side by side under the title bar and Preview · Black · Live.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
@@ -455,9 +456,9 @@ Apply for these (see "Apply" below for that).
       pattern on it: it stays black. Blackout off: the pattern shows, over the countdown
       and media; a mask (2.39:1) added after doesn't cover the pattern. Pattern off: the
       countdown and media with the mask bars.
-- [ ] **Motion**: a white edge on all four sides of the screen, the bar never touching it;
-      in the Show panel (and on the tile) the Motion swatch moves: a cell stepping
-      along the top, a bar sweeping across.
+- [ ] **Sync swatch**: a white edge on all four sides of the screen; in the Show panel
+      (and on the tile) the Sync swatch's hand turns once a second, its middle flashing
+      at the top.
 - [ ] **Clock message**: a countdown with a message: the message stays steady (no
       flicker as the seconds change, over a video too), about two thirds the digits'
       height; a long one (a full sentence) gets smaller to fit, not cut off. The
@@ -508,7 +509,7 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
 - [ ] **Out of line**: move one monitor (Windows Settings, or in an Apply build) so they no
       longer touch: each shows its own picture again; Join With still shows the partner
       so you can split. Unplug one: the other carries on alone; plug it back: joined.
-- [ ] Not yet across a join: video (each screen plays it whole) and Motion (each screen
+- [ ] Not yet across a join: video (each screen plays it whole) and Sync (each screen
       its own).
 
 ### Apply (Apply builds only; never tried on real monitors)
@@ -586,7 +587,7 @@ where in the rest of the checklist its details are.
       in step. A PNG with see-through parts shows black there.
 - [ ] **Crossfades**: switch pattern to pattern and picture to picture on a screen: each
       crossfades over the Fade Time (Settings); the clock ticking and a mask changing
-      don't fade. Switching quickly mid-fade carries on from what shows. Motion cuts.
+      don't fade. Switching quickly mid-fade carries on from what shows. Sync cuts.
 - [ ] **Typed countdowns**: pointer over a tile, type 15 (a hint follows the pointer),
       Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
       refused; Backspace and Esc work; moving off the tiles drops what was typed. Same
@@ -655,8 +656,8 @@ request #3, in rough order of risk.
       Windows offers there (compare after applying), and a bigger staged scale goes back.
 - [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
       tile; right-click a tile → Bring All Windows Here. Also in the widget.
-- [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the
-      bar moves smoothly, missed frames stay near 0 when nothing else is busy.
+- [ ] **Sync pattern** (*Test patterns*): the rate matches the monitor's refresh, the
+      hand moves smoothly, missed frames stay near 0 when nothing else is busy.
 - [ ] **Docks and dongles** (*Displays*): a monitor on a USB dock (DisplayLink), a
       USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
       box, and Specs → Connection → Through names the dock or adapter; monitors plugged
@@ -799,10 +800,9 @@ request #3, in rough order of risk.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
 ### Test patterns
-- [ ] Motion (in the pattern picker, or ← → on a pattern): one ticker cell lit per frame,
-      a white bar sweeping smoothly left to right, big digits with the monitor's refresh
-      rate (60, 144…) and missed frames (amber when not zero). On a second monitor at a
-      different rate, its own rate shows. A phone photo of the ticker shows one lit cell.
+- [ ] Sync (in the pattern picker, or ← → on a pattern): the hand sweeping smoothly,
+      digits under the dial with the monitor's refresh rate (60, 144…) and missed frames
+      (amber when not zero). On a second monitor at a different rate, its own rate shows.
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens

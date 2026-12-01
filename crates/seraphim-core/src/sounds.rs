@@ -33,7 +33,7 @@ const RATE: u32 = 44_100;
 /// The click's loudest sample, of full scale: headroom so nothing clips.
 const PEAK: f32 = 0.6;
 
-/// A short click as a WAV, for the Motion pattern's sound / picture check: a few
+/// A short click as a WAV, for the Sync pattern's sound / picture check: a few
 /// milliseconds of a high tone, sharp at the start so its moment is exact. Played from
 /// memory, never written to the folder.
 pub fn click_wav() -> Vec<u8> {

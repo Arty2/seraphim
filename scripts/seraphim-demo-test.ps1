@@ -421,7 +421,7 @@ try {
         Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'gray', 'white', 'color_bars', 'grid', 'outline', 'motion') {
+        foreach ($p in 'gray', 'white', 'color_bars', 'grid', 'outline', 'sync') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
