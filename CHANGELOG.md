@@ -50,6 +50,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The text in Settings, the tooltips, the messages and README.txt rewritten in plain English: short sentences, everyday words, one idea at a time
 - The Motion pattern is now **Sync** (`sync` in scripts): a clock face turning once a second over a dial marked in tenths (0 … 9) and hundredths, in the middle of the screen, a white disc flashing in its center and a beep at 0. Film the screen with its sound: where the hand is when the beep is heard is how late the sound is, in hundredths of a second. The refresh rate and missed frames stay, under the dial
 - Window menu presets: IrfanView 32-bit (Enter) and the Photos app of earlier Windows 11 (`microsoft.photos.exe`, F11), beside IrfanView 64-bit (Enter), VLC (F) and Photos (F11). Settings → Canvas → Add Presets puts any missing ones into an existing list
 - No reading of files from earlier test builds: old pattern-file numbers, a message kept in the clock, the soundboard's old list of sounds, the old pattern names (`colour_bars`, `grey`, `blend_check`), `seraphim-cli stage` and the Run-key Start with Windows are gone; such files start fresh
