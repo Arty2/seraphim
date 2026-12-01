@@ -189,7 +189,7 @@ pub enum Command {
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
     SetBellsAtZero(bool),
-    /// Warning: the bell when a countdown turns orange, or not.
+    /// Heads Up: the bell when a countdown turns orange, or not.
     SetChimeAtWarning(bool),
     /// A screen fades to black when its countdown reaches zero, or not.
     SetFadeAtZero(bool),
@@ -1828,7 +1828,7 @@ impl SeraphimApp {
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
         // A countdown on a connected screen just turned orange or reached zero: the
-        // bell (Warning), the three bells and the fade to black, each if asked for.
+        // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
             let mut warned = false;
@@ -1844,7 +1844,7 @@ impl SeraphimApp {
             let s = &self.settings.sounds;
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
-                // Warning: the single bell.
+                // Heads Up: the single bell.
                 self.play_sound(seraphim_core::sounds::BELL);
             }
             if !zero.is_empty() && bells {
@@ -5708,7 +5708,7 @@ struct Imported {
     dropped: Option<Option<String>>,
 }
 
-/// Which countdown cues are on: Warning (the bell when it turns orange) and Ending (the three
+/// Which countdown cues are on: Heads Up (the bell when it turns orange) and Time's Up (the three
 /// bells at zero).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cues {
@@ -5719,7 +5719,7 @@ pub struct Cues {
 }
 
 /// The marks above a countdown's digits: the bell while its warning is still to
-/// come, the bells while its Ending is (orange once warned); none for the clock or in
+/// come, the bells while its Time's Up is (orange once warned); none for the clock or in
 /// overtime.
 pub fn cue_icons(
     face: &seraphim_core::show::Face,

@@ -814,7 +814,7 @@ pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
 /// A paused countdown's digits and PAUSED: Carbon yellow 30.
 pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
 
-/// Where the Warning and Ending marks go above the digits [`clock_fills`] drew in `area`.
+/// Where the Heads Up and Time's Up marks go above the digits [`clock_fills`] drew in `area`.
 ///
 /// Squares a sixth of a digit tall, centered on the area as the digits are, a little
 /// above them. `n` marks, each a little right of the one before and over it (drawn
