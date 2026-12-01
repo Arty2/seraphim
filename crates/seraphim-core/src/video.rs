@@ -191,6 +191,8 @@ pub struct MpvStart {
     pub paused: bool,
     /// Percent of the video's own level, up to [`VOLUME_MAX`].
     pub volume_pct: u32,
+    /// Turned clockwise, degrees (0, 90, 180, 270).
+    pub rotation_deg: u32,
 }
 
 /// What mpv is started with to draw inside window `wid`, answering on `pipe`.
@@ -206,6 +208,7 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         muted,
         paused,
         volume_pct,
+        rotation_deg,
     } = *start;
     let yes = |b: bool| if b { "yes" } else { "no" };
     let mut args = vec![
@@ -237,6 +240,7 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         format!("--pause={}", yes(paused)),
         format!("--volume-max={}", VOLUME_MAX),
         format!("--volume={}", volume_pct.min(VOLUME_MAX)),
+        format!("--video-rotate={}", rotation_deg % 360),
     ];
     for (name, value) in mpv_fit(fit, scale) {
         let v = match value {
@@ -407,6 +411,7 @@ mod tests {
             muted: true,
             paused: true,
             volume_pct: 150,
+            rotation_deg: 90,
         };
         let args = mpv_args(1234, r"\\.\pipe\x", &start);
         for want in [
@@ -420,6 +425,7 @@ mod tests {
             "--pause=yes",
             "--volume=150",
             "--volume-max=200",
+            "--video-rotate=90",
             // Nothing of mpv's own shows or reacts.
             "--osc=no",
             "--load-scripts=no",
@@ -439,6 +445,7 @@ mod tests {
                 muted: false,
                 paused: false,
                 volume_pct: 999,
+                rotation_deg: 0,
             },
         );
         assert!(args.iter().any(|a| a == "--volume=200"), "capped");

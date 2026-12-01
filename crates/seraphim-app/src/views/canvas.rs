@@ -1646,7 +1646,7 @@ fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {
 }
 
 /// The preview turned by quarter turns clockwise to fill `r` (a staged rotation).
-fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize) {
+pub(crate) fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize) {
     let uv = [
         pos2(0.0, 0.0),
         pos2(1.0, 0.0),

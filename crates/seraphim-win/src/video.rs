@@ -78,6 +78,8 @@ pub struct VideoSpec {
     pub fade_ms: u32,
     /// Moved from the centre, screen pixels (right, down).
     pub offset: (i32, i32),
+    /// Turned clockwise, degrees (mpv only; Windows' player doesn't turn video).
+    pub rotation_deg: u32,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -356,6 +358,12 @@ impl Video {
                         m.send(core_video::mpv_set(name, value));
                     }
                 }
+                if old.rotation_deg != spec.rotation_deg {
+                    m.send(core_video::mpv_set(
+                        "video-rotate",
+                        (spec.rotation_deg % 360).into(),
+                    ));
+                }
                 if old.offset != spec.offset {
                     place_host(self.host, self.screen, spec.offset);
                 }
@@ -597,6 +605,7 @@ impl Mpv {
                 muted: spec.muted,
                 paused,
                 volume_pct: spec.volume_pct,
+                rotation_deg: spec.rotation_deg,
             },
         );
         let mut process = Command::new(exe)

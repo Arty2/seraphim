@@ -52,6 +52,9 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         // output window does; this tile shows its own slice of that.
         let tp = &app.settings.test_pattern;
         let [iw, ih] = img.texture.size();
+        // Turned a quarter: its sides swap.
+        let turns = (tp.rotation_deg / 90) as usize;
+        let (iw, ih) = if turns % 2 == 1 { (ih, iw) } else { (iw, ih) };
         let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
         let (fx, fy) = (w as f32 / iw, h as f32 / ih);
         let size = match tp.fit {
@@ -69,8 +72,7 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             r.top() + ((h as f32 - size.y) / 2.0 + oy - slice.y as f32) * sy,
         );
         let at = Rect::from_min_size(min, vec2(size.x * sx, size.y * sy));
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        p.image(img.texture.id(), at, uv, Color32::WHITE);
+        super::canvas::rotated_image(&p, img.texture.id(), at, turns);
     }
     if let Some(c) = &screen.clock {
         let area = screen

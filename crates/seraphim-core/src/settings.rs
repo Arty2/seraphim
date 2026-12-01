@@ -280,7 +280,12 @@ pub struct TestPatternSettings {
     pub offset_x: i32,
     /// The picture's offset down from the centre, screen pixels ([`MEDIA_OFFSET`]).
     pub offset_y: i32,
+    /// The picture turned clockwise, degrees: one of [`ROTATIONS`].
+    pub rotation_deg: u32,
 }
+
+/// The turns a picture or video can take, degrees clockwise.
+pub const ROTATIONS: &[u32] = &[0, 90, 180, 270];
 
 /// How far the picture can be moved from the centre, pixels either way.
 pub const MEDIA_OFFSET: std::ops::RangeInclusive<i32> = -16_000..=16_000;
@@ -333,6 +338,7 @@ impl Default for TestPatternSettings {
             video_volume_pct: 100,
             offset_x: 0,
             offset_y: 0,
+            rotation_deg: 0,
         }
     }
 }
@@ -775,6 +781,12 @@ impl Settings {
             "offset_y",
             &mut self.test_pattern.offset_y,
             MEDIA_OFFSET,
+        );
+        v.one_of(
+            "test_pattern",
+            "rotation_deg",
+            &mut self.test_pattern.rotation_deg,
+            ROTATIONS,
         );
     }
 
@@ -1794,6 +1806,7 @@ mod tests {
             video_volume_pct: 160,
             offset_x: -120,
             offset_y: 40,
+            rotation_deg: 90,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

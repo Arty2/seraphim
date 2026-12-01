@@ -334,6 +334,30 @@ pub fn compose_image_scaled(
     compose_image_placed(src, sw, sh, w, h, fit, scale, (0, 0))
 }
 
+/// An RGBA (or BGRA) picture turned `turns` quarter turns clockwise: its pixels, width and
+/// height.
+pub fn rotate_pixels(src: &[u8], w: u32, h: u32, turns: u32) -> (Vec<u8>, u32, u32) {
+    let (w, h) = (w as usize, h as usize);
+    if src.len() < w * h * 4 || turns.is_multiple_of(4) {
+        return (src.to_vec(), w as u32, h as u32);
+    }
+    let (nw, nh) = if turns % 2 == 1 { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; nw * nh * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (nx, ny) = match turns % 4 {
+                1 => (h - 1 - y, x),
+                2 => (w - 1 - x, h - 1 - y),
+                _ => (y, w - 1 - x),
+            };
+            let s = (y * w + x) * 4;
+            let d = (ny * nw + nx) * 4;
+            out[d..d + 4].copy_from_slice(&src[s..s + 4]);
+        }
+    }
+    (out, nw as u32, nh as u32)
+}
+
 /// [`compose_image_scaled`], moved `offset` screen pixels (right, down) from the
 /// centre; what's uncovered is black.
 #[expect(
@@ -1130,5 +1154,19 @@ mod tests {
             compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0, (0, 0)),
             compose_image_scaled(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0)
         );
+    }
+
+    #[test]
+    fn pictures_turn_clockwise() {
+        // 2×1: A then B. A quarter turn: 1×2, A on top; a half turn: B then A.
+        let src = [1u8, 1, 1, 1, 2, 2, 2, 2];
+        let (q, w, h) = rotate_pixels(&src, 2, 1, 1);
+        assert_eq!((w, h), (1, 2));
+        assert_eq!((q[0], q[4]), (1, 2));
+        let (half, w, h) = rotate_pixels(&src, 2, 1, 2);
+        assert_eq!((w, h, half[0], half[4]), (2, 1, 2, 1));
+        let (three, w, h) = rotate_pixels(&src, 2, 1, 3);
+        assert_eq!((w, h, three[0], three[4]), (1, 2, 2, 1));
+        assert_eq!(rotate_pixels(&src, 2, 1, 4).0, src);
     }
 }

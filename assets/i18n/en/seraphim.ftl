@@ -521,6 +521,7 @@ pw-link-tip = A web video as the media, by its link: played by mpv through yt-dl
 pw-link-mpv-tip = Links play with mpv: put mpv.exe beside Seraphim (or on PATH)
 pw-link-ytdlp-tip = Links need yt-dlp: put yt-dlp.exe beside Seraphim or mpv (or on PATH)
 pw-link-bad = A link starts with https:// and names a site
+pw-rotate-tip = Turn it a quarter turn clockwise (right-click: back). Windows' own video player doesn't turn videos; mpv does
 pw-offset-tip = Moved from the center, in the screen's pixels (double-click: centered)
 drop-here = Show it here
 sound-bell = Bell

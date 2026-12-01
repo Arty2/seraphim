@@ -793,17 +793,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     match image {
         Some(i) => {
             let tp = &app.settings.test_pattern;
-            let scale = tp.scale_pct as f32 / 100.0;
-            let offset = (tp.offset_x, tp.offset_y);
-            screen_image(
-                ui,
-                big,
-                (m.rect.w, m.rect.h),
-                &i.texture,
-                tp.fit,
-                scale,
-                offset,
-            );
+            screen_image(ui, big, (m.rect.w, m.rect.h), &i.texture, tp);
         }
         None if video.is_some() => {
             let icon = Rect::from_center_size(big.center(), vec2(VIDEO_ICON, VIDEO_ICON));
@@ -994,33 +984,22 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 out.push(Command::SetImageFit(f));
             }
         }
-        // The picture's size on top of its fit, in percent: as tall as the buttons.
-        let mut pct = app.settings.test_pattern.scale_pct;
-        let r = ui
-            .add_sized(
-                vec2(ui.available_width().min(84.0), theme::BUTTON_H),
-                egui::DragValue::new(&mut pct)
-                    .range(seraphim_core::settings::IMAGE_SCALE)
-                    .speed(1.0)
-                    .suffix(" %"),
-            )
-            .on_hover_text(t("pw-scale-tip"));
-        if r.changed() {
-            out.push(Command::SetImageScale(pct));
-        }
-        if r.double_clicked() {
-            out.push(Command::SetImageScale(100));
-        }
     });
-    // X / Y: moved from the centre, screen pixels; a double-click centres it again.
+    // X, Y, R and the % size, on one row. X / Y: moved from the centre, screen pixels
+    // (double-click: centered); R: turned clockwise, a quarter turn a click (right-click:
+    // back); %: the size on top of its fit (double-click: 100 %).
     ui.horizontal(|ui| {
         let tp = &app.settings.test_pattern;
+        let gap = ui.spacing().item_spacing.x;
+        let label = |ui: &mut Ui, text: &str| {
+            ui.label(RichText::new(text).font(theme::small()).color(theme::TEXT2));
+        };
         let (mut x, mut y) = (tp.offset_x, tp.offset_y);
-        let field_w = (WIDTH - 2.0 * 14.0 - 3.0 * ui.spacing().item_spacing.x) / 2.0;
+        let field_w = 60.0;
         let mut changed = false;
         let mut centre = false;
         for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
-            ui.label(RichText::new(axis).font(theme::small()).color(theme::TEXT2));
+            label(ui, axis);
             let r = ui
                 .add_sized(
                     vec2(field_w, theme::BUTTON_H),
@@ -1037,6 +1016,35 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             out.push(Command::SetMediaOffset(0, 0));
         } else if changed {
             out.push(Command::SetMediaOffset(x, y));
+        }
+        label(ui, "R");
+        let deg = tp.rotation_deg % 360;
+        let turn = Btn::text(&format!("{deg}°"))
+            .min_width(44.0)
+            .on(deg != 0)
+            .tip(&t("pw-rotate-tip"))
+            .show(ui);
+        if turn.clicked() {
+            out.push(Command::SetMediaRotation((deg + 90) % 360));
+        }
+        if turn.secondary_clicked() {
+            out.push(Command::SetMediaRotation((deg + 270) % 360));
+        }
+        let mut pct = tp.scale_pct;
+        let r = ui
+            .add_sized(
+                vec2((ui.available_width() - gap).max(48.0), theme::BUTTON_H),
+                egui::DragValue::new(&mut pct)
+                    .range(seraphim_core::settings::IMAGE_SCALE)
+                    .speed(1.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text(t("pw-scale-tip"));
+        if r.changed() {
+            out.push(Command::SetImageScale(pct));
+        }
+        if r.double_clicked() {
+            out.push(Command::SetImageScale(100));
         }
     });
     ui.add_space(6.0);
@@ -1221,16 +1229,19 @@ fn screen_image(
     r: Rect,
     size: (i32, i32),
     tex: &egui::TextureHandle,
-    fit: ImageFit,
-    scale: f32,
-    offset: (i32, i32),
+    tp: &seraphim_core::settings::TestPatternSettings,
 ) {
+    let (fit, scale) = (tp.fit, tp.scale_pct as f32 / 100.0);
+    let offset = (tp.offset_x, tp.offset_y);
+    let turns = (tp.rotation_deg / 90) as usize;
     let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let k = (r.width() / sw).min(r.height() / sh);
     let screen = Rect::from_center_size(r.center(), vec2(sw * k, sh * k));
     ui.painter()
         .rect_filled(screen, egui::CornerRadius::ZERO, egui::Color32::BLACK);
     let [w, h] = tex.size();
+    // Turned a quarter: its sides swap.
+    let (w, h) = if turns % 2 == 1 { (h, w) } else { (w, h) };
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let (x, y) = (screen.width() / w, screen.height() / h);
     let drawn = match fit {
@@ -1238,14 +1249,14 @@ fn screen_image(
         ImageFit::Cover => vec2(w, h) * x.max(y),
         ImageFit::Fit | ImageFit::Tile => vec2(w, h) * x.min(y),
     } * scale;
-    ui.painter().with_clip_rect(screen).image(
+    super::canvas::rotated_image(
+        &ui.painter().with_clip_rect(screen),
         tex.id(),
         Rect::from_center_size(
             screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
             drawn,
         ),
-        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        egui::Color32::WHITE,
+        turns,
     );
 }
 

@@ -202,6 +202,8 @@ pub enum Command {
     SetImageScale(u32),
     /// Moves the media picture from the centre, screen pixels (right, down).
     SetMediaOffset(i32, i32),
+    /// Turns the media picture or video clockwise, degrees (0, 90, 180, 270).
+    SetMediaRotation(u32),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -1585,6 +1587,11 @@ impl SeraphimApp {
                 );
                 self.reopen_patterns(ctx);
             }
+            Command::SetMediaRotation(deg) => {
+                self.settings.test_pattern.rotation_deg = deg % 360 / 90 * 90;
+                self.turn_pattern_image();
+                self.reopen_patterns(ctx);
+            }
             Command::SetMediaOffset(x, y) => {
                 let r = seraphim_core::settings::MEDIA_OFFSET;
                 self.settings.test_pattern.offset_x = x.clamp(*r.start(), *r.end());
@@ -1642,10 +1649,11 @@ impl SeraphimApp {
                     .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
             })
         });
-        let image = self
-            .pattern_image
-            .as_ref()
-            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
+        // Turned as asked (made once, in `turn_pattern_image`).
+        let image = self.pattern_image.as_ref().map(|i| match &i.turned {
+            Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
+            None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
+        });
         let animation = self
             .pattern_image
             .as_ref()
@@ -2134,7 +2142,9 @@ impl SeraphimApp {
                                 animation: d.animation,
                                 loaded_at: std::time::Instant::now(),
                                 texture,
+                                turned: None,
                             });
+                            self.turn_pattern_image();
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "test pattern image not read");
@@ -2222,6 +2232,21 @@ impl SeraphimApp {
         }
     }
 
+    /// Turns the media picture as asked, once (not on every drawing).
+    fn turn_pattern_image(&mut self) {
+        let deg = self.settings.test_pattern.rotation_deg % 360;
+        let Some(i) = self.pattern_image.as_mut() else {
+            return;
+        };
+        if deg == 0 {
+            i.turned = None;
+        } else if i.turned.as_ref().is_none_or(|t| t.0 != deg) {
+            let (px, w, h) =
+                seraphim_core::patterns::rotate_pixels(&i.rgba, i.width, i.height, deg / 90);
+            i.turned = Some((deg, std::sync::Arc::new(px), w, h));
+        }
+    }
+
     /// What the output windows play when the media is a video.
     fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
         let name = self.pattern_video.as_ref()?;
@@ -2235,6 +2260,7 @@ impl SeraphimApp {
             volume_pct: t.video_volume_pct,
             fade_ms: t.fade_ms,
             offset: (t.offset_x, t.offset_y),
+            rotation_deg: t.rotation_deg,
         })
     }
 
@@ -5762,6 +5788,9 @@ pub struct PatternImage {
     pub loaded_at: std::time::Instant,
     /// Small preview for the swatch and picker.
     pub texture: egui::TextureHandle,
+    /// The still picture turned as Settings asks: the turn (degrees), its pixels and
+    /// size. `None` when it isn't turned. A moving picture's frames aren't turned.
+    pub turned: Option<(u32, std::sync::Arc<Vec<u8>>, u32, u32)>,
 }
 
 /// Nicknames and physical sizes from `seraphim.conf`, per monitor.

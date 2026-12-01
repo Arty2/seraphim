@@ -366,6 +366,10 @@ Apply for these (see "Apply" below for that).
       setup). Change the pattern: no click left playing.
 - [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
       sections side by side under the title bar and Preview · Black · Live.
+- [ ] **Media rotation**: a landscape picture as media, R: 90°: it stands upright on
+      the screen, the tile and the panel's picture, fitted to its new shape; right-click R:
+      back. A video with mpv turns too (Windows' player doesn't; the tooltip says so).
+      Restart: the turn is kept.
 - [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
       tile and the panel's picture; Y −100: up; double-click either: centred. The same
       with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).
