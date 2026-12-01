@@ -343,16 +343,16 @@ $A = 0
 $B = 0
 $AHeld = $false
 if ($CanRun) {
-    # Sections switched to Stage (`held`; older apps: `staged`) count double: the checks
-    # would replace what waits, or put the switch back to Live.
-    $heldOf = { param($x) @($(if ($x.held) { $x.held } elseif ($x.staged) { $x.staged } else { @() }) | Where-Object { $_ }) }
+    # Sections in Preview (switched off the screen) count double: the checks would
+    # replace what waits there, or put the switch back to Live.
+    $heldOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
     $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
     if ($Free.Count -gt 0) {
         $A = [int]$Free[0].number
         $B = if ($Free.Count -gt 1) { [int]$Free[1].number } else { $A }
-        # Real screens with something held on Stage: the checks that set patterns and
+        # Real screens with a section in Preview: the checks that set patterns and
         # timers would replace it, so they're left out there.
         $AHeld = (-not $Demo) -and @(& $heldOf $Free[0]).Count -gt 0
         if (-not $Demo) {
@@ -367,7 +367,7 @@ if ($CanRun) {
 function Restore-Screens {
     foreach ($n in ($A, $B | Select-Object -Unique)) {
         $was = Get-Screen $Before $n
-        # Sections held on Stage before: `state` leaves them out of pattern and clock, so
+        # Sections in Preview before: `state` leaves them out of pattern and clock, so
         # they're left alone here (setting or clearing them would replace what waits).
         $held = @(& $heldOf $was)
         Invoke-Cli @('blackout', "$n", $(if ($was.blackout) { 'on' } else { 'off' })) | Out-Null
@@ -376,7 +376,7 @@ function Restore-Screens {
         }
         Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
         if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
-        # Where the Stage / Live checks ran, what they left on Stage goes Live: after the
+        # Where the Preview / Live checks ran, what they left in Preview goes Live: after the
         # changes above, so nothing they set shows on the way. Then those held before go back.
         if ($n -eq $A -and -not $AHeld) { Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null }
         foreach ($section in $held) {
@@ -417,7 +417,7 @@ try {
     }
 
     if ($AHeld) {
-        Check "patterns on $A" { "not run: screen $A has something held on Stage, which they'd replace" }
+        Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
         foreach ($p in 'colour_bars', 'white', 'grey', 'grid', 'outline', 'motion') {
@@ -468,16 +468,16 @@ try {
             $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
-        # Stage and Live: a section held on Stage leaves the screen and comes back.
-        Check "live $A pattern off holds the pattern on Stage" {
+        # Preview and Live: a section in Preview leaves the screen and comes back.
+        Check "live $A pattern off puts the pattern in Preview" {
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A
-            if (-not $s.pattern -and (@($s.staged) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', staged '$(@($s.staged) -join ',')'" }
+            if (-not $s.pattern -and (@($s.preview) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
         }
         Check "live $A pattern on shows it again" {
             Invoke-Cli @('live', "$A", 'pattern', 'on') | Out-Null
             $s = Get-Screen (Get-State) $A
-            if ($s.pattern -and @($s.staged).Count -eq 0) { $true } else { "pattern '$($s.pattern)', staged '$(@($s.staged) -join ',')'" }
+            if ($s.pattern -and @($s.preview | Where-Object { $_ }).Count -eq 0) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
         }
         Check "live $A all off, then all on" {
             Invoke-Cli @('live', "$A", 'all', 'off') | Out-Null
@@ -530,7 +530,7 @@ try {
     # Timers. A countdown already on the screen can't be put back as it was (where it
     # had got to, its message), so its timer checks are left out.
     if ((Get-Screen $Before $A).clock -or $AHeld) {
-        Check "timers on $A" { "not run: screen $A has a countdown of its own, or something held on Stage" }
+        Check "timers on $A" { "not run: screen $A has a countdown of its own, or a section in Preview" }
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')

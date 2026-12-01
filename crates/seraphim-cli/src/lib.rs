@@ -48,7 +48,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   audience <monitor> [on|off|toggle]
   timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
-                                      on: Live (shown); off: held on Stage (hidden)
+                                      on: Live (shown); off: in Preview (not shown)
   profile load <name>
   state                               What every screen shows (layers, clock, media)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file

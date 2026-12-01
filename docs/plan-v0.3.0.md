@@ -16,8 +16,8 @@ Numbers are for reference in review (they say nothing about order).
   (default) or Windows' accent colour; no third choice.
 - **A2** Dropdown menus open as wide as their widest item, at least as wide as the
   dropdown (today they're often far wider). Everywhere.
-- **A5** Buttons and switches in title case (Stage, Live, Overtime, Fade Out), never all
-  capitals; the same case on every Stage and Live. Only section headings are capitals.
+- **A5** Buttons and switches in title case (Preview, Live, Overtime, Fade Out), never all
+  capitals; the same case on every Preview and Live. Only section headings are capitals.
 - **A3** The text halo (title and subtitle over previews) smooth, not stepped/blocky.
   (It's jagged / stepped today.)
 - **A4** No halo backdrop behind a tile's title and subtitle when the tile has no
@@ -114,10 +114,10 @@ Numbers are for reference in review (they say nothing about order).
 - **F1** Our own title bar: monitor number and title (as elsewhere), a small dropdown
   to switch to another monitor, then Pin and Dock, then Close.
 - **F2** Pin = always on top (sticky); the panel always follows the selected monitor.
-- **F3** A first row: **Stage**, **Black**, **Live**, a third each. Stage puts every
-  section below to Stage (lit while any is); Live puts them all Live (lit while at least
+- **F3** A first row: **Preview**, **Black**, **Live**, a third each. Preview puts every
+  section below in Preview (lit while any is); Live puts them all Live (lit while at least
   one is); sections start Live. Black: as the panic eye, for this screen.
-- **F4** Each section (Timer, Media, Masks, Patterns) has a full-width **Stage | Live**
+- **F4** Each section (Timer, Media, Masks, Patterns) has a full-width **Preview | Live**
   switch (ring or disk centred on the label's line)
   instead of OFF: Staging in the accent colour with a ring before it, Live in the
   audience red with a disk-in-ring. Changing a section's settings never puts it Live by
@@ -321,8 +321,11 @@ panel / pattern window), in the app, README and docs.
 9. **J2** SMPTE RP 219. Done.
 10. **Q10** Duplicate monitors, as read. Done.
 11. Sounds and patterns folders stay beside the app.
-14. No way to remove a timer: Stage hides it, a new Set replaces it. An empty section
-    held on Stage stays there; what's chosen next waits until Live.
+14. One word for set up but not shown: **Preview** (as OBS, vMix and ATEM), with Live;
+    the switch is the only mark (no heading tag); Shift+Space over a section toggles
+    it. An empty section in Preview stays there; what's chosen next waits until Live.
+    The timer's Set becomes Clear once set (it removes the timer). The display changes'
+    Staged list is the **Queue**.
 13. The panel is the Show panel. At zero: one button, Overtime by default, Fade Out when
     clicked.
 12. A playing video stays visible to screen capture (so the tiles show it; sharing apps

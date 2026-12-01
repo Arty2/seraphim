@@ -456,7 +456,12 @@ pub struct Screen {
     #[serde(default)]
     pub mask: Option<Mask>,
     /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
-    #[serde(default, skip_serializing_if = "Staged::is_none")]
+    #[serde(
+        default,
+        rename = "preview",
+        alias = "staged",
+        skip_serializing_if = "Staged::is_none"
+    )]
     pub staged: Staged,
 }
 
@@ -1408,7 +1413,13 @@ mod tests {
         assert_eq!(back, s);
         // Nothing on Stage isn't written (older files read the same).
         let plain = Screen::default();
-        assert!(!serde_json::to_string(&plain).unwrap().contains("staged"));
+        assert!(!serde_json::to_string(&plain).unwrap().contains("preview"));
+        // Saved as `preview`; an older `staged` reads the same.
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""preview""#), "{json}");
+        let old: Screen =
+            serde_json::from_str(&json.replace(r#""preview""#, r#""staged""#)).unwrap();
+        assert_eq!(old, s);
         assert!(Staged::all(true).get(Section::Media));
     }
 

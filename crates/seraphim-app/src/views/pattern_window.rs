@@ -13,7 +13,7 @@ use seraphim_core::show::{ClockMode, MASK_PRESETS, Mask, Screen, Section};
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, LiveMark, caps_heading, chosen_outline, live_tag};
+use crate::widgets::{Btn, Kind, LiveMark, caps_heading, chosen_outline};
 
 /// The content's width: four pattern tiles across.
 const WIDTH: f32 = 4.0 * 76.0;
@@ -174,21 +174,48 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, wide: bool, out: &mut Vec<C
         top_row(ui, app, m, &screen, out);
     });
     ui.add_space(4.0);
-    let sections: [SectionFn; 4] = [clock_section, media_section, mask_section, pattern_section];
+    let sections: [(SectionFn, Section); 4] = [
+        (clock_section, Section::Timer),
+        (media_section, Section::Media),
+        (mask_section, Section::Mask),
+        (pattern_section, Section::Pattern),
+    ];
+    // Each section's area, for Shift+Space (Preview ↔ Live for the one under the pointer).
+    let mut areas: Vec<(Rect, Section)> = Vec::new();
     if wide {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
-            for section in sections {
-                ui.vertical(|ui| {
-                    ui.set_width(WIDTH);
-                    section(ui, app, m, &screen, out);
-                });
+            for (section, which) in sections {
+                let r = ui
+                    .vertical(|ui| {
+                        ui.set_width(WIDTH);
+                        section(ui, app, m, &screen, out);
+                    })
+                    .response
+                    .rect;
+                areas.push((r, which));
             }
         });
     } else {
-        for section in sections {
-            section(ui, app, m, &screen, out);
+        for (section, which) in sections {
+            let r = ui
+                .scope(|ui| section(ui, app, m, &screen, out))
+                .response
+                .rect;
+            areas.push((r, which));
         }
+    }
+    let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
+    if !ui.ctx().egui_wants_keyboard_input()
+        && let Some(p) = ui.ctx().pointer_hover_pos()
+        && let Some((_, which)) = areas.iter().find(|(r, _)| r.contains(p))
+        && ui.input_mut(|i| i.consume_shortcut(&shift_space))
+    {
+        edit(
+            out,
+            m,
+            ScreenEdit::Stage(*which, !screen.staged.get(*which)),
+        );
     }
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
@@ -433,14 +460,7 @@ fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
 /// message.
 fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let heading = caps_heading(ui, &t("pw-clock"));
-    live_tag(
-        ui,
-        heading,
-        mark_of(s, Section::Timer),
-        &t("show-live"),
-        &t("show-waiting"),
-    );
+    caps_heading(ui, &t("pw-clock"));
     stage_switch(ui, app, m, s, Section::Timer, out);
     let clock = s.clock.as_ref();
     let mode = clock.map(|c| c.mode);
@@ -739,14 +759,7 @@ fn message_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, shown: &str, out: &m
 /// shown as such; Choose…, Show in Folder, and Play, Loop and Mute (for videos); the fit.
 fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let heading = caps_heading(ui, &t("pw-media"));
-    live_tag(
-        ui,
-        heading,
-        mark_of(s, Section::Media),
-        &t("show-live"),
-        &t("show-waiting"),
-    );
+    caps_heading(ui, &t("pw-media"));
     stage_switch(ui, app, m, s, Section::Media, out);
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
@@ -1262,14 +1275,7 @@ fn frame(ui: &Ui, r: Rect, on: bool, hovered: bool) {
 /// or a pattern. One of the screen's own shape would do nothing, so it's greyed out.
 fn mask_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let heading = caps_heading(ui, &t("pw-masks"));
-    live_tag(
-        ui,
-        heading,
-        mark_of(s, Section::Mask),
-        &t("show-live"),
-        &t("show-waiting"),
-    );
+    caps_heading(ui, &t("pw-masks"));
     stage_switch(ui, app, m, s, Section::Mask, out);
     let (sw, sh) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
     // The presets and a field for your own, all the same width; a lit one, clicked,
@@ -1356,14 +1362,7 @@ fn pattern_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    let heading = caps_heading(ui, &t("pw-patterns"));
-    live_tag(
-        ui,
-        heading,
-        mark_of(s, Section::Pattern),
-        &t("show-live"),
-        &t("show-waiting"),
-    );
+    caps_heading(ui, &t("pw-patterns"));
     stage_switch(ui, app, m, s, Section::Pattern, out);
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)

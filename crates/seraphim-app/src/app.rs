@@ -5081,23 +5081,16 @@ impl SeraphimApp {
                 let id = m.key.id();
                 // What the screen shows: sections held on Stage aren't on it.
                 let s = self.show.live(&id);
-                // Sections held on Stage (set up, not shown), so a script can tell an
-                // empty screen from one with something waiting.
+                // Sections in Preview (switched off the screen, empty or not): a script
+                // can tell what waits, and put the switches back.
                 let held = self.show.screen(&id);
-                let staged: Vec<&str> = seraphim_core::show::Section::ALL
-                    .into_iter()
-                    .filter(|x| held.staged.get(*x) && held.has(*x))
-                    .map(seraphim_core::show::Section::name)
-                    .collect();
-                // Every Stage switch, empty sections too, so a script can put them back.
-                let switched: Vec<&str> = seraphim_core::show::Section::ALL
+                let preview: Vec<&str> = seraphim_core::show::Section::ALL
                     .into_iter()
                     .filter(|x| held.staged.get(*x))
                     .map(seraphim_core::show::Section::name)
                     .collect();
                 json!({
-                    "staged": staged,
-                    "held": switched,
+                    "preview": preview,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,

@@ -930,7 +930,7 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
-pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
+pub fn caps_heading(ui: &mut Ui, text: &str) {
     let mut job = LayoutJob::default();
     let font = theme::label_caps();
     job.append(
@@ -949,7 +949,6 @@ pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
         ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
     ui.painter()
         .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
-    rect
 }
 
 /// Whether something set on a screen shows there (Live) or waits held on Stage.
@@ -1007,37 +1006,6 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             );
         }
     }
-}
-
-/// A small tag at the right of a section heading in `heading`: "● Live" in red, or
-/// "Waiting" in the accent with a dashed box; nothing for [`LiveMark::None`].
-pub fn live_tag(ui: &Ui, heading: Rect, mark: LiveMark, live: &str, waiting: &str) {
-    let (text, color) = match mark {
-        LiveMark::None => return,
-        LiveMark::Live => (format!("● {live}"), theme::LIVE_RED),
-        LiveMark::Waiting => (waiting.to_owned(), theme::ACCENT),
-    };
-    let g = ui
-        .painter()
-        .layout_no_wrap(text, egui::FontId::new(11.0, theme::semibold()), color);
-    let at = pos2(heading.right() - g.size().x - 6.0, heading.top() - 2.0);
-    let r = Rect::from_min_size(at, g.size()).expand2(vec2(5.0, 2.0));
-    if mark == LiveMark::Waiting {
-        let pts = [
-            r.left_top(),
-            r.right_top(),
-            r.right_bottom(),
-            r.left_bottom(),
-            r.left_top(),
-        ];
-        ui.painter().extend(egui::Shape::dashed_line(
-            &pts,
-            Stroke::new(1.0, color),
-            3.0,
-            2.0,
-        ));
-    }
-    ui.painter().galley(at, g, color);
 }
 
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"

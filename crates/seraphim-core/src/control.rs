@@ -79,7 +79,7 @@ pub enum Request {
     ProfileLoad {
         name: String,
     },
-    /// Puts a section (or every one, `None`) Live, or holds it on Stage (`Off`).
+    /// Puts a section (or every one, `None`) Live, or in Preview (`Off`: not shown).
     Live {
         target: Target,
         section: Option<crate::show::Section>,
