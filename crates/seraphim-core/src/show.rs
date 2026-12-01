@@ -100,8 +100,6 @@ pub struct Clock {
     pub total_secs: i64,
     /// Paused at this moment (Unix seconds); the countdown resumes from where it was.
     pub paused_at: Option<i64>,
-    /// A line shown under the numbers; empty for none.
-    pub message: String,
 }
 
 /// How the clock layer's digits are coloured.
@@ -140,7 +138,6 @@ impl Clock {
             ends_at: None,
             total_secs: 0,
             paused_at: None,
-            message: String::new(),
         }
     }
 
@@ -453,8 +450,15 @@ pub struct Screen {
     pub media: Option<Media>,
     #[serde(default)]
     pub clock: Option<Clock>,
+    /// A line of text, part of the Timer section: under the digits, or alone in the
+    /// middle of the screen when there's no clock. Empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
     #[serde(default)]
     pub mask: Option<Mask>,
+    /// The mask's bars are white instead of black.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask_white: bool,
     /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
     #[serde(
         default,
@@ -570,15 +574,26 @@ impl Screen {
             pattern: self.pattern.filter(|_| !st.pattern),
             media: self.media.clone().filter(|_| !st.media),
             clock: self.clock.clone().filter(|_| !st.timer),
+            message: if st.timer {
+                String::new()
+            } else {
+                self.message.clone()
+            },
             mask: self.mask.filter(|_| !st.mask),
+            mask_white: self.mask_white,
             staged: Staged::default(),
         }
+    }
+
+    /// The mask bars' color: black, or white.
+    pub fn mask_rgb(&self) -> [u8; 3] {
+        if self.mask_white { WHITE } else { [0, 0, 0] }
     }
 
     /// Whether a section has something set (shown or held on Stage).
     pub fn has(&self, s: Section) -> bool {
         match s {
-            Section::Timer => self.clock.is_some(),
+            Section::Timer => self.clock.is_some() || !self.message.is_empty(),
             Section::Media => self.media.is_some(),
             Section::Mask => self.mask.is_some(),
             Section::Pattern => self.pattern.is_some(),
@@ -591,15 +606,19 @@ impl Screen {
             && self.pattern.is_none()
             && self.media.is_none()
             && self.clock.is_none()
+            && self.message.is_empty()
             && self.mask.is_none()
             && self.staged.is_none()
     }
 
     /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
-    /// media or the clock fill the screen; a blackout or a mask alone let clicks through
-    /// to the desktop, as a blackout always has.
+    /// media, the clock or a message fill the screen; a blackout or a mask alone let
+    /// clicks through to the desktop, as a blackout always has.
     pub fn takes_input(&self) -> bool {
-        self.pattern.is_some() || self.media.is_some() || self.clock.is_some()
+        self.pattern.is_some()
+            || self.media.is_some()
+            || self.clock.is_some()
+            || !self.message.is_empty()
     }
 }
 
@@ -652,11 +671,12 @@ impl Show {
         self.screen(id).live()
     }
 
-    /// Changes a screen's layers; a screen left clear isn't kept.
+    /// Changes a screen's layers; a screen left clear (and with the mask's black) isn't
+    /// kept.
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
-        if s.is_clear() {
+        if s.is_clear() && !s.mask_white {
             self.screens.remove(id);
         } else {
             self.screens.insert(id.to_owned(), s);
@@ -692,7 +712,10 @@ impl Show {
             // Perhaps only for now (a sharing violation): leave it be, and don't save.
             Err(_) => return empty(false),
         };
-        match serde_json::from_str::<File>(&text) {
+        let file = serde_json::from_str::<serde_json::Value>(&text)
+            .map(move_messages_out_of_clocks)
+            .and_then(serde_json::from_value::<File>);
+        match file {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
                 show: f.show,
                 writable: true,
@@ -714,6 +737,23 @@ impl Show {
         let json = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
         crate::settings::write_atomic(path, json.as_bytes())
     }
+}
+
+/// Moves each screen's message from its clock (where v0.2 kept it) to the screen.
+fn move_messages_out_of_clocks(mut file: serde_json::Value) -> serde_json::Value {
+    let screens = file
+        .pointer_mut("/screens")
+        .and_then(serde_json::Value::as_object_mut);
+    for screen in screens.into_iter().flat_map(|m| m.values_mut()) {
+        let message = screen
+            .pointer_mut("/clock")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|c| c.remove("message"));
+        if let (Some(m), Some(s)) = (message, screen.as_object_mut()) {
+            s.entry("message").or_insert(m);
+        }
+    }
+    file
 }
 
 /// `show.json` as read, and whether it may be saved over.
@@ -775,7 +815,7 @@ pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
 
 /// Where the Heads Up and Ending marks go above the digits [`clock_fills`] drew in `area`.
 ///
-/// Squares a third of a digit tall, side by side, centred on the area as the
+/// Squares a sixth of a digit tall, side by side, centered on the area as the
 /// digits are, a little above them. `n` marks; none when there are no digits.
 pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
     if n == 0 || fills.is_empty() {
@@ -783,7 +823,7 @@ pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
     }
     let top = fills.iter().map(|f| f.rect.y).min().unwrap_or(0);
     let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap_or(0);
-    let side = ((bottom - top) / 3).max(8);
+    let side = ((bottom - top) / CUE_MARK_PARTS).max(8);
     let gap = side / 2;
     let n = n as i32;
     let row = n * side + (n - 1) * gap;
@@ -794,9 +834,23 @@ pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
         .collect()
 }
 
+/// A cue mark's side, as a part of the digits' height.
+const CUE_MARK_PARTS: i32 = 6;
+
 /// Room left free on each side of the digits for overtime's `+`, in digit heights: the
-/// `+` (3/8) and its gap. Less would let a long countdown's `+` run off the screen.
-const PLUS_ROOM: f32 = 0.5;
+/// `+` (3/8) and its gap (1/10). Less would let a long countdown's `+` run off the
+/// screen.
+const PLUS_ROOM: f32 = 0.475;
+
+/// The share of the area's width the digits (with [`PLUS_ROOM`]) may take.
+const DIGITS_OF_WIDTH: f32 = 0.96;
+
+/// The share of the area's height the digits may take, leaving room for the marks above
+/// and the message under them.
+const DIGITS_OF_HEIGHT: i32 = 50;
+
+/// The gap after each digit, as a part of the digits' height.
+const DIGIT_GAP_PARTS: i32 = 5;
 
 /// The clock's digits as rectangles, large and centred in `area`.
 ///
@@ -810,19 +864,24 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     let chars: Vec<char> = face.digits.chars().collect();
     let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
     let colons = chars.len() as i32 - digits;
-    // In units of the digit height: a digit is 0.5 wide plus 0.25 gap; a colon 0.3; and
-    // room on each side for overtime's + (0.5 with its gap), so it's never off screen.
-    let units_w = digits as f32 * 0.75 + colons as f32 * 0.3 + 2.0 * PLUS_ROOM;
-    let by_width = (area.w as f32 * 0.8 / units_w.max(1.0)) as i32;
-    let by_height = area.h * 45 / 100;
+    // In units of the digit height: a digit is 0.5 wide plus its gap; a colon 0.3; and
+    // room on each side for overtime's + (with its gap), so it's never off screen.
+    let gap_units = 1.0 / DIGIT_GAP_PARTS as f32;
+    let units_w = digits as f32 * (0.5 + gap_units) + colons as f32 * 0.3 + 2.0 * PLUS_ROOM;
+    let by_width = (area.w as f32 * DIGITS_OF_WIDTH / units_w.max(1.0)) as i32;
+    let by_height = area.h * DIGITS_OF_HEIGHT / 100;
     let h = by_width.min(by_height).max(8);
     let w = h / 2;
-    let gap = h / 4;
+    let gap = h / DIGIT_GAP_PARTS;
     let colon_w = h * 3 / 10;
     let total = digits * (w + gap) - gap + colons * colon_w;
     let x0 = area.x + (area.w - total) / 2;
-    // A little above the middle, leaving room for the message under it.
-    let y = area.y + (area.h - h) * 42 / 100;
+    // The marks above, the digits, and the message's text under them (its line is two
+    // thirds of the digits' height, the text 80 % of that, centered in it), centered
+    // together. The room is kept whether there's a message or not, so nothing moves.
+    let marks = h / CUE_MARK_PARTS + h / (2 * CUE_MARK_PARTS);
+    let block = marks + h + h / 4 + h * 3 / 5;
+    let y = area.y + ((area.h - block) / 2).max(0) + marks;
     let rgb = face.band.rgb();
     let t = (h / 10).max(2);
     let mut out = Vec::with_capacity(chars.len() * 7 + 2);
@@ -848,7 +907,7 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     if face.plus {
         let s = w * 3 / 4;
         // Right beside the first digit (a stroke's width away), inside the area.
-        let px = (x0 - s - t * 2).max(area.x);
+        let px = (x0 - s - t).max(area.x);
         let py = y + (h - s) / 2;
         out.push(Fill {
             rect: IRect::new(px, py + (s - t) / 2, s, t),
@@ -867,6 +926,21 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
     (out, message)
 }
 
+/// Where a message goes with no clock: the line it would have under the digits, centered
+/// on the area's height.
+pub fn message_alone(area: IRect) -> IRect {
+    let face = Face {
+        digits: "00:00".into(),
+        plus: false,
+        band: Band::Normal,
+        colon: true,
+        paused: false,
+        warned: false,
+    };
+    let (_, line) = clock_fills(&face, area);
+    IRect::new(line.x, area.y + (area.h - line.h) / 2, line.w, line.h)
+}
+
 /// Segments a–g of each digit: a top, b top right, c bottom right, d bottom, e bottom
 /// left, f top left, g middle.
 const SEGMENTS: [u8; 10] = [
@@ -874,7 +948,24 @@ const SEGMENTS: [u8; 10] = [
     0b1111111, 0b1101111,
 ];
 
-fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
+/// A digit's rectangles in the box at `x`, `y`, `w`×`h`, strokes `t` thick.
+///
+/// Seven segments, but 1 fills its box as the other digits do: a stem in the middle, a
+/// flag at its top left and a foot as wide as the box, so `11:11` isn't narrower than
+/// `88:88` and sits as centered.
+fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> Box<dyn Iterator<Item = IRect>> {
+    if d == 1 {
+        let stem = x + (w - t) / 2;
+        let flag = w / 4;
+        return Box::new(
+            [
+                IRect::new(stem, y, t, h - t),
+                IRect::new(stem - flag, y, flag, t),
+                IRect::new(x, y + h - t, w, t),
+            ]
+            .into_iter(),
+        );
+    }
     let bits = SEGMENTS[usize::from(d.min(9))];
     let half = h / 2;
     let seg = [
@@ -886,9 +977,11 @@ fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item
         IRect::new(x, y, t, half),
         IRect::new(x, y + half - t / 2, w, t),
     ];
-    (0..7)
-        .filter(move |s| bits & (1 << s) != 0)
-        .map(move |s| seg[s])
+    Box::new(
+        (0..7)
+            .filter(move |s| bits & (1 << s) != 0)
+            .map(move |s| seg[s]),
+    )
 }
 
 /// Paints `fills` onto a top-down BGRA picture `w` wide.
@@ -952,7 +1045,7 @@ pub fn compose(
             .into_iter()
             .map(|rect| Fill {
                 rect,
-                rgb: [0, 0, 0],
+                rgb: screen.mask_rgb(),
             })
             .collect();
         paint(&mut buf, w, &bars);
@@ -1210,6 +1303,22 @@ mod tests {
     }
 
     #[test]
+    fn a_message_alone_is_centered() {
+        for area in [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(100, 50, 1080, 1920),
+        ] {
+            let line = message_alone(area);
+            let mid = line.y + line.h / 2;
+            assert!(
+                (mid - (area.y + area.h / 2)).abs() <= 1,
+                "{area:?}: {line:?}"
+            );
+            assert!(line.h > 12 && line.bottom() <= area.bottom());
+        }
+    }
+
+    #[test]
     fn overtimes_plus_stays_on_screen_beside_the_digits() {
         let face = Face {
             digits: "88:88".into(),
@@ -1257,11 +1366,27 @@ mod tests {
             paused: false,
             warned: false,
         };
-        // 1 lights a subset of 8's segments: drawn at the same places, every digit is
-        // as wide, and nothing moves as the digits change.
+        // 1 fills its box as 8 does: every digit is as wide, and nothing moves as the
+        // digits change.
+        let bounds = |fills: &[Fill]| {
+            (
+                fills.iter().map(|f| f.rect.x).min(),
+                fills.iter().map(|f| f.rect.y).min(),
+                fills.iter().map(|f| f.rect.right()).max(),
+                fills.iter().map(|f| f.rect.bottom()).max(),
+            )
+        };
         let (ones, _) = clock_fills(&face("11:11", false), area);
         let (eights, _) = clock_fills(&face("88:88", false), area);
-        assert!(ones.iter().all(|f| eights.contains(f)));
+        assert_eq!(bounds(&ones), bounds(&eights));
+        for d in 0..10 {
+            let digit = |n| clock_fills(&face(&format!("{n}{n}:{n}{n}"), false), area).0;
+            assert_eq!(
+                bounds(&digit(d)).0,
+                bounds(&eights).0,
+                "{d} starts where 8 does"
+            );
+        }
         // The + hangs left; the digits don't move.
         let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
         let (without, msg_b) = clock_fills(&face("00:42", false), area);
@@ -1363,9 +1488,14 @@ mod tests {
             s.mask = Some(Mask::Aspect { w: 16, h: 9 });
             let mut c = Clock::new(ClockMode::Minutes { secs: 900 });
             c.start(at(100, 0));
-            c.message = "Q&A".into();
             s.clock = Some(c);
+            s.message = "Q&A".into();
+            s.mask_white = true;
         });
+        // White bars chosen before there's a mask are kept, and draw nothing yet.
+        show.update("D", |s| s.mask_white = true);
+        assert!(show.screen("D").is_clear());
+        show.update("C", |s| s.message = "Doors open".into());
         show.update("B", |s| s.blackout = true);
         show.set_audience("B", true);
         show.update("B", |s| s.blackout = false);
@@ -1388,7 +1518,34 @@ mod tests {
             crate::settings::aside_path(&path, "bad").exists()
                 || dir.join("show.json.bad").exists()
         );
+        // v0.2 kept the message in the clock: it moves to the screen.
+        std::fs::write(
+            &path,
+            r#"{"schema_version":1,"screens":{"A":{"clock":{"mode":{"kind":"clock"},"ends_at":null,"total_secs":0,"paused_at":null,"message":"Q&A"}}}}"#,
+        )
+        .unwrap();
+        let old = Show::load(&path).show;
+        assert_eq!(old.screen("A").message, "Q&A");
+        assert!(old.screen("A").clock.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_message_alone_is_the_timer_section() {
+        let s = Screen {
+            message: "Doors open".into(),
+            ..Default::default()
+        };
+        assert!(!s.is_clear());
+        assert!(s.has(Section::Timer));
+        assert!(s.takes_input());
+        let mut held = s.clone();
+        held.staged.set(Section::Timer, true);
+        assert!(
+            held.live().message.is_empty(),
+            "held in Preview with its section"
+        );
+        assert_eq!(s.live().message, "Doors open");
     }
 
     #[test]

@@ -242,7 +242,7 @@ removed `red` refused) and pattern off; Preview and Live (`live <monitor> patter
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
 (demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
-the clock and goes off; a screenshot never replaces a file unless `--replace`; every
+the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
 screen touched is put back (Preview included; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
@@ -382,26 +382,30 @@ Apply for these (see "Apply" below for that).
       outline turns dashed cyan, the tile's number on the
       canvas gets a cyan dot (tooltip: what's waiting) and the Inspector's pattern square
       a dashed outline. Live again: all back. The same for a mask and a picture.
-- [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bullhorn and
-      the bells above the digits (on the tile too); at 2:00 orange, the bullhorn gone,
-      the bells orange; past zero (Overtime) both gone. Pause: digits yellow and PAUSED
-      under them. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
+- [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bell and
+      the bell with a dot above the digits, small (on the tile too); at 2:00 orange, the
+      bell gone, the other orange; past zero (Overtime) both gone. Pause: digits, marks
+      and PAUSED yellow. A time with 1s in it (11:11) is as wide and as centered as 08:08.
+- [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
+      the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
 - [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
       Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
       again: Timer), End and Page Down (Ending and Heads Up flip in the panel), Delete
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
-      unpinned, other windows can cover it. Preview · Black · Live: Preview takes every
-      section off the screen (the tile too), Live puts them
-      back; each section's own Preview | Live switch does the same for it alone; editing a
+      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
+      sections leaves the header (title bar, the Preview and Live pictures, the switch and
+      Black) in place. The header's Preview takes every section off the screen (the tile
+      too, and the Live picture), Live puts them back and lights; Live again: all back in
+      Preview; each section's own Preview | Live switch does the same for it alone; editing a
       staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
       the screen to black and back. Timer: −1 +1 −5 +10 change the countdown; Heads Up,
       Ending and Overtime / Fade Out (one button, Overtime by default) ring and act at
       the warning and at zero; a staged timer doesn't ring. Media: File… and the folder
       above the picture; Stop is outlined; the volume, then Mute (red when muted, moving
       levels while a video plays with sound); clicking a playing video's picture pauses
-      it. Masks: the presets and your own shape the same width. `seraphim-cli pattern` and
+      it. Masks: the presets and your own shape the same width; the contrast button turns the bars white and back. `seraphim-cli pattern` and
       `timer` put their section Live.
 - [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
       Extend, then unplug and replug a monitor (and, in an Apply build, Apply a duplicate

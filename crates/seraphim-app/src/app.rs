@@ -1782,7 +1782,8 @@ impl SeraphimApp {
         else {
             return;
         };
-        let Some(mask) = self.show.live(&m.key.id()).mask else {
+        let live = self.show.live(&m.key.id());
+        let Some(mask) = live.mask else {
             return;
         };
         if self.is_demo() {
@@ -1806,11 +1807,15 @@ impl SeraphimApp {
             .filter_map(|b| b.intersect(&slice))
             .filter_map(|b| {
                 let r = IRect::new(m.rect.x + b.x - slice.x, m.rect.y + b.y - slice.y, b.w, b.h);
-                seraphim_win::overlay::Blackout::open(r)
-                    .inspect_err(
-                        |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
-                    )
-                    .ok()
+                if live.mask_white {
+                    seraphim_win::overlay::Blackout::open_white(r)
+                } else {
+                    seraphim_win::overlay::Blackout::open(r)
+                }
+                .inspect_err(
+                    |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
+                )
+                .ok()
             })
             .collect();
         self.masks.insert(gdi_name.to_owned(), bars);
@@ -1939,14 +1944,16 @@ impl SeraphimApp {
         let before = self.show.live(&id);
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
-        if self.show.live(&id).mask != before.mask {
+        let after = self.show.live(&id);
+        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
             self.refresh_masks(gdi_name);
         }
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
     }
 
-    /// A joined screen's partner takes its layers (pattern, media, clock, mask): the pair
+    /// A joined screen's partner takes its layers (pattern, media, clock and message,
+    /// mask): the pair
     /// shows one picture. Blackouts and audience marks stay each screen's own.
     fn mirror_to_partner(&mut self, ctx: &Context, gdi_name: &str) {
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
@@ -1970,11 +1977,14 @@ impl SeraphimApp {
             p.pattern = from.pattern;
             p.media.clone_from(&from.media);
             p.clock.clone_from(&from.clock);
+            p.message.clone_from(&from.message);
             p.mask = from.mask;
+            p.mask_white = from.mask_white;
             p.staged = from.staged;
         });
         self.refresh_output(ctx, &pgdi);
-        if self.show.live(&pid).mask != before.mask {
+        let after = self.show.live(&pid);
+        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
             self.refresh_masks(&pgdi);
         }
         self.restack_if_changed(ctx, &before, &pid);
@@ -3766,7 +3776,7 @@ impl SeraphimApp {
             if screen.blackout && !self.blackouts.contains_key(&gdi) {
                 self.toggle_blackout(ctx, gdi.clone());
             }
-            if screen.pattern.is_some() || screen.clock.is_some() || screen.media.is_some() {
+            if screen.takes_input() {
                 self.refresh_output(ctx, &gdi);
             }
             if screen.mask.is_some() {
@@ -5040,10 +5050,10 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                // Pause, reset and a message act on a clock already there: with none on
-                // any of the screens there's nothing to do, which the caller is told.
-                let needs_clock =
-                    matches!(timer, Timer::Pause | Timer::Reset | Timer::Message { .. });
+                // Pause and reset act on a clock already there: with none on any of the
+                // screens there's nothing to do, which the caller is told. A message
+                // shows with a clock or alone.
+                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset);
                 if needs_clock
                     && !gdis.iter().any(|g| {
                         self.screen_id(g)
@@ -5133,9 +5143,9 @@ impl SeraphimApp {
                             "mode": c.mode,
                             "digits": face.digits,
                             "running": c.running(),
-                            "message": c.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
                         })
                     }),
+                    "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
                 })
             })
             .collect();
@@ -5372,6 +5382,8 @@ pub enum ScreenEdit {
     Go(seraphim_core::show::ClockMode),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
+    /// The mask's bars white (true) or black.
+    MaskWhite(bool),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
     /// Hold a section on Stage (true) or put it Live.
@@ -5386,13 +5398,7 @@ impl ScreenEdit {
         match self {
             ScreenEdit::Clock(None) => s.clock = None,
             ScreenEdit::Clock(Some(mode)) => {
-                let message = s
-                    .clock
-                    .as_ref()
-                    .map(|c| c.message.clone())
-                    .unwrap_or_default();
                 let mut c = Clock::new(*mode);
-                c.message = message;
                 // The clock runs at once; a countdown waits for Start.
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
@@ -5400,13 +5406,7 @@ impl ScreenEdit {
                 s.clock = Some(c);
             }
             ScreenEdit::Go(mode) => {
-                let message = s
-                    .clock
-                    .as_ref()
-                    .map(|c| c.message.clone())
-                    .unwrap_or_default();
                 let mut c = Clock::new(*mode);
-                c.message = message;
                 c.start(now);
                 s.clock = Some(c);
             }
@@ -5425,12 +5425,9 @@ impl ScreenEdit {
                     c.adjust(*secs, now);
                 }
             }
-            ScreenEdit::Message(m) => {
-                if let Some(c) = &mut s.clock {
-                    c.message.clone_from(m);
-                }
-            }
+            ScreenEdit::Message(m) => s.message.clone_from(m),
             ScreenEdit::Mask(m) => s.mask = *m,
+            ScreenEdit::MaskWhite(white) => s.mask_white = *white,
             ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
             ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
             ScreenEdit::Media(on) => {
@@ -5616,6 +5613,17 @@ fn render_whole(
     let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
         .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));
     let (text, clock) = match (&screen.clock, p) {
+        (None, None) if !screen.message.is_empty() => {
+            let area = screen
+                .mask
+                .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+            let text = seraphim_win::pattern::Text {
+                text: screen.message.clone(),
+                rect: seraphim_core::show::message_alone(area),
+                rgb: seraphim_core::show::MESSAGE_RGB,
+            };
+            (Some(text), Vec::new())
+        }
         (Some(c), None) => {
             let area = screen
                 .mask
@@ -5630,8 +5638,8 @@ fn render_whole(
                     rgb: seraphim_core::show::YELLOW,
                 })
             } else {
-                (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
-                    text: c.message.clone(),
+                (!screen.message.is_empty()).then(|| seraphim_win::pattern::Text {
+                    text: screen.message.clone(),
                     rect,
                     rgb: seraphim_core::show::MESSAGE_RGB,
                 })
@@ -5705,13 +5713,17 @@ pub fn cue_icons(
         return Vec::new();
     }
     let mut out = Vec::new();
-    // The digits' own colours: white, then orange once warned.
-    let white = seraphim_core::show::Band::Normal.rgb();
+    // The digits' own colors: white, orange once warned, yellow while paused.
+    let white = if face.paused {
+        seraphim_core::show::YELLOW
+    } else {
+        seraphim_core::show::Band::Normal.rgb()
+    };
     if cues.heads_up && !face.warned {
         out.push((crate::icons::Icon::Notification, white));
     }
     if cues.ending {
-        let rgb = if face.warned {
+        let rgb = if face.warned && !face.paused {
             seraphim_core::show::Band::Warning.rgb()
         } else {
             white

@@ -23,7 +23,7 @@
 - A duplicate marked as an audience screen has the red border too, as the tiles do
 - Settings: a description longer than its row (Show → Fade Time) ran under its control; it wraps short of it, and the row grows
 - Settings → Show: a countdown shortcut on another global shortcut's keys (Identify, the panic eye, …) is refused, as it couldn't work; before, one of the two silently didn't
-- `seraphim-cli timer … pause | reset | message` on a screen without a clock or countdown says so instead of answering done
+- `seraphim-cli timer … pause | reset` on a screen without a clock or countdown says so instead of answering done
 - A picture, video or sound dragged from Explorer went to the tile or slot the pointer was last over inside Seraphim, not the one it was dropped on (the window sees no pointer moves during such a drag); the highlight follows the drag too
 - In a screen's window, ← → skipped the Image pattern (or stopped on it with no picture) when the picture was chosen or loaded after the window opened
 - An output window could stay visible to captures after its video stopped (← → to another pattern, a video that failed), or stay hidden while one played
@@ -39,6 +39,13 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Show panel header: it stays at the top while the sections scroll. Under the title bar, Preview and Live side by side (what Live would show with every section Live, and what it shows now), then the screen's Preview | Live switch and Black (an icon). The switch is one or the other: Live while anything is Live; Preview puts every section in Preview; Live puts them all Live, and clicked again puts them back in Preview (Shift+Space over the header does the same)
+- Preview | Live switches have no fill: the lit half is outlined all round in its color (the accent for Preview, red for Live), its ring and label too
+- Buttons with only an icon are square. Media: the four fits fill the row, the chosen one with its name
+- Pin: an outlined pin, filled while on; with the panel docked, Pin floats it and pins it in one go
+- Masks: a contrast button after the shapes makes the bars white or black (black by default)
+- Countdown on the screen: bigger digits (less margin), the marks above them half as large and yellow while paused, and 1 as wide as the other digits (a foot and a flag), so the time sits centered
+- The Timer's message shows without a clock or countdown too, in the middle of the screen; clearing the timer keeps it (Hide or an empty Send takes it away). `seraphim-cli timer <monitor> message …` works on any screen, and `state` gives it as each screen's `message` (was `clock.message`)
 - Patterns in the order Black, Gray 50 %, White, Color Bars, Grid, Outline, Motion (← → and the files' numbers follow: `01 Black.svg` … `04 Color Bars.svg`; earlier files are renamed, keeping what's in them). US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray` (`colour_bars` and `grey` still work)
 - The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`, which still works)
 - Show panel: what's on the screen and what waits are marked apart. The chosen pattern, picture or mask has a red outline while Live and a dashed one while in Preview. A tile's number (and the Inspector's pattern square) gets a mark while anything waits in Preview, its tooltip saying what. Shift+Space over a section switches it between Preview and Live
@@ -53,7 +60,7 @@
 - Media: a camera's picture as the media (the camera menu, No Camera first), and web video (YouTube and others) by pasting its link; both play with mpv (links need yt-dlp too), and say so when it isn't there
 - Media: R turns the picture or video a quarter turn clockwise a click (right-click: back), on the screen, the tiles and the panel (videos with mpv). X, Y, R and the % size share one row
 - Media: X and Y move the picture or video from the centre, in the screen's pixels (double-click: centred); the % size goes back to 100 % with a double-click, as the volume does
-- Countdowns: a paused one turns yellow with PAUSED under it; above the digits, the bullhorn while Heads Up is still to come and the bells while Ending is (orange once warned; gone in overtime), on the screen and the tile. Shorter countdowns warn later: at 0:30 for up to a minute, 1:00 for up to two, 2:00 for up to ten, 5:00 for longer
+- Countdowns: a paused one turns yellow with PAUSED under it; above the digits, the bell while Heads Up is still to come and the bells while Ending is (orange once warned; gone in overtime), on the screen and the tile. Shorter countdowns warn later: at 0:30 for up to a minute, 1:00 for up to two, 2:00 for up to ten, 5:00 for longer
 - Timer keys, over a monitor's tile or its Show panel: Insert puts the cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home switches Timer and Clock, End turns Ending on or off, Page Down Heads Up, Delete fades the screen to black or back; in the panel, Enter starts or pauses once set
 - Settings → About: the update button says Checking… while it checks and Up to Date, with a check mark, when there's nothing newer
 - Settings: the search field is at the top of the section list, the magnifier inside it

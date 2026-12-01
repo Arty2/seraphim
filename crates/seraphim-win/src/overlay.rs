@@ -436,7 +436,8 @@ fn fit_map(screens: &[(u32, IRect)], area: [i32; 4], pad: i32) -> Option<Vec<(u3
     )
 }
 
-/// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor.
+/// A blackout (PLAN.md §5 "Blackout"): one black window over a monitor; also a mask's
+/// bars (black, or white).
 ///
 /// Clicks pass through it, it's never activated, and it's hidden from capture, so
 /// Seraphim's preview still shows what's underneath. Dropping the handle removes it; it
@@ -469,18 +470,28 @@ thread_local! {
 }
 
 impl Blackout {
+    /// Opens it, black and opaque.
     pub fn open(rect: IRect) -> std::io::Result<Self> {
         Self::open_at(rect, 255)
     }
 
+    /// Opens it white and opaque: a mask's bars, where white was chosen.
+    pub fn open_white(rect: IRect) -> std::io::Result<Self> {
+        Self::open_with(rect, 255, true)
+    }
+
     /// Opens it at `opacity` (0 to fade in from nothing).
     pub fn open_at(rect: IRect, opacity: u8) -> std::io::Result<Self> {
+        Self::open_with(rect, opacity, false)
+    }
+
+    fn open_with(rect: IRect, opacity: u8, white: bool) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("blackout".into())
             .spawn(move || {
                 OPACITY.with(|o| o.set((opacity, None)));
-                let hwnd = create_blackout(rect, opacity);
+                let hwnd = create_blackout(rect, opacity, white);
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 if hwnd.is_some() {
                     let mut msg = MSG::default();
@@ -555,28 +566,39 @@ impl Drop for Blackout {
     }
 }
 
-fn create_blackout(rect: IRect, opacity: u8) -> Option<HWND> {
-    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
+fn create_blackout(rect: IRect, opacity: u8, white: bool) -> Option<HWND> {
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, WHITE_BRUSH};
     static REGISTER: Once = Once::new();
+    let class_name = if white {
+        w!("SeraphimBlackoutWhite")
+    } else {
+        w!("SeraphimBlackout")
+    };
     // SAFETY: class registration and window creation on this thread.
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
         REGISTER.call_once(|| {
-            let class = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(blackout_proc),
-                hInstance: instance.into(),
-                hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
-                lpszClassName: w!("SeraphimBlackout"),
-                ..Default::default()
-            };
-            RegisterClassExW(&class);
+            // Two classes, one per color: the background brush paints the window.
+            for (name, brush) in [
+                (w!("SeraphimBlackout"), BLACK_BRUSH),
+                (w!("SeraphimBlackoutWhite"), WHITE_BRUSH),
+            ] {
+                let class = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(blackout_proc),
+                    hInstance: instance.into(),
+                    hbrBackground: HBRUSH(GetStockObject(brush).0),
+                    lpszClassName: name,
+                    ..Default::default()
+                };
+                RegisterClassExW(&class);
+            }
         });
         let hwnd = CreateWindowExW(
             // Not topmost: Seraphim keeps it just below itself, and other apps can still
             // come above it.
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("SeraphimBlackout"),
+            class_name,
             w!("Seraphim blackout"),
             WS_POPUP,
             rect.x,

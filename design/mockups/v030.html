@@ -46,7 +46,7 @@ svg.i2{width:16px;height:16px;fill:currentColor;flex:none}
 .grid{display:grid;gap:6px}
 .sl2{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ln);border-radius:6px;overflow:hidden;height:32px}
 .sl2 div{display:flex;align-items:center;justify-content:center;gap:7px;font:600 12.5px "Segoe UI";color:var(--tx3)}
-.sl2 .st.on{background:#0f2a3a;color:var(--acc)}.sl2 .lv.on{background:#3a1215;color:#ff6b72}
+.sl2 .st.on{box-shadow:inset 0 0 0 1.5px var(--acc);border-radius:5px;color:var(--acc)}.sl2 .lv.on{box-shadow:inset 0 0 0 1.5px #ff6b72;border-radius:5px;color:#ff6b72}
 .rg{width:12px;height:12px;border-radius:50%;border:1.6px solid currentColor;display:inline-flex;align-items:center;justify-content:center}
 .rg.d:after{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .field{height:30px;border:1px solid var(--ln);border-radius:5px;background:#1a1a1a;display:flex;align-items:center;padding:0 9px;color:var(--tx);font-size:12.5px}
@@ -219,8 +219,13 @@ const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg">
 return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
 <div class="panel2" style="width:310px">
  <div class="ptb"><div class="nb" style="width:24px;height:24px;font-size:13px">2</div><span class="mk aud"></span><span class="ttl">WIDE 34</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div>
-  <span class="b q" style="padding:0 4px;color:var(--acc)">${ic('pin--filled')}</span><span class="b q" style="padding:0 4px">${ic('pop-in')}</span><span class="b q" style="padding:0 4px">${ic('close')}</span></div>
- <div class="psec" style="padding-top:10px"><div class="grid" style="grid-template-columns:1fr 1fr 1fr"><div class="b on"><span class="rg"></span> Preview</div><div class="b">${ic('view--off')} Black</div><div class="b red"><span class="rg d"></span> Live</div></div></div>
+  <span class="b q" style="padding:0 4px">${ic('pin')}</span><span class="b q" style="padding:0 4px">${ic('pop-in')}</span><span class="b q" style="padding:0 4px">${ic('close')}</span></div>
+ <div class="psec" style="padding-top:10px;background:var(--bg2);box-shadow:0 6px 10px -6px #0009">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+   <div><div class="thumb" style="height:78px;border-radius:0;outline:1px solid var(--acc);background:linear-gradient(#5aa0e6 0 55%,#4f9a3a 55%)"><div style="position:absolute;left:0;right:0;top:22px;text-align:center;font:600 24px 'Segoe UI';color:#fff;font-variant-numeric:tabular-nums">12:40</div><div style="position:absolute;inset:0;border:0 solid #000;border-width:12px 0"></div></div><div style="font-size:11px;color:var(--acc);margin-top:4px">Preview</div></div>
+   <div><div class="thumb" style="height:78px;border-radius:0;outline:1px solid #ff6b72;background:#000"><div style="position:absolute;left:0;right:0;top:22px;text-align:center;font:600 24px 'Segoe UI';color:#fff;font-variant-numeric:tabular-nums">12:40</div></div><div style="font-size:11px;color:#ff6b72;margin-top:4px">Live</div></div>
+  </div>
+  <div style="display:flex;gap:6px;margin-top:8px"><div class="sl2" style="flex:1"><div class="st"><span class="rg"></span><span class="t">Preview</span></div><div class="lv on"><span class="rg d"></span><span class="t">Live</span></div></div><div class="b" style="width:32px;padding:0">${ic('view--off')}</div></div></div>
  <div class="psec"><div class="k3">Timer${tag('live')}</div>
   ${S2(1)}
   <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1;color:var(--tx3);font-variant-numeric:tabular-nums">12:40</div><div class="b" style="width:70px">Clear</div></div>
@@ -231,11 +236,11 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
  </div>
  <div class="psec"><div class="k3">Media${tag('wait')}</div>
   ${S2(0)}
-  <div class="grid" style="grid-template-columns:1fr auto;margin-top:8px"><div class="b">${ic('folder--add')} File…</div><div class="b">${ic('folder')}</div></div>
+  <div class="grid" style="grid-template-columns:1fr 30px;margin-top:8px"><div class="b">${ic('folder--add')} File…</div><div class="b" style="padding:0">${ic('folder')}</div></div>
   <div class="thumb" style="height:150px;margin-top:6px;background:linear-gradient(#5aa0e6 0 55%,#4f9a3a 55%);outline:2px dashed var(--acc);outline-offset:-2px"><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;background:#0007;border-radius:50%;padding:8px;display:flex">${ic('play','i')}</div><span class="vi">${ic('video')}</span></div>
   <div style="font-size:11.5px;color:var(--tx2);margin-top:4px">valley-loop.mp4</div>
-  <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('play')}</div><div class="b">${ic('stop')}</div><div class="b on">${ic('repeat')}</div><div class="combo" style="flex:1"><span class="v" style="flex:1">100 %</span><span class="c">${ic('chevron--down')}</span></div><div class="b" style="width:34px;padding:0;color:var(--acc)">${levels}</div></div>
-  <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('grid')}</div><div class="b">${ic('maximize')}</div><div class="b">${ic('center-to-fit')}</div><div class="b on">${ic('fit-to-height')}</div></div>
+  <div style="display:flex;gap:5px;margin-top:6px"><div class="b" style="width:30px;padding:0">${ic('play')}</div><div class="b" style="width:30px;padding:0">${ic('stop')}</div><div class="b on" style="width:30px;padding:0">${ic('repeat')}</div><div class="combo" style="flex:1"><span class="v" style="flex:1">100 %</span><span class="c">${ic('chevron--down')}</span></div><div class="b" style="width:30px;padding:0;color:var(--acc)">${levels}</div></div>
+  <div style="display:flex;gap:5px;margin-top:6px"><div class="b" style="width:30px;padding:0">${ic('grid')}</div><div class="b" style="width:30px;padding:0">${ic('maximize')}</div><div class="b" style="width:30px;padding:0">${ic('center-to-fit')}</div><div class="b on" style="flex:1">${ic('fit-to-height')} Cover</div></div>
   <div style="display:flex;gap:5px;margin-top:6px;align-items:center"><span style="color:var(--tx2);font-size:12px">X</span><div class="field" style="width:52px">0 px</div><span style="color:var(--tx2);font-size:12px">Y</span><div class="field" style="width:52px">0 px</div><span style="color:var(--tx2);font-size:12px">R</span><div class="b on" style="width:44px">90°</div><div class="field" style="flex:1">100 %</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
    <div class="thumb" style="height:44px;background:linear-gradient(#e8a 0,#835)"></div><div class="thumb" style="height:44px;background:linear-gradient(#5aa0e6 55%,#4f9a3a 55%)"><span class="vi">${ic('video')}</span></div><div class="thumb" style="height:44px;background:#222"></div><div class="thumb" style="height:44px;border-style:dashed;background:transparent"></div></div>
@@ -243,7 +248,7 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
  </div>
  <div class="psec"><div class="k3">Masks${tag('wait')}</div>
   ${S2(0)}
-  <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px"><div class="b">16:9</div><div class="b">1.85:1</div><div class="b" style="color:var(--acc);border:2px dashed var(--acc)">2.39:1</div><div class="field" style="justify-content:center;color:var(--tx3)">4:3</div></div></div>
+  <div class="grid" style="grid-template-columns:repeat(4,1fr) 30px;margin-top:8px"><div class="b">16:9</div><div class="b">1.85:1</div><div class="b" style="color:var(--acc);border:2px dashed var(--acc)">2.39:1</div><div class="field" style="justify-content:center;color:var(--tx3)">4:3</div><div class="b" style="padding:0">${ic('contrast')}</div></div></div>
  <div class="psec" style="border:0"><div class="k3">Patterns</div>
   ${S2(0)}
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
@@ -252,16 +257,18 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
 </div>
 <div style="position:relative;width:520px;font:12.5px Segoe UI;color:#fff;line-height:1.5">
  <p style="background:#0008;padding:12px;border-radius:8px">
- <b>F1</b> own title bar: number, audience mark, title, monitor switcher ▾, Pin (always on top; the panel follows the selected monitor), Dock, Close.<br>
- <b>F3</b> Preview · Black · Live, a third each. Preview puts every section below in Preview (lit while any is); Live puts them all Live (lit while at least one is); sections start Live. Black: as the panic eye, for this screen.<br>
+ <b>F1</b> own title bar: number, audience mark, title, monitor switcher ▾, Pin (outlined; filled while on; docked, it floats the panel and pins it in one go), Dock, Close. Every icon-only button is square.<br>
+ <b>Header</b> stays put while the sections scroll: the title bar; Preview and Live side by side (what Live would show with every section Live, and what it shows now, over the desktop); then the screen's Preview | Live switch and Black (square, icon only).<br>
+ <b>F3</b> the switch is one or the other: Live while anything set is Live, Preview otherwise. Preview puts every section in Preview; Live puts them all Live, and clicked again puts them all back in Preview. Shift+Space over the header does the same. Black: as the panic eye, for this screen.<br>
  <b>Marks</b> the switch alone says where a section is (no heading tag); what's chosen has a red outline while Live, a dashed cyan one while in Preview. A tile's number gets a cyan dot while anything waits (its tooltip says what).<br>
+ <b>Switches</b> no fill: the lit half has an outline all round, and its ring and label, in its color (accent for Preview, red for Live).<br>
  <b>F4</b> Preview | Live switch per section, Patterns too (Live = audience red, disk in ring; ring and label centered on one line); editing a section never puts it Live. Shift+Space flips the section under the pointer (Space stays Start / Pause); the tooltips say so.<br>
  <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = Carbon skip--back. <b>G4</b> Set / Send / buttons on one grid; once set, the field shows the countdown (disabled) and Set becomes Clear, which takes the timer away.<br>
  <b>G5/G6</b> Heads Up (was Warning: the bell sound, notification icon) · Ending (was End Sound: the three bells sound, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
  <b>H1</b> the big tile is what's in Preview (no label on it: the switch above says it); small tiles below put it there. Tiles have square corners.<br>
- <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then the four fits; then X / Y offset (double-click = centered), R (a quarter turn per click, right-click back; mpv turns videos, Windows' own player doesn't) and % filling the row.<br>
+ <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then the four fits across the row, the chosen one with its name; then X / Y offset (double-click = centered), R (a quarter turn per click, right-click back; mpv turns videos, Windows' own player doesn't) and % filling the row.<br>
  <b>H3</b> video icon on video thumbnails; click the big tile's middle = play / pause.<br>
- <b>H5</b> camera: device ▾ (first item No Camera), no Preview button. <b>I1</b> custom ratio field same size as the presets.<br>
+ <b>H5</b> camera: device ▾ (first item No Camera), no Preview button. <b>I1</b> custom ratio field same size as the presets; then the bars' color (contrast icon): black (default) or white.<br>
  <b>J1/J2</b> patterns: OFF, Black, Gray 50%, White, Color Bars (SMPTE RP 219), Grid, Outline (red crosshair; the overlap ramp on joined projectors), Motion (frame rate, and sound / picture sync: a flash with a click each second).<br>
  <b>Name</b> the <b>Show panel</b> (was the patterns panel / pattern window), in the app, README and docs.</p></div></div>`},
 

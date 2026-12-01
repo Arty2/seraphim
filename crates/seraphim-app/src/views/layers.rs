@@ -6,12 +6,18 @@
 use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use seraphim_core::model::{IRect, Monitor};
 use seraphim_core::settings::ImageFit;
+use seraphim_core::show::Screen;
 
 use crate::app::SeraphimApp;
 
 /// Draws `m`'s layers over its preview in `r` (blackouts are dimmed by the caller).
 pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    let screen = app.show.live(&m.key.id());
+    paint_screen(ui, app, m, &app.show.live(&m.key.id()), r);
+}
+
+/// Draws `screen`'s layers, as `m` would show them, in `r`: what's Live on a tile, or
+/// what Live would show in the Show panel's preview.
+pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r: Rect) {
     if screen.is_clear() {
         return;
     }
@@ -42,7 +48,7 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     // under this already shows it.
     let video =
         screen.media.is_some() && app.pattern_image.is_none() && app.pattern_video.is_some();
-    if (screen.media.is_some() || screen.clock.is_some()) && !video {
+    if (screen.media.is_some() || screen.clock.is_some() || !screen.message.is_empty()) && !video {
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
     }
     if screen.media.is_some()
@@ -101,13 +107,20 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         }
         if face.paused {
             message(ui, &p, &app.i18n.t("show-paused"), map(line));
-        } else if !c.message.is_empty() {
-            message(ui, &p, &c.message, map(line));
+        } else if !screen.message.is_empty() {
+            message(ui, &p, &screen.message, map(line));
         }
+    } else if !screen.message.is_empty() {
+        let area = screen
+            .mask
+            .map_or(IRect::new(0, 0, w as i32, h as i32), |mk| mk.visible(w, h));
+        let line = seraphim_core::show::message_alone(area);
+        message(ui, &p, &screen.message, map(line));
     }
     if let Some(mask) = screen.mask {
+        let [mr, mg, mb] = screen.mask_rgb();
         for b in mask.bars(w, h) {
-            p.rect_filled(map(b), CornerRadius::ZERO, Color32::BLACK);
+            p.rect_filled(map(b), CornerRadius::ZERO, Color32::from_rgb(mr, mg, mb));
         }
     }
 }

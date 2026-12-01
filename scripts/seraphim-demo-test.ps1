@@ -376,6 +376,7 @@ function Restore-Screens {
         }
         Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
         if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
+        if (-not $was.message -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'message') | Out-Null }
         # Where the Preview / Live checks ran, what they left in Preview goes Live: after the
         # changes above, so nothing they set shows on the way. Then those held before go back.
         if ($n -eq $A -and -not $AHeld) { Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null }
@@ -534,10 +535,10 @@ try {
         }
     }
 
-    # Timers. A countdown already on the screen can't be put back as it was (where it
-    # had got to, its message), so its timer checks are left out.
-    if ((Get-Screen $Before $A).clock -or $AHeld) {
-        Check "timers on $A" { "not run: screen $A has a countdown of its own, or a section in Preview" }
+    # Timers. A countdown or message already on the screen can't be put back as it was
+    # (where it had got to), so its timer checks are left out.
+    if ((Get-Screen $Before $A).clock -or (Get-Screen $Before $A).message -or $AHeld) {
+        Check "timers on $A" { "not run: screen $A has a countdown or message of its own, or a section in Preview" }
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')
@@ -569,7 +570,7 @@ try {
         }
         Check 'a message shows with it' {
             Invoke-Cli @('timer', "$A", 'message', 'Q&A next') | Out-Null
-            $m = (Get-Screen (Get-State) $A).clock.message
+            $m = (Get-Screen (Get-State) $A).message
             if ($m -eq 'Q&A next') { $true } else { "message is '$m'" }
         }
         $null = Save-ScreenShot $A 'countdown-message'
@@ -583,6 +584,15 @@ try {
         Check "timer off on $A" {
             Invoke-Cli @('timer', "$A", 'off') | Out-Null
             if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
+        }
+        $shot = Save-ScreenShot $A 'message-alone'
+        Check 'the message stays without the timer, centered' {
+            if ((Get-Screen (Get-State) $A).message -ne 'Q&A next') { return 'message gone' }
+            if (Test-AllBlack $shot) { 'all black' } else { $true }
+        } $shot
+        Check 'an empty message takes it away' {
+            Invoke-Cli @('timer', "$A", 'message') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).message) { $true } else { 'message still there' }
         }
     }
     if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
