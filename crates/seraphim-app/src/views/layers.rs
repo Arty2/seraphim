@@ -103,11 +103,16 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         let marks = crate::app::cue_icons(&face, countdown, cues);
         let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
         for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {
-            // Over the one before: a black edge, as on the screen.
+            // Over the one before: its silhouette in black first, hiding that one
+            // there, as on the screen.
             if i > 0 {
-                for (dx, dy) in crate::app::mark_edge(r.w) {
-                    let edge = IRect::new(r.x + dx, r.y + dy, r.w, r.h);
-                    icon.paint(ui, map(edge), Color32::BLACK);
+                let grow = crate::app::mark_grow(r.w);
+                let g = grow as i32;
+                let side = r.w.min(r.h).max(1) as u32;
+                if let Some(tex) = silhouette_texture(ui.ctx(), icon, side, grow) {
+                    let at = map(IRect::new(r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g));
+                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    p.image(tex.id(), at, uv, Color32::BLACK);
                 }
             }
             icon.paint(ui, map(r), Color32::from_rgb(cr, cg, cb));
@@ -157,3 +162,30 @@ const MESSAGE_GREY: Color32 = {
     let [r, g, b] = seraphim_core::show::MESSAGE_RGB;
     Color32::from_rgb(r, g, b)
 };
+
+/// A cue mark's silhouette ([`crate::app::mark_silhouette`]) as a texture, made once per
+/// icon and size.
+fn silhouette_texture(
+    ctx: &egui::Context,
+    icon: crate::icons::Icon,
+    side: u32,
+    grow: u32,
+) -> Option<egui::TextureHandle> {
+    type Cache = std::collections::HashMap<(&'static str, u32, u32), egui::TextureHandle>;
+    let id = egui::Id::unique("mark silhouettes");
+    let key = (icon.name(), side, grow);
+    if let Some(t) = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(id).get(&key).cloned()) {
+        return Some(t);
+    }
+    let img = crate::app::mark_silhouette(icon, side, grow)?;
+    let tex = ctx.load_texture(
+        format!("mark silhouette {} {side} {grow}", icon.name()),
+        (*img).clone(),
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Cache>(id)
+            .insert(key, tex.clone());
+    });
+    Some(tex)
+}

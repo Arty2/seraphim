@@ -823,20 +823,35 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                         fill(&all, OVERLAY_KEY);
                         STATE.with(|s| {
                             if let Some(st) = s.borrow().as_ref() {
+                                // The digits are many thin rectangles (their slanted
+                                // ends): one brush per color, made once.
+                                let mut brush: Option<(
+                                    [u8; 3],
+                                    windows::Win32::Graphics::Gdi::HBRUSH,
+                                )> = None;
                                 for f in &st.clock {
                                     let [r, g, b] = f.rgb;
+                                    if brush.is_none_or(|(c, _)| c != f.rgb) {
+                                        if let Some((_, old)) = brush.take() {
+                                            let _ = DeleteObject(old.into());
+                                        }
+                                        let c = COLORREF(
+                                            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
+                                        );
+                                        brush = Some((f.rgb, CreateSolidBrush(c)));
+                                    }
                                     let rect = RECT {
                                         left: f.rect.x,
                                         top: f.rect.y,
                                         right: f.rect.right(),
                                         bottom: f.rect.bottom(),
                                     };
-                                    fill(
-                                        &rect,
-                                        COLORREF(
-                                            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
-                                        ),
-                                    );
+                                    if let Some((_, b)) = brush {
+                                        FillRect(hdc, &rect, b);
+                                    }
+                                }
+                                if let Some((_, old)) = brush {
+                                    let _ = DeleteObject(old.into());
                                 }
                                 if let Some(t) = &st.text {
                                     draw_text(hdc, t);

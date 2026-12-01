@@ -917,14 +917,11 @@ pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
         // Right beside the first digit (a stroke's width away), inside the area.
         let px = (x0 - s - t).max(area.x);
         let py = y + (h - s) / 2;
-        out.push(Fill {
-            rect: IRect::new(px, py + (s - t) / 2, s, t),
-            rgb,
-        });
-        out.push(Fill {
-            rect: IRect::new(px + (s - t) / 2, py, t, s),
-            rgb,
-        });
+        // Its arms pointed, as the digits' segments are.
+        let arms = pointed_bar(px, px + s, py + (s - t) / 2, t)
+            .into_iter()
+            .chain(pointed_upright(py, py + s, px + (s - t) / 2, t));
+        out.extend(arms.map(|rect| Fill { rect, rgb }));
     }
     // Two thirds of the digits' height, kept inside the area (a long message is shrunk
     // to its width where it's drawn).
@@ -958,27 +955,59 @@ const SEGMENTS: [u8; 10] = [
 
 /// A digit's rectangles in the box at `x`, `y`, `w`×`h`, strokes `t` thick.
 ///
-/// Seven separate segments, as an LCD draws them: the bars stop short of the uprights,
-/// and the upper and lower uprights short of each other, a small gap between each.
+/// Seven separate segments, as an LCD draws them: each ends in a point, its sides
+/// slanting at 45°, so two meet at a corner along its diagonal with a small gap between
+/// them. Each slanted segment is laid down as one-pixel rows (or columns), so the
+/// slants are exact on the screen.
 fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
     let bits = SEGMENTS[usize::from(d.min(9))];
     let g = (t / SEGMENT_GAP_PARTS).max(1);
     let half = h / 2;
-    // A bar between the uprights, and an upright between `top` and `bottom`.
-    let bar = |yy: i32| IRect::new(x + t + g, yy, w - 2 * (t + g), t);
-    let upright = |xx: i32, top: i32, bottom: i32| IRect::new(xx, top, t, bottom - top);
-    let seg = [
-        bar(y),
-        upright(x + w - t, y, y + half - g / 2 - g % 2),
-        upright(x + w - t, y + half + g / 2, y + h),
-        bar(y + h - t),
-        upright(x, y + half + g / 2, y + h),
-        upright(x, y, y + half - g / 2 - g % 2),
-        bar(y + half - t / 2),
+    let tip = t / 2;
+    let bar = |x0: i32, x1: i32, top: i32| pointed_bar(x0, x1, top, t);
+    let upright = |y0: i32, y1: i32, left: i32| pointed_upright(y0, y1, left, t);
+    let (l, r) = (x + tip + g, x + w - tip - g);
+    let segs: [Vec<IRect>; 7] = [
+        bar(l, r, y),
+        upright(y + tip + g, y + half - g, x + w - t),
+        upright(y + half + g, y + h - tip - g, x + w - t),
+        bar(l, r, y + h - t),
+        upright(y + half + g, y + h - tip - g, x),
+        upright(y + tip + g, y + half - g, x),
+        bar(l, r, y + half - tip),
     ];
-    (0..7)
-        .filter(move |s| bits & (1 << s) != 0)
-        .map(move |s| seg[s])
+    segs.into_iter()
+        .enumerate()
+        .filter(move |(s, _)| bits & (1 << s) != 0)
+        .flat_map(|(_, rects)| rects)
+}
+
+/// A bar across from `x0` to `x1` (its points), `t` thick from `top`, in one-pixel rows.
+fn pointed_bar(x0: i32, x1: i32, top: i32, t: i32) -> Vec<IRect> {
+    (0..t)
+        .filter_map(|r| {
+            let inset = slant(r, t);
+            let (a, b) = (x0 + inset, x1 - inset);
+            (b > a).then(|| IRect::new(a, top + r, b - a, 1))
+        })
+        .collect()
+}
+
+/// An upright from `y0` to `y1` (its points), `t` wide from `left`, in one-pixel columns.
+fn pointed_upright(y0: i32, y1: i32, left: i32, t: i32) -> Vec<IRect> {
+    (0..t)
+        .filter_map(|c| {
+            let inset = slant(c, t);
+            let (a, b) = (y0 + inset, y1 - inset);
+            (b > a).then(|| IRect::new(left + c, a, 1, b - a))
+        })
+        .collect()
+}
+
+/// How far in from a segment's point its row (or column) `i` of `t` starts: none at its
+/// middle, half its thickness at its edges (a 45° slant).
+fn slant(i: i32, t: i32) -> i32 {
+    ((2 * i + 1 - t).abs()) / 2
 }
 
 /// The gap between a digit's segments, as a part of their thickness.
@@ -1391,7 +1420,7 @@ mod tests {
         // The + hangs left; the digits don't move.
         let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
         let (without, msg_b) = clock_fills(&face("00:42", false), area);
-        assert_eq!(with_plus.len(), without.len() + 2);
+        assert!(with_plus.len() > without.len());
         assert_eq!(msg_a, msg_b, "the message line doesn't move either");
         for f in &without {
             assert!(with_plus.contains(f));

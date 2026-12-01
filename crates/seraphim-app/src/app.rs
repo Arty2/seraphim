@@ -5852,11 +5852,14 @@ fn render_whole(
             let marks = cue_icons(&face, countdown, st.cues);
             let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
             for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
-                // A mark over the one before gets a black edge, to stand apart from it.
+                // A mark over the one before hides it there: its silhouette in black
+                // first, a little larger, then the mark.
                 if i > 0 {
-                    for o in mark_edge(r.w) {
-                        let edge = IRect::new(r.x + o.0, r.y + o.1, r.w, r.h);
-                        paint_icon(&mut pixels, w, h, icon, edge, [0, 0, 0]);
+                    let grow = mark_grow(r.w);
+                    let side = r.w.min(r.h).max(1) as u32;
+                    if let Some(sil) = mark_silhouette(icon, side, grow) {
+                        let g = grow as i32;
+                        paint_alpha(&mut pixels, w, h, &sil, r.x - g, r.y - g, [0, 0, 0]);
                     }
                 }
                 paint_icon(&mut pixels, w, h, icon, r, rgb);
@@ -5972,28 +5975,116 @@ fn icon_pixels(icon: crate::icons::Icon, side: u32) -> Option<std::sync::Arc<egu
     Some(img)
 }
 
-/// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
-/// Where a cue mark is drawn in black, around itself, for its edge: its side's 1/20th
-/// (at least a pixel) in the eight directions.
-pub fn mark_edge(side: i32) -> [(i32, i32); 8] {
-    let k = (side / 20).max(1);
-    [
-        (-k, -k),
-        (0, -k),
-        (k, -k),
-        (-k, 0),
-        (k, 0),
-        (-k, k),
-        (0, k),
-        (k, k),
-    ]
+/// A cue mark's silhouette, `side` square plus `grow` all round: the icon with its
+/// insides filled (everything the outside can't reach through gaps in its lines), grown
+/// by `grow` pixels. Drawn in black before the mark over another, so the one behind
+/// doesn't show through it. Made once per icon and size.
+pub fn mark_silhouette(
+    icon: crate::icons::Icon,
+    side: u32,
+    grow: u32,
+) -> Option<std::sync::Arc<egui::ColorImage>> {
+    type Cache =
+        std::collections::HashMap<(&'static str, u32, u32), std::sync::Arc<egui::ColorImage>>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side, grow)) {
+        return Some(std::sync::Arc::clone(img));
+    }
+    let img = icon_pixels(icon, side)?;
+    let [iw, ih] = img.size;
+    let g = grow as usize;
+    let (w, h) = (iw + 2 * g, ih + 2 * g);
+    // Inked pixels, on a canvas with room to grow.
+    let mut ink = vec![false; w * h];
+    for y in 0..ih {
+        for x in 0..iw {
+            ink[(y + g) * w + x + g] = img.pixels[y * iw + x].a() >= SILHOUETTE_INK;
+        }
+    }
+    // The outside: everything reached from the edges without crossing ink.
+    let mut outside = vec![false; w * h];
+    let mut todo: Vec<usize> = (0..w)
+        .flat_map(|x| [x, (h - 1) * w + x])
+        .chain((0..h).flat_map(|y| [y * w, y * w + w - 1]))
+        .filter(|&i| !ink[i])
+        .collect();
+    while let Some(i) = todo.pop() {
+        if outside[i] || ink[i] {
+            continue;
+        }
+        outside[i] = true;
+        let (x, y) = (i % w, i / w);
+        if x > 0 {
+            todo.push(i - 1);
+        }
+        if x + 1 < w {
+            todo.push(i + 1);
+        }
+        if y > 0 {
+            todo.push(i - w);
+        }
+        if y + 1 < h {
+            todo.push(i + w);
+        }
+    }
+    // Inside, grown by `grow`.
+    let inside = |x: usize, y: usize| !outside[y * w + x];
+    let gi = grow as i64;
+    let mut out = egui::ColorImage::filled([w, h], egui::Color32::TRANSPARENT);
+    for y in 0..h {
+        for x in 0..w {
+            let near = (-gi..=gi).any(|dy| {
+                (-gi..=gi).any(|dx| {
+                    let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                    nx >= 0
+                        && ny >= 0
+                        && (nx as usize) < w
+                        && (ny as usize) < h
+                        && dx * dx + dy * dy <= gi * gi
+                        && inside(nx as usize, ny as usize)
+                })
+            });
+            if near {
+                out.pixels[y * w + x] = egui::Color32::WHITE;
+            }
+        }
+    }
+    let out = std::sync::Arc::new(out);
+    cache
+        .lock()
+        .ok()?
+        .insert((icon.name(), side, grow), std::sync::Arc::clone(&out));
+    Some(out)
 }
 
+/// Ink in an icon's picture: alpha from here up counts as its lines.
+const SILHOUETTE_INK: u8 = 96;
+
+/// How far a cue mark's silhouette reaches past its lines, pixels: its side's 1/16th.
+pub fn mark_grow(side: i32) -> u32 {
+    u32::try_from((side / 16).max(1)).unwrap_or(1)
+}
+
+/// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
 fn paint_icon(pixels: &mut [u8], w: u32, h: u32, icon: crate::icons::Icon, r: IRect, rgb: [u8; 3]) {
     let side = r.w.min(r.h).max(1) as u32;
-    let Some(img) = icon_pixels(icon, side) else {
-        return;
-    };
+    if let Some(img) = icon_pixels(icon, side) {
+        paint_alpha(pixels, w, h, &img, r.x, r.y, rgb);
+    }
+}
+
+/// Draws a picture's alpha in `rgb` into a top-down BGRA picture, its corner at `x0`, `y0`.
+fn paint_alpha(
+    pixels: &mut [u8],
+    w: u32,
+    h: u32,
+    img: &egui::ColorImage,
+    x0: i32,
+    y0: i32,
+    rgb: [u8; 3],
+) {
+    let r = IRect::new(x0, y0, 0, 0);
     let [iw, ih] = img.size;
     for y in 0..ih {
         for x in 0..iw {
