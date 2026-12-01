@@ -450,6 +450,9 @@ pub struct SeraphimApp {
     /// A problem a button had, shown on it: a playlist that can't be read, a stream that
     /// stopped, a sound that couldn't play. Cleared when it plays again.
     pub sound_notes: std::collections::HashMap<usize, String>,
+    /// Why the chosen media can't be shown (its contents aren't what its name says, or it
+    /// can't be read), for the Show panel; `None` when it shows.
+    pub media_note: Option<String>,
     /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
     pub folders: crate::folders::Folders,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
@@ -831,6 +834,7 @@ impl SeraphimApp {
             // but not while it walks through the views for screenshots.
             sound_at: std::collections::HashMap::new(),
             sound_now: None,
+            media_note: None,
             sound_notes: std::collections::HashMap::new(),
             sounds: plays_sounds
                 .then(|| {
@@ -2219,8 +2223,23 @@ impl SeraphimApp {
             return;
         }
         let path = self.media_path(&name);
+        self.media_note = None;
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
+            // Its contents, not only its name: a picture renamed .mp4 isn't played.
+            if let Ok(head) = seraphim_core::filetype::read_head(&path)
+                && let Err(m) =
+                    seraphim_core::filetype::check(&head, seraphim_core::filetype::Kind::Video)
+            {
+                tracing::warn!(?m, "the chosen video isn't a video inside");
+                self.media_note = Some(crate::messages::wrong_media(
+                    &self.i18n,
+                    &file_name_of(&name),
+                    true,
+                    m,
+                ));
+                return;
+            }
             // Played by mpv or Windows in the output windows; nothing to decode here. A
             // link or a camera isn't a file: mpv says if it can't open it.
             if path.is_file() || seraphim_core::video::is_stream(&name) {
@@ -2251,6 +2270,7 @@ impl SeraphimApp {
                     }
                     match decoded {
                         Ok(d) => {
+                            self.media_note = None;
                             let (w, h) = d.still.dimensions();
                             // A small copy for previews in the swatch and picker.
                             let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
@@ -2304,6 +2324,20 @@ impl SeraphimApp {
                         Err(e) => {
                             tracing::warn!(error = %e, "test pattern image not read");
                             self.pattern_image = None;
+                            let file = file_name_of(&name);
+                            self.media_note =
+                                Some(match e.downcast_ref::<crate::media::WrongContent>() {
+                                    Some(w) => {
+                                        crate::messages::wrong_media(&self.i18n, &file, false, w.0)
+                                    }
+                                    None => self.i18n.t_args(
+                                        "media-unreadable",
+                                        &[
+                                            ("name", file.into()),
+                                            ("error", e.root_cause().to_string().into()),
+                                        ],
+                                    ),
+                                });
                         }
                     }
                     self.reopen_patterns(ctx);
@@ -5253,6 +5287,13 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// A file's name from its full path (or the name itself).
+fn file_name_of(name: &str) -> String {
+    std::path::Path::new(name)
+        .file_name()
+        .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned())
+}
 
 /// What the soundboard plays now.
 #[derive(Debug)]

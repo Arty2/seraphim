@@ -968,6 +968,14 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 .color(theme::TEXT2),
         );
     }
+    // Why the chosen file doesn't show: what's inside it instead.
+    if let Some(note) = &app.media_note {
+        ui.label(
+            RichText::new(note)
+                .font(theme::small())
+                .color(theme::WARNING_ORANGE),
+        );
+    }
     ui.add_space(4.0);
 
     // The ones chosen before, newest first; empty places as placeholders.
@@ -1525,8 +1533,20 @@ fn pattern_section(
             for (i, p) in choices.iter().enumerate() {
                 let on = s.pattern == *p;
                 let label = p.map_or_else(|| t("pattern-none"), |p| t(p.text_id()));
-                if super::patterns::tile(ui, *p, &label, on, mark_of(s, Section::Pattern)).clicked()
-                {
+                let mut resp =
+                    super::patterns::tile(ui, *p, &label, on, mark_of(s, Section::Pattern));
+                // A pattern file that isn't an SVG: an orange outline, and why.
+                if let Some((file, why)) = p.and_then(|p| app.folders.pattern_notes.get(&p)) {
+                    let preview = Rect::from_min_size(resp.rect.min, vec2(resp.rect.width(), 40.0));
+                    ui.painter().rect_stroke(
+                        preview,
+                        egui::CornerRadius::ZERO,
+                        egui::Stroke::new(1.5, theme::WARNING_ORANGE),
+                        egui::StrokeKind::Inside,
+                    );
+                    resp = resp.on_hover_text(crate::messages::not_svg(&app.i18n, file, *why));
+                }
+                if resp.clicked() {
                     out.push(Command::ShowPattern {
                         gdi_name: m.gdi_name.clone(),
                         pattern: match p {

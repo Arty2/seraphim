@@ -547,6 +547,12 @@ sound-stream-stopped = The stream stopped: { $name }
 sound-failed = Can't play { $name }: { $error }
 sound-volume-tip = The soundboard's volume
 pw-masks = Masks
+pattern-file-not-svg = { $name } isn't an SVG: it's a { $found } file inside. This pattern shows black until it's replaced
+pattern-file-unknown = { $name } isn't an SVG (its contents aren't a drawing). This pattern shows black until it's replaced
+media-not-picture = { $name } isn't a picture Seraphim can show: it's a { $found } file inside
+media-not-video = { $name } isn't a video Seraphim can play: it's a { $found } file inside
+media-unknown-content = { $name }: its contents aren't a picture or video Seraphim knows, whatever its name says
+media-unreadable = { $name } couldn't be shown: { $error }
 pw-patterns = Patterns
 
 pattern-tip = Open the Show panel: a test pattern, picture, timer or mask

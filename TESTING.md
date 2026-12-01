@@ -357,6 +357,12 @@ screens, Identify side by side) need a second extended screen.
       countdown's Heads Up rings it). Delete `02_bells.wav`: its button is empty.
       Drop a sound on button 5: `05_<name>` appears (spaces made dashes); drop another
       on it: the first moves to `assets\sounds\replaced\`.
+- [ ] **File contents**: copy a PNG over `assets\patterns\03_white.svg`: within two
+      seconds White's tile in the Show panel has an orange outline, its tip says it's a
+      PNG inside, and a screen showing White is black. Rename a JPEG to `clip.mp4` and
+      choose it as media: nothing plays and the Show panel says it's a JPEG inside;
+      rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
+      `.png`: "its contents aren't a picture or video Seraphim knows".
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each

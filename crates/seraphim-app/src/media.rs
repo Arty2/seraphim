@@ -124,12 +124,31 @@ impl Workers {
     }
 }
 
+/// A file whose contents aren't a picture, whatever its name says.
+#[derive(Debug, Clone, Copy)]
+pub struct WrongContent(pub seraphim_core::filetype::Mismatch);
+
+impl std::fmt::Display for WrongContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not a picture: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for WrongContent {}
+
 /// Decodes a picture file.
+///
+/// Its first bytes are checked first ([`seraphim_core::filetype`]): a file that isn't a
+/// picture inside fails with [`WrongContent`], before any decoder sees it.
 ///
 /// # Errors
 ///
-/// When nothing can read it; the message is for the log.
+/// When it isn't a picture, or nothing can read it; the message is for the log.
 pub fn decode(path: &Path, first_only: bool) -> anyhow::Result<Decoded> {
+    let head = seraphim_core::filetype::read_head(path)?;
+    if let Err(m) = seraphim_core::filetype::check(&head, seraphim_core::filetype::Kind::Picture) {
+        return Err(WrongContent(m).into());
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())

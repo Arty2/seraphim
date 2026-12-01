@@ -24,12 +24,15 @@ pub type Svgs = Arc<HashMap<Pattern, Arc<Vec<u8>>>>;
 /// A folder's files as last seen: name, size and time, to tell a change.
 type Listing = Vec<(String, u64, Option<SystemTime>)>;
 
-/// What the folders' worker found changed: the sound files, and the patterns' SVGs
-/// with their tile previews (`None`: the patterns didn't change).
-type Scan = (
-    Vec<String>,
-    Option<(Svgs, Vec<(Pattern, egui::ColorImage)>)>,
-);
+/// A pattern file that isn't an SVG: its name, and what its contents are instead.
+pub type PatternNotes = HashMap<Pattern, (String, seraphim_core::filetype::Mismatch)>;
+
+/// The patterns as read: their SVGs, tile previews, and the files that aren't SVGs.
+type PatternScan = (Svgs, Vec<(Pattern, egui::ColorImage)>, PatternNotes);
+
+/// What the folders' worker found changed: the sound files, and the patterns (`None`:
+/// they didn't change).
+type Scan = (Vec<String>, Option<PatternScan>);
 
 /// The sounds and patterns folders and what was last seen in them.
 #[derive(Debug)]
@@ -42,6 +45,8 @@ pub struct Folders {
     pub sound_files: Vec<String>,
     /// The patterns drawn from files.
     pub svgs: Svgs,
+    /// Pattern files whose contents aren't an SVG (they show black), for the Show panel.
+    pub pattern_notes: PatternNotes,
     /// The worker that looks at the folders ([`Self::watch`]), once started.
     scans: Option<Receiver<Scan>>,
 }
@@ -62,6 +67,7 @@ impl Folders {
         Self {
             sound_files,
             svgs: Arc::new(HashMap::new()),
+            pattern_notes: HashMap::new(),
             scans: None,
             sounds_dir,
             patterns_dir,
@@ -107,8 +113,9 @@ impl Folders {
         let mut previews = None;
         for (sounds, patterns) in self.scans.as_ref()?.try_iter().collect::<Vec<_>>() {
             self.sound_files = sounds;
-            if let Some((svgs, p)) = patterns {
+            if let Some((svgs, p, notes)) = patterns {
                 self.svgs = svgs;
+                self.pattern_notes = notes;
                 previews = Some(p);
             }
         }
@@ -155,10 +162,7 @@ impl Folders {
 /// from `seen` (then updated); `None` when nothing changed. A file that can't be read is
 /// tried again next time (often one still being written, or held by a scanner); one that
 /// can't be drawn is left out, and its pattern shows black.
-fn read_patterns(
-    dir: &Path,
-    seen: &mut Option<Listing>,
-) -> Option<(Svgs, Vec<(Pattern, egui::ColorImage)>)> {
+fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> {
     let now = listing(dir);
     if seen.as_ref() == Some(&now) {
         return None;
@@ -166,6 +170,7 @@ fn read_patterns(
     let files: Vec<String> = now.iter().map(|(n, ..)| n.clone()).collect();
     let mut unread = false;
     let mut previews = Vec::new();
+    let mut notes = PatternNotes::new();
     let svgs: HashMap<Pattern, Arc<Vec<u8>>> = pattern_files::files_by_pattern(&files)
         .into_iter()
         .filter_map(|(p, name)| {
@@ -175,6 +180,16 @@ fn read_patterns(
                     tracing::warn!(error = %e, file = %name, "pattern file not read");
                 })
                 .ok()?;
+            // Its contents, not only its name: a picture or a web page named .svg isn't
+            // drawn.
+            if let Err(m) = seraphim_core::filetype::check(
+                &bytes[..bytes.len().min(seraphim_core::filetype::HEAD_LEN)],
+                seraphim_core::filetype::Kind::Drawing,
+            ) {
+                tracing::warn!(file = %name, ?m, "pattern file isn't an SVG");
+                notes.insert(p, (name, m));
+                return None;
+            }
             let Some(img) = preview(&bytes, PREVIEW.0, PREVIEW.1) else {
                 tracing::warn!(file = %name, "pattern file isn't an SVG Seraphim can draw");
                 return None;
@@ -185,7 +200,7 @@ fn read_patterns(
         .collect();
     *seen = (!unread).then_some(now);
     tracing::info!(patterns = svgs.len(), "pattern files read");
-    Some((Arc::new(svgs), previews))
+    Some((Arc::new(svgs), previews, notes))
 }
 
 /// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
