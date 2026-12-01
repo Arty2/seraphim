@@ -37,6 +37,7 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Soundboard: right-click a button for Play, Loop, Stop and Replace…, with their keys. A looping button plays again from the start when it ends (a playlist from its first entry); it shows a small loop icon beside its sound icon, and a circle round its moving bars while it plays. Kept in the settings
 - Sync: Space leaves a red ghost of the hand where you saw it when you pressed, one at a time, to read the lag at leisure
 - Sync timing: each frame is drawn for the moment it will be seen (Windows shows a window's drawing about two and a half refreshes later at the screen's middle), and the click plays from its own audio stream, placed at the sample the sound device says will be heard on the second. Before, the click started some tens of milliseconds late, by a different amount each time. All Sync screens share one clock and flash together
 - Files are checked by their contents, not only their names: a pattern file that isn't an SVG inside (a PNG renamed, a saved web page) shows black with an orange outline on its tile and the reason in its tip; a picture or video for the media that's something else inside (a picture renamed `.mp4`, a video renamed `.png`, an unknown file) isn't opened, and the Show panel says what it is instead. A picture that can't be read says so there too

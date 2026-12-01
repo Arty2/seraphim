@@ -192,6 +192,10 @@ pub enum Command {
     SoundBack(usize),
     /// Ctrl+0: fade out whatever the soundboard plays.
     StopSounds,
+    /// A soundboard button's Stop: fades it out if it plays.
+    StopSound(usize),
+    /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
+    SetLooping(usize, bool),
     /// Choose a sound file for an empty soundboard slot (copied in under its number).
     ChooseSound(usize),
     /// The soundboard's volume, percent.
@@ -1495,6 +1499,12 @@ impl SeraphimApp {
             Command::PlaySound(i) => self.press_sound(i, false),
             Command::SoundBack(i) => self.press_sound(i, true),
             Command::StopSounds => self.stop_sounds(),
+            Command::StopSound(i) => {
+                if self.sound_playing() == Some(i) {
+                    self.stop_sounds();
+                }
+            }
+            Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
             Command::ChooseSound(slot) => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
@@ -2626,6 +2636,10 @@ impl SeraphimApp {
                 }
                 None => match next.filter(|_| now.playlist) {
                     Some(k) => self.play_entry(slot, now.file, now.entries, k, true),
+                    // Looping: from the top again (a playlist from its first entry).
+                    None if self.settings.sounds.looping(slot) => {
+                        self.play_entry(slot, now.file, now.entries, 0, now.playlist);
+                    }
                     // Played to its end: the next press starts it again from the top.
                     None if now.playlist => {
                         self.sound_at.insert(slot, (now.file, 0));

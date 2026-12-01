@@ -99,10 +99,32 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 3.0,
             ));
         }
-        let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
-        if on {
-            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+        let looping = sound.is_some() && app.settings.sounds.looping(i);
+        // Looping and idle: the sound's icon moves left for a small loop icon beside it.
+        let icon_center = if looping && !on {
+            r.center() - vec2(LOOP_SHIFT, 0.0)
         } else {
+            r.center()
+        };
+        let icon_rect = Rect::from_center_size(icon_center, vec2(theme::ICON, theme::ICON));
+        if on {
+            // Playing: the moving bars in the accent; a circle round them when looping.
+            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+            if looping {
+                ui.painter().circle_stroke(
+                    r.center(),
+                    LOOP_RING,
+                    Stroke::new(1.5, theme::accent()),
+                );
+            }
+        } else {
+            if looping {
+                let small = Rect::from_center_size(
+                    r.center() + vec2(LOOP_BADGE_X, LOOP_BADGE_Y),
+                    vec2(LOOP_BADGE, LOOP_BADGE),
+                );
+                Icon::Repeat.paint(ui, small, theme::TEXT2);
+            }
             let icon = match (sound, i) {
                 (None, _) => Icon::AddAlt,
                 (Some(_), DING) => Icon::Notification,
@@ -146,6 +168,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ),
             (false, _) => name,
         };
+        if looping {
+            tip.push('\n');
+            tip.push_str(&app.i18n.t("sound-looping"));
+        }
         if let Some(entry) = app.sound_entry(i) {
             tip.push('\n');
             tip.push_str(
@@ -174,6 +200,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             } else {
                 Command::ChooseSound(i)
             });
+        }
+        // Right-click: Play, Loop, Stop and Replace…, with their keys.
+        if sound.is_some() {
+            slot_menu(&resp, app, i, looping, on, out);
         }
         ui.add_space(6.0);
     }
@@ -214,6 +244,62 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
             }
         });
 }
+
+/// A sound button's right-click menu: Play, Loop (ticked when on), Stop and Replace…,
+/// each with its key where it has one (the first nine buttons).
+fn slot_menu(
+    resp: &egui::Response,
+    app: &SeraphimApp,
+    i: usize,
+    looping: bool,
+    playing: bool,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let keyed = i < seraphim_core::sounds::KEYED_SLOTS;
+    let play_key = keyed.then(|| format!("Ctrl+{}", key_digit(i)));
+    let stop_key = keyed.then(|| format!("Ctrl+Shift+{}", key_digit(i)));
+    egui::Popup::context_menu(resp)
+        .frame(popup_frame())
+        .show(|ui| {
+            use crate::widgets::{menu_row, menu_row_tinted};
+            if menu_row(ui, None, &t("sound-menu-play"), play_key.as_deref(), true).clicked() {
+                out.push(Command::PlaySound(i));
+                ui.close();
+            }
+            let tick = looping.then_some(Icon::Checkmark);
+            let tint = looping.then(theme::accent);
+            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), None, true, tint).clicked() {
+                out.push(Command::SetLooping(i, !looping));
+                ui.close();
+            }
+            if menu_row(
+                ui,
+                None,
+                &t("sound-menu-stop"),
+                stop_key.as_deref(),
+                playing,
+            )
+            .clicked()
+            {
+                out.push(Command::StopSound(i));
+                ui.close();
+            }
+            if menu_row(ui, None, &t("sound-menu-replace"), None, true).clicked() {
+                out.push(Command::ChooseSound(i));
+                ui.close();
+            }
+        });
+}
+
+/// How far left a looping button's sound icon moves, for the loop icon beside it.
+const LOOP_SHIFT: f32 = 4.0;
+/// The small loop icon beside it: its side, and its middle from the button's middle.
+const LOOP_BADGE: f32 = 10.0;
+const LOOP_BADGE_X: f32 = 12.0;
+const LOOP_BADGE_Y: f32 = 6.0;
+/// The circle round a looping sound's moving bars, radius.
+const LOOP_RING: f32 = 16.0;
 
 /// The digit of button `i`'s key: 1 … 9.
 fn key_digit(i: usize) -> usize {

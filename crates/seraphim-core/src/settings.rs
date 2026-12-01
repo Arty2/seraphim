@@ -251,6 +251,40 @@ pub struct SoundSettings {
     pub chime_at_warning: bool,
     /// A screen fades to black when its countdown reaches zero.
     pub fade_at_zero: bool,
+    /// The buttons that loop, by number, comma-separated (`4, 5`): [`Self::looping`].
+    pub looping: String,
+}
+
+impl SoundSettings {
+    /// Whether button `slot` (0-based) loops: plays again from the start when it ends.
+    pub fn looping(&self, slot: usize) -> bool {
+        self.loop_slots().contains(&slot)
+    }
+
+    /// Sets button `slot` (0-based) looping or not.
+    pub fn set_looping(&mut self, slot: usize, on: bool) {
+        let mut slots = self.loop_slots();
+        slots.retain(|s| *s != slot);
+        if on {
+            slots.push(slot);
+        }
+        slots.sort_unstable();
+        self.looping = slots
+            .iter()
+            .map(|s| (s + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+
+    /// The looping buttons (0-based); numbers that aren't buttons are left out.
+    fn loop_slots(&self) -> Vec<usize> {
+        self.looping
+            .split(',')
+            .filter_map(|n| n.trim().parse::<usize>().ok())
+            .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
+            .map(|n| n - 1)
+            .collect()
+    }
 }
 
 impl Default for SoundSettings {
@@ -260,6 +294,7 @@ impl Default for SoundSettings {
             bells_at_zero: false,
             chime_at_warning: false,
             fade_at_zero: false,
+            looping: String::new(),
         }
     }
 }
@@ -754,6 +789,7 @@ impl Settings {
             &mut self.sounds.chime_at_warning,
         );
         v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
+        v.string("sounds", "looping", &mut self.sounds.looping);
         v.bool(
             "window_actions",
             "run_on_send",
@@ -1632,6 +1668,21 @@ impl Visitor for Writer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn buttons_loop_by_number() {
+        let mut s = SoundSettings::default();
+        assert!(!s.looping(4));
+        s.set_looping(4, true);
+        s.set_looping(1, true);
+        assert_eq!(s.looping, "2, 5");
+        assert!(s.looping(4) && s.looping(1) && !s.looping(2));
+        s.set_looping(4, false);
+        assert_eq!(s.looping, "2");
+        // Not buttons: left out.
+        s.looping = "0, x, 3, 500".into();
+        assert!(s.looping(2) && !s.looping(0));
+    }
+
     use super::*;
 
     fn read(text: &str) -> (Settings, Vec<Fix>) {
@@ -1771,6 +1822,8 @@ mod tests {
         s.sounds.bells_at_zero = true;
         s.sounds.chime_at_warning = true;
         s.sounds.fade_at_zero = true;
+        s.sounds.set_looping(3, true);
+        s.sounds.set_looping(10, true);
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {

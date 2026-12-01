@@ -365,6 +365,11 @@ screens, Identify side by side) need a second extended screen.
       choose it as media: nothing plays and the Show panel says it's a JPEG inside;
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
+- [ ] **Loop**: right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
+      Replace…. Tick Loop: a small loop icon beside the sound icon. Play it: the bars
+      move in the accent color inside a circle, and it starts again when it ends; Stop
+      (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
+      playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
