@@ -122,7 +122,7 @@ const bottombar=()=>`<div class="bb">
   <div style="flex:1"></div>
   <div class="b" style="width:34px;padding:0">${ic('undo')}</div><div class="b" style="width:34px;padding:0;color:var(--tx3)">${ic('redo')}</div><div class="b" style="width:34px;padding:0">${ic('recently-viewed')}</div>
   <div style="width:${INSP}px;display:flex;gap:8px;margin-left:4px">
-   <div class="b" style="flex:1;justify-content:space-between">${ic('list--checked')} Staged <span style="min-width:24px;height:20px;border-radius:10px;background:var(--acc);color:#002;font-weight:700;display:flex;align-items:center;justify-content:center">3</span></div>
+   <div class="b" style="flex:1;justify-content:space-between">${ic('list--checked')} Queue <span style="min-width:24px;height:20px;border-radius:10px;background:var(--acc);color:#002;font-weight:700;display:flex;align-items:center;justify-content:center">3</span></div>
    <div class="b" style="flex:1;background:var(--acc);color:#002;font-weight:600;border-color:var(--acc)">${ic('checkmark')} Apply</div>
   </div></div>`;
 const INSP=296;
@@ -177,7 +177,7 @@ canvas(){return `<div class="cap">v0.3.0 · Canvas, bottom bar, audio <small>(B1
    ${note('B3','○ plain · ◉ audience · ★ primary, on the title row only; the subtitle below starts under it. Double-click = audience, long press = primary',614,140).replace('max-width:330px','max-width:200px')}
    ${note('B7','blacked out (3): black outline + black number box',614,250).replace('max-width:330px','max-width:200px')}
    ${note('B1','joined 3 + 4 with a 40 px gap: drawn to scale',614,340).replace('max-width:330px','max-width:200px')}
-   ${note('B17','selected number box: accent (cyan); red is for audience',30,500)}${note('O13','gear: Settings; with an error logged, a solid warning triangle in place of the gear\'s corner, in the warning colour',640,440).replace('max-width:330px','max-width:230px')}
+   ${note('B17','selected number box: accent (cyan); red is for audience',30,500)}${note('O13','gear: Settings; with an error logged, a solid warning triangle in place of the gear\'s corner, in the warning color',640,440).replace('max-width:330px','max-width:230px')}
    <div style="position:absolute;left:12px;bottom:12px;right:12px;display:flex;gap:8px;align-items:center">
     <div class="b">${ic('grid')} Pixels</div><div style="flex:1"></div>
     <span class="k3" style="margin:0 4px">Audio</span>
@@ -214,19 +214,19 @@ fps(){return `<div class="cap">Frame rate menu and own CPU / memory <small>(O14,
  ${note('O13','own use, two small stacked lines after the gear, in both views (was three lines in the canvas corner / the Tabular audio bar); FPS is the menu\'s own',680,110).replace('max-width:330px','max-width:300px')}
 </div>`},
 
-patterns(){const tag=(k)=>k=='live'?'<span style="float:right;color:#ff6b72;font:600 11px Segoe UI;letter-spacing:0;text-transform:none">● Live</span>':k=='wait'?'<span style="float:right;color:var(--acc);font:600 11px Segoe UI;letter-spacing:0;text-transform:none;border:1px dashed var(--acc);padding:0 5px;border-radius:3px">Waiting</span>':'';
-const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">Stage</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">Live</span></div></div>`;
+patterns(){const tag=()=>'';
+const S2=(lv)=>`<div class="sl2"><div class="st ${lv?'':'on'}"><span class="rg"></span><span class="t">Preview</span></div><div class="lv ${lv?'on':''}"><span class="rg d"></span><span class="t">Live</span></div></div>`;
 return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)</small></div><div style="display:flex;gap:30px;align-items:flex-start">
 <div class="panel2" style="width:310px">
  <div class="ptb"><div class="nb" style="width:24px;height:24px;font-size:13px">2</div><span class="mk aud"></span><span class="ttl">WIDE 34</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div>
   <span class="b q" style="padding:0 4px;color:var(--acc)">${ic('pin--filled')}</span><span class="b q" style="padding:0 4px">${ic('pop-in')}</span><span class="b q" style="padding:0 4px">${ic('close')}</span></div>
- <div class="psec" style="padding-top:10px"><div class="grid" style="grid-template-columns:1fr 1fr 1fr"><div class="b on"><span class="rg"></span> Stage</div><div class="b">${ic('view--off')} Black</div><div class="b red"><span class="rg d"></span> Live</div></div></div>
+ <div class="psec" style="padding-top:10px"><div class="grid" style="grid-template-columns:1fr 1fr 1fr"><div class="b on"><span class="rg"></span> Preview</div><div class="b">${ic('view--off')} Black</div><div class="b red"><span class="rg d"></span> Live</div></div></div>
  <div class="psec"><div class="k3">Timer${tag('live')}</div>
   ${S2(1)}
-  <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1">15</div><div class="b" style="width:70px">Set</div></div>
+  <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1;color:var(--tx3);font-variant-numeric:tabular-nums">12:40</div><div class="b" style="width:70px">Clear</div></div>
   <div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><div class="b">${ic('skip--back')} Reset</div><div class="b on">${ic('timer')} Timer</div><div class="b">${ic('play')} Start</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:6px"><div class="b">−1</div><div class="b">+1</div><div class="b">−5</div><div class="b">+10</div></div>
-  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:6px"><div class="b on">${ic('bullhorn')} Heads Up</div><div class="b">${ic('notification--new')} Ending</div><div class="b">Overtime</div></div>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:6px"><div class="b on">${ic('notification')} Heads Up</div><div class="b">${ic('notification--new')} Ending</div><div class="b">Overtime</div></div>
   <div style="display:flex;gap:6px;margin-top:6px"><div class="field" style="flex:1;color:var(--tx3)">Message</div><div class="b" style="width:70px">Send</div></div>
  </div>
  <div class="psec"><div class="k3">Media${tag('wait')}</div>
@@ -235,8 +235,8 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
   <div class="thumb" style="height:150px;margin-top:6px;background:linear-gradient(#5aa0e6 0 55%,#4f9a3a 55%);outline:2px dashed var(--acc);outline-offset:-2px"><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;background:#0007;border-radius:50%;padding:8px;display:flex">${ic('play','i')}</div><span class="vi">${ic('video')}</span></div>
   <div style="font-size:11.5px;color:var(--tx2);margin-top:4px">valley-loop.mp4</div>
   <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('play')}</div><div class="b">${ic('stop')}</div><div class="b on">${ic('repeat')}</div><div class="combo" style="flex:1"><span class="v" style="flex:1">100 %</span><span class="c">${ic('chevron--down')}</span></div><div class="b" style="width:34px;padding:0;color:var(--acc)">${levels}</div></div>
-  <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('grid')}</div><div class="b">${ic('maximize')}</div><div class="b">${ic('center-to-fit')}</div><div class="b on">${ic('fit-to-height')}</div><div class="combo" style="flex:1"><span class="v" style="flex:1">100 %</span></div></div>
-  <div style="display:flex;gap:5px;margin-top:6px;align-items:center"><span style="color:var(--tx2);font-size:12px">X</span><div class="field" style="flex:1">0 px</div><span style="color:var(--tx2);font-size:12px">Y</span><div class="field" style="flex:1">0 px</div></div>
+  <div style="display:flex;gap:5px;margin-top:6px"><div class="b">${ic('grid')}</div><div class="b">${ic('maximize')}</div><div class="b">${ic('center-to-fit')}</div><div class="b on">${ic('fit-to-height')}</div></div>
+  <div style="display:flex;gap:5px;margin-top:6px;align-items:center"><span style="color:var(--tx2);font-size:12px">X</span><div class="field" style="width:52px">0 px</div><span style="color:var(--tx2);font-size:12px">Y</span><div class="field" style="width:52px">0 px</div><span style="color:var(--tx2);font-size:12px">R</span><div class="b on" style="width:44px">90°</div><div class="field" style="flex:1">100 %</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
    <div class="thumb" style="height:44px;background:linear-gradient(#e8a 0,#835)"></div><div class="thumb" style="height:44px;background:linear-gradient(#5aa0e6 55%,#4f9a3a 55%)"><span class="vi">${ic('video')}</span></div><div class="thumb" style="height:44px;background:#222"></div><div class="thumb" style="height:44px;border-style:dashed;background:transparent"></div></div>
   <div style="display:flex;gap:5px;margin-top:8px;position:relative"><div class="b" style="flex:1;justify-content:space-between">${ic('video--off')} No Camera ${ic('chevron--down')}</div></div>
@@ -247,39 +247,36 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
  <div class="psec" style="border:0"><div class="k3">Patterns</div>
   ${S2(0)}
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
-   ${[['OFF','transparent'],['Colour Bars',smpte],['White','#fff'],['Black','#000'],['Grey 50 %','#808080'],['Grid','repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 9px),repeating-linear-gradient(#fff 0 1px,#000 1px 9px)'],['Outline','#000'],['Motion','#000']].map(([n,bg],i)=>`<div><div class="thumb" style="height:34px;background:${bg}">${i==0?'<div style="position:absolute;inset:0;background:linear-gradient(to top right,transparent 49%,#777 50%,transparent 51%)"></div>':''}${n=='Outline'?outline:''}${n=='Motion'?'<div style="position:absolute;inset:1px;border:1px solid #fff"></div><div style="position:absolute;left:30%;top:45%;width:8px;height:12px;background:#fff"></div>':''}</div><div style="font-size:10.5px;text-align:center;color:var(--tx2);margin-top:3px">${n}</div></div>`).join('')}
+   ${[['OFF','transparent'],['Black','#000'],['Gray 50%','#808080'],['White','#fff'],['Color Bars',smpte],['Grid','repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 9px),repeating-linear-gradient(#fff 0 1px,#000 1px 9px)'],['Outline','#000'],['Motion','#000']].map(([n,bg],i)=>`<div><div class="thumb" style="height:34px;background:${bg}">${i==0?'<div style="position:absolute;inset:0;background:linear-gradient(to top right,transparent 49%,#777 50%,transparent 51%)"></div>':''}${n=='Outline'?outline:''}${n=='Motion'?'<div style="position:absolute;inset:1px;border:1px solid #fff"></div><div style="position:absolute;left:30%;top:45%;width:8px;height:12px;background:#fff"></div>':''}</div><div style="font-size:10.5px;text-align:center;color:var(--tx2);margin-top:3px">${n}</div></div>`).join('')}
   </div></div>
 </div>
 <div style="position:relative;width:520px;font:12.5px Segoe UI;color:#fff;line-height:1.5">
  <p style="background:#0008;padding:12px;border-radius:8px">
  <b>F1</b> own title bar: number, audience mark, title, monitor switcher ▾, Pin (always on top; the panel follows the selected monitor), Dock, Close.<br>
- <b>F3</b> Stage · Black · Live, a third each. Stage puts every section below to Stage (lit while any is); Live puts them all Live (lit while at least one is); sections start Live. Black: as the panic eye, for this screen.<br>
- <b>Marks</b> a section's heading says <span style="color:#ff6b72">● Live</span> (on the screen) or <span style="color:var(--acc)">Waiting</span> (held on Stage with something in it); what's chosen has a red outline while Live, a dashed cyan one while waiting. A tile's number gets a cyan dot while anything waits (its tooltip says what).<br>
- <b>F4</b> Stage | Live switch per section, Patterns too (Live = audience red, disk in ring; ring and label centred on one line); editing a section never puts it Live.<br>
- <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = Carbon skip--back. <b>G4</b> Set / Send / buttons on one grid.<br>
- <b>G5/G6</b> Heads Up (was Warning: the chime, bullhorn icon) · Ending (was End Sound: the three bells, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
- <b>H1</b> the big tile is what's staged (no STAGE label on it: the switch above says it); small tiles below stage it.<br>
- <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then fit + % filling the row; X / Y offset (double-click = centred).<br>
- <b>H3</b> video icon on video thumbnails; click the stage's middle = play / pause.<br>
- <b>H5</b> camera: device ▾ (first item No Camera), no Stage button. <b>I1</b> custom ratio field same size as the presets.<br>
- <b>J1/J2</b> patterns: OFF, Colour Bars (SMPTE RP 219), White, Black, Grey 50 %, Grid, Outline (red crosshair; the overlap ramp on joined projectors), Motion (frame rate, and sound / picture sync: a flash with a click each second).<br>
+ <b>F3</b> Preview · Black · Live, a third each. Preview puts every section below in Preview (lit while any is); Live puts them all Live (lit while at least one is); sections start Live. Black: as the panic eye, for this screen.<br>
+ <b>Marks</b> the switch alone says where a section is (no heading tag); what's chosen has a red outline while Live, a dashed cyan one while in Preview. A tile's number gets a cyan dot while anything waits (its tooltip says what).<br>
+ <b>F4</b> Preview | Live switch per section, Patterns too (Live = audience red, disk in ring; ring and label centered on one line); editing a section never puts it Live. Shift+Space flips the section under the pointer (Space stays Start / Pause); the tooltips say so.<br>
+ <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = Carbon skip--back. <b>G4</b> Set / Send / buttons on one grid; once set, the field shows the countdown (disabled) and Set becomes Clear, which takes the timer away.<br>
+ <b>G5/G6</b> Heads Up (was Warning: the bell sound, notification icon) · Ending (was End Sound: the three bells sound, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
+ <b>H1</b> the big tile is what's in Preview (no label on it: the switch above says it); small tiles below put it there. Tiles have square corners.<br>
+ <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then the four fits; then X / Y offset (double-click = centered), R (a quarter turn per click, right-click back; mpv turns videos, Windows' own player doesn't) and % filling the row.<br>
+ <b>H3</b> video icon on video thumbnails; click the big tile's middle = play / pause.<br>
+ <b>H5</b> camera: device ▾ (first item No Camera), no Preview button. <b>I1</b> custom ratio field same size as the presets.<br>
+ <b>J1/J2</b> patterns: OFF, Black, Gray 50%, White, Color Bars (SMPTE RP 219), Grid, Outline (red crosshair; the overlap ramp on joined projectors), Motion (frame rate, and sound / picture sync: a flash with a click each second).<br>
  <b>Name</b> the <b>Show panel</b> (was the patterns panel / pattern window), in the app, README and docs.</p></div></div>`},
 
 wide(){return `<div class="cap">Show panel wider than tall: sections side by side <small>(F7)</small></div>
 <div class="panel2" style="width:1100px"><div class="ptb"><div class="nbox" style="width:24px;height:24px;font-size:13px">1</div><span class="mk star">★</span><span class="ttl">U27 4K</span><span class="b q" style="height:24px;padding:0 2px">${ic('chevron--down')}</span><div style="flex:1"></div><span class="b q">${ic('pin')}</span><span class="b q">${ic('pop-in')}</span><span class="b q">${ic('close')}</span></div>
 <div style="display:grid;grid-template-columns:repeat(4,1fr)">
- ${['Timer','Media','Masks','Patterns'].map(t=>`<div class="psec" style="border-right:1px solid var(--ln);height:220px"><div class="k3">${t}</div>${t!='Patterns'?'<div class="sl2"><div class="st on"><span class="rg"></span><span class="t">Stage</span></div><div class="lv"><span class="rg d"></span><span class="t">Live</span></div></div>':''}<div style="margin-top:10px;height:120px;border:1px dashed var(--ln);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--tx3)">(as in the tall layout)</div></div>`).join('')}
+ ${['Timer','Media','Masks','Patterns'].map(t=>`<div class="psec" style="border-right:1px solid var(--ln);height:220px"><div class="k3">${t}</div>${t!='Patterns'?'<div class="sl2"><div class="st on"><span class="rg"></span><span class="t">Preview</span></div><div class="lv"><span class="rg d"></span><span class="t">Live</span></div></div>':''}<div style="margin-top:10px;height:120px;border:1px dashed var(--ln);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--tx3)">(as in the tall layout)</div></div>`).join('')}
 </div></div>`},
 
-screen(){const sc=(lbl,dig,col,msg,icons,plus)=>`<div><div class="cap">${lbl}</div><div style="width:420px;height:236px;background:#000;position:relative;border:1px solid #333">
- <div style="position:absolute;top:44px;left:0;right:0;display:flex;justify-content:center;gap:14px;color:${icons.c||'#ddd'}">${icons.h}</div>
- <div style="position:absolute;top:76px;left:0;right:0;text-align:center;font:600 74px 'Segoe UI';color:${col};letter-spacing:3px">${plus?'<span style="font-size:52px;vertical-align:8px;margin-right:6px">+</span>':''}${dig}</div>
- <div style="position:absolute;top:180px;left:0;right:0;text-align:center;font:600 26px 'Segoe UI';color:${msg.c||'#a8a8a8'}">${msg.t}</div></div></div>`;
- return `<div class="cap">On the screen <small>(G1, G6–G9)</small></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
- ${sc('Running, Heads Up and Ending on','12:40','#fff',{t:'Q&amp;A next'},{h:`<span style="width:26px;height:26px;display:flex">${ic('bullhorn','i')}</span><span style="width:26px;height:26px;display:flex">${ic('notification--new','i')}</span>`})}
- ${sc('Paused: yellow, PAUSED','12:40','var(--yel)',{t:'PAUSED',c:'var(--yel)'},{h:`<span style="width:26px;height:26px;display:flex">${ic('bullhorn','i')}</span><span style="width:26px;height:26px;display:flex">${ic('notification--new','i')}</span>`})}
- ${sc('Heads Up reached: its bullhorn gone, Ending orange','0:58','var(--warn)',{t:''},{h:`<span style="width:26px;height:26px;display:flex">${ic('notification--new','i')}</span>`,c:'var(--warn)'})}
- ${sc('Overtime (on): + right beside the digits, red; icons gone','1:12','var(--red)',{t:''},{h:''},1)}
+screen(){const sc=(lbl,f)=>`<div><div class="cap">${lbl}</div><img src="png/timer-${f}.png" style="width:420px;height:236px;display:block;border:1px solid #333"></div>`;
+ return `<div class="cap">On the screen, drawn by the app's core <small>(G1, G6–G9)</small></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+ ${sc('Running, Heads Up (bell) and Ending (bell with dot) on','1-running')}
+ ${sc('Paused: yellow, PAUSED','2-paused')}
+ ${sc('Warned: Heads Up gone, Ending orange','3-warned')}
+ ${sc('Overtime: + beside the digits, red; marks gone','4-overtime')}
  </div>`},
 
 menu(){return `<div class="cap">Window menu on a preview <small>(B14)</small></div><div style="position:relative;width:700px;height:380px">
@@ -313,7 +310,7 @@ tabular(){const cols='34px 40px 150px 34px 190px 74px 120px 70px 60px 110px 90px
  <div style="position:absolute;left:12px;right:12px;bottom:6px;display:flex;gap:8px;align-items:center;justify-content:flex-end">
   <span class="k3" style="margin:0 4px">Audio</span><div class="b" style="min-width:170px;justify-content:space-between">${ic('screen')} 2 · WIDE 34 ${ic('chevron--down')}</div>
   <div class="combo"><span class="v">65 %</span><span class="c">${ic('chevron--down')}</span></div><div class="b" style="width:34px;padding:0">${ic('volume--up--filled')}</div></div>
- ${note('M1','number first',12,250)}${note('M2','primary + audience in one column, centred',120,250)}${note('M4/M5','pattern square; previews show overlays',12,280)}${note('M6','name edited in place as in the Inspector: no box, an accent underline (row 2); the text--wrap icon starts it',290,280).replace('max-width:330px','max-width:420px')}${note('M7','horizontal scroll',740,280)}
+ ${note('M1','number first',12,250)}${note('M2','primary + audience in one column, centered',120,250)}${note('M4/M5','pattern square; previews show overlays',12,280)}${note('M6','name edited in place as in the Inspector: no box, an accent underline (row 2); the text--wrap icon starts it',290,280).replace('max-width:330px','max-width:420px')}${note('M7','horizontal scroll',740,280)}
  </div>${soundcol([4])}</div>
  ${bottombar()}
 </div>`},
@@ -323,7 +320,7 @@ identify(){return `<div class="cap">Identify on a screen <small>(N1)</small></di
   <div style="width:150px;height:150px;background:var(--red);display:flex;align-items:center;justify-content:center;font:700 92px Segoe UI;color:#fff">2</div>
   <div style="padding:16px 22px;color:#fff;font:14px Segoe UI;line-height:1.55"><div style="font:600 24px Segoe UI;display:flex;align-items:center;gap:10px"><span class="mk aud" style="width:20px;height:20px"></span> Stage Left</div>
    <div style="color:#bbb">LG WIDE 34 · 34″ · HDMI · NVIDIA RTX 5080</div><div style="color:#bbb">3440 × 1440 · 144 Hz · 100 % · HDR</div></div></div>
- ${note('N1','audience: red border and number; mark on the title row, nickname, model, size, port, card, mode, scale, colour; Esc ends Identify (N2)',30,220)}</div>`},
+ ${note('N1','audience: red border and number; mark on the title row, nickname, model, size, port, card, mode, scale, color; Esc ends Identify (N2)',30,220)}</div>`},
 
 settings(){return `<div class="cap">Settings <small>(O1–O4, O10–O13, A1) · as the app draws it</small></div><div class="win2" style="width:1040px;height:700px;position:relative">${behind()}
  ${settingsShell('About',`
@@ -332,7 +329,7 @@ settings(){return `<div class="cap">Settings <small>(O1–O4, O10–O13, A1) · 
   <div style="display:flex;align-items:center;margin-top:10px;color:var(--tx2)">${ic('chevron--down')}&nbsp;Changelog</div>
   <div style="margin-top:6px;height:150px;border:1px solid var(--ln);border-radius:6px;background:#1a1a1a;padding:10px;color:var(--tx2);font-size:12px;line-height:1.6">## v0.3.0 · unreleased<br>### Fixed<br>- A blackout stays over its screen's pattern, media and timer…<br>(three times as tall as before)</div>
   <div class="h2" style="margin-top:6px">Appearance</div>
-  <div class="srow"><div><div class="l">Accent Colour</div><div class="d">Seraphim's cyan, or the colour Windows uses</div></div><div class="dd">Cyan ${ic('chevron--down')}</div></div>
+  <div class="srow"><div><div class="l">Accent Color</div><div class="d">Seraphim's cyan, or the color Windows uses</div></div><div class="dd">Cyan ${ic('chevron--down')}</div></div>
  `)}
  ${note('O1/O2','search at the top of the section list, magnifier inside; Reset Defaults as wide as the list, asks twice. Check for Updates on the version line; the Changelog 3× taller',110,640).replace('max-width:330px','max-width:420px')}
  ${note('A1','Accent: Cyan or Windows\' accent',560,640)}
@@ -341,7 +338,7 @@ settings(){return `<div class="cap">Settings <small>(O1–O4, O10–O13, A1) · 
 revert(){return `<div class="cap">Keep or revert <small>(C6) · as the app draws its dialogs</small></div><div class="win2" style="width:1040px;height:420px;position:relative">${behind()}
  <div class="modal" style="left:310px;top:120px;width:420px">
   <div class="mhead">${ic('screen','i')} Keep these display settings?</div>
-  <div style="padding:16px;color:var(--tx2);font-size:13px;line-height:1.5">Going back to the previous settings in <b style="color:#fff">12 s</b>. What you staged stays in Staged.</div>
+  <div style="padding:16px;color:var(--tx2);font-size:13px;line-height:1.5">Going back to the previous settings in <b style="color:#fff">12 s</b>. What you queued stays in the Queue.</div>
   <div style="display:flex;gap:8px;justify-content:flex-end;padding:0 16px 16px"><div class="b" style="background:var(--acc);color:#002;border-color:var(--acc);font-weight:600;outline:2px solid #fff4;outline-offset:2px">${ic('reset')} Revert</div><div class="b">${ic('checkmark')} Keep Changes</div></div></div>
 </div>`},
 
