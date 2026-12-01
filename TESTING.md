@@ -238,7 +238,7 @@ What the scripts check, so the lists below leave it out: Seraphim starts and ans
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; Outline's red crosshair; Black all black; `red`, not a pattern,
-refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `sounds\` and `patterns\` folders and their
+refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
 (demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
@@ -348,19 +348,21 @@ screens, Identify side by side) need a second extended screen.
       where they were (labels move inside the tiles and back).
 - [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
       to mark it as audience: red border; again: it's unmarked. Say if it can't be.
-- [ ] **Sounds folder**: beside seraphim.exe, `sounds\` has `01 Bell.wav`, `02 Chime.wav`,
-      `03 Three Bells.wav`. Copy any MP3 in as `02 Gong.mp3` and delete `02 Chime.wav`:
-      within two seconds the second button plays the gong (and a countdown's warning
-      rings it). Drop a sound on button 5: `05 <name>` appears; drop another on it: the
-      first moves to `sounds\replaced\`.
+- [ ] **Sounds folder**: beside seraphim.exe, `assets\sounds\` has `01-ding.wav`,
+      `02-bells.wav`, `03-announcement.wav` (from the zip). Listen to each: a ding, three
+      theater bells, the announcement chime. Copy any MP3 in as `01-gong.mp3` and delete
+      `01-ding.wav`: within two seconds the first button plays the gong (and a
+      countdown's Heads Up rings it). Delete `02-bells.wav`: its button is empty.
+      Drop a sound on button 5: `05-<name>` appears (spaces made dashes); drop another
+      on it: the first moves to `assets\sounds\replaced\`.
 - [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
       Grid, Outline, Motion; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).
-- [ ] **Patterns folder**: `patterns\` has `01 Black.svg`, `02 Gray 50.svg`,
-      `03 White.svg`, `04 Color Bars.svg` (files from the earlier list are in
-      `patterns\replaced\`). Edit `02 White.svg`'s fill to `#ff8800`:
+- [ ] **Patterns folder**: `assets\patterns\` has `01-black.svg`, `02-gray-50.svg`,
+      `03-white.svg`, `04-color-bars.svg`. Edit `03-white.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
-      White redraws orange. Delete it and restart: White comes back.
+      White redraws orange. Delete it: the tile and the screen show black (Seraphim
+      writes nothing back).
 - [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
       (Identify's): it's refused with "already used"; Identify still works.
 - [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no

@@ -431,7 +431,7 @@ try {
             $shot = Save-ScreenShot $A "pattern-$p"
             Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
         }
-        # Color bars: SMPTE RP 219, drawn from patterns\04 Color Bars.svg: the 40 % gray
+        # Color bars: SMPTE RP 219, drawn from assets\patterns\04-color-bars.svg: the 40 % gray
         # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
         $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
         if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-color_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
@@ -492,22 +492,19 @@ try {
 
     # The sounds and patterns folders: beside seraphim.exe (the demo: in its own
     # temporary folder; a folder that can't be written to: in the data folder).
+    # The shipped assets\sounds and assets\patterns: beside the exe, or the demo's copy.
     $roots = @()
     if ($Demo -and $Started) { $roots += (Join-Path $env:TEMP "seraphim-demo-$($Started.Id)") }
-    if (-not $Demo) {
-        if ($BinDir) { $roots += $BinDir }
-        if ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) { $roots += (Join-Path $BinDir 'data') } else { $roots += (Join-Path $env:APPDATA 'Seraphim') }
+    if ($BinDir) { $roots += $BinDir }
+    $root = $roots | Where-Object { Test-Path (Join-Path $_ 'assets\sounds') } | Select-Object -First 1
+    Check 'the sounds folder has the shipped sounds' {
+        if (-not $root) { return "no assets\sounds folder in: $($roots -join ', ')" }
+        $missing = @('01-ding.wav', '02-bells.wav', '03-announcement.wav') | Where-Object { -not (Test-Path (Join-Path $root "assets\sounds\$_")) }
+        if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
-    $root = $roots | Where-Object { Test-Path (Join-Path $_ 'sounds') } | Select-Object -First 1
-    Check 'the sounds folder has the numbered built-in sounds' {
-        if (-not $root) { return "no sounds folder in: $($roots -join ', ')" }
-        $missing = @('01 *', '02 *', '03 *') | Where-Object { -not (Get-ChildItem -Path (Join-Path $root 'sounds') -Filter $_ -File) }
-        if ($missing) { "nothing numbered $($missing -join ', ')" } else { $true }
-    }
-    Check 'the patterns folder has the numbered pattern files' {
+    Check 'the patterns folder has the shipped pattern files' {
         if (-not $root) { return 'no folder found' }
-        $dir = Join-Path $root 'patterns'
-        $missing = @('01 *.svg', '02 *.svg', '03 *.svg', '04 *.svg') | Where-Object { -not (Get-ChildItem -Path $dir -Filter $_ -File -ErrorAction SilentlyContinue) }
+        $missing = @('01-black.svg', '02-gray-50.svg', '03-white.svg', '04-color-bars.svg') | Where-Object { -not (Test-Path (Join-Path $root "assets\patterns\$_")) }
         if ($missing) { "missing $($missing -join ', ')" } else { $true }
     }
 

@@ -1944,10 +1944,10 @@ impl SeraphimApp {
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
                 // Heads Up: the single bell.
-                self.play_sound(seraphim_core::sounds::BELL);
+                self.play_sound(seraphim_core::sounds::DING);
             }
             if !zero.is_empty() && bells {
-                self.play_sound(seraphim_core::sounds::THREE_BELLS);
+                self.play_sound(seraphim_core::sounds::BELLS);
             }
             if fade {
                 for g in zero {
@@ -2412,20 +2412,13 @@ impl SeraphimApp {
     /// Plays soundboard button `i` once: its file in the sounds folder (a built-in sound's
     /// written again if it was taken away).
     fn play_sound(&mut self, i: usize) {
-        let Some(Some(sound)) = seraphim_core::sounds::slots(&self.folders.sound_files)
+        let Some(Some(file)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
             .nth(i)
         else {
             return;
         };
-        let path = self.folders.sounds_dir.join(sound.file_name());
-        if !path.is_file()
-            && let Some(wav) = sound.built_in_wav()
-            && let Err(e) = seraphim_core::settings::write_atomic(&path, &wav)
-        {
-            tracing::error!(error = %e, "soundboard: writing a built-in sound");
-            return;
-        }
+        let path = self.folders.sounds_dir.join(file);
         if let Some(s) = &self.sounds {
             s.play(
                 i,
@@ -5860,10 +5853,16 @@ fn render_whole(
             .as_ref()
             .map(|(rgba, iw, ih)| (rgba.as_slice(), *iw, *ih))
     });
-    // A pattern from its file covers everything else, as a built-in one does.
+    // A pattern from its file covers everything else, as a built-in one does; one kept
+    // as a file with no file (or one that can't be drawn) is black.
     if let Some(pixels) = p
-        .and_then(|p| st.svgs.get(&p))
-        .and_then(|svg| crate::folders::render_svg(svg, w, h))
+        .filter(|p| seraphim_core::pattern_files::file_name(*p).is_some())
+        .map(|p| {
+            st.svgs
+                .get(&p)
+                .and_then(|svg| crate::folders::render_svg(svg, w, h))
+                .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h))
+        })
     {
         return seraphim_win::pattern::Frame {
             pixels,

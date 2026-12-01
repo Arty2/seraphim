@@ -199,7 +199,7 @@ K2 (blackouts and patterns on the GPU) was dropped as overkill.
   click at the same moment, so a delay between the projector and the speakers shows
   (by eye, or filmed with a phone).
 - **J3** Patterns as editable files in the app's folder, drawn to fit any screen shape
-  (options below). **Done** (`patterns\`, numbered SVGs; sounds likewise in `sounds\`).
+  (options below). **Done** (`assets\patterns\`, numbered SVGs; sounds likewise in `assets\sounds\`; shipped in the zip, made by `tools/make-assets`).
 
 ## K. Blackout and fades
 

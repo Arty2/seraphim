@@ -19,14 +19,16 @@ Windows may say the program is unknown: choose "More info", then "Run anyway".
 To look around without real screens, double-click "seraphim.exe--demo.bat" (or run
 seraphim.exe --demo). It uses made-up monitors and changes nothing.
 
-Seraphim makes two folders beside itself on first run:
-  sounds\     the soundboard, one file per button, numbered (01 Bell.wav, 02 Chime.wav,
-              03 Three Bells.wav, then 04 onwards for your own; Ctrl+1 ... Ctrl+9
-              play the first nine). Replace a file, keeping its number, to change that
-              button's sound.
-  patterns\   the test patterns that are pictures, as SVG files numbered in the order
-              the arrow keys go through them. Replace one, keeping its number, to change
-              that pattern.
+The assets folder holds Seraphim's sounds and patterns, as files you can change:
+  assets\sounds\     the soundboard, one file per button, numbered (01-ding.wav,
+                     02-bells.wav, 03-announcement.wav, then 04 onwards for your own;
+                     Ctrl+1 ... Ctrl+9 play the first nine). Replace a file, keeping its
+                     number, to change that button's sound; the countdown rings 01 and 02.
+  assets\patterns\   the test patterns that are pictures, as SVG files numbered in the
+                     order the arrow keys go through them (01-black.svg ...
+                     04-color-bars.svg). Replace one, keeping its number, to change that
+                     pattern; a missing one shows black.
+Keep the folder beside seraphim.exe when moving it.
 
 seraphim-cli.exe prints the monitors and profiles as JSON for scripts; run
 seraphim-cli help in a terminal.

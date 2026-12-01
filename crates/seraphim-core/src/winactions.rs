@@ -34,7 +34,11 @@ pub const PRESETS: [(&str, &str, &str); 18] = [
         "F11",
         "Windows 11 Media Player",
     ),
-    ("microsoft.photos.exe", "F11", "Windows Photos (earlier Windows 11)"),
+    (
+        "microsoft.photos.exe",
+        "F11",
+        "Windows Photos (earlier Windows 11)",
+    ),
     ("mpv.exe", "F", "mpv"),
     ("msedge.exe", "F11", "Microsoft Edge"),
     ("pdfcraft.exe", "Ctrl+L", "ArtCraft PdfCraft"),

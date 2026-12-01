@@ -71,33 +71,16 @@ impl DataDirs {
         self.root.join("history.json")
     }
 
-    /// The soundboard's sounds, numbered by button (`seraphim_core::sounds`): beside the
-    /// app, or in the data folder when the app's folder can't be written to
-    /// ([`Self::usable_folder`]).
+    /// The soundboard's sounds, numbered by button (`seraphim_core::sounds`), in
+    /// `assets\sounds\` beside the app, as the release zip has them.
     pub fn sounds(&self) -> PathBuf {
-        self.usable_folder("sounds")
+        self.app.join("assets").join("sounds")
     }
 
-    /// The patterns kept as files (`seraphim_core::pattern_files`), as [`Self::sounds`].
+    /// The patterns kept as files (`seraphim_core::pattern_files`), in
+    /// `assets\patterns\` beside the app, as the release zip has them.
     pub fn patterns(&self) -> PathBuf {
-        self.usable_folder("patterns")
-    }
-
-    /// Folder `name` beside the app when it's there or can be made and written to (the app
-    /// unpacked anywhere); otherwise (under Program Files, say) the one in the data folder.
-    pub fn usable_folder(&self, name: &str) -> PathBuf {
-        let beside = self.app.join(name);
-        let writable = std::fs::create_dir_all(&beside).is_ok() && {
-            let probe = beside.join(".seraphim-write-check");
-            let ok = std::fs::write(&probe, b"").is_ok();
-            let _ = std::fs::remove_file(&probe);
-            ok
-        };
-        if writable {
-            beside
-        } else {
-            self.root.join(name)
-        }
+        self.app.join("assets").join("patterns")
     }
 
     /// What each screen shows (clock, mask, pattern, blackout) and the audience marks.
@@ -131,15 +114,9 @@ mod tests {
         assert!(d.portable);
         assert_eq!(d.profiles(), tmp.join("data").join("profiles"));
         assert_eq!(d.logs, tmp.join("data").join("logs"));
-        // Sounds and patterns beside the app when its folder can be written to.
-        assert_eq!(d.sounds(), tmp.join("sounds"));
-        assert_eq!(d.patterns(), tmp.join("patterns"));
-        // Otherwise in the data folder.
-        let blocked = DataDirs {
-            app: tmp.join(PORTABLE_MARKER).join("not-a-folder"),
-            ..d.clone()
-        };
-        assert_eq!(blocked.sounds(), tmp.join("data").join("sounds"));
+        // Sounds and patterns in `assets` beside the app, as the zip has them.
+        assert_eq!(d.sounds(), tmp.join("assets").join("sounds"));
+        assert_eq!(d.patterns(), tmp.join("assets").join("patterns"));
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

@@ -5,12 +5,9 @@
 //! shown on that monitor, a miniature of the pattern (blue outline) while one is. A click
 //! opens the pattern window for that monitor.
 
-use egui::epaint::{Mesh, Vertex, WHITE_UV};
-use egui::{
-    Color32, CornerRadius, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2,
-};
+use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use seraphim_core::model::Monitor;
-use seraphim_core::patterns::{BarFill, Pattern};
+use seraphim_core::patterns::Pattern;
 
 use crate::app::{Command, SeraphimApp};
 use crate::theme;
@@ -191,7 +188,7 @@ pub(crate) fn tile(
 pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
 
 /// Draws a miniature of a pattern (or the crossed "none" square) in `r`: a pattern kept
-/// as a file from its file, so a replaced one shows as it is.
+/// as a file from its file, so a replaced one shows as it is (black with no file).
 pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
     let painter = ui.painter_at(r);
     let files: Option<std::sync::Arc<std::collections::HashMap<&'static str, TextureHandle>>> = ui
@@ -216,46 +213,10 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }
-        Some(Pattern::ColorBars) => {
-            // The SMPTE bars, from the same layout the screen is drawn from.
-            for b in seraphim_core::patterns::smpte_bars() {
-                let part = Rect::from_min_size(
-                    pos2(
-                        r.left() + b.x as f32 * r.width(),
-                        r.top() + b.y as f32 * r.height(),
-                    ),
-                    vec2(b.w as f32 * r.width() + 0.5, b.h as f32 * r.height() + 0.5),
-                );
-                match b.fill {
-                    BarFill::Solid([cr, cg, cb]) => {
-                        painter.rect_filled(
-                            part,
-                            CornerRadius::ZERO,
-                            Color32::from_rgb(cr, cg, cb),
-                        );
-                    }
-                    BarFill::Ramp => {
-                        let mut mesh = Mesh::default();
-                        let v = |pos, c| Vertex {
-                            pos,
-                            uv: WHITE_UV,
-                            color: c,
-                        };
-                        mesh.vertices.extend([
-                            v(part.left_top(), Color32::BLACK),
-                            v(part.right_top(), Color32::WHITE),
-                            v(part.right_bottom(), Color32::WHITE),
-                            v(part.left_bottom(), Color32::BLACK),
-                        ]);
-                        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-                        painter.add(Shape::mesh(mesh));
-                    }
-                }
-            }
+        // A pattern kept as a file, with no file to draw it from: black, as on screen.
+        Some(Pattern::ColorBars | Pattern::White | Pattern::Black | Pattern::Gray50) => {
+            solid(Color32::BLACK);
         }
-        Some(Pattern::White) => solid(Color32::WHITE),
-        Some(Pattern::Black) => solid(Color32::BLACK),
-        Some(Pattern::Gray50) => solid(Color32::from_gray(128)),
         Some(Pattern::Grid) => {
             solid(Color32::BLACK);
             let step = (r.width() / 8.0).max(3.0);

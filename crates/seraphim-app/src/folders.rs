@@ -1,7 +1,6 @@
-//! The `sounds\` and `patterns\` folders beside the app (`DataDirs::sounds`,
-//! `DataDirs::patterns`): set up once (the built-in sounds and default patterns written
-//! where missing, sounds from older settings moved in, numbered), then looked at every
-//! couple of seconds, so a file put in, replaced or removed there shows at once.
+//! The `assets\sounds\` and `assets\patterns\` folders beside the app
+//! (`DataDirs::sounds`, `DataDirs::patterns`), shipped filled in the release zip, looked
+//! at every couple of seconds, so a file put in, replaced or removed there shows at once.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,15 +47,13 @@ pub struct Folders {
 }
 
 impl Folders {
-    /// Finds the folders and sets them up: the built-in sounds and the default pattern
-    /// files written where missing.
-    /// In demo mode the folders are the demo's own temporary ones. The patterns are read
-    /// by the worker ([`Self::watch`]).
+    /// Finds the folders: `assets\sounds\` and `assets\patterns\` beside the app, as
+    /// the release zip ships them (nothing is written there). In demo mode they're the
+    /// demo's own temporary copies. The patterns are read by the worker
+    /// ([`Self::watch`]).
     pub fn open(dirs: &seraphim_core::paths::DataDirs) -> Self {
         let sounds_dir = dirs.sounds();
         let patterns_dir = dirs.patterns();
-        write_built_in_sounds(&sounds_dir);
-        write_default_patterns(&patterns_dir);
         let sound_files = names(&sounds_dir);
         tracing::info!(
             sounds = sound_files.len(),
@@ -149,7 +146,7 @@ impl Folders {
 /// Reads the pattern files and makes their previews, when the folder's listing differs
 /// from `seen` (then updated); `None` when nothing changed. A file that can't be read is
 /// tried again next time (often one still being written, or held by a scanner); one that
-/// can't be drawn is left out, and its pattern is drawn built in.
+/// can't be drawn is left out, and its pattern shows black.
 fn read_patterns(
     dir: &Path,
     seen: &mut Option<Listing>,
@@ -185,45 +182,6 @@ fn read_patterns(
 
 /// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
 const PREVIEW: (u32, u32) = (136, 80);
-
-/// The built-in sounds, each written when its button has no file.
-fn write_built_in_sounds(dir: &Path) {
-    let listed = names(dir);
-    for slot in 0..sounds::BUILT_IN {
-        let Some(sound) = sounds::built_in(slot) else {
-            continue;
-        };
-        if listed.iter().any(|f| sounds::slot_of(f) == Some(slot)) {
-            continue;
-        }
-        if let Some(wav) = sound.built_in_wav()
-            && let Err(e) =
-                seraphim_core::settings::write_atomic(&dir.join(sound.file_name()), &wav)
-        {
-            tracing::error!(error = %e, slot, "soundboard: writing a built-in sound");
-        }
-    }
-}
-
-/// The default pattern files, each written when its pattern has no file.
-fn write_default_patterns(dir: &Path) {
-    let listed = names(dir);
-    let have: Vec<Pattern> = pattern_files::files_by_pattern(&listed)
-        .into_iter()
-        .map(|(p, _)| p)
-        .collect();
-    for p in pattern_files::FILE_PATTERNS {
-        if have.contains(&p) {
-            continue;
-        }
-        if let (Some(name), Some(svg)) =
-            (pattern_files::file_name(p), pattern_files::default_svg(p))
-            && let Err(e) = seraphim_core::settings::write_atomic(&dir.join(name), svg.as_bytes())
-        {
-            tracing::error!(error = %e, pattern = p.name(), "writing a default pattern file");
-        }
-    }
-}
 
 /// The files (not folders) in `dir`, by name.
 fn names(dir: &Path) -> Vec<String> {

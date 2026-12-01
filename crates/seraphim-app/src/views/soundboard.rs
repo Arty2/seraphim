@@ -6,7 +6,7 @@
 //! scroll above it when the window is short.
 
 use egui::{Align2, CornerRadius, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::sounds::{Sound, slots};
+use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
@@ -101,12 +101,12 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         if on {
             super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         } else {
-            let icon = match sound {
-                Some(Sound::Bell) => Icon::Notification,
-                Some(Sound::Chime) => Icon::Bullhorn,
-                Some(Sound::ThreeBells) => Icon::NotificationNew,
-                Some(Sound::File(_)) => Icon::DocumentAudio,
-                None => Icon::AddAlt,
+            let icon = match (sound, i) {
+                (None, _) => Icon::AddAlt,
+                (Some(_), DING) => Icon::Notification,
+                (Some(_), BELLS) => Icon::NotificationNew,
+                (Some(_), ANNOUNCEMENT) => Icon::Bullhorn,
+                (Some(_), _) => Icon::DocumentAudio,
             };
             let color = if sound.is_some() {
                 theme::TEXT
@@ -126,10 +126,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             );
         }
         let name = match sound {
-            Some(Sound::Bell) => app.i18n.t("sound-bell"),
-            Some(Sound::Chime) => app.i18n.t("sound-chime"),
-            Some(Sound::ThreeBells) => app.i18n.t("sound-three-bells"),
-            Some(Sound::File(n)) => seraphim_core::sounds::display_name(n).to_owned(),
+            Some(n) => seraphim_core::sounds::display_name(n).to_owned(),
             None => app.i18n.t("sound-empty"),
         };
         let tip = if i < seraphim_core::sounds::KEYED_SLOTS {
