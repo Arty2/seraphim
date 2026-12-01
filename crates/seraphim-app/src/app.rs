@@ -5653,8 +5653,8 @@ impl SeraphimApp {
                         ScreenEdit::StartPause,
                     ],
                     Timer::Clock => vec![ScreenEdit::Clock(Some(ClockMode::Clock))],
-                    Timer::Up => vec![
-                        ScreenEdit::Clock(Some(ClockMode::Up)),
+                    Timer::Stopwatch => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Stopwatch)),
                         ScreenEdit::StartPause,
                     ],
                     Timer::Pause => vec![ScreenEdit::StartPause],
@@ -5690,9 +5690,75 @@ impl SeraphimApp {
                     (Some(i), SoundAction::Play) => Command::PlaySound(i),
                     (Some(i), SoundAction::Back) => Command::SoundBack(i),
                     (Some(i), SoundAction::Stop) => Command::StopSound(i),
+                    (Some(i), SoundAction::Loop(state)) => {
+                        let on = match state {
+                            Switch::On => true,
+                            Switch::Off => false,
+                            Switch::Toggle => !self.settings.sounds.looping(i),
+                        };
+                        Command::SetLooping(i, on)
+                    }
                     (None, _) => Command::StopSounds,
                 };
                 self.dispatch(ctx, command);
+                Reply::ok()
+            }
+            Request::BlackoutOthers { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [keep] = gdis.as_slice() else {
+                    return Reply::failed("blackout others: name one screen");
+                };
+                let others_out = self
+                    .monitors()
+                    .iter()
+                    .filter(|m| m.gdi_name != *keep && m.mirror_of.is_none())
+                    .all(|m| self.is_blacked_out(&m.gdi_name));
+                let on = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !others_out,
+                };
+                self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
+                Reply::ok()
+            }
+            Request::Media { target, recent } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                if let Some(n) = recent {
+                    let list = self.settings.test_pattern.recent();
+                    let Some(name) = list.get(n - 1).map(|s| (*s).to_owned()) else {
+                        return Reply::not_found(format!("no recent media {n}"));
+                    };
+                    if n > 1 {
+                        self.dispatch(ctx, Command::UseRecentImage(name));
+                    }
+                }
+                // Live, as Alt+1 … Alt+5 do; off takes it off the screen.
+                for g in gdis {
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(g.clone(), ScreenEdit::Media(recent.is_some())),
+                    );
+                    if recent.is_some() {
+                        self.dispatch(
+                            ctx,
+                            Command::Screen(
+                                g,
+                                ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                            ),
+                        );
+                    }
+                }
+                Reply::ok()
+            }
+            Request::SyncOffset { ms } => {
+                seraphim_win::sync_audio::set_offset_ms(ms);
+                self.settings.test_pattern.sync_offset_ms = ms;
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
@@ -5767,6 +5833,13 @@ impl SeraphimApp {
         json!({
             "demo": self.is_demo(),
             "screens": screens,
+            "sounds": {
+                "playing": self.sound_playing().map(|i| i + 1),
+                "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
+                    .filter(|n| self.settings.sounds.looping(n - 1))
+                    .collect::<Vec<_>>(),
+            },
+            "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "media": {
                 "kind": kind,
                 "fit": self.settings.test_pattern.fit,

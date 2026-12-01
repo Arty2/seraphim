@@ -664,7 +664,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         let (icon, label, tip) = match mode {
             Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
-            Some(ClockMode::Up) => (Icon::Watch, t("pw-mode-up"), t("pw-mode-up-tip")),
+            Some(ClockMode::Stopwatch) => (Icon::Watch, t("pw-mode-up"), t("pw-mode-up-tip")),
             _ => (Icon::Timer, t("pw-mode-timer"), t("pw-mode-timer-tip")),
         };
         if Btn::new(icon, &label)
@@ -780,7 +780,7 @@ fn focus_typed_id(gdi: &str) -> egui::Id {
 fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
     match now {
         Some(m) if m.counts_down() => ClockMode::Clock,
-        Some(ClockMode::Clock) => ClockMode::Up,
+        Some(ClockMode::Clock) => ClockMode::Stopwatch,
         _ => last_countdown,
     }
 }

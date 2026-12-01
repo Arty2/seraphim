@@ -380,8 +380,11 @@ screens, Identify side by side) need a second extended screen.
       Stopwatch → Timer (Home over a tile too).
 - [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
       fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
-      `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` a
-      stopwatch.
+      `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` (or
+      `stopwatch`) a stopwatch. `sound 4 loop on`: button 4 shows its loop circle.
+      `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
+      others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
+      at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
 - [ ] **Loop**: right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
       Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends; Stop

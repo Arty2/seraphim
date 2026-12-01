@@ -40,7 +40,7 @@ pub enum ClockMode {
     /// Down to this time of day (minutes after midnight, 0–1440; 1440 is 24:00).
     Until { minute_of_day: u32 },
     /// Up from 0:00: a stopwatch, started, paused and reset as a countdown is.
-    Up,
+    Stopwatch,
 }
 
 impl ClockMode {
@@ -77,7 +77,7 @@ pub fn parse_typed(s: &str) -> Option<ClockMode> {
     }
     let n: u32 = digits.parse().ok()?;
     if n == 0 && digits.len() == 1 {
-        return Some(ClockMode::Up);
+        return Some(ClockMode::Stopwatch);
     }
     match digits.len() {
         1..=3 if n > 0 => Some(ClockMode::Minutes {
@@ -163,7 +163,7 @@ impl Clock {
                 return;
             }
             // A stopwatch keeps when it started where a countdown keeps its end.
-            ClockMode::Up => {
+            ClockMode::Stopwatch => {
                 self.total_secs = 0;
                 self.ends_at = Some(now.unix);
                 return;
@@ -200,9 +200,9 @@ impl Clock {
     /// past zero while counting. The clock doesn't change.
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
-            (ClockMode::Clock, _) | (ClockMode::Up, None) => {}
+            (ClockMode::Clock, _) | (ClockMode::Stopwatch, None) => {}
             // A stopwatch: as if started that much earlier (or later, never past now).
-            (ClockMode::Up, Some(start)) => {
+            (ClockMode::Stopwatch, Some(start)) => {
                 let at = self.paused_at.unwrap_or(now.unix);
                 self.ends_at = Some((start - secs).min(at));
             }
@@ -289,7 +289,7 @@ impl Clock {
                     warned: false,
                 }
             }
-            ClockMode::Up => {
+            ClockMode::Stopwatch => {
                 let at = self.paused_at.unwrap_or(now.unix);
                 let up = self.ends_at.map_or(0, |start| (at - start).max(0));
                 let paused = self.ends_at.is_some() && self.paused_at.is_some();
@@ -1390,9 +1390,9 @@ mod tests {
 
     #[test]
     fn a_stopwatch_counts_up_pauses_and_resets() {
-        assert_eq!(parse_typed("0"), Some(ClockMode::Up));
+        assert_eq!(parse_typed("0"), Some(ClockMode::Stopwatch));
         assert_eq!(parse_typed("00"), None);
-        let mut c = Clock::new(ClockMode::Up);
+        let mut c = Clock::new(ClockMode::Stopwatch);
         assert_eq!(c.face(at(100, 0)).digits, "00:00", "before Start");
         c.start(at(100, 0));
         assert_eq!(c.face(at(165, 0)).digits, "01:05");

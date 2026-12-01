@@ -46,7 +46,7 @@ pub enum Timer {
     /// The clock.
     Clock,
     /// A stopwatch, started now: counts up from 0:00.
-    Up,
+    Stopwatch,
     /// Pause, or resume.
     Pause,
     Reset,
@@ -68,6 +68,8 @@ pub enum SoundAction {
     Back,
     /// Fades it out (every sound, with no button).
     Stop,
+    /// Loop on or off: it plays again from the start when it ends.
+    Loop(Switch),
 }
 
 /// One request.
@@ -106,6 +108,24 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         slot: Option<usize>,
         action: SoundAction,
+    },
+    /// Every screen but this one fades to black (`On`), or back (`Off`); `Toggle`: back
+    /// when they all are, else to black.
+    BlackoutOthers {
+        target: Target,
+        state: Switch,
+    },
+    /// The media on a screen, Live: recent media `recent` (1 the one in use, 2 to 5 the
+    /// ones before it); `None` takes it off the screen.
+    Media {
+        target: Target,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recent: Option<usize>,
+    },
+    /// The Sync pattern's click moved from the second, milliseconds (earlier when
+    /// negative), as ↑ ↓ over the pattern do.
+    SyncOffset {
+        ms: i32,
     },
     /// What every screen shows now (for scripts and tests).
     State,
@@ -245,6 +265,10 @@ pub fn parse_time(s: &str) -> Option<u32> {
 pub fn parse(words: &[String]) -> Result<Request, String> {
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     match w.as_slice() {
+        ["blackout", "others", t, rest @ ..] if rest.len() <= 1 => Ok(Request::BlackoutOthers {
+            target: parse_target(t),
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["blackout", t, rest @ ..] if rest.len() <= 1 => Ok(Request::Blackout {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
@@ -253,10 +277,36 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
         }),
+        // None, as the Show panel says (off too).
         ["pattern", t, p] => Ok(Request::Pattern {
             target: parse_target(t),
-            pattern: (*p != "off").then(|| (*p).to_owned()),
+            pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
         }),
+        ["media", t, which] => Ok(Request::Media {
+            target: parse_target(t),
+            recent: match *which {
+                "off" => None,
+                n => Some(
+                    n.parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=crate::settings::RECENT_IMAGES).contains(n))
+                        .ok_or_else(|| {
+                            format!("{n}: 1 to {} (recent media), or off", crate::settings::RECENT_IMAGES)
+                        })?,
+                ),
+            },
+        }),
+        ["sync", "offset", secs] => {
+            let s: f64 = secs
+                .parse()
+                .map_err(|e| format!("{secs}: seconds, like 0.12 or -0.04 ({e})"))?;
+            let ms = (s * 1000.0).round() as i32;
+            let range = crate::settings::SYNC_OFFSET_MS;
+            if !range.contains(&ms) {
+                return Err(format!("{secs}: between -0.5 and 0.5 seconds"));
+            }
+            Ok(Request::SyncOffset { ms })
+        }
         ["live", t, section, rest @ ..] if rest.len() <= 1 => Ok(Request::Live {
             target: parse_target(t),
             section: match *section {
@@ -276,7 +326,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             slot: None,
             action: SoundAction::Stop,
         }),
-        ["sound", n, rest @ ..] if rest.len() <= 1 => {
+        ["sound", n, rest @ ..] if rest.len() <= 2 => {
             let slot = n
                 .parse::<usize>()
                 .ok()
@@ -285,11 +335,14 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                     format!("{n}: a button number, 1 to {}", crate::sounds::MAX_SLOTS)
                 })?
                 - 1;
-            let action = match rest.first().copied() {
-                None | Some("play") => SoundAction::Play,
-                Some("back") => SoundAction::Back,
-                Some("stop") => SoundAction::Stop,
-                Some(other) => return Err(format!("{other}: play, back or stop")),
+            let action = match rest {
+                [] | ["play"] => SoundAction::Play,
+                ["back"] => SoundAction::Back,
+                ["stop"] => SoundAction::Stop,
+                ["loop", rest @ ..] if rest.len() <= 1 => {
+                    SoundAction::Loop(parse_switch(rest.first().copied())?)
+                }
+                [other, ..] => return Err(format!("{other}: play, back, stop or loop")),
             };
             Ok(Request::Sound {
                 slot: Some(slot),
@@ -311,7 +364,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                         .ok_or_else(|| format!("{at}: a time like 18:30"))?,
                 },
                 ["clock"] => Timer::Clock,
-                ["up"] => Timer::Up,
+                ["stopwatch"] => Timer::Stopwatch,
                 ["pause"] => Timer::Pause,
                 ["reset"] => Timer::Reset,
                 ["off"] => Timer::Off,
@@ -325,12 +378,12 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                         Some(crate::show::ClockMode::Until { minute_of_day }) => {
                             Timer::To { minute_of_day }
                         }
-                        _ => Timer::Up,
+                        _ => Timer::Stopwatch,
                     }
                 }
                 _ => {
                     return Err(
-                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | up | clock | pause | reset | message … | off"
+                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | clock | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -341,7 +394,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "blackout | pattern | audience | timer | sound | profile load | state | screenshot"
+            "blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
                 .into(),
         ),
     }
@@ -435,8 +488,53 @@ mod tests {
                 minute_of_day: 1110
             })
         );
-        assert_eq!(timer("timer 1 0"), Some(Timer::Up));
-        assert_eq!(timer("timer 1 up"), Some(Timer::Up));
+        assert_eq!(timer("timer 1 0"), Some(Timer::Stopwatch));
+        assert_eq!(timer("timer 1 stopwatch"), Some(Timer::Stopwatch));
+        assert_eq!(
+            p("sound 4 loop"),
+            Ok(Request::Sound {
+                slot: Some(3),
+                action: SoundAction::Loop(Switch::Toggle)
+            })
+        );
+        assert_eq!(
+            p("sound 4 loop off"),
+            Ok(Request::Sound {
+                slot: Some(3),
+                action: SoundAction::Loop(Switch::Off)
+            })
+        );
+        assert_eq!(p("sync offset -0.12"), Ok(Request::SyncOffset { ms: -120 }));
+        assert!(p("sync offset 0.9").is_err() && p("sync offset x").is_err());
+        assert_eq!(
+            p("blackout others 2"),
+            Ok(Request::BlackoutOthers {
+                target: Target::Number(2),
+                state: Switch::Toggle
+            })
+        );
+        assert_eq!(
+            p("media 1 2"),
+            Ok(Request::Media {
+                target: Target::Number(1),
+                recent: Some(2)
+            })
+        );
+        assert_eq!(
+            p("media 1 off"),
+            Ok(Request::Media {
+                target: Target::Number(1),
+                recent: None
+            })
+        );
+        p("media 1 9").unwrap_err();
+        assert_eq!(
+            p("pattern 1 none"),
+            Ok(Request::Pattern {
+                target: Target::Number(1),
+                pattern: None
+            })
+        );
         assert_eq!(timer("timer 1 99999"), None);
     }
 

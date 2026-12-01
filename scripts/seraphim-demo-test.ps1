@@ -372,7 +372,7 @@ function Restore-Screens {
         $held = @(& $heldOf $was)
         Invoke-Cli @('blackout', "$n", $(if ($was.blackout) { 'on' } else { 'off' })) | Out-Null
         if ($held -notcontains 'pattern') {
-            Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'off' })) | Out-Null
+            Invoke-Cli @('pattern', "$n", $(if ($was.pattern) { $was.pattern } else { 'none' })) | Out-Null
         }
         Invoke-Cli @('audience', "$n", $(if ($was.audience) { 'on' } else { 'off' })) | Out-Null
         if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
@@ -484,9 +484,30 @@ try {
             $r = Invoke-Cli @('live', "$A", 'clock', 'on')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
-        Check "pattern off on $A" {
-            Invoke-Cli @('pattern', "$A", 'off') | Out-Null
+        Check "pattern none on $A" {
+            Invoke-Cli @('pattern', "$A", 'none') | Out-Null
             if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
+        }
+    }
+
+    # The soundboard's Loop and the Sync offset, from the CLI, read back in `state` (demo
+    # only: on real screens they're someone's settings).
+    if ($Demo) {
+        Check 'sound 4 loop on, then off' {
+            Invoke-Cli @('sound', '4', 'loop', 'on') | Out-Null
+            if (@((Get-State).sounds.looping) -notcontains 4) { return 'not looping' }
+            Invoke-Cli @('sound', '4', 'loop', 'off') | Out-Null
+            if (@((Get-State).sounds.looping) -contains 4) { 'still looping' } else { $true }
+        }
+        Check 'sync offset -0.12, then 0' {
+            Invoke-Cli @('sync', 'offset', '-0.12') | Out-Null
+            if ((Get-State).sync_offset_ms -ne -120) { return "offset $((Get-State).sync_offset_ms)" }
+            Invoke-Cli @('sync', 'offset', '0') | Out-Null
+            if ((Get-State).sync_offset_ms -eq 0) { $true } else { 'not back to 0' }
+        }
+        Check 'sync offset 0.9 is refused (exit 2)' {
+            $r = Invoke-Cli @('sync', 'offset', '0.9')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
     }
 

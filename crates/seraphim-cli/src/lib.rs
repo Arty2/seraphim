@@ -44,17 +44,25 @@ Commands:
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   blackout <monitor> [on|off|toggle]
-  pattern <monitor> <name|off>        sync, grid, color_bars, white, black, gray, outline,
+  blackout others <monitor> [on|off|toggle]
+                                      Every screen but this one to black, or back
+  pattern <monitor> <name|none>       sync, grid, color_bars, white, black, gray, outline,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
+  media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
+                                      use, 2-5: the ones before it); off takes it off
   audience <monitor> [on|off|toggle]
-  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | up | clock | pause | reset
-                  | message <text> | off     (0 or up: a stopwatch)
-  sound <n> [back|stop] | sound stop   Soundboard button n (1–99): play it (a playlist:
-                                      the next entry), back, or stop; or stop every sound
+  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | clock | pause
+                  | reset | message <text> | off     (0: a stopwatch)
+  sound <n> [back|stop|loop [on|off|toggle]] | sound stop
+                                      Soundboard button n (1-99): play it (a playlist:
+                                      the next entry), back, stop, Loop; or stop every sound
+  sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
+                                      12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
   profile load <name>
-  state                               What every screen shows (layers, clock, media)
+  state                               What every screen shows (layers, clock, media), what
+                                      the soundboard plays and loops, the Sync offset
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 
@@ -256,7 +264,7 @@ impl Args {
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
                 "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
-                | "screenshot" | "sound",
+                | "screenshot" | "sound" | "media" | "sync",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
