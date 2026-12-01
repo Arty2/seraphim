@@ -33,7 +33,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE,
+    GetKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
@@ -132,6 +132,8 @@ pub enum PatternEvent {
     VideoEnded(String),
     /// Neither player could play the video on monitor `gdi_name`.
     VideoFailed(String, crate::video::VideoError),
+    /// ↑ or ↓ over the Sync pattern moved its click: the new offset, milliseconds.
+    SyncOffset(i32),
 }
 
 /// What the app tells a window about its video.
@@ -666,6 +668,7 @@ impl SyncLoop {
         let t = sync::seen_at((now - sync_epoch().0).as_secs_f64(), period);
         let mut m = sync::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
         m.ghost = self.ghost;
+        m.offset = f64::from(crate::sync_audio::offset_ms()) / 1000.0;
         let fills = sync::fills(self.prev.as_ref(), &m, w, h);
         self.prev = Some(m);
         // SAFETY: our own window's DC, released before returning; brushes deleted.
@@ -1335,6 +1338,23 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
+            } else if sync && (key == VK_UP.0 || key == VK_DOWN.0) {
+                // ↑ ↓ move the click by a hundredth: later, earlier.
+                let step = if key == VK_UP.0 {
+                    seraphim_core::settings::SYNC_OFFSET_STEP_MS
+                } else {
+                    -seraphim_core::settings::SYNC_OFFSET_STEP_MS
+                };
+                let range = seraphim_core::settings::SYNC_OFFSET_MS;
+                let ms =
+                    (crate::sync_audio::offset_ms() + step).clamp(*range.start(), *range.end());
+                crate::sync_audio::set_offset_ms(ms);
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        let _ = st.events.send(PatternEvent::SyncOffset(ms));
+                        (st.wake)();
+                    }
+                });
             } else if sync && key == VK_SPACE.0 {
                 // Over the Sync pattern, Space marks where the hand is seen: a red ghost
                 // of it stays there, one at a time.

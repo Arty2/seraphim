@@ -36,6 +36,20 @@ const TOP_UP: Duration = Duration::from_millis(4);
 /// 100 ns steps in a second.
 const TICKS_PER_SEC: f64 = 10_000_000.0;
 
+/// How far the click is moved from the second, milliseconds (earlier when negative):
+/// [`set_offset_ms`]. Read by the stream each time it tops up.
+static OFFSET_MS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Moves the click from the second by `ms` (earlier when negative), at once.
+pub fn set_offset_ms(ms: i32) {
+    OFFSET_MS.store(ms, Ordering::SeqCst);
+}
+
+/// How far the click is moved now, milliseconds.
+pub fn offset_ms() -> i32 {
+    OFFSET_MS.load(Ordering::SeqCst)
+}
+
 /// The system's precise clock now, in 100 ns steps: the clock `IAudioClock` reports in.
 pub fn now_100ns() -> u64 {
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -155,7 +169,9 @@ fn stream(epoch: u64, stop: &AtomicBool) -> windows::core::Result<()> {
             // `first` seconds after the epoch, and each after it 1/RATE later.
             let (mut pos, mut qpc) = (0u64, 0u64);
             clock.GetPosition(&mut pos, Some(&mut qpc))?;
-            let first = (qpc as f64 - epoch as f64) / TICKS_PER_SEC - pos as f64 / freq;
+            // Moved by the offset: a click due at the second plays `offset` later.
+            let offset = f64::from(offset_ms()) / 1000.0;
+            let first = (qpc as f64 - epoch as f64) / TICKS_PER_SEC - pos as f64 / freq - offset;
             let buf = render.GetBuffer(free)?.cast::<f32>();
             for i in 0..free as usize {
                 let t = first + (written + i as u64) as f64 / f64::from(RATE);

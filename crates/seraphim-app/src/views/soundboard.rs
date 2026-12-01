@@ -100,31 +100,17 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ));
         }
         let looping = sound.is_some() && app.settings.sounds.looping(i);
-        // Looping and idle: the sound's icon moves left for a small loop icon beside it.
-        let icon_center = if looping && !on {
-            r.center() - vec2(LOOP_SHIFT, 0.0)
-        } else {
-            r.center()
-        };
-        let icon_rect = Rect::from_center_size(icon_center, vec2(theme::ICON, theme::ICON));
+        let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
+        // Looping: a circle round the icon, dimmed; in the accent while it plays.
+        if looping {
+            let color = if on { theme::accent() } else { theme::TEXT3 };
+            ui.painter()
+                .circle_stroke(r.center(), LOOP_RING, Stroke::new(1.5, color));
+        }
         if on {
             // Playing: the moving bars in the accent; a circle round them when looping.
             super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
-            if looping {
-                ui.painter().circle_stroke(
-                    r.center(),
-                    LOOP_RING,
-                    Stroke::new(1.5, theme::accent()),
-                );
-            }
         } else {
-            if looping {
-                let small = Rect::from_center_size(
-                    r.center() + vec2(LOOP_BADGE_X, LOOP_BADGE_Y),
-                    vec2(LOOP_BADGE, LOOP_BADGE),
-                );
-                Icon::Repeat.paint(ui, small, theme::TEXT2);
-            }
             let icon = match (sound, i) {
                 (None, _) => Icon::AddAlt,
                 (Some(_), DING) => Icon::Notification,
@@ -292,13 +278,7 @@ fn slot_menu(
         });
 }
 
-/// How far left a looping button's sound icon moves, for the loop icon beside it.
-const LOOP_SHIFT: f32 = 4.0;
-/// The small loop icon beside it: its side, and its middle from the button's middle.
-const LOOP_BADGE: f32 = 10.0;
-const LOOP_BADGE_X: f32 = 12.0;
-const LOOP_BADGE_Y: f32 = 6.0;
-/// The circle round a looping sound's moving bars, radius.
+/// The circle round a looping button's icon (or its moving bars), radius.
 const LOOP_RING: f32 = 16.0;
 
 /// The digit of button `i`'s key: 1 … 9.

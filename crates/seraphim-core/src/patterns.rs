@@ -565,8 +565,23 @@ pub mod sync {
         /// The start of a second: the middle flashes white while the beep plays.
         pub flash: bool,
         /// Where the hand was when Space was last pressed (a turn, 0 … 1): a red ghost
-        /// of it stays there, one at a time.
+        /// of it stays there, one at a time, with its reading.
         pub ghost: Option<f64>,
+        /// How far the click is moved from the second, seconds (−0.5 … 0.5; earlier when
+        /// negative): to cancel a delay already measured. A green ghost marks it, with
+        /// its value, when it isn't 0.
+        pub offset: f64,
+    }
+
+    /// A hand's turn (0 … 1) as a reading, seconds: after the second up to half way
+    /// round (late, positive), before it from there on (early, negative).
+    pub fn reading(turn: f64) -> f64 {
+        if turn > 0.5 { turn - 1.0 } else { turn }
+    }
+
+    /// A reading as shown: sign and hundredths (`+0.12`, `−0.04` written `-0.04`).
+    pub fn reading_text(secs: f64) -> String {
+        format!("{secs:+.2}")
     }
 
     /// A rectangle to fill with a color (RGB).
@@ -582,6 +597,58 @@ pub mod sync {
     const AMBER: [u8; 3] = [241, 194, 27];
     /// The ghost of the hand where Space was pressed.
     const RED: [u8; 3] = [218, 30, 40];
+    /// The ghost marking the click's offset.
+    const GREEN: [u8; 3] = [36, 161, 72];
+
+    /// A reading's height, as a share of the dial's radius.
+    const READING_H: f64 = 0.09;
+    /// Each reading's box: as wide as `+0.00` and a margin, its middle this far above (the
+    /// offset) or below (the ghost) the dial's middle, shares of the radius; inside the
+    /// flash, clear of the hand.
+    const READING_FROM_MIDDLE: f64 = 0.12;
+
+    /// Where the offset's reading goes (above the middle) and the ghost's (below).
+    fn label_boxes(w: u32, h: u32) -> (IRect, IRect) {
+        let (cx, cy, r) = dial(w, h);
+        let lh = ((r * READING_H) as i32).max(8);
+        let bw = text_width("+0.00", lh) + lh / 2;
+        let bh = lh + lh / 2;
+        let at = |dy: f64| IRect::new(cx as i32 - bw / 2, (cy + dy * r) as i32 - bh / 2, bw, bh);
+        (at(-READING_FROM_MIDDLE), at(READING_FROM_MIDDLE))
+    }
+
+    /// How wide `text` is in seven-segment characters `h` tall.
+    fn text_width(text: &str, h: i32) -> i32 {
+        text.chars().map(|c| char_advance(c, h)).sum::<i32>() - h / 4
+    }
+
+    /// How far a character moves the pen: a digit or sign a cell, the point less.
+    fn char_advance(c: char, h: i32) -> i32 {
+        if c == '.' { h / 3 } else { h / 2 + h / 4 }
+    }
+
+    /// `text` (digits, `+`, `-`, `.`) as seven-segment rectangles, centered in `bx`.
+    fn centered_text(text: &str, bx: IRect) -> Vec<IRect> {
+        let h = bx.h * 2 / 3;
+        let mut x = bx.x + (bx.w - text_width(text, h)) / 2;
+        let y = bx.y + (bx.h - h) / 2;
+        let (w, t) = (h / 2, (h / 10).max(2));
+        let mut out = Vec::new();
+        for c in text.chars() {
+            match c {
+                '0'..='9' => out.extend(number(c as u32 - '0' as u32, 1, x, y, h)),
+                '+' => {
+                    out.push(IRect::new(x, y + h / 2 - t / 2, w, t));
+                    out.push(IRect::new(x + w / 2 - t / 2, y + h / 4, t, h / 2));
+                }
+                '-' => out.push(IRect::new(x, y + h / 2 - t / 2, w, t)),
+                '.' => out.push(IRect::new(x, y + h - t, t, t)),
+                _ => {}
+            }
+            x += char_advance(c, h);
+        }
+        out
+    }
 
     /// The four sides of the white edge.
     pub fn edges(w: u32, h: u32) -> [IRect; 4] {
@@ -733,6 +800,7 @@ pub mod sync {
             missed,
             flash: t.fract() < FLASH_SECS,
             ghost: None,
+            offset: 0.0,
         }
     }
 
@@ -756,9 +824,16 @@ pub mod sync {
             }
             Some(p) => {
                 out.extend(hand(w, h, p.turn).into_iter().map(|r| fill(r, BLACK)));
-                // The ghost moved: the old one goes.
+                // The ghost moved: the old one goes; the offset's likewise.
                 if let Some(g) = p.ghost.filter(|g| Some(*g) != now.ghost) {
                     out.extend(hand(w, h, g).into_iter().map(|r| fill(r, BLACK)));
+                }
+                if p.offset != now.offset && p.offset != 0.0 {
+                    out.extend(
+                        hand(w, h, p.offset.rem_euclid(1.0))
+                            .into_iter()
+                            .map(|r| fill(r, BLACK)),
+                    );
                 }
                 if p.flash && !now.flash {
                     out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, BLACK)));
@@ -768,11 +843,36 @@ pub mod sync {
         if now.flash {
             out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, WHITE)));
         }
-        // The ghost each frame (the hand's erasing may cross it), under the hand.
+        // The ghosts each frame (the hand's erasing may cross them), under the hand.
+        if now.offset != 0.0 {
+            out.extend(
+                hand(w, h, now.offset.rem_euclid(1.0))
+                    .into_iter()
+                    .map(|r| fill(r, GREEN)),
+            );
+        }
         if let Some(g) = now.ghost {
             out.extend(hand(w, h, g).into_iter().map(|r| fill(r, RED)));
         }
         out.extend(hand(w, h, now.turn).into_iter().map(|r| fill(r, WHITE)));
+        // Their readings in the middle: the offset above, the ghost below (not while
+        // the middle flashes; drawn again after).
+        if !now.flash {
+            let (above, below) = label_boxes(w, h);
+            for (bx, text, rgb) in [
+                (
+                    above,
+                    (now.offset != 0.0).then(|| reading_text(now.offset)),
+                    GREEN,
+                ),
+                (below, now.ghost.map(|g| reading_text(reading(g))), RED),
+            ] {
+                out.push(fill(bx, BLACK));
+                if let Some(text) = text {
+                    out.extend(centered_text(&text, bx).into_iter().map(|r| fill(r, rgb)));
+                }
+            }
+        }
         if prev.is_none_or(|p| (p.hz, p.missed) != (now.hz, now.missed)) {
             if prev.is_some() {
                 out.push(fill(band, BLACK));
@@ -920,12 +1020,18 @@ pub mod sync {
             let mut a = layout(0, 0.3, 60, 0, w, h);
             a.ghost = Some(0.25);
             let first = fills(None, &a, w, h);
-            let red = |f: &[Fill]| f.iter().filter(|x| x.rgb == RED).count();
-            assert_eq!(red(&first), hand(w, h, 0.25).len());
+            // The ghost's squares (its reading in the middle is red too).
+            let ghost = hand(w, h, 0.25);
+            let red = |f: &[Fill]| {
+                f.iter()
+                    .filter(|x| x.rgb == RED && ghost.contains(&x.rect))
+                    .count()
+            };
+            assert_eq!(red(&first), ghost.len());
             // The next frame keeps it; a new press moves it, the old one erased.
             let mut b = layout(1, 0.31, 60, 0, w, h);
             b.ghost = a.ghost;
-            assert_eq!(red(&fills(Some(&a), &b, w, h)), hand(w, h, 0.25).len());
+            assert_eq!(red(&fills(Some(&a), &b, w, h)), ghost.len());
             let mut c = layout(2, 0.32, 60, 0, w, h);
             c.ghost = Some(0.6);
             let moved = fills(Some(&b), &c, w, h);
@@ -939,12 +1045,61 @@ pub mod sync {
                 assert!(moved.contains(&Fill { rect: r, rgb: RED }));
             }
             // The hand is drawn over the ghost.
-            let last_red = moved.iter().rposition(|f| f.rgb == RED).unwrap();
+            let moved_ghost = hand(w, h, 0.6);
+            let last_red = moved
+                .iter()
+                .rposition(|f| f.rgb == RED && moved_ghost.contains(&f.rect))
+                .unwrap();
             let first_hand = moved
                 .iter()
                 .position(|f| f.rgb == WHITE && hand(w, h, c.turn).contains(&f.rect))
                 .unwrap();
             assert!(last_red < first_hand);
+        }
+
+        #[test]
+        fn the_ghosts_show_their_readings() {
+            assert!((reading(0.12) - 0.12).abs() < 1e-9);
+            assert!(
+                (reading(0.96) + 0.04).abs() < 1e-9,
+                "before the second: early"
+            );
+            assert_eq!(reading_text(0.12), "+0.12");
+            assert_eq!(reading_text(-0.04), "-0.04");
+            let (w, h) = (1920, 1080);
+            let mut m = layout(0, 0.3, 60, 0, w, h);
+            m.ghost = Some(0.12);
+            m.offset = -0.05;
+            let f = fills(None, &m, w, h);
+            let green: Vec<IRect> = f
+                .iter()
+                .filter(|x| x.rgb == GREEN)
+                .map(|x| x.rect)
+                .collect();
+            // The offset's ghost at −0.05 (0.95 round), and its reading above the middle.
+            for r in hand(w, h, 0.95) {
+                assert!(green.contains(&r));
+            }
+            let (above, below) = label_boxes(w, h);
+            assert!(green.iter().any(|r| above.contains(r.x, r.y)));
+            assert!(
+                f.iter()
+                    .any(|x| x.rgb == RED && below.contains(x.rect.x, x.rect.y))
+            );
+            // Both boxes inside the flash, clear of the hand and each other.
+            let flash = flash_rows(w, h);
+            let disc_top = flash.first().unwrap().y;
+            let disc_bottom = flash.last().unwrap().bottom();
+            for b in [above, below] {
+                assert!(b.y >= disc_top && b.bottom() <= disc_bottom, "{b:?}");
+                for turn in [0.0, 0.25, 0.5, 0.75] {
+                    assert!(hand(w, h, turn).iter().all(|r| r.intersect(&b).is_none()));
+                }
+            }
+            assert!(above.intersect(&below).is_none());
+            // No offset: no green.
+            m.offset = 0.0;
+            assert!(fills(None, &m, w, h).iter().all(|x| x.rgb != GREEN));
         }
 
         #[test]

@@ -2185,6 +2185,9 @@ impl SeraphimApp {
                         o.win.set_video_paused(paused);
                     }
                 }
+                seraphim_win::pattern::PatternEvent::SyncOffset(ms) => {
+                    self.settings.test_pattern.sync_offset_ms = ms;
+                }
                 seraphim_win::pattern::PatternEvent::VideoEnded(_) => {
                     // Shown as paused, so Play starts it over; screens still playing it
                     // carry on (Play leaves them playing).

@@ -327,7 +327,16 @@ pub struct TestPatternSettings {
     pub offset_y: i32,
     /// The picture turned clockwise, degrees: one of [`ROTATIONS`].
     pub rotation_deg: u32,
+    /// The Sync pattern's click moved from the second, milliseconds (earlier when
+    /// negative): to cancel a delay already measured ([`SYNC_OFFSET_MS`]).
+    pub sync_offset_ms: i32,
 }
+
+/// How far the Sync pattern's click can be moved, milliseconds either way: half a second.
+pub const SYNC_OFFSET_MS: std::ops::RangeInclusive<i32> = -500..=500;
+
+/// One press of ↑ or ↓ over the Sync pattern moves its click this far, milliseconds.
+pub const SYNC_OFFSET_STEP_MS: i32 = 10;
 
 /// The turns a picture or video can take, degrees clockwise.
 pub const ROTATIONS: &[u32] = &[0, 90, 180, 270];
@@ -384,6 +393,7 @@ impl Default for TestPatternSettings {
             offset_x: 0,
             offset_y: 0,
             rotation_deg: 0,
+            sync_offset_ms: 0,
         }
     }
 }
@@ -829,6 +839,12 @@ impl Settings {
             "offset_x",
             &mut self.test_pattern.offset_x,
             MEDIA_OFFSET,
+        );
+        v.signed(
+            "test_pattern",
+            "sync_offset_ms",
+            &mut self.test_pattern.sync_offset_ms,
+            SYNC_OFFSET_MS,
         );
         v.signed(
             "test_pattern",
@@ -1856,6 +1872,7 @@ mod tests {
             offset_x: -120,
             offset_y: 40,
             rotation_deg: 90,
+            sync_offset_ms: -120,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),

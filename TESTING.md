@@ -366,8 +366,8 @@ screens, Identify side by side) need a second extended screen.
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
 - [ ] **Loop**: right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
-      Replace…. Tick Loop: a small loop icon beside the sound icon. Play it: the bars
-      move in the accent color inside a circle, and it starts again when it ends; Stop
+      Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
+      the accent color inside an accent circle, and it starts again when it ends; Stop
       (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
       playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
@@ -430,7 +430,9 @@ Apply for these (see "Apply" below for that).
       flashes white and a beep plays. Film it with a phone: in the frame where the beep
       is heard, read the hand (say how many hundredths, and the setup). Press Space
       when you hear the beep: a red ghost of the hand stays where you saw it; Space
-      again moves it (only one). Through the computer's own speakers with a laptop
+      again moves it (only one); its reading shows in the middle (+0.12 when late).
+      ↑ three times: a green ghost at +0.03 with its value, and the beep comes that
+      much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
 - [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four

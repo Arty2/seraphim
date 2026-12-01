@@ -206,6 +206,8 @@ fn run(
     let settings_path = dirs.settings_file();
     let (settings, settings_load, settings_fixes, settings_writable) =
         load_settings(&settings_path);
+    // The Sync pattern's click, moved as last set.
+    seraphim_win::sync_audio::set_offset_ms(settings.test_pattern.sync_offset_ms);
     // `--tray` (Start with Windows): the window starts hidden, Seraphim in the tray.
     let in_tray = demo.is_none() && std::env::args().any(|a| a == "--tray");
     let startup = app::Startup {
