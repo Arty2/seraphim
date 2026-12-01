@@ -1073,6 +1073,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                     seraphim_core::settings::VIDEO_VOLUME,
                     w,
                     &tip,
+                    &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
                 )
             })
             .inner;

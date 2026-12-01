@@ -156,6 +156,9 @@ const WM_STILL: u32 = WM_APP + 6;
 /// Posted to fade the whole window: `wparam` the opacity to reach (0–255), `lparam` over
 /// how many ms.
 const WM_WINDOW_FADE: u32 = WM_APP + 7;
+/// Posted when the window is retired ([`PatternWindow::retire`]): it ignores keys from
+/// then on and gives up the keyboard.
+const WM_RETIRE: u32 = WM_APP + 8;
 /// The whole window's fade, stepping about once a frame.
 const WINDOW_FADE_TIMER: usize = 6;
 /// The timer for a moving picture's next frame.
@@ -225,6 +228,8 @@ thread_local! {
     /// under way. Only while it isn't 255 is the window layered.
     static WINDOW_ALPHA: std::cell::Cell<(u8, Option<WindowFade>)> =
         const { std::cell::Cell::new((255, None)) };
+    /// Retired ([`PatternWindow::retire`]): keys do nothing.
+    static RETIRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl PatternWindow {
@@ -363,6 +368,21 @@ impl PatternWindow {
                 )
             };
         }
+    }
+
+    /// Takes it out of use before it closes (fading out): its keys do nothing, it says
+    /// nothing more, and it lets go of the keyboard.
+    pub fn retire(&self) {
+        self.quiet.store(true, Ordering::SeqCst);
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_RETIRE,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
     }
 
     /// Fades the whole window to `opacity` (0: nothing of it shows; 255: all of it) over
@@ -1264,6 +1284,8 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             // SAFETY: default handling for everything else.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+        // Retired: keys do nothing.
+        WM_KEYDOWN if RETIRED.with(std::cell::Cell::get) => LRESULT(0),
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
             let (has_video, as_media) = STATE.with(|s| {
@@ -1318,6 +1340,18 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 });
                 if let Some(p) = next {
                     show_pattern(hwnd, Some(p), true);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_RETIRE => {
+            RETIRED.with(|r| r.set(true));
+            // SAFETY: our own window: no longer the one with the keyboard.
+            unsafe {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_NOACTIVATE.0) as i32);
+                if windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == hwnd {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(None);
                 }
             }
             LRESULT(0)

@@ -167,14 +167,9 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     let pct = app.settings.sounds.volume_pct;
     let mut v = pct;
     let tip = app.i18n.t("sound-volume-tip");
+    let label = |p: u32| app.i18n.t_args("volume-value", &[("pct", p.into())]);
     let resp = ui
-        .put(
-            at,
-            egui::DragValue::new(&mut v)
-                .range(0..=100)
-                .speed(1.0)
-                .suffix(" %"),
-        )
+        .put(at, crate::widgets::percent_field(&mut v, 0..=100, &label))
         .on_hover_text(&tip);
     if resp.double_clicked() {
         out.push(Command::SetSoundVolume(100));
@@ -184,11 +179,11 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     egui::Popup::context_menu(&resp)
         .frame(popup_frame())
         .show(|ui| {
-            let w = crate::widgets::choice_menu_width(ui, ["100 %"], MENU_W);
+            let w = crate::widgets::choice_menu_width(ui, [label(100).as_str()], MENU_W);
             ui.set_min_width(w);
             ui.set_max_width(w);
             for p in crate::widgets::VOLUME_PRESETS {
-                if crate::widgets::menu_item(ui, &format!("{p} %"), p == pct).clicked() {
+                if crate::widgets::menu_item(ui, &label(p), p == pct).clicked() {
                     out.push(Command::SetSoundVolume(p));
                     ui.close();
                 }

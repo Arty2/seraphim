@@ -346,10 +346,19 @@ pub fn move_all(moves: Vec<(isize, IRect)>, forward: bool, then: Option<WindowCo
 ///
 /// It never hides Seraphim by accident: it goes just behind Seraphim; or, with Seraphim
 /// maximized there (nothing would show behind it), in front but restored, not maximized.
-/// On a thread of its own, as [`move_all`].
-pub fn send_beside(hwnd: isize, rect: IRect, me: isize, me_maximized: bool) {
+/// `then` runs once it's there, as in [`move_all`]. On a thread of its own.
+pub fn send_beside(
+    hwnd: isize,
+    rect: IRect,
+    me: isize,
+    me_maximized: bool,
+    then: Option<WindowCommand>,
+) {
     off_thread("move-window", move || {
         move_to(hwnd, rect, me_maximized);
+        if let Some(cmd) = then {
+            run_now(hwnd, cmd);
+        }
         // SAFETY: plain calls on window handles; failures are harmless.
         unsafe {
             if me_maximized {

@@ -106,9 +106,10 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joins: Vec<Join>,
     /// The screens the audience sees, by their keys: loading the profile marks them (and
-    /// only them), as joins are set.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub audience: Vec<MonitorKey>,
+    /// only them), as joins are set. `None` in a profile from before they were kept:
+    /// loading it leaves the marks as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<Vec<MonitorKey>>,
 }
 
 /// Why a profile file couldn't be read.
@@ -158,28 +159,30 @@ impl Profile {
             stored,
             displays,
             joins: Vec::new(),
-            audience: Vec::new(),
+            audience: None,
         }
     }
 
     /// The same profile, storing which screens the audience sees.
     pub fn with_audience(mut self, audience: &[MonitorKey]) -> Self {
-        self.audience = audience.to_vec();
+        self.audience = Some(audience.to_vec());
         self
     }
 
     /// The profile's audience screens among the connected monitors (those matched to
-    /// one of its displays).
-    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
+    /// one of its displays); `None` when the profile doesn't keep them.
+    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Option<Vec<MonitorKey>> {
         let m = match_monitors(self, monitors, by);
-        self.audience
+        let kept = self.audience.as_ref()?;
+        let marked = kept
             .iter()
             .filter_map(|k| {
                 let pi = self.displays.iter().position(|d| &d.key == k)?;
                 let &(_, mi) = m.pairs.iter().find(|&&(p, _)| p == pi)?;
                 Some(monitors[mi].key.clone())
             })
-            .collect()
+            .collect();
+        Some(marked)
     }
 
     /// The same profile, storing `joins`.
@@ -691,13 +694,24 @@ mod tests {
         assert_eq!(back, p, "audience written and read back");
         assert_eq!(
             p.audience_for(&ms, MatchBy::ModelAndSerial),
-            vec![ms[1].key.clone()]
+            Some(vec![ms[1].key.clone()])
         );
         // The audience screen missing: nothing to mark.
-        assert!(p.audience_for(&ms[..1], MatchBy::ModelAndSerial).is_empty());
-        // None marked: nothing written.
-        let plain = Profile::from_current("Desk", &ms, Stored::default());
+        assert_eq!(
+            p.audience_for(&ms[..1], MatchBy::ModelAndSerial),
+            Some(vec![])
+        );
+        // None marked is kept too (loading it unmarks every screen)…
+        let none = Profile::from_current("Desk", &ms, Stored::default()).with_audience(&[]);
+        let back = Profile::from_json(&none.to_json()).unwrap();
+        assert_eq!(
+            back.audience_for(&ms, MatchBy::ModelAndSerial),
+            Some(vec![])
+        );
+        // …unlike a profile from before marks were kept, which leaves them be.
+        let plain = Profile::from_current("Old", &ms, Stored::default());
         assert!(!plain.to_json().contains("audience"));
+        assert_eq!(plain.audience_for(&ms, MatchBy::ModelAndSerial), None);
     }
 
     #[test]

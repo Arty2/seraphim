@@ -476,6 +476,12 @@ pub struct SeraphimApp {
     mute_after: Option<(std::time::Instant, f32)>,
     /// The level an unmute fades back to.
     unmute_to: Option<f32>,
+    /// Set while the mute fade itself changes the sound (so that isn't taken as the user
+    /// changing it, which would cancel the fade).
+    mute_fading_step: bool,
+    /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
+    /// after the first frame.
+    hide_after_first_frame: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
@@ -703,6 +709,8 @@ impl SeraphimApp {
             closing_outputs: Vec::new(),
             mute_after: None,
             unmute_to: None,
+            mute_fading_step: false,
+            hide_after_first_frame: in_tray,
             self_rect: None,
             previews: if demo {
                 Previews::still()
@@ -1070,9 +1078,13 @@ impl SeraphimApp {
                         })
                     });
                     match mine {
-                        Some((_, me)) => {
-                            seraphim_win::winlist::send_beside(hwnd, rect, me.0, self.maximized)
-                        }
+                        Some((_, me)) => seraphim_win::winlist::send_beside(
+                            hwnd,
+                            rect,
+                            me.0,
+                            self.maximized,
+                            then,
+                        ),
                         None => seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then),
                     }
                 }
@@ -1193,6 +1205,17 @@ impl SeraphimApp {
                 if trimmed {
                     self.save_history();
                 }
+            }
+            // Any other change to the sound while a mute fades out cancels it (the fade's
+            // own steps come through `fade_mute` / `finish_mute`, flagged).
+            c @ (Command::SetMute(false) | Command::SetVolume(_) | Command::RampVolume(_))
+                if self.mute_after.is_some() && !self.mute_fading_step =>
+            {
+                self.mute_after = None;
+                self.unmute_to = None;
+                self.mute_fading_step = true;
+                self.dispatch(ctx, c);
+                self.mute_fading_step = false;
             }
             Command::SetVolume(v) => {
                 if let Some(a) = &self.audio {
@@ -1753,6 +1776,7 @@ impl SeraphimApp {
                     .is_ok_and(|s| s.screen.pattern.is_some() || s.screen.media.is_some());
                 let ms = self.settings.test_pattern.fade_ms;
                 if showed && ms > 0 && !self.is_demo() {
+                    o.win.retire();
                     o.win.fade_window(0, ms);
                     let until =
                         std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
@@ -3339,8 +3363,7 @@ impl SeraphimApp {
         // Joins and audience marks are Seraphim's own: in effect at once, nothing to
         // apply. (A profile from before audience marks were kept leaves them as they are.)
         let joins = p.joins_for(monitors, by);
-        let audience = (!p.audience.is_empty()).then(|| {
-            let marked = p.audience_for(monitors, by);
+        let audience = p.audience_for(monitors, by).map(|marked| {
             monitors
                 .iter()
                 .map(|m| (m.key.id(), marked.contains(&m.key)))
@@ -4012,27 +4035,34 @@ impl SeraphimApp {
             return;
         };
         let fade = std::time::Duration::from_millis(u64::from(self.settings.test_pattern.fade_ms));
+        self.mute_fading_step = true;
         if mute {
-            let level = s.volume;
-            self.unmute_to = Some(level);
-            self.mute_after = Some((std::time::Instant::now() + fade, level));
-            if let Some(s) = &mut self.audio_state {
-                // Shown as 0 % at once.
-                s.muted = true;
+            // Already fading out: the level to come back to stays the one from before.
+            if self.mute_after.is_none() {
+                let level = s.volume;
+                self.unmute_to = Some(level);
+                self.mute_after = Some((std::time::Instant::now() + fade, level));
+                if let Some(s) = &mut self.audio_state {
+                    // Shown as 0 % at once.
+                    s.muted = true;
+                }
+                self.dispatch(ctx, Command::RampVolume(0.0));
             }
-            self.dispatch(ctx, Command::RampVolume(0.0));
         } else {
-            self.mute_after = None;
             let to = self
-                .unmute_to
+                .mute_after
                 .take()
+                .map(|(_, level)| level)
+                .or(self.unmute_to.take())
                 .filter(|v| *v > 0.0)
                 .or_else(|| (s.volume > 0.0).then_some(s.volume))
                 .unwrap_or(seraphim_core::audio::UNMUTE_VOLUME);
+            self.unmute_to = None;
             self.dispatch(ctx, Command::SetVolume(0.0));
             self.dispatch(ctx, Command::SetMute(false));
             self.dispatch(ctx, Command::RampVolume(to));
         }
+        self.mute_fading_step = false;
     }
 
     /// The end of a mute's fade: muted, and the level put back under the mute.
@@ -4046,8 +4076,10 @@ impl SeraphimApp {
             return;
         }
         self.mute_after = None;
+        self.mute_fading_step = true;
         self.dispatch(ctx, Command::SetMute(true));
         self.dispatch(ctx, Command::SetVolume(level));
+        self.mute_fading_step = false;
     }
 
     /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
@@ -4662,6 +4694,12 @@ impl eframe::App for SeraphimApp {
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);
+        // `--tray`: eframe shows the window after its first frame whatever it was told;
+        // hidden again here, into the tray.
+        if self.hide_after_first_frame && ctx.cumulative_frame_nr() >= 1 {
+            self.hide_after_first_frame = false;
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
         // Faded-out output windows close (dropping them).
         let now = std::time::Instant::now();
         self.closing_outputs.retain(|(until, _)| *until > now);
@@ -4838,6 +4876,10 @@ impl eframe::App for SeraphimApp {
             if let Some(report) = &mut s {
                 self.audio_requested
                     .reconcile(report, std::time::Instant::now());
+                // A mute fading out shows as muted, though the sound is still going down.
+                if self.mute_after.is_some() {
+                    report.muted = true;
+                }
             }
             self.audio_state = s;
         }

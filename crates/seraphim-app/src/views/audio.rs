@@ -140,8 +140,14 @@ fn volume_combo(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Ve
     } else {
         u32::from(state.percent())
     };
-    let picked =
-        crate::widgets::volume_combo(ui, pct, 0..=100, VOLUME_W, &app.i18n.t("volume-tip"));
+    let picked = crate::widgets::volume_combo(
+        ui,
+        pct,
+        0..=100,
+        VOLUME_W,
+        &app.i18n.t("volume-tip"),
+        &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
+    );
     let Some(pick) = picked else {
         return;
     };

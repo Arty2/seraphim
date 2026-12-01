@@ -84,9 +84,15 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         arrow,
         Stroke::new(1.0, egui::Color32::BLACK),
     ));
-    // It moves with the real pointer: draw again soon.
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(POINTER_REDRAW_MS));
+    // While it moves, drawn again soon to follow it; still, the previews' own frames
+    // are enough to see it start moving.
+    let id = egui::Id::unique("drawn pointer");
+    let before: Option<(i32, i32)> = ui.ctx().data(|d| d.get_temp(id));
+    if before != Some((px, py)) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, (px, py)));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(POINTER_REDRAW_MS));
+    }
 }
 
 /// The drawn pointer's height, points: about Windows' own at 100 %.

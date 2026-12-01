@@ -1247,6 +1247,7 @@ pub fn volume_combo(
     range: std::ops::RangeInclusive<u32>,
     width: f32,
     tip: &str,
+    label: &dyn Fn(u32) -> String,
 ) -> Option<VolumePick> {
     let mut picked = None;
     let chevron_w = COMBO_CHEVRON_W;
@@ -1256,10 +1257,7 @@ pub fn volume_combo(
         let field = ui
             .add_sized(
                 vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
-                egui::DragValue::new(&mut v)
-                    .range(range.clone())
-                    .speed(1.0)
-                    .suffix(" %"),
+                percent_field(&mut v, range.clone(), label),
             )
             .on_hover_text(tip);
         if field.double_clicked() {
@@ -1283,7 +1281,7 @@ pub fn volume_combo(
             .align(egui::RectAlign::TOP_END)
             .gap(4.0)
             .show(|ui| {
-                let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| format!("{p} %")).collect();
+                let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| label(*p)).collect();
                 let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
                 ui.set_min_width(w);
                 ui.set_max_width(w);
@@ -1300,3 +1298,20 @@ pub fn volume_combo(
 
 /// A combo field's ▾, at its right end.
 const COMBO_CHEVRON_W: f32 = 22.0;
+
+/// A percentage to drag or type, shown as `label` gives it (`80 %`); typing takes the
+/// first number in what's typed.
+pub fn percent_field<'a>(
+    v: &'a mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    label: &'a dyn Fn(u32) -> String,
+) -> egui::DragValue<'a> {
+    egui::DragValue::new(v)
+        .range(range)
+        .speed(1.0)
+        .custom_formatter(move |n, _| label(n.round().max(0.0) as u32))
+        .custom_parser(|s| {
+            let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<f64>().ok()
+        })
+}

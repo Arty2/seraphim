@@ -316,12 +316,11 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             bottom: rc.top + side * 36 / 100,
             ..panel
         };
-        let mark = if label.primary {
-            "\u{2605} "
-        } else if label.audience {
-            "\u{25C9} "
-        } else {
-            ""
+        let mark = match (label.primary, label.audience) {
+            (true, true) => "\u{2605} \u{25C9} ",
+            (true, false) => "\u{2605} ",
+            (false, true) => "\u{25C9} ",
+            (false, false) => "",
         };
         let mut title: Vec<u16> = format!("{mark}{}", label.title).encode_utf16().collect();
         DrawTextW(
