@@ -275,7 +275,8 @@ impl Clock {
                 let long = total >= 3600;
                 let warn_from = warn_secs(total);
                 let started = self.ends_at.is_some();
-                let paused = started && self.paused_at.is_some() && left >= 0;
+                // Stopped at 0:00 (Fade Out) isn't paused: it has ended.
+                let paused = started && self.paused_at.is_some() && left > 0;
                 let warned = started && left <= warn_from;
                 let band = if left < 0 {
                     Band::Over
@@ -1300,6 +1301,17 @@ mod tests {
                 "{area:?}: {msg:?} too small for digits {digit_h} tall"
             );
         }
+    }
+
+    #[test]
+    fn a_countdown_stopped_at_zero_is_not_paused() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        c.start(at(0, 0));
+        c.paused_at = c.ends_at;
+        let f = c.face(at(70, 0));
+        assert_eq!(f.digits, "00:00");
+        assert!(!f.paused);
+        assert_eq!(f.band, Band::Warning);
     }
 
     #[test]

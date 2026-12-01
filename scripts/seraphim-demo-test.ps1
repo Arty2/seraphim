@@ -346,7 +346,7 @@ if ($CanRun) {
     # Sections in Preview (switched off the screen) count double: the checks would
     # replace what waits there, or put the switch back to Live.
     $heldOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
-    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
+    $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.message + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
     if ($Free.Count -gt 0) {
@@ -653,10 +653,13 @@ Check 'every screen touched is back as it was' {
     foreach ($n in ($A, $B | Select-Object -Unique)) {
         $was = Get-Screen $Before $n
         $now = Get-Screen $After $n
-        foreach ($f in 'blackout', 'pattern', 'audience', 'media', 'mask') {
+        foreach ($f in 'blackout', 'pattern', 'audience', 'media', 'mask', 'message') {
             if ("$($was.$f)" -ne "$($now.$f)") { return "screen $n $f was '$($was.$f)', is '$($now.$f)'" }
         }
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
+        $heldWas = (@(& $heldOf $was) | Sort-Object) -join ','
+        $heldNow = (@(& $heldOf $now) | Sort-Object) -join ','
+        if ($heldWas -ne $heldNow) { return "screen $n in Preview was '$heldWas', is '$heldNow'" }
     }
     $true
 }

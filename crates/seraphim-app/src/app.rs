@@ -363,7 +363,10 @@ pub struct SeraphimApp {
     seams: Vec<(String, seraphim_win::overlay::SeamLine)>,
     /// Overlapped desktops: the shifted copy on the following screen of each joined pair
     /// with an overlap that asks for one.
-    overlapped: Vec<seraphim_win::overlap::OverlapDesktop>,
+    overlapped: Vec<(
+        seraphim_win::overlap::OverlapSpec,
+        seraphim_win::overlap::OverlapDesktop,
+    )>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
@@ -2649,11 +2652,12 @@ impl SeraphimApp {
         let a = work(&span.slices[0].0)?;
         let b = work(&span.slices[1].0)?;
         let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
-        // With the desktop shifted (an overlap or a gap), the following screen's far
-        // strip isn't seen: a window spanning the pair stops short of it.
+        // With the desktop shifted for an overlap, the following screen's far strip isn't
+        // seen: a window spanning the pair stops short of it. (For a gap, what's hidden
+        // lies behind the frames, at the seam, and the desktop reaches the far edge.)
         let shifted = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
-        if shifted {
-            let o = span.overlap_px.abs();
+        if shifted && span.overlap_px > 0 {
+            let o = span.overlap_px;
             match span.axis {
                 seraphim_core::join::Axis::Across => area.w = (area.w - o).max(1),
                 seraphim_core::join::Axis::Down => area.h = (area.h - o).max(1),
@@ -2702,9 +2706,8 @@ impl SeraphimApp {
     /// pair with an overlap and Overlap Desktop on, a live, shifted copy of the desktop
     /// over the following screen ([`seraphim_win::overlap`]).
     fn refresh_overlapped(&mut self) {
-        // Stopped first: a new one mustn't capture while the old one still shows.
-        self.overlapped.clear();
         if self.is_demo() {
+            self.overlapped.clear();
             return;
         }
         let mut specs = Vec::new();
@@ -2725,9 +2728,14 @@ impl SeraphimApp {
                 });
             }
         }
-        for spec in specs {
+        // Those whose place hasn't changed keep running (starting one takes a moment on
+        // this thread, and the projector flickers); the rest stop first, as a new one
+        // mustn't capture while an old one still shows.
+        self.overlapped.retain(|(spec, _)| specs.contains(spec));
+        let running: Vec<_> = self.overlapped.iter().map(|(spec, _)| *spec).collect();
+        for spec in specs.into_iter().filter(|s| !running.contains(s)) {
             match seraphim_win::overlap::OverlapDesktop::start(spec) {
-                Ok(d) => self.overlapped.push(d),
+                Ok(d) => self.overlapped.push((spec, d)),
                 Err(e) => tracing::error!(error = %e, "overlapped desktop not started"),
             }
         }
@@ -3806,6 +3814,8 @@ impl SeraphimApp {
             self.refresh_masks(&g);
         }
         self.refresh_seams();
+        // The captures start over: a display change can end them even where nothing moved.
+        self.overlapped.clear();
         self.refresh_overlapped();
         self.restack(ctx);
     }
@@ -3919,7 +3929,10 @@ impl SeraphimApp {
             .iter()
             .map(|(_, _, b)| (Overlay::Blackout, b.hwnd()));
         let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
-        let desktops = self.overlapped.iter().map(|d| (Overlay::Desktop, d.hwnd()));
+        let desktops = self
+            .overlapped
+            .iter()
+            .map(|(_, d)| (Overlay::Desktop, d.hwnd()));
         let overlays = overlay_layers(
             desktops
                 .chain(outputs)
@@ -3944,7 +3957,9 @@ impl SeraphimApp {
         let any = !self.blackouts.is_empty()
             || self.masks.values().any(|v| !v.is_empty())
             || !self.outputs.is_empty()
-            || !self.seams.is_empty();
+            || !self.seams.is_empty()
+            || !self.overlapped.is_empty()
+            || !self.fading_out.is_empty();
         if !any || self.is_demo() {
             self.last_foreground = None;
             return;
@@ -5453,19 +5468,14 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
     let Some((x, y)) = seraphim_win::shell::cursor_pos() else {
         return fallback;
     };
-    let (inner, native) = ctx.input(|i| {
-        (
-            i.viewport().inner_rect,
-            i.viewport().native_pixels_per_point,
-        )
-    });
-    let (Some(inner), Some(native)) = (inner, native) else {
+    // egui gives the window's place in its points (zoom included), as everything else.
+    let Some(inner) = ctx.input(|i| i.viewport().inner_rect) else {
         return fallback;
     };
     let ppp = ctx.pixels_per_point();
     Some(egui::pos2(
-        (x as f32 - inner.min.x * native) / ppp,
-        (y as f32 - inner.min.y * native) / ppp,
+        x as f32 / ppp - inner.min.x,
+        y as f32 / ppp - inner.min.y,
     ))
 }
 

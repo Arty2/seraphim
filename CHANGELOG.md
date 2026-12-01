@@ -3,6 +3,13 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A countdown that fades to black at zero showed 0:00 in yellow with PAUSED; it shows as ended (orange)
+- Pattern files from the first numbering: the old eight-bar Colour Bars is set aside, so the SMPTE bars are written, instead of being kept as the new Color Bars
+- Overlap Desktop: changing a seam line or anything else that leaves a pair's place as it was no longer restarts its desktop copy (each restart held up the app and flickered the projector); the copy stays above the taskbar on its own too
+- With a gap and Desktop Too, a window spanning the pair reaches the far edge (it stopped short by the gap's width, as for an overlap)
+- A file dropped on a tile with the UI zoomed (not 100 %) went to the wrong tile
+- An older sound that's no longer there stops the soundboard's move-in from trying again at every start
+- Test script: a screen with a message counts as in use; the final check compares messages and what's in Preview too
 - Settings: Esc while recording any shortcut cancels it (Panic and Blackout Here used to close the window); Esc in the search clears it without closing; a global shortcut can't take the countdown's keys; Reset Defaults clears shortcut messages; the folder buttons hide while searching; a hand-set keep-or-revert time shows in its menu; an extreme number in seraphim.conf no longer stops Seraphim from starting
 - Apply no longer empties Undo and Redo: after applying, Undo stages the setup from before (they still start over when a monitor is plugged in or out)
 - A countdown that fades the screen to black at zero (Black) stops at 0:00 instead of going on into overtime

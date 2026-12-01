@@ -36,7 +36,7 @@ TESTING.md is the checklist. Two scripts run the automatic part of it, in PowerS
 from this folder:
 
     .\seraphim-demo-test.ps1     on made-up monitors; nothing on your screens changes
-    .\seraphim-real-test.ps1     on your monitors; asks first, puts everything back
+    .\seraphim-real-test.ps1     on your monitors, without asking; puts everything back
 
 Each ends by saying what to send: a seraphim_v<version>_<date>_<time>.zip next to its
 report folder. If Windows refuses to run them (downloaded scripts are blocked), first

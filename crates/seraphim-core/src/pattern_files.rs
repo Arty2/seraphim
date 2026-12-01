@@ -40,7 +40,16 @@ pub const RENAMED: [(&str, &str); 4] = [
 /// or the first Colour Bars (eight plain bars, before SMPTE), which is then written anew.
 pub fn retired(file_name: &str, content: &str) -> bool {
     RETIRED.contains(&file_name)
-        || (file_name == "01 Colour Bars.svg" && content.contains("viewBox=\"0 0 8 1\""))
+        || (file_name == FIRST_COLOR_BARS && content.contains("viewBox=\"0 0 8 1\""))
+}
+
+/// The first Colour Bars' file name, which the second numbering kept for its own.
+const FIRST_COLOR_BARS: &str = "01 Colour Bars.svg";
+
+/// Whether a file's name alone could be an earlier default ([`retired`]): only those are
+/// worth reading to tell.
+pub fn maybe_retired(file_name: &str) -> bool {
+    RETIRED.contains(&file_name) || file_name == FIRST_COLOR_BARS
 }
 
 /// The pattern's number: its place in ← → order, from 1.
@@ -211,6 +220,8 @@ mod tests {
     #[test]
     fn the_first_numbering_is_set_aside() {
         assert!(retired("03 Red.svg", ""));
+        assert!(maybe_retired("01 Colour Bars.svg") && maybe_retired("03 Red.svg"));
+        assert!(!maybe_retired("04 Color Bars.svg"));
         assert!(retired("01 Colour Bars.svg", "<svg viewBox=\"0 0 8 1\">"));
         assert!(!retired(
             "01 Colour Bars.svg",

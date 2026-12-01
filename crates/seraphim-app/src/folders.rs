@@ -66,9 +66,16 @@ impl Folders {
             }
             let from = dirs.old_sounds().join(&name);
             let to = sounds_dir.join(sounds::numbered(slot, &name));
-            if let Err(e) = std::fs::copy(&from, &to) {
-                legacy_moved = false;
-                tracing::warn!(error = %e, slot, "soundboard: an older sound not moved in");
+            match std::fs::copy(&from, &to) {
+                Ok(_) => {}
+                // Gone already: there's nothing left to move, so the list can go.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    tracing::info!(slot, "soundboard: an older sound is gone, not moved in");
+                }
+                Err(e) => {
+                    legacy_moved = false;
+                    tracing::warn!(error = %e, slot, "soundboard: an older sound not moved in");
+                }
             }
         }
         write_built_in_sounds(&sounds_dir);
@@ -230,9 +237,7 @@ fn set_aside_retired_patterns(dir: &Path) {
     let aside = dir.join(REPLACED);
     for name in names(dir) {
         // Only a default's name can be retired: other files aren't read.
-        if !pattern_files::retired(&name, "")
-            && pattern_files::file_name(Pattern::ColorBars).as_deref() != Some(name.as_str())
-        {
+        if !pattern_files::maybe_retired(&name) {
             continue;
         }
         let content = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
