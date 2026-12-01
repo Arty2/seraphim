@@ -16,42 +16,6 @@ pub const FILE_PATTERNS: [Pattern; 4] = [
     Pattern::Gray50,
 ];
 
-/// Default files of the first numbering (before the pattern list was trimmed): their
-/// numbers now mean other patterns, so they're set aside.
-const RETIRED: [&str; 6] = [
-    "03 Red.svg",
-    "04 Green.svg",
-    "05 Blue.svg",
-    "06 Grey 50.svg",
-    "07 Gradient.svg",
-    "08 Gradient Vertical.svg",
-];
-
-/// Default files of the second numbering (Colour Bars, White, Black, Grey 50) and what
-/// they're called now: kept, with what's in them, under their new number and spelling.
-pub const RENAMED: [(&str, &str); 4] = [
-    ("01 Colour Bars.svg", "04 Color Bars.svg"),
-    ("02 White.svg", "03 White.svg"),
-    ("03 Black.svg", "01 Black.svg"),
-    ("04 Grey 50.svg", "02 Gray 50.svg"),
-];
-
-/// Whether a file in the folder is an earlier default to set aside: one of [`RETIRED`],
-/// or the first Colour Bars (eight plain bars, before SMPTE), which is then written anew.
-pub fn retired(file_name: &str, content: &str) -> bool {
-    RETIRED.contains(&file_name)
-        || (file_name == FIRST_COLOR_BARS && content.contains("viewBox=\"0 0 8 1\""))
-}
-
-/// The first Colour Bars' file name, which the second numbering kept for its own.
-const FIRST_COLOR_BARS: &str = "01 Colour Bars.svg";
-
-/// Whether a file's name alone could be an earlier default ([`retired`]): only those are
-/// worth reading to tell.
-pub fn maybe_retired(file_name: &str) -> bool {
-    RETIRED.contains(&file_name) || file_name == FIRST_COLOR_BARS
-}
-
 /// The pattern's number: its place in ← → order, from 1.
 pub fn number(p: Pattern) -> usize {
     p.index() + 1
@@ -168,7 +132,6 @@ mod tests {
             assert_eq!(pattern_of(&name), Some(p), "{name}");
             let svg = default_svg(p).unwrap();
             assert!(svg.starts_with("<svg ") && svg.contains("preserveAspectRatio=\"none\""));
-            assert!(!retired(&name, &svg), "{name}");
         }
         assert_eq!(
             file_name(Pattern::ColorBars).as_deref(),
@@ -206,27 +169,5 @@ mod tests {
             vec![(Pattern::White, "03 Snow.SVG".to_owned())]
         );
         assert_eq!(pattern_of("3 White.svg"), None);
-    }
-
-    #[test]
-    fn the_second_numbering_moves_to_the_new_names() {
-        for (old, new) in RENAMED {
-            // Each old name's pattern, by its spelling, is the new name's.
-            let p = pattern_of(new).unwrap();
-            assert_eq!(file_name(p).as_deref(), Some(new), "{old}");
-        }
-    }
-
-    #[test]
-    fn the_first_numbering_is_set_aside() {
-        assert!(retired("03 Red.svg", ""));
-        assert!(maybe_retired("01 Colour Bars.svg") && maybe_retired("03 Red.svg"));
-        assert!(!maybe_retired("04 Color Bars.svg"));
-        assert!(retired("01 Colour Bars.svg", "<svg viewBox=\"0 0 8 1\">"));
-        assert!(!retired(
-            "01 Colour Bars.svg",
-            &default_svg(Pattern::ColorBars).unwrap()
-        ));
-        assert!(!retired("03 Black.svg", ""));
     }
 }

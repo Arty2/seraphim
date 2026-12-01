@@ -301,9 +301,8 @@ fn apply_autostart(enabled: bool) {
             }
         }
     });
-    match result {
-        Ok(()) => remove_legacy_run_value(),
-        Err(e) => tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated"),
+    if let Err(e) = result {
+        tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated");
     }
 }
 
@@ -344,23 +343,6 @@ fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
         shortcut
             .cast::<IPersistFile>()?
             .Save(&HSTRING::from(link), true)
-    }
-}
-
-/// Removes the `HKCU\…\Run\Seraphim` value earlier builds used for Start with Windows.
-fn remove_legacy_run_value() {
-    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
-    // SAFETY: plain registry call with valid static strings.
-    let r = unsafe {
-        RegDeleteKeyValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Run"),
-            w!("Seraphim"),
-        )
-    };
-    if r.is_err() && r != ERROR_FILE_NOT_FOUND {
-        tracing::warn!(error = ?r, "Start with Windows: old Run value not removed");
     }
 }
 

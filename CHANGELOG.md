@@ -4,7 +4,6 @@
 
 ### Fixed
 - A countdown that fades to black at zero showed 0:00 in yellow with PAUSED; it shows as ended (orange)
-- Pattern files from the first numbering: the old eight-bar Colour Bars is set aside, so the SMPTE bars are written, instead of being kept as the new Color Bars
 - Overlap Desktop: changing a seam line or anything else that leaves a pair's place as it was no longer restarts its desktop copy (each restart held up the app and flickered the projector); the copy stays above the taskbar on its own too
 - With a gap and Desktop Too, a window spanning the pair reaches the far edge (it stopped short by the gap's width, as for an overlap)
 - A file dropped on a tile with the UI zoomed (not 100 %) went to the wrong tile
@@ -39,13 +38,14 @@
 
 ### Added
 - `seraphim-cli live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]`: put a screen's sections Live or in Preview (for scripts and Stream Deck buttons); `state` lists each screen's sections in Preview (`preview`)
-- A `sounds\` folder beside the app is the soundboard: one file per button, numbered (`01 Bell.wav`, `02 Chime.wav`, `03 Three Bells.wav`, then `04 …` to `10 …` for Ctrl+4 … Ctrl+0). Replace a file, keeping its number, to switch that button's sound (the chime and three bells the countdown rings too). A sound dropped on a button is copied in under its number; the one it replaces moves to `sounds\replaced\`. The built-in sounds are written back if missing; sounds kept by an older version move in. Where the app's folder can't be written to, the folders go in the data folder instead
+- A `sounds\` folder beside the app is the soundboard: one file per button, numbered (`01 Bell.wav`, `02 Chime.wav`, `03 Three Bells.wav`, then `04 …` to `10 …` for Ctrl+4 … Ctrl+0). Replace a file, keeping its number, to switch that button's sound (the chime and three bells the countdown rings too). A sound dropped on a button is copied in under its number; the one it replaces moves to `sounds\replaced\`. The built-in sounds are written back if missing. Where the app's folder can't be written to, the folders go in the data folder instead
 - A `patterns\` folder beside the app: the patterns that are pictures (Black, Gray 50 %, White, Color Bars) as SVG files, numbered in ← → order (`01 Black.svg` … `04 Color Bars.svg`), drawn stretched to each screen. Replace a file, keeping its number, to switch the pattern; the Show panel's previews show the file. Grid, Outline and Motion are drawn to the screen's exact pixels and stay built in (05–07, no file). Changes in either folder show within two seconds
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well
 - Overlap Desktop, for joined projectors with an overlap (Inspector → Mode): the desktop and apps overlap too. The second projector shows a live copy of the desktop moved over by the overlap, its first strip repeating the first projector's last; apps run once, no windows are duplicated. Its far strip isn't shown (the projectors give it up for the blend), and windows maximized across the pair stop short of it
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- No reading of files from earlier test builds: old pattern-file numbers, a message kept in the clock, the soundboard's old list of sounds, the old pattern names (`colour_bars`, `grey`, `blend_check`), `seraphim-cli stage` and the Run-key Start with Windows are gone; such files start fresh
 - Settings: Reset Defaults sits at the foot of the section list, as wide as it, and asks again (Click Again to Reset); About: Check for Updates on the Changelog's line, at the right, keeping its width; the version in the title bar opens the changelog unfolded, now as tall as the page; Keep-or-Revert: 15, 30 or 60 s; Start with Windows starts Seraphim in the tray; Mouse Between Screens is Mouse Assist, one row
 - Profiles keep which screens the audience sees, and loading one marks them (and unmarks the rest); Manage Profiles: Update from Current is as wide as Import and Export All
 - The widget has no visible resize grip: it resizes from its edges and corners, as the full window does
@@ -91,8 +91,8 @@
 - Masks: a contrast button after the shapes makes the bars white or black (black by default)
 - Countdown on the screen: bigger digits (less margin) drawn as an LCD's: each segment apart from the next, its ends pointed at 45°, and overtime's + likewise (as wide as a digit); the marks above them half as large, yellow while paused, and the Time's Up mark over the Heads Up one, a little to its right, hiding the part of it behind, so the pair takes little room
 - The Timer's message shows without a clock or countdown too, in the middle of the screen; clearing the timer keeps it (Hide or an empty Send takes it away). `seraphim-cli timer <monitor> message …` works on any screen, and `state` gives it as each screen's `message` (was `clock.message`)
-- Patterns in the order Black, Gray 50 %, White, Color Bars, Grid, Outline, Motion (← → and the files' numbers follow: `01 Black.svg` … `04 Color Bars.svg`; earlier files are renamed, keeping what's in them). US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray` (`colour_bars` and `grey` still work)
-- The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`, which still works)
+- Patterns in the order Black, Gray 50 %, White, Color Bars, Grid, Outline, Motion (← → and the files' numbers follow: `01 Black.svg` … `04 Color Bars.svg`). US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray`
+- The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`)
 - Show panel: what's on the screen and what waits are marked apart. The chosen pattern, picture or mask has a red outline while Live and a dashed one while in Preview. A tile's number (and the Inspector's pattern square) gets a mark while anything waits in Preview, its tooltip saying what. Shift+Space over a section switches it between Preview and Live
 - Settings descriptions rewritten in plain English (Store Monitor … is now Save Monitor …)
 - The pattern window is the **Show panel**: its own title bar (the monitor, ▾ to pick another, Pin, Dock, Close), then Preview · Black · Live, and the Timer, Media, Masks and Patterns sections, each with a Preview | Live switch (Preview as in OBS and vision mixers: set up, not on screen). A section in Preview keeps its settings without showing; editing it doesn't put it Live. Preview takes every section off the screen, Live puts them all back, Black fades the screen to black. Pin keeps the floating panel on top (it always follows the selected monitor). Scripts (`seraphim-cli pattern`, `timer`) put their section Live
@@ -114,9 +114,9 @@
 - The window menu's Borderless has its own icon (a panel open at the top)
 - Soundboard: an empty slot shows a plus in a circle, a slot with your sound a sound file icon
 - Seraphim's own window on its tile: while it can be captured (Hide from Screen Captures off, the default), its place is covered, with just its outline and ꙮ, instead of showing the window itself (and the canvas inside it)
-- The patterns are OFF, Colour Bars, White, Black (new), Grey 50 %, Grid, Outline and Motion. Red, Green, Blue, the two gradients and Image are gone (a picture shows as media); a screen left on one comes back with no pattern
+- The patterns are OFF, Colour Bars, White, Black (new), Grey 50 %, Grid, Outline and Motion. Red, Green, Blue, the two gradients and Image are gone (a picture shows as media)
 - Colour Bars are the SMPTE RP 219 HD chart: the seven 75 % bars on 40 % grey sides, then the 100 % white, ramp and black-level (PLUGE) rows, in full-range RGB
-- Outline takes over Blend Check: a red crosshair through the middle and, on joined projectors with an overlap, the black-to-white ramp over it on both (a screen on Blend Check comes back on Outline)
+- Outline takes over Blend Check: a red crosshair through the middle and, on joined projectors with an overlap, the black-to-white ramp over it on both
 - Joined projectors with an overlap show two seams, one at each edge of the overlap, on both screens and on both tiles (one seam without an overlap)
 - The Interactive tip shows briefly in the middle of the canvas, on a dark band, instead of at the top left under the panic eye
 - mpv shows nothing of its own over a video (no controls bar, seek bar or on-screen text) and reacts to no keys, mouse or media keys: Seraphim's Play / Pause, Stop, seeking and volume are the controls

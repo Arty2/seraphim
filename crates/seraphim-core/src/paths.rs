@@ -78,11 +78,6 @@ impl DataDirs {
         self.usable_folder("sounds")
     }
 
-    /// Where the user's sounds were kept before they moved beside the app.
-    pub fn old_sounds(&self) -> PathBuf {
-        self.root.join("sounds")
-    }
-
     /// The patterns kept as files (`seraphim_core::pattern_files`), as [`Self::sounds`].
     pub fn patterns(&self) -> PathBuf {
         self.usable_folder("patterns")
@@ -139,7 +134,6 @@ mod tests {
         // Sounds and patterns beside the app when its folder can be written to.
         assert_eq!(d.sounds(), tmp.join("sounds"));
         assert_eq!(d.patterns(), tmp.join("patterns"));
-        assert_eq!(d.old_sounds(), tmp.join("data").join("sounds"));
         // Otherwise in the data folder.
         let blocked = DataDirs {
             app: tmp.join(PORTABLE_MARKER).join("not-a-folder"),

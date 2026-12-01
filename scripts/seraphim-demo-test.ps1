@@ -455,20 +455,7 @@ try {
         }
         $shot = Save-ScreenShot $A 'pattern-black'
         Check "screen $A is all black on the black pattern" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
-        Check 'grey and colour_bars (from before) still work' {
-            Invoke-Cli @('pattern', "$A", 'grey') | Out-Null
-            $one = (Get-Screen (Get-State) $A).pattern
-            Invoke-Cli @('pattern', "$A", 'colour_bars') | Out-Null
-            $two = (Get-Screen (Get-State) $A).pattern
-            if ($one -eq 'gray' -and $two -eq 'color_bars') { $true } else { "state says $one, $two" }
-        }
-        Check 'blend_check (from before) shows outline' {
-            $r = Invoke-Cli @('pattern', "$A", 'blend_check')
-            if ($r.Code -ne 0) { return "exit $($r.Code)" }
-            $now = (Get-Screen (Get-State) $A).pattern
-            if ($now -eq 'outline') { $true } else { "state says $now" }
-        }
-        Check 'a removed pattern (red) is refused (exit 3)' {
+        Check 'red (not a pattern) is refused (exit 3)' {
             $r = Invoke-Cli @('pattern', "$A", 'red')
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }

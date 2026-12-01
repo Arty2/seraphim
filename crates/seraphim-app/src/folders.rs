@@ -43,44 +43,19 @@ pub struct Folders {
     pub sound_files: Vec<String>,
     /// The patterns drawn from files.
     pub svgs: Svgs,
-    /// Whether every sound of the older settings' list is in the folder now (the list can
-    /// be let go).
-    pub legacy_moved: bool,
     /// The worker that looks at the folders ([`Self::watch`]), once started.
     scans: Option<Receiver<Scan>>,
 }
 
 impl Folders {
-    /// Finds the folders and sets them up. `legacy` is the old settings' list of the
-    /// user's sounds (kept in `old_sounds`): they're moved in, numbered by their button.
+    /// Finds the folders and sets them up: the built-in sounds and the default pattern
+    /// files written where missing.
     /// In demo mode the folders are the demo's own temporary ones. The patterns are read
     /// by the worker ([`Self::watch`]).
-    pub fn open(dirs: &seraphim_core::paths::DataDirs, legacy: &str) -> Self {
+    pub fn open(dirs: &seraphim_core::paths::DataDirs) -> Self {
         let sounds_dir = dirs.sounds();
         let patterns_dir = dirs.patterns();
-        let listed = names(&sounds_dir);
-        let mut legacy_moved = true;
-        for (slot, name) in sounds::legacy_slots(legacy) {
-            if listed.iter().any(|f| sounds::slot_of(f) == Some(slot)) {
-                continue;
-            }
-            let from = dirs.old_sounds().join(&name);
-            let to = sounds_dir.join(sounds::numbered(slot, &name));
-            match std::fs::copy(&from, &to) {
-                Ok(_) => {}
-                // Gone already: there's nothing left to move, so the list can go.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    tracing::info!(slot, "soundboard: an older sound is gone, not moved in");
-                }
-                Err(e) => {
-                    legacy_moved = false;
-                    tracing::warn!(error = %e, slot, "soundboard: an older sound not moved in");
-                }
-            }
-        }
         write_built_in_sounds(&sounds_dir);
-        set_aside_retired_patterns(&patterns_dir);
-        rename_earlier_patterns(&patterns_dir);
         write_default_patterns(&patterns_dir);
         let sound_files = names(&sounds_dir);
         tracing::info!(
@@ -90,7 +65,6 @@ impl Folders {
         Self {
             sound_files,
             svgs: Arc::new(HashMap::new()),
-            legacy_moved,
             scans: None,
             sounds_dir,
             patterns_dir,
@@ -227,55 +201,6 @@ fn write_built_in_sounds(dir: &Path) {
                 seraphim_core::settings::write_atomic(&dir.join(sound.file_name()), &wav)
         {
             tracing::error!(error = %e, slot, "soundboard: writing a built-in sound");
-        }
-    }
-}
-
-/// Default files of an earlier numbering moved to `replaced\` (their numbers mean other
-/// patterns now), so the current defaults are written in their place.
-fn set_aside_retired_patterns(dir: &Path) {
-    let aside = dir.join(REPLACED);
-    for name in names(dir) {
-        // Only a default's name can be retired: other files aren't read.
-        if !pattern_files::maybe_retired(&name) {
-            continue;
-        }
-        let content = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
-        if !pattern_files::retired(&name, &content) {
-            continue;
-        }
-        let moved = std::fs::create_dir_all(&aside).and_then(|()| {
-            let kept = sounds::free_name(&name, |n| aside.join(n).exists())
-                .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
-            std::fs::rename(dir.join(&name), aside.join(kept))
-        });
-        if let Err(e) = moved {
-            tracing::warn!(error = %e, file = %name, "an earlier pattern file not set aside");
-        }
-    }
-}
-
-/// Pattern files of the second numbering (Colour Bars first) take their new number and
-/// spelling, keeping what's in them; one whose new name is taken moves to `replaced\`.
-fn rename_earlier_patterns(dir: &Path) {
-    let aside = dir.join(REPLACED);
-    for (old, new) in pattern_files::RENAMED {
-        let from = dir.join(old);
-        if !from.is_file() {
-            continue;
-        }
-        let to = dir.join(new);
-        let moved = if to.exists() {
-            std::fs::create_dir_all(&aside).and_then(|()| {
-                let kept = sounds::free_name(old, |n| aside.join(n).exists())
-                    .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
-                std::fs::rename(&from, aside.join(kept))
-            })
-        } else {
-            std::fs::rename(&from, &to)
-        };
-        if let Err(e) = moved {
-            tracing::warn!(error = %e, file = old, "an earlier pattern file not renamed");
         }
     }
 }

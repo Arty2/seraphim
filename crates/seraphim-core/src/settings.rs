@@ -241,10 +241,6 @@ pub struct Settings {
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundSettings {
-    /// Older versions' list of the user's sounds, by name, `|` between the slots. Read
-    /// once to move them into the numbered `sounds\` folder (the soundboard now), then
-    /// left empty.
-    pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,
     /// Time's Up: the Three Bells sound plays when a countdown reaches zero (the Show
@@ -260,7 +256,6 @@ pub struct SoundSettings {
 impl Default for SoundSettings {
     fn default() -> Self {
         Self {
-            custom: String::new(),
             volume_pct: 80,
             bells_at_zero: false,
             chime_at_warning: false,
@@ -751,7 +746,6 @@ impl Settings {
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
         v.string("window_actions", "custom", &mut self.window_actions.custom);
-        v.string("sounds", "custom", &mut self.sounds.custom);
         v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
         v.bool("sounds", "bells_at_zero", &mut self.sounds.bells_at_zero);
         v.bool(
@@ -934,16 +928,7 @@ impl Settings {
         }
         if let Some(v) = table.get("window_apps") {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
-            // Files from before the presets: add them under the user's own choices.
-            let has_presets = table
-                .get("window_actions")
-                .and_then(|t| t.get(PRESETS_KEY))
-                .is_some();
-            if !has_presets {
-                settings.window_actions.add_presets();
-            }
         }
-        reader.seen.insert(("window_actions", PRESETS_KEY));
         for (section, value) in &table {
             if section == "schema_version" || section == "monitors" || section == "window_apps" {
                 continue;
@@ -984,9 +969,6 @@ impl Settings {
         writer
             .table
             .insert("window_apps".into(), Value::Table(apps));
-        if let Some(Value::Table(t)) = writer.table.get_mut("window_actions") {
-            t.insert(PRESETS_KEY.into(), Value::Boolean(true));
-        }
         let monitors = write_monitors(&self.monitors);
         if !monitors.is_empty() {
             writer
@@ -1091,10 +1073,6 @@ fn read_old_find_mouse(
         _ => (FindMouseCtrl::Left, false),
     };
 }
-
-/// `[window_actions] presets = true`: the file's `[window_apps]` already holds the
-/// presets (or the user's edits of them), so they're not added again.
-const PRESETS_KEY: &str = "presets";
 
 /// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
 fn read_window_apps(
@@ -1766,21 +1744,13 @@ mod tests {
     }
 
     #[test]
-    fn window_apps_removed_stay_removed_and_old_files_get_presets() {
+    fn window_apps_removed_stay_removed() {
         let mut s = Settings::default();
         s.window_actions.apps.remove("chrome.exe");
         let (back, fixes) = Settings::from_toml(&s.to_toml()).expect("reads its own file");
         assert!(fixes.is_empty(), "{fixes:?}");
         assert!(!back.window_actions.apps.contains_key("chrome.exe"));
         assert!(back.window_actions.apps.contains_key("vlc.exe"));
-        // A file written before the presets: its own entry kept, the presets added.
-        let old = "schema_version = 1\n[window_apps]\n\"chrome.exe\" = \"F9\"\n";
-        let (back, _) = Settings::from_toml(old).expect("an old file reads");
-        assert_eq!(
-            back.window_actions.preferred("chrome.exe").to_string(),
-            "F9"
-        );
-        assert_eq!(back.window_actions.preferred("vlc.exe").to_string(), "F");
     }
 
     #[test]
@@ -1797,7 +1767,6 @@ mod tests {
         s.window.hide_from_capture = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
-        s.sounds.custom = "|applause.mp3".into();
         s.sounds.volume_pct = 40;
         s.sounds.bells_at_zero = true;
         s.sounds.chime_at_warning = true;

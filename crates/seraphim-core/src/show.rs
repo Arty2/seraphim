@@ -461,12 +461,7 @@ pub struct Screen {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mask_white: bool,
     /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
-    #[serde(
-        default,
-        rename = "preview",
-        alias = "staged",
-        skip_serializing_if = "Staged::is_none"
-    )]
+    #[serde(default, rename = "preview", skip_serializing_if = "Staged::is_none")]
     pub staged: Staged,
 }
 
@@ -623,7 +618,7 @@ impl Screen {
     }
 }
 
-/// Serialises a pattern by its stable name (`colour_bars`), not its position.
+/// Serialises a pattern by its stable name (`color_bars`), not its position.
 mod pattern_name {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -713,10 +708,7 @@ impl Show {
             // Perhaps only for now (a sharing violation): leave it be, and don't save.
             Err(_) => return empty(false),
         };
-        let file = serde_json::from_str::<serde_json::Value>(&text)
-            .map(move_messages_out_of_clocks)
-            .and_then(serde_json::from_value::<File>);
-        match file {
+        match serde_json::from_str::<File>(&text) {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
                 show: f.show,
                 writable: true,
@@ -738,23 +730,6 @@ impl Show {
         let json = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
         crate::settings::write_atomic(path, json.as_bytes())
     }
-}
-
-/// Moves each screen's message from its clock (where v0.2 kept it) to the screen.
-fn move_messages_out_of_clocks(mut file: serde_json::Value) -> serde_json::Value {
-    let screens = file
-        .pointer_mut("/screens")
-        .and_then(serde_json::Value::as_object_mut);
-    for screen in screens.into_iter().flat_map(|m| m.values_mut()) {
-        let message = screen
-            .pointer_mut("/clock")
-            .and_then(serde_json::Value::as_object_mut)
-            .and_then(|c| c.remove("message"));
-        if let (Some(m), Some(s)) = (message, screen.as_object_mut()) {
-            s.entry("message").or_insert(m);
-        }
-    }
-    file
 }
 
 /// `show.json` as read, and whether it may be saved over.
@@ -1667,15 +1642,6 @@ mod tests {
             crate::settings::aside_path(&path, "bad").exists()
                 || dir.join("show.json.bad").exists()
         );
-        // v0.2 kept the message in the clock: it moves to the screen.
-        std::fs::write(
-            &path,
-            r#"{"schema_version":1,"screens":{"A":{"clock":{"mode":{"kind":"clock"},"ends_at":null,"total_secs":0,"paused_at":null,"message":"Q&A"}}}}"#,
-        )
-        .unwrap();
-        let old = Show::load(&path).show;
-        assert_eq!(old.screen("A").message, "Q&A");
-        assert!(old.screen("A").clock.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1717,15 +1683,12 @@ mod tests {
         assert!(s.has(Section::Pattern) && s.staged.get(Section::Pattern));
         let back: Screen = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
-        // Nothing on Stage isn't written (older files read the same).
+        // Nothing in Preview isn't written.
         let plain = Screen::default();
         assert!(!serde_json::to_string(&plain).unwrap().contains("preview"));
-        // Saved as `preview`; an older `staged` reads the same.
+        // Saved as `preview`.
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains(r#""preview""#), "{json}");
-        let old: Screen =
-            serde_json::from_str(&json.replace(r#""preview""#, r#""staged""#)).unwrap();
-        assert_eq!(old, s);
         assert!(Staged::all(true).get(Section::Media));
     }
 

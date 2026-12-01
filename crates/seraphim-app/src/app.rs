@@ -524,7 +524,7 @@ pub struct SeraphimApp {
 impl SeraphimApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        mut settings: Settings,
+        settings: Settings,
         settings_path: PathBuf,
         mut startup: Startup,
         i18n: I18n,
@@ -595,16 +595,7 @@ impl SeraphimApp {
 
         // The soundboard and the pattern files, beside the app; sounds the settings kept
         // by name (before the numbered folder) move in, and the list is let go.
-        // A Startup shortcut from an earlier version is written again, so it starts
-        // Seraphim in the tray too.
-        if settings.window.start_with_windows && !demo {
-            seraphim_win::shell::set_autostart(true);
-        }
-        let folders = crate::folders::Folders::open(&startup.dirs, &settings.sounds.custom);
-        // Kept while any of them couldn't be moved in, to try again at the next start.
-        if folders.legacy_moved {
-            settings.sounds.custom.clear();
-        }
+        let folders = crate::folders::Folders::open(&startup.dirs);
 
         // Links and cameras play only with mpv (and web video needs yt-dlp too).
         let mpv_exe = seraphim_win::video::find_mpv();

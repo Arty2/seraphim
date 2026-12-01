@@ -61,17 +61,8 @@ impl Pattern {
         }
     }
 
-    /// The pattern with this [`Pattern::name`]. Blend Check, from before it joined
-    /// Outline, reads as Outline; the patterns since removed (Red, Green, Blue, the
-    /// gradients, Image) as none.
+    /// The pattern with this [`Pattern::name`]; `None` for any other name.
     pub fn from_name(name: &str) -> Option<Pattern> {
-        // Names from before: Blend Check joined Outline; British spellings.
-        match name {
-            "blend_check" => return Some(Pattern::Outline),
-            "colour_bars" => return Some(Pattern::ColorBars),
-            "grey" => return Some(Pattern::Gray50),
-            _ => {}
-        }
         Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
@@ -1055,9 +1046,6 @@ mod tests {
 
     #[test]
     fn old_names_read_as_today_s_patterns() {
-        assert_eq!(Pattern::from_name("blend_check"), Some(Pattern::Outline));
-        assert_eq!(Pattern::from_name("colour_bars"), Some(Pattern::ColorBars));
-        assert_eq!(Pattern::from_name("grey"), Some(Pattern::Gray50));
         for gone in [
             "red",
             "green",

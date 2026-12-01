@@ -24,8 +24,6 @@ pub const CHIME: usize = 1;
 pub const BELL: usize = 0;
 /// The Three Bells' button: rung when a countdown reaches zero, if asked for.
 pub const THREE_BELLS: usize = 2;
-/// The user's slots kept by name in settings before the numbered folder (seven).
-pub const CUSTOM_SLOTS: usize = 7;
 
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
@@ -157,18 +155,6 @@ pub fn slots(files: &[String]) -> Vec<Option<Sound>> {
                 (None, b) => b,
             }
         })
-        .collect()
-}
-
-/// Settings from before the numbered folder kept the user's sounds by name, `|` between
-/// the slots: each kept sound's slot (0-based among all buttons) and file name, to move
-/// into the folder numbered.
-pub fn legacy_slots(custom: &str) -> Vec<(usize, String)> {
-    custom
-        .split('|')
-        .enumerate()
-        .filter(|(i, n)| !n.is_empty() && *i < CUSTOM_SLOTS)
-        .map(|(i, n)| (BUILT_IN + i, n.to_owned()))
         .collect()
 }
 
@@ -453,18 +439,6 @@ mod tests {
             let b = built_in(slot).unwrap();
             assert_eq!(slot_of(b.file_name()), Some(slot));
         }
-    }
-
-    #[test]
-    fn old_settings_move_into_the_folder() {
-        assert_eq!(
-            legacy_slots("|applause.mp3||gong.wav"),
-            vec![
-                (BUILT_IN + 1, "applause.mp3".into()),
-                (BUILT_IN + 3, "gong.wav".into())
-            ]
-        );
-        assert!(legacy_slots("").is_empty());
     }
 
     #[test]

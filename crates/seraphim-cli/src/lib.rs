@@ -247,8 +247,7 @@ impl Args {
             Some("monitors") if words.len() == 1 => Command::Monitors { ddc },
             Some("watch") if words.len() == 1 => Command::Watch,
             Some("profiles") if words.len() == 1 => Command::Profiles,
-            // `stage`: its name before the Queue.
-            Some("queue" | "stage") => Command::Stage(arg(&words, "profile name")?),
+            Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
