@@ -503,8 +503,16 @@ impl MotionLoop {
     }
 
     /// Plays the click, at once (the flash's frame is being drawn).
-    fn click(&self) {
+    fn click(&mut self) {
         use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+        // The screen that had the click closed: this one takes it over.
+        if self.click.is_empty()
+            && CLICKING
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            self.click = seraphim_core::sounds::click_wav();
+        }
         if self.click.is_empty() {
             return;
         }

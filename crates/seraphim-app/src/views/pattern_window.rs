@@ -118,7 +118,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     // Wider than tall, with room for four columns (the floating panel
                     // stretched out): the sections side by side.
                     let size = ui.available_size();
-                    let wide = size.x >= WIDE_W && size.x > size.y;
+                    let wide = size.x >= WIDE_W + SCROLL_GUTTER && size.x > size.y;
                     egui::ScrollArea::vertical()
                         .id_salt("patterns_float_scroll")
                         .auto_shrink(false)
@@ -409,6 +409,7 @@ fn stage_switch(
 const STAGE_FILL: egui::Color32 = egui::Color32::from_rgb(0x0f, 0x24, 0x3a);
 /// The Live half while on: a dark red, its text a light red.
 const LIVE_FILL: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x12, 0x15);
+/// The Live half's text and ring while on: a light red, readable on [`LIVE_FILL`].
 const LIVE_TEXT: egui::Color32 = egui::Color32::from_rgb(0xff, 0x6b, 0x72);
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
@@ -629,13 +630,14 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         .data(|d| d.get_temp(last_countdown_id(&m.gdi_name)))
         .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
     let snd = &app.settings.sounds;
-    ctx.input_mut(|i| {
-        if i.consume_key(none, Key::Insert) {
+    // The context stays locked inside `input_mut`: its memory is written after it.
+    let insert = ctx.input_mut(|i| {
+        let insert = i.consume_key(none, Key::Insert);
+        if insert {
             out.push(Command::Select(m.key.clone()));
             if app.pattern_window.is_none() {
                 out.push(Command::OpenPatternWindow(Some(m.key.clone())));
             }
-            ctx.data_mut(|d| d.insert_temp(focus_typed_id(&m.gdi_name), true));
         }
         if i.consume_key(none, Key::PageUp) && clock.is_some() {
             edit(out, m, ScreenEdit::StartPause);
@@ -658,7 +660,11 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         if i.consume_key(none, Key::Delete) {
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
         }
+        insert
     });
+    if insert {
+        ctx.data_mut(|d| d.insert_temp(focus_typed_id(&m.gdi_name), true));
+    }
 }
 
 /// A countdown as it's typed: `15` (minutes) or `18:30` (the time it counts to).
@@ -784,7 +790,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         if resp.clicked() {
             // A video on its screen: the middle plays and pauses it; otherwise the click
             // puts the picture on (or takes it off).
-            if on && video.is_some() {
+            if on && video.is_some() && !s.staged.media {
                 out.push(Command::ToggleVideoPause);
             } else {
                 edit(out, m, ScreenEdit::Media(!on));

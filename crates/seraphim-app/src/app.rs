@@ -321,6 +321,7 @@ pub struct SeraphimApp {
     /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
     /// and cameras play only with mpv.
     pub mpv: bool,
+    /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
     /// The cameras Windows has, once listed (a worker lists them when asked).
     pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
@@ -1878,7 +1879,8 @@ impl SeraphimApp {
         let screens: Vec<String> = self
             .monitors()
             .iter()
-            .filter(|m| self.show.screen(&m.key.id()).media.is_some())
+            // Only where the media shows: one held on Stage isn't on the screen.
+            .filter(|m| self.show.live(&m.key.id()).media.is_some())
             .map(|m| m.gdi_name.clone())
             .collect();
         for g in &screens {
@@ -4946,11 +4948,12 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                // A script acts on the screen: the section goes Live.
+                // A script acts on the screen: the section goes Live, after the change
+                // (so a pattern held on Stage never shows on the way).
                 for g in gdis {
                     let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
-                    self.dispatch(ctx, Command::Screen(g.clone(), live));
-                    self.show_pattern(ctx, g, pattern);
+                    self.show_pattern(ctx, g.clone(), pattern);
+                    self.dispatch(ctx, Command::Screen(g, live));
                 }
                 Reply::ok()
             }
@@ -5003,13 +5006,15 @@ impl SeraphimApp {
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
                     Timer::Off => vec![ScreenEdit::Clock(None)],
                 };
-                // A script acts on the screen: the timer goes Live.
-                let edits: Vec<ScreenEdit> = std::iter::once(ScreenEdit::Stage(
-                    seraphim_core::show::Section::Timer,
-                    false,
-                ))
-                .chain(edits)
-                .collect();
+                // A script acts on the screen: the timer goes Live, after the change (so a
+                // timer held on Stage never shows on the way).
+                let edits: Vec<ScreenEdit> = edits
+                    .into_iter()
+                    .chain(std::iter::once(ScreenEdit::Stage(
+                        seraphim_core::show::Section::Timer,
+                        false,
+                    )))
+                    .collect();
                 for g in gdis {
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
@@ -5040,7 +5045,8 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none())
             .map(|m| {
                 let id = m.key.id();
-                let s = self.show.screen(&id);
+                // What the screen shows: sections held on Stage aren't on it.
+                let s = self.show.live(&id);
                 json!({
                     "number": m.number,
                     "id": id,
