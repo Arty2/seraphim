@@ -76,7 +76,10 @@ impl Pattern {
         if let Some(p) = Self::ALL.into_iter().find(|p| p.name() == name) {
             return Some(p);
         }
-        let n: u8 = name.parse().ok().filter(|_| name.len() == 2)?;
+        if name.len() != 2 || !name.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let n: u8 = name.parse().ok()?;
         EXTRA_NUMBERS.contains(&n).then_some(Pattern::Extra(n))
     }
 
@@ -1298,6 +1301,7 @@ mod tests {
         assert_eq!(Pattern::from_name("07"), Some(Pattern::Extra(7)));
         assert_eq!(Pattern::from_name("06"), None, "Outline isn't by number");
         assert_eq!(Pattern::from_name("7"), None);
+        assert_eq!(Pattern::from_name("+7"), None);
         assert_eq!(Pattern::Sync.number(), 0);
         assert_eq!(Pattern::Outline.number(), 6);
         assert_eq!(Pattern::from_number(6), Some(Pattern::Outline));

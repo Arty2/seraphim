@@ -1363,8 +1363,9 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     -seraphim_core::settings::SYNC_OFFSET_STEP_MS
                 };
                 let range = seraphim_core::settings::SYNC_OFFSET_MS;
-                let ms =
-                    (crate::sync_audio::offset_ms() + step).clamp(*range.start(), *range.end());
+                let ms = crate::sync_audio::offset_ms()
+                    .saturating_add(step)
+                    .clamp(*range.start(), *range.end());
                 crate::sync_audio::set_offset_ms(ms);
                 STATE.with(|s| {
                     if let Some(st) = s.borrow().as_ref() {

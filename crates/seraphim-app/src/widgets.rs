@@ -858,7 +858,7 @@ pub fn blackout_eye(
             let others = app
                 .monitors()
                 .iter()
-                .filter(|m| m.gdi_name != gdi)
+                .filter(|m| m.gdi_name != gdi && m.mirror_of.is_none())
                 .map(|m| m.gdi_name.as_str())
                 .collect::<Vec<_>>();
             let any_out = others.iter().any(|g| app.is_blacked_out(g));

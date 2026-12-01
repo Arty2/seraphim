@@ -244,7 +244,12 @@ fn slot_menu(
     let t = |id: &str| app.i18n.t(id);
     let keyed = i < seraphim_core::sounds::KEYED_SLOTS;
     let play_key = keyed.then(|| format!("Ctrl+{}", key_digit(i)));
-    let stop_key = keyed.then(|| format!("Ctrl+Shift+{}", key_digit(i)));
+    // A playlist's Ctrl+Shift goes back an entry rather than stopping.
+    let list = seraphim_core::sounds::slots(&app.folders.sound_files)
+        .get(i)
+        .and_then(Option::as_deref)
+        .is_some_and(seraphim_core::playlist::is_playlist);
+    let stop_key = (keyed && !list).then(|| format!("Ctrl+Shift+{}", key_digit(i)));
     egui::Popup::context_menu(resp)
         .frame(popup_frame())
         .show(|ui| {

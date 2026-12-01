@@ -80,10 +80,11 @@ pub struct Folders {
 }
 
 impl Folders {
-    /// Your own patterns that can be drawn (their files read), by number, in order.
+    /// Your own patterns, by number, in order: every one with a file, those that can't be
+    /// drawn too (they show black, with why on their tile).
     pub fn extra_patterns(&self) -> Vec<u8> {
         let mut n: Vec<u8> = self
-            .svgs
+            .pattern_files
             .keys()
             .filter_map(|p| match p {
                 Pattern::Extra(n) => Some(*n),

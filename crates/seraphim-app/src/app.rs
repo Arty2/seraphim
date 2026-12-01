@@ -970,9 +970,17 @@ impl SeraphimApp {
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
             Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
             Command::BlackoutOthers(keep, on) => {
+                // Not a duplicate, nor any screen where the kept one is (a blackout there
+                // would cover it too).
+                let kept = self
+                    .monitors()
+                    .iter()
+                    .find(|m| m.gdi_name == keep)
+                    .map(|m| m.rect);
                 let others: Vec<String> = self
                     .monitors()
                     .iter()
+                    .filter(|m| m.mirror_of.is_none() && Some(m.rect) != kept)
                     .map(|m| m.gdi_name.clone())
                     .filter(|g| *g != keep && self.is_blacked_out(g) != on)
                     .collect();
@@ -1230,6 +1238,7 @@ impl SeraphimApp {
                 }
                 let history_size = new.safety.history_size as usize;
                 self.settings = *new;
+                seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
                 self.reapply_prefs();
                 let trimmed = history_size < self.history.len();
                 self.history.set_max(history_size);
@@ -1309,6 +1318,8 @@ impl SeraphimApp {
                 if self.settings.window.start_with_windows && !self.is_demo() {
                     seraphim_win::shell::set_autostart(false);
                 }
+                // The Sync click's offset lives beside the settings too: back to 0 with them.
+                seraphim_win::sync_audio::set_offset_ms(0);
                 let had_image = !self.settings.test_pattern.image.is_empty();
                 self.settings = Settings {
                     ui: keep_ui,
@@ -3835,6 +3846,9 @@ impl SeraphimApp {
                         "typed-until",
                         &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
                     ),
+                    Some(seraphim_core::show::ClockMode::Stopwatch) => {
+                        self.i18n.t("typed-stopwatch")
+                    }
                     Some(_) => self
                         .i18n
                         .t_args("typed-minutes", &[("n", typed.clone().into())]),
@@ -5559,6 +5573,12 @@ impl SeraphimApp {
                     .map(seraphim_core::patterns::Pattern::from_name)
                 {
                     Some(None) => return Reply::not_found("no such pattern"),
+                    // Your own: only one there's a file for.
+                    Some(Some(p @ seraphim_core::patterns::Pattern::Extra(n)))
+                        if !self.folders.pattern_files.contains_key(&p) =>
+                    {
+                        return Reply::not_found(format!("no pattern file numbered {n:02}"));
+                    }
                     Some(p) => p,
                     None => None,
                 };
@@ -5731,7 +5751,11 @@ impl SeraphimApp {
                 };
                 if let Some(n) = recent {
                     let list = self.settings.test_pattern.recent();
-                    let Some(name) = list.get(n - 1).map(|s| (*s).to_owned()) else {
+                    let Some(name) = n
+                        .checked_sub(1)
+                        .and_then(|k| list.get(k))
+                        .map(|s| (*s).to_owned())
+                    else {
                         return Reply::not_found(format!("no recent media {n}"));
                     };
                     if n > 1 {
@@ -5757,6 +5781,10 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::SyncOffset { ms } => {
+                let range = seraphim_core::settings::SYNC_OFFSET_MS;
+                if !range.contains(&ms) {
+                    return Reply::failed("sync offset: between -500 and 500 ms");
+                }
                 seraphim_win::sync_audio::set_offset_ms(ms);
                 self.settings.test_pattern.sync_offset_ms = ms;
                 Reply::ok()

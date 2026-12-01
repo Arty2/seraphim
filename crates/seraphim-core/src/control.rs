@@ -300,6 +300,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             let s: f64 = secs
                 .parse()
                 .map_err(|e| format!("{secs}: seconds, like 0.12 or -0.04 ({e})"))?;
+            if !s.is_finite() {
+                return Err(format!("{secs}: seconds, like 0.12 or -0.04"));
+            }
             let ms = (s * 1000.0).round() as i32;
             let range = crate::settings::SYNC_OFFSET_MS;
             if !range.contains(&ms) {
@@ -342,7 +345,8 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 ["loop", rest @ ..] if rest.len() <= 1 => {
                     SoundAction::Loop(parse_switch(rest.first().copied())?)
                 }
-                [other, ..] => return Err(format!("{other}: play, back, stop or loop")),
+                [other] => return Err(format!("{other}: play, back, stop or loop")),
+                [_, extra, ..] => return Err(format!("{extra}: one word after the button")),
             };
             Ok(Request::Sound {
                 slot: Some(slot),
@@ -506,6 +510,11 @@ mod tests {
         );
         assert_eq!(p("sync offset -0.12"), Ok(Request::SyncOffset { ms: -120 }));
         assert!(p("sync offset 0.9").is_err() && p("sync offset x").is_err());
+        assert!(p("sync offset nan").is_err() && p("sync offset inf").is_err());
+        assert_eq!(
+            p("sound 3 play now"),
+            Err("now: one word after the button".into())
+        );
         assert_eq!(
             p("blackout others 2"),
             Ok(Request::BlackoutOthers {
