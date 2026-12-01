@@ -851,6 +851,43 @@ pub fn blackout_eye(
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
     let resp = resp.on_hover_text(tip);
+    // Right-click: every other screen to black, or back.
+    egui::Popup::context_menu(&resp)
+        .frame(popup_frame())
+        .show(|ui| {
+            let others = app
+                .monitors()
+                .iter()
+                .filter(|m| m.gdi_name != gdi)
+                .map(|m| m.gdi_name.as_str())
+                .collect::<Vec<_>>();
+            let any_out = others.iter().any(|g| app.is_blacked_out(g));
+            let all_out = !others.is_empty() && others.iter().all(|g| app.is_blacked_out(g));
+            if menu_row(
+                ui,
+                Some(Icon::ViewOff),
+                &app.i18n.t("blackout-others"),
+                None,
+                !all_out && !paused,
+            )
+            .clicked()
+            {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), true));
+                ui.close();
+            }
+            if menu_row(
+                ui,
+                Some(Icon::View),
+                &app.i18n.t("blackout-others-off"),
+                None,
+                any_out,
+            )
+            .clicked()
+            {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), false));
+                ui.close();
+            }
+        });
     if paused && !on {
         return;
     }

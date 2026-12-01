@@ -787,7 +787,7 @@ fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
-/// switches Timer → Clock → Stopwatch, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// switches Timer → Clock → Stopwatch, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -825,6 +825,21 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         }
         if i.consume_key(none, Key::Delete) {
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
+        }
+        // Alt+1 … Alt+5: the recent media (1 the one in use, then the ones before it) on
+        // this screen, Live.
+        let recent = app.settings.test_pattern.recent();
+        let alt_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+        for (k, key) in alt_keys.into_iter().enumerate() {
+            if i.consume_key(Modifiers::ALT, key)
+                && let Some(name) = recent.get(k)
+            {
+                if k > 0 {
+                    out.push(Command::UseRecentImage((*name).to_owned()));
+                }
+                edit(out, m, ScreenEdit::Media(true));
+                edit(out, m, ScreenEdit::Stage(Section::Media, false));
+            }
         }
         insert
     });

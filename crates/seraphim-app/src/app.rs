@@ -103,8 +103,10 @@ pub enum Command {
     BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
-    /// The same, fading over Settings' fade time (a long press on the eye).
+    /// The same, fading over Settings' fade time (a click on the eye).
     FadeBlackout(String),
+    /// Every screen but this one (by GDI name) fades to black (`true`), or back.
+    BlackoutOthers(String, bool),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
     OpenSettingsAt(seraphim_core::settings::SettingsSection),
     /// The Settings window edits a copy; this replaces the live settings.
@@ -967,6 +969,17 @@ impl SeraphimApp {
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
             Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
+            Command::BlackoutOthers(keep, on) => {
+                let others: Vec<String> = self
+                    .monitors()
+                    .iter()
+                    .map(|m| m.gdi_name.clone())
+                    .filter(|g| *g != keep && self.is_blacked_out(g) != on)
+                    .collect();
+                for g in others {
+                    self.fade_blackout(ctx, g);
+                }
+            }
             Command::FocusWindow(hwnd) => {
                 if self.is_demo() {
                     // Bring it to the front of the made-up list.

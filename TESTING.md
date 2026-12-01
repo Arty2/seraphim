@@ -365,6 +365,11 @@ screens, Identify side by side) need a second extended screen.
       choose it as media: nothing plays and the Show panel says it's a JPEG inside;
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
+- [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
+      other screen fades to black, 2 stays; right-click again → Show All Other Screens.
+- [ ] **Recent media keys**: with three pictures used before, point at a tile and press
+      Alt+2: the picture before the current one shows on that screen, Live; Alt+1 the
+      current one.
 - [ ] **Stopwatch**: type 0 in the Timer field and Set, then Start: it counts up from
       00:00; Pause holds it (yellow), +1 adds a minute, −5 never goes below 00:00, Reset
       goes back to 00:00. No orange, no bells. The mode button goes Timer → Clock →
