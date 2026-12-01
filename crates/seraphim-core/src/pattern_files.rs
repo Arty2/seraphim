@@ -1,12 +1,12 @@
 //! Patterns as files, in the `assets\patterns\` folder beside the app.
 //!
-//! An SVG for each pattern that is a picture (Black, Gray 50 %, White, Color Bars),
-//! numbered in the order ← → goes through them (`01_black.svg`; only the number
-//! counts, the rest of the name is free). They come in the release
-//! zip (made by `tools/make-assets`); Seraphim draws from them, stretched to the screen,
-//! so a pattern is switched by replacing its file (keep the number), and one with no file
-//! shows black. Grid, Outline and Sync are drawn to the screen's exact pixels and stay
-//! built in. Pure: tested here.
+//! An SVG for each pattern that is a picture (Grid, Color Bars, White, Black, Gray
+//! 50 %), numbered in the order ← → goes through them (`01_grid.svg`; only the number
+//! counts, the rest of the name is free). They come in the release zip (made by
+//! `tools/make-assets`); Seraphim draws from them, stretched to the screen unless the file
+//! asks to keep its shape ([`stretches`]), so a pattern is switched by replacing its file
+//! (keep the number), and one with no file shows black. Sync (00) and Outline (06) are
+//! drawn to the screen's exact pixels and stay built in. Pure: tested here.
 
 use crate::patterns::Pattern;
 
@@ -24,20 +24,35 @@ pub fn number(p: Pattern) -> usize {
     p.index()
 }
 
-/// Whether an SVG asks to be stretched to the screen (`preserveAspectRatio="none"` on
-/// its root), rather than drawn at its own shape in the middle.
+/// Whether an SVG is stretched to the screen.
+///
+/// Yes, unless its root asks to keep its shape (`preserveAspectRatio` other than `none`,
+/// as the Grid's `xMidYMid meet`): then it's drawn at its own shape in the middle.
 pub fn stretches(svg: &[u8]) -> bool {
     let text = String::from_utf8_lossy(&svg[..svg.len().min(crate::filetype::HEAD_LEN)]);
-    text.find("<svg")
+    let Some(root) = text
+        .find("<svg")
         .and_then(|i| text[i..].find('>').map(|j| &text[i..i + j]))
-        .is_some_and(|root| {
-            root.contains("preserveAspectRatio=\"none\"")
-                || root.contains("preserveAspectRatio='none'")
-        })
+    else {
+        return true;
+    };
+    let Some(at) = root.find("preserveAspectRatio") else {
+        return true;
+    };
+    // The value, however it's spaced and quoted.
+    let rest = root[at + "preserveAspectRatio".len()..]
+        .trim_start()
+        .strip_prefix('=')
+        .map(str::trim_start);
+    let value = rest.and_then(|r| {
+        let quote = r.chars().next().filter(|q| *q == '"' || *q == '\'')?;
+        r[1..].split(quote).next()
+    });
+    value.is_none_or(|v| v.trim() == "none")
 }
 
 /// The shipped file name of a pattern kept as a file: its number, two digits, an
-/// underscore and its name (`01_black.svg`); `None` for one drawn by Seraphim.
+/// underscore and its name (`01_grid.svg`); `None` for one drawn by Seraphim.
 pub fn file_name(p: Pattern) -> Option<String> {
     let name = match p {
         Pattern::Grid => "grid",
@@ -140,6 +155,22 @@ mod tests {
             assert_eq!(&w[..4], b"RIFF", "{f}");
             assert!(!f.contains(' '), "{f}: no spaces");
         }
+    }
+
+    #[test]
+    fn an_svg_fills_the_screen_unless_it_asks_to_keep_its_shape() {
+        assert!(stretches(b"<svg viewBox=\"0 0 10 10\"><rect/></svg>"));
+        assert!(stretches(b"<svg preserveAspectRatio = 'none'>"));
+        assert!(!stretches(
+            b"<?xml?>\n<svg preserveAspectRatio=\"xMidYMid meet\">"
+        ));
+        assert!(!stretches(
+            b"<svg preserveAspectRatio = \"xMidYMid slice\" >"
+        ));
+        // Not on the root: not asked.
+        assert!(stretches(
+            b"<svg><image preserveAspectRatio=\"xMidYMid\"/></svg>"
+        ));
     }
 
     #[test]

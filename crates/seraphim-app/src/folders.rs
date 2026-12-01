@@ -177,13 +177,13 @@ impl Folders {
     ///
     /// # Errors
     ///
-    /// When neither folder can be written to: the last error, and the folder.
-    pub fn put_sound(&mut self, slot: usize, from: &Path) -> Result<(), (std::io::Error, PathBuf)> {
+    /// When the file can't be read, or no folder can take it.
+    pub fn put_sound(&mut self, slot: usize, from: &Path) -> Result<(), PutError> {
         let name = from
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let mut bytes = std::fs::read(from).map_err(|e| (e, from.to_path_buf()))?;
+        let mut bytes = std::fs::read(from).map_err(PutError::Unread)?;
         // A playlist's entries made full paths: the copy isn't where the original was.
         if seraphim_core::playlist::is_playlist(&name)
             && let Some(folder) = from.parent()
@@ -207,17 +207,33 @@ impl Folders {
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "soundboard: a sound folder can't be written to");
-                    last = Some((e, dir.clone()));
+                    // Your own folder still has a file for this button: one put beside
+                    // the app wouldn't play (yours comes first), so stop here.
+                    let own_has_one = self.own_sounds_dir.as_deref() == Some(dir.as_path())
+                        && names(dir).iter().any(|f| sounds::slot_of(f) == Some(slot));
+                    last = Some(PutError::Unwritable(e, dir.clone()));
+                    if own_has_one {
+                        break;
+                    }
                 }
             }
         }
         Err(last.unwrap_or_else(|| {
-            (
+            PutError::Unwritable(
                 std::io::Error::other("no sounds folder"),
                 self.sounds_dir.clone(),
             )
         }))
     }
+}
+
+/// Why a sound couldn't be put on a button ([`Folders::put_sound`]).
+#[derive(Debug)]
+pub enum PutError {
+    /// The dropped or chosen file couldn't be read.
+    Unread(std::io::Error),
+    /// The folder couldn't be written to.
+    Unwritable(std::io::Error, PathBuf),
 }
 
 /// Copies a sound (`bytes`, from `from`) into `dir` as `numbered`, for button `slot`;

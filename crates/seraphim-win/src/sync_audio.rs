@@ -4,9 +4,9 @@
 //! click goes into the stream at the sample the sound device says will be heard on the
 //! second (`IAudioClock`: which sample plays at which moment of the system's precise
 //! clock), so it sounds on the second as the flash is seen on it, to within a sample.
-//! What the device and the speakers add after that is what the pattern measures.
-//! `PlaySound`, used before, started each click some tens of milliseconds late, a
-//! different amount each time.
+//! What the device and the speakers add after that is what the pattern measures. A
+//! stream that ends (its device unplugged or no longer the default) says so
+//! ([`SyncClick::is_alive`]), for a new one on the current device.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +51,8 @@ pub fn now_100ns() -> u64 {
 /// The click stream; dropping it stops it.
 pub struct SyncClick {
     stop: Arc<AtomicBool>,
+    /// Cleared when the stream ends by itself.
+    alive: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -65,19 +67,27 @@ impl SyncClick {
     /// `None` when the thread can't start; a stream that can't open is logged.
     pub fn start(epoch: u64) -> Option<Self> {
         let stop = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&stop);
+        let alive = Arc::new(AtomicBool::new(true));
+        let (flag, living) = (Arc::clone(&stop), Arc::clone(&alive));
         let thread = std::thread::Builder::new()
             .name("sync-click".into())
             .spawn(move || {
                 if let Err(e) = run(epoch, &flag) {
-                    tracing::warn!(error = %e, "sync pattern: no click stream");
+                    tracing::warn!(error = %e, "sync pattern: the click stream ended");
                 }
+                living.store(false, Ordering::SeqCst);
             })
             .ok()?;
         Some(Self {
             stop,
+            alive,
             thread: Some(thread),
         })
+    }
+
+    /// Whether the stream still plays: `false` once it ended by itself (its device went).
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::SeqCst)
     }
 }
 

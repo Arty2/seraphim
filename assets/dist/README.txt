@@ -18,6 +18,9 @@ This is a test version. Changing display settings is turned off.
 HOW TO USE
 ----------
 Unpack this folder anywhere and run seraphim.exe. There is no installer.
+Unpack each new version into a new, empty folder, not over an older one: files from an
+older version would get in the way. Your settings and your own sounds are kept in
+%APPDATA%\Seraphim, so they carry over.
 Windows may say that the program is unknown. If it does, choose "More info", then
 "Run anyway".
 To try Seraphim without real screens, double-click "seraphim.exe--demo.bat" (or run

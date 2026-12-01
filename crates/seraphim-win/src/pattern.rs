@@ -563,10 +563,12 @@ struct SyncLoop {
     ghost: Option<f64>,
     /// The click stream; `None` when another screen's Sync has it ([`CLICKING`]).
     clicker: Option<crate::sync_audio::SyncClick>,
+    /// When a stream that ended may be started again (not every frame).
+    retry_at: Option<Instant>,
 }
 
-/// Whether a Sync loop plays the clicks: one stream for all the screens (they share one
-/// clock), so only one clicks.
+/// Whether a Sync loop plays the clicks: one stream for all the screens, which share one
+/// clock.
 static CLICKING: AtomicBool = AtomicBool::new(false);
 
 impl SyncLoop {
@@ -582,14 +584,26 @@ impl SyncLoop {
             prev: None,
             ghost: None,
             clicker: None,
+            retry_at: None,
         };
         s.take_click();
         s
     }
 
     /// Starts the click stream if no other screen's Sync has it (the first, or the one
-    /// that had it closed).
+    /// that had it closed); one that ended (its device went) starts again on the current
+    /// default device, at most once every [`CLICK_RETRY`].
     fn take_click(&mut self) {
+        if self.clicker.as_ref().is_some_and(|c| !c.is_alive())
+            && self.retry_at.is_none_or(|at| Instant::now() >= at)
+        {
+            self.retry_at = Some(Instant::now() + CLICK_RETRY);
+            self.clicker = crate::sync_audio::SyncClick::start(sync_epoch().1);
+            if self.clicker.is_none() {
+                CLICKING.store(false, Ordering::SeqCst);
+            }
+            return;
+        }
         if self.clicker.is_none()
             && CLICKING
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -684,6 +698,9 @@ impl Drop for SyncLoop {
         }
     }
 }
+
+/// How long after a click stream ended a new one is tried.
+const CLICK_RETRY: Duration = Duration::from_secs(1);
 
 /// Before the refresh is measured (the first frame), this rate is assumed.
 const SYNC_ASSUMED_HZ: u32 = 60;

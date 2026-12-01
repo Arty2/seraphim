@@ -224,11 +224,20 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   by `tools/make-assets/make_assets.py` (Python, stdlib only) and committed; `build.rs`
   copies them beside a local build, CI into the zip, and demo mode into its temp folder.
   Seraphim never writes them: a missing sound is an empty button, a missing pattern
-  file black. Files are numbered: a sound's number is its button (`core::sounds::slot_of`,
-  `slots`), a pattern's its place in ← → order (`core::pattern_files`). `app::folders`
-  rescans every 2 s,
-  and keeps the SVGs in memory (`Svgs`, shared with the output windows' render, drawn with
-  resvg stretched to the screen) and their tile previews (egui temp data).
+  file black. Your own sounds (dropped or chosen) go to `DataDirs::own_sounds`
+  (`%APPDATA%\Seraphim\assets\sounds\`), beside the app only when that can't be
+  written; per button yours comes first (`core::sounds::merged`). Files are numbered:
+  a sound's number is its button (`core::sounds::slot_of`, `slots`), a pattern's its place
+  in ← → order from 00 (`core::pattern_files`). `app::folders` rescans both every 2 s on
+  a worker, reads the playlists there, and keeps the SVGs in memory (`Svgs`, shared with
+  the output windows' render, drawn with resvg stretched to the screen unless the file
+  keeps its shape, `pattern_files::stretches`) and their tile previews (egui temp data).
+- **Sync timing:** one clock for every Sync screen (`win::pattern::sync_epoch`, an
+  `Instant` and the same moment on QPC). Each frame is drawn for when it will be seen
+  (`core::patterns::sync::seen_at`: 2.5 refreshes after its vertical blank, the
+  compositor's two plus half a scan to the middle). The click plays from its own WASAPI
+  stream (`win::sync_audio`), each one placed at the sample `IAudioClock` says is heard
+  on the second (`sync::click_value`); a stream whose device goes is started again.
 - **Output windows and capture:** left out of captures like Seraphim's other windows (the
   canvas draws their layers itself, `views::layers`), except while a video plays in one:
   Seraphim can't draw the video, so the window is captured and the tile's preview shows

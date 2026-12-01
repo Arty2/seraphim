@@ -2644,9 +2644,8 @@ impl SeraphimApp {
             .map(|n| n.entries[n.at].label())
     }
 
-    /// A sound file dropped on the soundboard: copied into the sounds folder for the user
-    /// button it was dropped on (or the first free one), numbered for it; what that button
-    /// played before is moved to `sounds\replaced\`.
+    /// A sound file dropped on the soundboard: put on the user button it was dropped on
+    /// (or the first free one), numbered for it ([`Self::put_sound`]).
     fn drop_sound(&mut self, ctx: &Context, path: &std::path::Path, at: Option<egui::Pos2>) {
         use seraphim_core::sounds::{BUILT_IN, slots};
         let rects: Vec<(usize, egui::Rect)> = ctx
@@ -2671,24 +2670,36 @@ impl SeraphimApp {
         self.put_sound(slot, path);
     }
 
-    /// Copies a sound or playlist onto button `slot`; why not, on the button, when it
-    /// can't be (the app's folder can't be written to, under Program Files).
+    /// Copies a sound or playlist onto button `slot`, into your own sounds folder
+    /// (`crate::folders::Folders::put_sound`); why not, on the button, when it can't be
+    /// (the file can't be read, or no folder can be written to).
     fn put_sound(&mut self, slot: usize, path: &std::path::Path) {
         match self.folders.put_sound(slot, path) {
             Ok(()) => {
                 self.sound_notes.remove(&slot);
             }
-            Err((e, folder)) => {
-                tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
+            Err(err) => {
                 let name = file_name_of(&path.to_string_lossy());
-                let note = self.i18n.t_args(
-                    "sound-not-saved",
-                    &[
-                        ("name", name.into()),
-                        ("folder", folder.display().to_string().into()),
-                        ("error", e.to_string().into()),
-                    ],
-                );
+                let note = match err {
+                    crate::folders::PutError::Unread(e) => {
+                        tracing::warn!(error = %e, file = %crate::redact::path(path), "soundboard: a sound can't be read");
+                        self.i18n.t_args(
+                            "sound-not-read",
+                            &[("name", name.into()), ("error", e.to_string().into())],
+                        )
+                    }
+                    crate::folders::PutError::Unwritable(e, folder) => {
+                        tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
+                        self.i18n.t_args(
+                            "sound-not-saved",
+                            &[
+                                ("name", name.into()),
+                                ("folder", folder.display().to_string().into()),
+                                ("error", e.to_string().into()),
+                            ],
+                        )
+                    }
+                };
                 self.sound_notes.insert(slot, note);
             }
         }

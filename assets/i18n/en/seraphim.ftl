@@ -546,6 +546,7 @@ sound-playlist-unread = { $name } couldn't be read: { $error }
 sound-stream-stopped = The stream stopped: { $name }
 sound-failed = { $name } can't be played: { $error }
 sound-no-start = { $name } didn't start playing.
+sound-not-read = { $name } couldn't be read: { $error }
 sound-not-saved = { $name } couldn't be added, because Seraphim can't write to { $folder } ({ $error }). Check that the disk isn't full, and that you are allowed to write to that folder.
 sound-volume-tip = The soundboard's volume
 pw-masks = Masks
