@@ -461,6 +461,8 @@ pub struct SeraphimApp {
     last_escape: Option<std::time::Instant>,
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
+    /// The accent the style was last built with.
+    accent_applied: Option<seraphim_core::settings::Accent>,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
@@ -678,6 +680,7 @@ impl SeraphimApp {
             was_focused: false,
             last_escape: None,
             capture_excluded: None,
+            accent_applied: None,
             self_rect: None,
             previews: if demo {
                 Previews::still()
@@ -3882,6 +3885,24 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
+    /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
+    /// or Windows' own (cyan when it can't be read, and in demo mode).
+    fn accent_setting(&mut self, ctx: &Context) {
+        use seraphim_core::settings::Accent;
+        let want = self.settings.window.accent;
+        if self.accent_applied == Some(want) {
+            return;
+        }
+        let windows = (want == Accent::Windows && !self.is_demo())
+            .then(seraphim_win::os::accent_rgb)
+            .flatten();
+        theme::set_accent(
+            windows.map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
+        );
+        theme::apply(ctx);
+        self.accent_applied = Some(want);
+    }
+
     /// Puts Seraphim and its overlays in order.
     ///
     /// Overlays (blackouts, masks, test patterns) are topmost, so they cover the taskbar
@@ -4473,6 +4494,7 @@ impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.capture_setting();
+        self.accent_setting(ctx);
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }

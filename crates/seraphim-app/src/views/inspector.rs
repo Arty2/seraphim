@@ -97,8 +97,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         badge,
         m.number,
         egui::FontId::new(16.0, theme::semibold()),
-        theme::ACCENT,
-        theme::ACCENT,
+        theme::accent(),
+        theme::accent(),
         link.is_dock_or_adapter(),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
@@ -173,7 +173,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         );
         // An underline shows it's being edited.
         ui.painter()
-            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::ACCENT));
+            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::accent()));
         if !resp.has_focus() && !resp.lost_focus() {
             resp.request_focus();
         }
@@ -294,7 +294,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             ui.painter().rect_filled(
                 Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.right_bottom()),
                 CornerRadius::ZERO,
-                theme::ACCENT,
+                theme::accent(),
             );
         }
         if resp.clicked() {
@@ -518,7 +518,11 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
 /// A settings row with a control at the right; the label turns accent when staged.
 fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-    let color = if changed { theme::ACCENT } else { theme::TEXT2 };
+    let color = if changed {
+        theme::accent()
+    } else {
+        theme::TEXT2
+    };
     ui.painter().text(
         pos2(rect.left(), rect.center().y),
         Align2::LEFT_CENTER,
@@ -863,7 +867,7 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Opti
             vec2(bar.width() * f32::from(pct) / 100.0, bar.height()),
         );
         let color = if writable {
-            theme::ACCENT
+            theme::accent()
         } else {
             theme::TEXT3
         };

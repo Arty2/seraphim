@@ -92,14 +92,14 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ];
             p.extend(egui::Shape::dashed_line(
                 &pts,
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0, theme::accent()),
                 4.0,
                 3.0,
             ));
         }
         let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
         if on {
-            super::audio::equalizer(ui.painter(), r.center(), theme::ACCENT, true, time);
+            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         } else {
             let icon = match sound {
                 Some(Sound::Bell) => Icon::Notification,
@@ -184,7 +184,7 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
                         .rect_filled(r, CornerRadius::same(4), theme::HOVER);
                 }
                 let color = if step == pct {
-                    theme::ACCENT
+                    theme::accent()
                 } else {
                     theme::TEXT
                 };

@@ -426,7 +426,11 @@ fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }
-                let color = if live { theme::LIVE_RED } else { theme::ACCENT };
+                let color = if live {
+                    theme::LIVE_RED
+                } else {
+                    theme::accent()
+                };
                 ui.painter().rect_stroke(
                     r,
                     egui::CornerRadius::ZERO,
@@ -490,7 +494,7 @@ fn preview_live(
             true,
             Icon::RadioButton,
             "show-stage",
-            theme::ACCENT,
+            theme::accent(),
         ),
         (
             Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max),
@@ -1309,7 +1313,7 @@ fn mute_button(
         Icon::VolumeMute.paint(ui, icon, theme::DANGER.gamma_multiply(a));
     } else if enabled && playing {
         let time = ui.input(|i| i.time);
-        super::audio::equalizer(ui.painter(), r.center(), theme::ACCENT, true, time);
+        super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(33));
     } else {
@@ -1391,7 +1395,7 @@ fn placeholder(ui: &Ui, r: Rect) {
 /// A picture's outline: accent while it's on the screen, lighter while hovered.
 fn frame(ui: &Ui, r: Rect, on: bool, hovered: bool) {
     let (width, color) = if on {
-        (2.0, theme::ACCENT)
+        (2.0, theme::accent())
     } else if hovered {
         (1.0, theme::TEXT2)
     } else {

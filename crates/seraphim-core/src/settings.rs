@@ -93,6 +93,10 @@ choice!(
     default WidgetMode
 );
 choice!(
+    /// Settings → Window & Tray → Accent Color: Seraphim's cyan or Windows' own accent.
+    Accent { Cyan = "cyan", Windows = "windows" } default Cyan
+);
+choice!(
     /// Settings → Profiles → Match Monitors By.
     MatchBy { ModelAndSerial = "model_and_serial", ModelOnly = "model_only" } default ModelAndSerial
 );
@@ -439,6 +443,8 @@ pub struct WindowSettings {
     pub check_updates: bool,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
+    /// The accent color: selection, lit buttons, what's chosen.
+    pub accent: Accent,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews.
@@ -555,6 +561,7 @@ impl Default for Settings {
                 check_updates: true,
                 remember_geometry: true,
                 close_button: CloseButton::default(),
+                accent: Accent::default(),
                 geometry: None,
                 hide_from_capture: false,
             },
@@ -676,6 +683,7 @@ impl Settings {
         v.bool("window", "check_updates", &mut w.check_updates);
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
+        v.choice("window", "accent", &mut w.accent);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
@@ -1768,6 +1776,7 @@ mod tests {
         s.ui.fps_adaptive = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
+        s.window.accent = Accent::Windows;
         s.window.hide_from_capture = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;

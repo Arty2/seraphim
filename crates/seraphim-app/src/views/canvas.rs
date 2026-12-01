@@ -61,12 +61,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
             panic_eye(ui, app, rect, out);
-            super::usage::readout(
-                ui,
-                app,
-                pos2(rect.right() - 12.0, rect.top() + 10.0),
-                Align2::RIGHT_TOP,
-            );
         });
 }
 
@@ -415,7 +409,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             let here = pointer.is_some_and(|p| r.contains(p));
             let p = ui.painter();
             if here {
-                p.rect_filled(*r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.25));
+                p.rect_filled(*r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.25));
                 p.text(
                     r.center(),
                     Align2::CENTER_CENTER,
@@ -428,9 +422,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 ui,
                 r.shrink(3.0),
                 if here {
-                    theme::ACCENT
+                    theme::accent()
                 } else {
-                    theme::ACCENT.gamma_multiply(0.5)
+                    theme::accent().gamma_multiply(0.5)
                 },
             );
             ui.ctx().request_repaint();
@@ -496,7 +490,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Duplicates in Physical units: their real size, outlined over their source.
     for r in &duplicate_rects {
-        dashed_rect(ui, *r, theme::ACCENT.gamma_multiply(0.8));
+        dashed_rect(ui, *r, theme::accent().gamma_multiply(0.8));
     }
     for (m, f) in &floating {
         floating_header(ui, app, m, f, out);
@@ -607,12 +601,12 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(4.0, theme::ACCENT),
+        Stroke::new(4.0, theme::accent()),
         StrokeKind::Inside,
     );
     let side = (r.height() * 0.3).clamp(18.0, 64.0);
     let sq = Rect::from_min_size(r.min + vec2(side * 0.25, side * 0.25), vec2(side, side));
-    p.rect_filled(sq, CornerRadius::ZERO, theme::ACCENT);
+    p.rect_filled(sq, CornerRadius::ZERO, theme::accent());
     p.text(
         sq.center(),
         egui::Align2::CENTER_CENTER,
@@ -709,7 +703,7 @@ fn cable(ui: &Ui, f: &Floating) {
         ],
         false,
         Color32::TRANSPARENT,
-        Stroke::new(2.5, theme::ACCENT),
+        Stroke::new(2.5, theme::accent()),
     );
     ui.painter().add(curve);
 }
@@ -738,7 +732,7 @@ fn floating_header(
     let border = if audience {
         theme::DANGER
     } else if selected {
-        theme::ACCENT
+        theme::accent()
     } else {
         theme::LINE2
     };
@@ -754,7 +748,7 @@ fn floating_header(
     if resp.clicked() && !app.read_only() {
         out.push(Command::Select(m.key.clone()));
     }
-    header(ui, app, m, f.header, selected, out);
+    header(ui, app, m, f.header, selected, None, out);
 }
 
 fn tile(
@@ -773,7 +767,7 @@ fn tile(
     let border = if audience {
         theme::DANGER
     } else if selected {
-        theme::ACCENT
+        theme::accent()
     } else {
         theme::LINE2
     };
@@ -883,15 +877,19 @@ fn tile(
     } else {
         resp
     };
-    header(ui, app, m, header_rect, selected, out);
+    let header_halo = (preview && at.header_inside && app.previews.texture(&m.gdi_name).is_some())
+        .then_some(theme::CANVAS);
+    header(ui, app, m, header_rect, selected, header_halo, out);
     // New values in the accent colour (PLAN.md §1 shape preview).
     let spec_color = if reshaped {
-        theme::ACCENT
+        theme::accent()
     } else {
         theme::TEXT2
     };
 
-    // Spec lines, clipped to the box when drawn inside it.
+    // Spec lines, clipped to the box when drawn inside it; a halo only over a picture.
+    let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
+    let specs_halo = (has_picture && at.specs_inside).then_some(theme::CANVAS);
     let inside = !preview || at.specs_inside;
     let clip = if inside {
         r.shrink(2.0)
@@ -903,23 +901,25 @@ fn tile(
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, width);
         let pos = pos2(at.specs.x, at.specs.y + i as f32 * SPEC_LINE_H);
-        crate::widgets::halo_galley(&painter, pos, g, spec_color, theme::CANVAS);
+        crate::widgets::halo_galley(&painter, pos, g, spec_color, specs_halo);
     }
     resp
 }
 
-/// Number badge, primary marker, title and subtitle (mockup `.hd`).
+/// Number badge, primary marker, title and subtitle (mockup `.hd`); the text with a
+/// `halo` when it's over a picture.
 fn header(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     rect: Rect,
     selected: bool,
+    halo: Option<Color32>,
     out: &mut Vec<Command>,
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     let (fill, stroke) = if selected {
-        (theme::ACCENT, theme::ACCENT)
+        (theme::accent(), theme::accent())
     } else {
         (
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
@@ -939,7 +939,8 @@ fn header(
     // Something held on Stage for this screen: a small accent dot on the number's corner.
     if let Some(what) = super::patterns::waiting_list(app, m) {
         let dot = Rect::from_center_size(badge.right_top() + vec2(-1.0, 1.0), vec2(9.0, 9.0));
-        ui.painter().circle_filled(dot.center(), 4.0, theme::ACCENT);
+        ui.painter()
+            .circle_filled(dot.center(), 4.0, theme::accent());
         ui.painter()
             .circle_stroke(dot.center(), 4.0, Stroke::new(1.5, theme::CANVAS));
         let _ = ui
@@ -1066,7 +1067,7 @@ fn header(
         ui.painter().layout_no_wrap(
             parts.join(" · "),
             egui::FontId::new(10.5, theme::semibold()),
-            theme::ACCENT,
+            theme::accent(),
         )
     });
     // Room for "· " and the label; the title gives way first.
@@ -1081,7 +1082,7 @@ fn header(
     );
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, title_top), tg.size());
     let t_elided = tg.elided;
-    crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, theme::CANVAS);
+    crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, halo);
     if let Some(g) = mirror_label {
         let p = ui.painter().with_clip_rect(Rect::from_min_max(
             pos2(t_rect.right(), rect.top()),
@@ -1098,7 +1099,7 @@ fn header(
         );
         let at = pos2(dot.right() + 4.0, y - g.size().y / 2.0);
         let label_rect = Rect::from_min_size(at, g.size());
-        p.galley(at, g, theme::ACCENT);
+        p.galley(at, g, theme::accent());
         ui.interact(
             label_rect,
             Id::unique(("mirror_label", &m.key)),
@@ -1122,7 +1123,7 @@ fn header(
     let s_top = badge.bottom() - sg.size().y;
     let s_rect = Rect::from_min_size(pos2(text_left, s_top), sg.size());
     let s_elided = sg.elided;
-    crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, theme::CANVAS);
+    crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, halo);
     // Right-click the title or subtitle: the same Windows menu as the number. A left
     // click still selects the monitor (the tile under it doesn't get it), and a drag
     // still goes to the tile (these sense clicks only).
@@ -1352,7 +1353,7 @@ pub(crate) fn interactive(
         let colour = if w.borderless {
             theme::BORDERLESS
         } else {
-            theme::ACCENT
+            theme::accent()
         };
         ui.painter().with_clip_rect(inner).rect_stroke(
             hl,
@@ -1569,11 +1570,11 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
     for (t, m) in map {
         if let Some(r) = to_canvas(*t, *m, moved) {
             let p = ui.painter().with_clip_rect(*t);
-            p.rect_filled(r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.18));
+            p.rect_filled(r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.18));
             p.rect_stroke(
                 r,
                 CornerRadius::ZERO,
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 StrokeKind::Inside,
             );
         }
@@ -1639,7 +1640,7 @@ fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {
     };
     ui.painter().extend(egui::Shape::dashed_line(
         &[a, b],
-        Stroke::new(1.0, theme::ACCENT),
+        Stroke::new(1.0, theme::accent()),
         4.0,
         3.0,
     ));

@@ -23,8 +23,24 @@ pub const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe4);
 pub const TEXT2: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
 pub const TEXT3: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
 
-/// The only colour: selection, active toggles, staged values, primary button, focus.
-pub const ACCENT: Color32 = Color32::from_rgb(0x45, 0x89, 0xff);
+/// Seraphim's own accent: Carbon Cyan 40.
+pub const CYAN: Color32 = Color32::from_rgb(0x33, 0xb1, 0xff);
+
+/// The accent now, packed RGB: [`CYAN`], or Windows' own when Settings asks for it.
+static ACCENT_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x33b1ff);
+
+/// The only color: selection, active toggles, queued values, primary button, focus.
+/// Cyan, or Windows' accent ([`set_accent`]).
+pub fn accent() -> Color32 {
+    let v = ACCENT_RGB.load(std::sync::atomic::Ordering::Relaxed);
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// Sets the accent; [`apply`] then rebuilds the style with it.
+pub fn set_accent(c: Color32) {
+    let v = (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b());
+    ACCENT_RGB.store(v, std::sync::atomic::Ordering::Relaxed);
+}
 /// Destructive actions waiting for confirmation (Carbon's red 60).
 pub const DANGER: Color32 = Color32::from_rgb(0xda, 0x1e, 0x28);
 /// Live: what the screen shows, as the audience red, light to read on dark.
@@ -36,8 +52,10 @@ pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
 /// when hovered in a preview. Carbon's Purple 50, apart from the accent and the warnings.
 pub const BORDERLESS: Color32 = Color32::from_rgb(0xa5, 0x6e, 0xff);
 pub const WARNING: Color32 = Color32::from_rgb(0xf1, 0xc2, 0x1b);
-/// Fill of an active toggle: accent at 10 %.
-pub const ACCENT_FAINT: Color32 = Color32::from_rgba_premultiplied(7, 14, 26, 26);
+/// Fill of an active toggle: the accent at 10 %.
+pub fn accent_faint() -> Color32 {
+    accent().linear_multiply(0.1)
+}
 
 // Sizes (logical px)
 pub const TOOLBAR_H: f32 = 50.0;
@@ -107,9 +125,9 @@ pub fn apply(ctx: &egui::Context) {
         v.menu_corner_radius = CornerRadius::ZERO;
         v.extreme_bg_color = BG;
         v.faint_bg_color = BG2;
-        v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
-        v.selection.stroke = Stroke::new(1.0, ACCENT);
-        v.hyperlink_color = ACCENT;
+        v.selection.bg_fill = accent().gamma_multiply(0.35);
+        v.selection.stroke = Stroke::new(1.0, accent());
+        v.hyperlink_color = accent();
         for w in [
             &mut v.widgets.noninteractive,
             &mut v.widgets.inactive,
@@ -128,7 +146,7 @@ pub fn apply(ctx: &egui::Context) {
         v.widgets.hovered.bg_fill = HOVER;
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, LINE2);
         v.widgets.active.weak_bg_fill = HOVER;
-        v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.active.bg_stroke = Stroke::new(1.0, accent());
         style.visuals = v;
         // Labels are for reading, not selecting (warnings, values); text that's meant to
         // be copied has its own Copy button or a read-only text box.

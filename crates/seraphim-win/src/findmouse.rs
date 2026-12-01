@@ -303,7 +303,7 @@ fn update_screen_ring() {
 
 /// The on-screen ring's size (logical px) and colour (theme accent).
 const RING_SIZE: u32 = 120;
-const ACCENT: [u8; 3] = [0x45, 0x89, 0xff];
+const ACCENT: [u8; 3] = [0x33, 0xb1, 0xff];
 
 /// Feeds one event to the detector and publishes its decision.
 fn feed(input: Input) {

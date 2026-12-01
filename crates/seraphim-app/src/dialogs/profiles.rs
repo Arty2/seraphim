@@ -152,7 +152,7 @@ fn profile_list(
                         ui.painter().rect_filled(
                             Rect::from_min_size(r.min, vec2(2.0, r.height())),
                             CornerRadius::ZERO,
-                            theme::ACCENT,
+                            theme::accent(),
                         );
                     } else if resp.hovered() {
                         ui.painter().rect_filled(
@@ -291,7 +291,7 @@ fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
         )
         .shrink(0.5);
         let stroke = if d.primary && selected {
-            theme::ACCENT
+            theme::accent()
         } else {
             Color32::from_rgb(0x66, 0x66, 0x66)
         };
@@ -419,7 +419,7 @@ fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
     let b = Rect::from_min_size(pos2(r.left(), r.center().y - 8.0), vec2(16.0, 16.0));
     if *value {
         ui.painter()
-            .rect_filled(b, CornerRadius::same(3), theme::ACCENT);
+            .rect_filled(b, CornerRadius::same(3), theme::accent());
         Icon::Checkmark.paint(ui, b.shrink(2.0), Color32::WHITE);
     } else {
         ui.painter().rect_stroke(

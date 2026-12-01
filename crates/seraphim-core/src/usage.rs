@@ -57,10 +57,15 @@ impl Usage {
         (two_digits(self.cpu_pct), two_digits(self.ram_pct))
     }
 
+    /// The memory in use, in whole megabytes, as the toolbar shows it ("RAM 330 MB").
+    pub fn megabytes(&self) -> u64 {
+        self.working_set / (1 << 20)
+    }
+
     /// Whether `other` would read differently on screen, so the UI only repaints for a
     /// change.
     pub fn reads_differently(&self, other: &Self) -> bool {
-        self.digits() != other.digits()
+        self.digits() != other.digits() || self.megabytes() != other.megabytes()
     }
 }
 
@@ -96,6 +101,7 @@ mod tests {
         assert!((u.ram_pct - 0.9765625).abs() < 1e-4);
         assert_eq!(u.label(), "CPU 0.0% · RAM 1.0%");
         assert_eq!(u.digits(), ("00".into(), "01".into()));
+        assert_eq!(u.megabytes(), 160);
     }
 
     #[test]

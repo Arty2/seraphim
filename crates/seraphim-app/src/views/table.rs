@@ -43,10 +43,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {
-            // Without an audio bar (no sound output), the usage readout sits bottom left.
-            let usage_at = audio
-                .is_none()
-                .then(|| ui.max_rect().left_bottom() + egui::vec2(12.0, -10.0));
             let message = match &app.displays {
                 Displays::Reading => Some(app.i18n.t("canvas-reading")),
                 Displays::Failed(e) => Some(
@@ -67,9 +63,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 return;
             }
             table(ui, app, out);
-            if let Some(at) = usage_at {
-                views::usage::readout(ui, app, at, Align2::LEFT_BOTTOM);
-            }
         });
 }
 
@@ -379,7 +372,7 @@ fn cells(
         text(
             ui,
             &m.number.to_string(),
-            if selected { theme::ACCENT } else { normal },
+            if selected { theme::accent() } else { normal },
         )
     });
     row.col(|ui| {
@@ -394,7 +387,7 @@ fn cells(
         let ir = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
         let changed = m.primary != now.primary;
         if m.primary {
-            let c = if changed { theme::ACCENT } else { normal };
+            let c = if changed { theme::accent() } else { normal };
             Icon::StarFilled.paint(ui, ir, c);
             resp.on_hover_text(i18n.t("primary-tip"));
         } else {
@@ -434,7 +427,7 @@ fn cells(
             ui,
             &mirror_text,
             if m.mirror_of.is_some() {
-                theme::ACCENT
+                theme::accent()
             } else {
                 dim
             },

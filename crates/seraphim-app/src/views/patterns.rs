@@ -34,7 +34,7 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     );
     paint_preview(ui, rect.shrink(2.0), active);
     let border = if active.is_some() {
-        theme::ACCENT
+        theme::accent()
     } else if resp.hovered() {
         theme::TEXT2
     } else {

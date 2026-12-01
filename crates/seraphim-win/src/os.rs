@@ -96,6 +96,34 @@ pub fn tray_icon_px() -> u32 {
     u32::try_from(px).ok().filter(|p| *p > 0).unwrap_or(16)
 }
 
+/// Windows' accent color as apps on a dark background use it (the palette's second
+/// lighter shade, Settings → Personalization → Colors), RGB; `None` when it can't be read.
+pub fn accent_rgb() -> Option<[u8; 3]> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
+    use windows::core::w;
+    /// Eight RGBA shades, lightest first; the second reads well on dark.
+    const PALETTE_BYTES: usize = 32;
+    const LIGHT_2: usize = 1;
+    let mut palette = [0u8; PALETTE_BYTES];
+    let mut size = PALETTE_BYTES as u32;
+    // SAFETY: `palette` and `size` are valid for a read of up to 32 bytes.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"),
+            w!("AccentPalette"),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(palette.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    (r.is_ok() && size as usize == PALETTE_BYTES).then(|| {
+        let i = LIGHT_2 * 4;
+        [palette[i], palette[i + 1], palette[i + 2]]
+    })
+}
+
 /// Whether the taskbar is light (Settings → Personalization → Colors → Windows mode).
 pub fn light_taskbar() -> bool {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};

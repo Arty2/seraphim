@@ -29,10 +29,10 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let radius = base * ring.scale(now);
     let p = ui.painter().with_clip_rect(r);
     // Just the locating circle, and a crosshair on the pointer's spot.
-    let stroke = Stroke::new(2.5, theme::ACCENT.gamma_multiply(alpha));
+    let stroke = Stroke::new(2.5, theme::accent().gamma_multiply(alpha));
     p.circle_stroke(c, radius, stroke);
     let arm = (radius * 0.45).max(4.0);
-    let thin = Stroke::new(1.5, theme::ACCENT.gamma_multiply(alpha));
+    let thin = Stroke::new(1.5, theme::accent().gamma_multiply(alpha));
     p.line_segment([pos2(c.x - arm, c.y), pos2(c.x + arm, c.y)], thin);
     p.line_segment([pos2(c.x, c.y - arm), pos2(c.x, c.y + arm)], thin);
 }

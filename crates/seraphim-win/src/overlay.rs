@@ -39,8 +39,8 @@ const BORDER: i32 = 8;
 /// The names' background, Seraphim's dark grey.
 const PANEL: COLORREF = COLORREF(0x001C_1C1C);
 const GREY: COLORREF = COLORREF(0x00A8_A8A8);
-/// Accent #4589ff as COLORREF (0x00BBGGRR).
-const ACCENT: COLORREF = COLORREF(0x00FF_8945);
+/// Accent #33b1ff (Carbon Cyan 40) as COLORREF (0x00BBGGRR).
+const ACCENT: COLORREF = COLORREF(0x00FF_B133);
 const WHITE: COLORREF = COLORREF(0x00FF_FFFF);
 /// The other screens' fill on an arrangement map: a step lighter than the panel.
 const MAP_OTHER: COLORREF = COLORREF(0x0034_3434);

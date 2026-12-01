@@ -11,7 +11,7 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
+    Accent, BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
     NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
 };
 
@@ -240,7 +240,7 @@ fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
             ui.painter().rect_filled(
                 Rect::from_min_size(r.min, vec2(2.0, r.height())),
                 CornerRadius::ZERO,
-                theme::ACCENT,
+                theme::accent(),
             );
         } else if resp.hovered() {
             ui.painter().rect_filled(
@@ -348,13 +348,21 @@ fn page(
                     Some(&t("set-hide-capture-sub")),
                     &mut s.window.hide_from_capture,
                 );
-                row(ui, &t("set-close-button"), None, |ui| {
+                // The close button: the widget (default) or a real ×.
+                let mut to_widget = s.window.close_button == CloseButton::WidgetMode;
+                toggle_row(ui, &t("set-close-widget"), None, &mut to_widget);
+                s.window.close_button = if to_widget {
+                    CloseButton::WidgetMode
+                } else {
+                    CloseButton::Quit
+                };
+                row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
-                        (CloseButton::WidgetMode, t("close-widget")),
-                        (CloseButton::Quit, t("close-quit")),
+                        (Accent::Cyan, t("accent-cyan")),
+                        (Accent::Windows, t("accent-windows")),
                     ];
-                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
-                        s.window.close_button = v;
+                    if let Some(v) = dropdown(ui, s.window.accent, &opts, CONTROL_W) {
+                        s.window.accent = v;
                     }
                 });
 
@@ -1219,7 +1227,7 @@ fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
 
 /// A shortcut drawn as a key cap; accent while recording.
 fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
-    let color = if active { theme::ACCENT } else { theme::TEXT };
+    let color = if active { theme::accent() } else { theme::TEXT };
     let g = ui
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
@@ -1233,7 +1241,7 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(1.0, if active { theme::ACCENT } else { theme::LINE }),
+        Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
@@ -1302,7 +1310,7 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         })
         .inner
     };
-    if link(ui, Icon::Launch, "heracl.es/seraphim", theme::ACCENT)
+    if link(ui, Icon::Launch, "heracl.es/seraphim", theme::accent())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {

@@ -46,6 +46,14 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The accent is Carbon's cyan (was blue), with a setting: Settings → Window & Tray → Accent Color, Cyan or the color Windows uses
+- Dropdown menus are as wide as their longest item, and at least as wide as the dropdown (they were often far wider); the sound output menu too
+- The halo behind a tile's labels fades out softly (it was stepped), and there's none where no preview is behind them
+- Seraphim's CPU and memory (Settings → Debug): two small lines right after the gear, "CPU 3%" over "RAM 330 MB", as tall as the buttons, in both views (was three lines in the canvas's corner or the Tabular audio bar)
+- The frame-rate button shows the rate the previews run at now, steadied ("24 FPS ~", ~ for adaptive); its menu has a line between Adaptive and the fixed rates
+- With problems logged, the gear has a solid warning triangle in its corner (was a separate warning sign); a little more room before it
+- Settings → Window & Tray: "Switch to Widget Instead of Closing" is a toggle (was the Close Button menu)
+- The sound output menu's groups: Monitors with Speakers, Other Audio Devices
 - Show panel header: it stays at the top while the sections scroll. Under the title bar, Preview and Live side by side (what Live would show with every section Live, and what it shows now), then the screen's Preview | Live switch and Black (an icon). The switch is one or the other: Live while anything is Live; Preview puts every section in Preview; Live puts them all Live, and clicked again puts them back in Preview (Shift+Space over the header does the same)
 - Preview | Live switches have no fill: the lit half is outlined all round in its color (the accent for Preview, red for Live), its ring and label too
 - Buttons with only an icon are square. Media: the four fits fill the row, the chosen one with its name

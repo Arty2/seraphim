@@ -207,7 +207,7 @@ impl<'a> Btn<'a> {
         let hovered = self.enabled && response.hovered();
         let pressed = self.enabled && response.is_pointer_button_down_on();
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
-            (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
+            (Kind::Primary, _) => (theme::accent(), theme::accent(), Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
             // A header button that's on: only its icon in the accent, no fill or outline.
             (Kind::Quiet, true) => (
@@ -217,9 +217,9 @@ impl<'a> Btn<'a> {
                     Color32::TRANSPARENT
                 },
                 Color32::TRANSPARENT,
-                theme::ACCENT,
+                theme::accent(),
             ),
-            (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
+            (_, true) => (theme::accent_faint(), theme::accent(), theme::accent()),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },
                 theme::LINE,
@@ -282,7 +282,7 @@ impl<'a> Btn<'a> {
             p.rect_stroke(
                 rect.expand(2.0),
                 radius,
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0, theme::accent()),
                 StrokeKind::Outside,
             );
         }
@@ -316,7 +316,7 @@ impl<'a> Btn<'a> {
             p.rect_filled(
                 r,
                 CornerRadius::same(9),
-                theme::faded(theme::ACCENT, if self.enabled { 1.0 } else { 0.35 }),
+                theme::faded(theme::accent(), if self.enabled { 1.0 } else { 0.35 }),
             );
             p.galley(
                 Align2::CENTER_CENTER.anchor_size(r.center(), b.size()).min,
@@ -369,8 +369,7 @@ pub fn divider(ui: &mut Ui) {
 
 /// A menu row (`.mi`): check mark column, label, highlight on hover.
 pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::LINE);
@@ -380,7 +379,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
             pos2(rect.left() + 19.0, rect.center().y),
             Vec2::splat(theme::ICON_SMALL),
         );
-        Icon::Checkmark.paint(ui, r, theme::ACCENT);
+        Icon::Checkmark.paint(ui, r, theme::accent());
     }
     let g = ui
         .painter()
@@ -388,6 +387,26 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     let at = cap_centred(ui, &g, rect.left() + 38.0, rect.center().y);
     ui.painter().galley(at, g, theme::TEXT);
     resp
+}
+
+/// A choice menu's width: as wide as its widest item needs ([`menu_item`]), and at least
+/// `at_least` (the dropdown it opens from), so it's never far wider than either.
+pub fn choice_menu_width<'a>(
+    ui: &Ui,
+    labels: impl IntoIterator<Item = &'a str>,
+    at_least: f32,
+) -> f32 {
+    let widest = labels
+        .into_iter()
+        .map(|l| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap(l.to_owned(), theme::body(), theme::TEXT)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0, f32::max);
+    (MENU_LABEL_X + widest + MENU_END_PAD + MENU_SLACK).max(at_least)
 }
 
 /// Right-click menus are as wide as their widest row needs, at least this: never a sliver.
@@ -539,7 +558,7 @@ pub fn menu_check_row(
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     // Carbon's radio buttons (one choice of several): accent when chosen.
     let (icon, color) = if checked {
-        (Icon::RadioButtonChecked, theme::ACCENT)
+        (Icon::RadioButtonChecked, theme::accent())
     } else {
         (Icon::RadioButton, theme::TEXT3)
     };
@@ -570,7 +589,9 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(180.0);
+            let w = choice_menu_width(ui, [text_label, markdown_label], 0.0);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             if menu_item(ui, text_label, false).clicked() {
                 picked = Some(false);
                 ui.close();
@@ -583,35 +604,32 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
     picked
 }
 
-/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, then in
-/// `color`, so it stays readable over whatever is behind it (a preview) while looking like
-/// plain text on the canvas it matches.
+/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, fading as it
+/// goes out (a soft edge, not a stepped one), then in `color`, so it stays readable over
+/// whatever is behind it (a preview). `None`: plain text (nothing behind it to fight).
 pub fn halo_galley(
     painter: &egui::Painter,
     pos: egui::Pos2,
     galley: Arc<Galley>,
     color: Color32,
-    halo: Color32,
+    halo: Option<Color32>,
 ) {
-    // Two rings, half the halo and all of it, 8 directions each: a letter's stroke is at
-    // least a pixel wide, so the rings overlap and leave no gap, in 16 copies of the text
-    // rather than one per pixel out (tile labels redraw every frame while previews run).
-    let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
-    let diag = std::f32::consts::FRAC_1_SQRT_2;
-    for ring in [HALO_PX as f32 / 2.0, HALO_PX as f32] {
-        let d = ring * px.max(0.5);
-        let e = d * diag;
-        for (dx, dy) in [
-            (-d, 0.0),
-            (d, 0.0),
-            (0.0, -d),
-            (0.0, d),
-            (-e, -e),
-            (e, -e),
-            (-e, e),
-            (e, e),
-        ] {
-            painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+    if let Some(halo) = halo {
+        // Rings a pixel apart, 12 directions each, the inner ones solid and the outer
+        // ones fainter: copies of the text, overlapping, so no gap shows between them.
+        let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
+        for ring in (1..=HALO_PX).rev() {
+            let d = ring as f32 * px.max(0.5);
+            let fade = 1.0 - (ring - 1) as f32 / HALO_PX as f32;
+            let c = halo.gamma_multiply(fade);
+            for k in 0..HALO_DIRECTIONS {
+                let a = std::f32::consts::TAU * k as f32 / HALO_DIRECTIONS as f32;
+                painter.galley_with_override_text_color(
+                    pos + vec2(a.cos(), a.sin()) * d,
+                    Arc::clone(&galley),
+                    c,
+                );
+            }
         }
     }
     painter.galley(pos, galley, color);
@@ -620,6 +638,8 @@ pub fn halo_galley(
 /// How far the halo around text over a preview reaches, physical pixels: enough that
 /// nothing behind shows through between the letters.
 const HALO_PX: u32 = 3;
+/// Copies of the text in each ring of the halo: enough for a round edge.
+const HALO_DIRECTIONS: u32 = 12;
 
 /// One line of text cut off with "…" to fit `max_width`.
 pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
@@ -644,7 +664,7 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let t = ui.ctx().animate_bool(resp.id, on);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let track = if on {
-        theme::ACCENT
+        theme::accent()
     } else {
         Color32::from_rgb(0x45, 0x45, 0x45)
     };
@@ -715,7 +735,9 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(width.max(160.0));
+            let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), width);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             for (value, label) in options {
                 if menu_item(ui, label, *value == current).clicked() {
                     picked = Some(*value);
@@ -745,7 +767,11 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
     } else {
         FontId::proportional(12.5)
     };
-    let color = if changed { theme::ACCENT } else { theme::TEXT };
+    let color = if changed {
+        theme::accent()
+    } else {
+        theme::TEXT
+    };
     let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
     let size = vec2((g.size().x + 30.0).max(width), 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -774,7 +800,9 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(rect.width().max(160.0));
+            let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), rect.width());
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             for (value, label) in options {
                 if menu_item(ui, label, *value == current).clicked() {
                     picked = Some(*value);
@@ -805,7 +833,7 @@ pub fn blackout_eye(
             .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
     }
     let (icon, color) = if on {
-        (Icon::ViewOff, theme::ACCENT)
+        (Icon::ViewOff, theme::accent())
     } else if resp.hovered() {
         (Icon::View, theme::TEXT)
     } else {
@@ -919,7 +947,7 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
                 })
                 .collect();
             ui.painter()
-                .add(egui::Shape::line(points, Stroke::new(2.0, theme::ACCENT)));
+                .add(egui::Shape::line(points, Stroke::new(2.0, theme::accent())));
         }
         ui.ctx().request_repaint();
     }
@@ -992,7 +1020,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             ];
             p.extend(egui::Shape::dashed_line(
                 &pts,
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 5.0,
                 3.0,
             ));
@@ -1001,7 +1029,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             p.rect_stroke(
                 r,
                 CornerRadius::same(radius),
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 kind,
             );
         }

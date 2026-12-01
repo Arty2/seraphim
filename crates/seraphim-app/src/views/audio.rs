@@ -165,7 +165,7 @@ fn slider(ui: &mut Ui, volume: f32, dimmed: bool, tip: &str) -> Option<f32> {
     p.rect_filled(
         Rect::from_min_max(track.min, pos2(x, track.bottom())),
         CornerRadius::same(2),
-        theme::ACCENT.gamma_multiply(a),
+        theme::accent().gamma_multiply(a),
     );
     p.circle_filled(
         pos2(x, track.center().y),
@@ -261,13 +261,21 @@ fn output_dropdown(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut
     });
     let resp = output_button(ui, icon, &label, &app.i18n.t("output-tip"));
 
+    // As wide as the longest name or line under it, at least the button's width.
+    let names: Vec<String> = state
+        .outputs
+        .iter()
+        .flat_map(|o| [output_title(o, monitors), output_subtitle(app, o, monitors)])
+        .collect();
+    let width =
+        crate::widgets::choice_menu_width(ui, names.iter().map(String::as_str), resp.rect.width());
     egui::Popup::menu(&resp)
         .frame(popup_frame())
         .align(RectAlign::TOP_END)
         .gap(4.0)
-        .width(resp.rect.width())
+        .width(width)
         .show(|ui| {
-            ui.set_width(resp.rect.width());
+            ui.set_width(width);
             let (mons, others): (Vec<&AudioOutput>, Vec<&AudioOutput>) = state
                 .outputs
                 .iter()
@@ -385,11 +393,11 @@ fn output_item(ui: &mut Ui, icon: Icon, title: &str, sub: &str, selected: bool) 
                 pos2(rect.left() + 14.0, rect.center().y),
                 Vec2::splat(theme::ICON_SMALL),
             ),
-            theme::ACCENT,
+            theme::accent(),
         );
     }
     let ir = Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(16.0));
-    icon.paint(ui, ir, theme::ACCENT);
+    icon.paint(ui, ir, theme::accent());
     let left = ir.right() + 12.0;
     let w = rect.right() - left - 8.0;
     let tg = truncated(ui, title, theme::body(), theme::TEXT, w);
@@ -466,7 +474,7 @@ pub fn link(ui: &Ui, state: &AudioState, tile: Rect, mute: Rect, selected: bool,
     }
     let stroke = match (warn, selected) {
         (true, _) => Stroke::new(2.5, theme::WARNING_ORANGE),
-        (false, true) => Stroke::new(2.5, theme::ACCENT),
+        (false, true) => Stroke::new(2.5, theme::accent()),
         (false, false) => Stroke::new(2.0, LINK_GREY),
     };
     draw_path(p, s_curve(start, top), stroke, state.is_silenced());
@@ -477,7 +485,7 @@ pub fn link(ui: &Ui, state: &AudioState, tile: Rect, mute: Rect, selected: bool,
 pub fn link_arrow(ui: &Ui, tile: Rect, selected: bool, warn: bool) {
     let color = match (warn, selected) {
         (true, _) => theme::WARNING_ORANGE,
-        (false, true) => theme::ACCENT,
+        (false, true) => theme::accent(),
         (false, false) => ARROW_GREY,
     };
     ui.painter().add(Shape::convex_polygon(
@@ -608,12 +616,6 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
             let rect = ui.max_rect();
             let placed = controls(ui, app, state, rect, out);
             label(ui, app, placed.left, rect.center().y);
-            super::usage::readout(
-                ui,
-                app,
-                pos2(rect.left(), rect.center().y),
-                egui::Align2::LEFT_CENTER,
-            );
         });
 }
 
@@ -629,10 +631,16 @@ pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monito
             Icon::VolumeMute.paint(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(16.0)),
-                theme::ACCENT,
+                theme::accent(),
             );
         } else {
-            equalizer(ui.painter(), r.center(), theme::ACCENT, state.playing, time);
+            equalizer(
+                ui.painter(),
+                r.center(),
+                theme::accent(),
+                state.playing,
+                time,
+            );
         }
         resp.on_hover_text(app.i18n.t("monitor-output-tip"));
     } else if audio::monitor_has_output(m, &state.outputs) {
