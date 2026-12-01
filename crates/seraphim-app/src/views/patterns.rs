@@ -275,11 +275,7 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             let rad = r.width().min(r.height()) * 0.36;
             let turn = time.fract() as f32;
             if turn < seraphim_core::patterns::sync::FLASH_SECS as f32 * 2.0 {
-                painter.rect_filled(
-                    Rect::from_center_size(c, vec2(rad * 0.5, rad * 0.5)),
-                    CornerRadius::ZERO,
-                    Color32::WHITE,
-                );
+                painter.circle_filled(c, rad * 0.3, Color32::WHITE);
             }
             painter.circle_stroke(c, rad, Stroke::new(1.0, Color32::WHITE));
             let a = turn * std::f32::consts::TAU;

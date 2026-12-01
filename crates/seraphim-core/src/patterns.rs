@@ -533,16 +533,16 @@ pub mod sync {
     const TICKS: u32 = 100;
     /// The dial's radius, as a share of the screen's shorter side.
     const RADIUS: f64 = 0.33;
-    /// The dial's middle, as a share of the screen's height (above the middle, leaving
-    /// room for the rate below).
-    const CENTER_Y: f64 = 0.44;
+    /// The dial's middle, as a share of the screen's height: the screen's middle (the
+    /// rate and missed frames go under it, in the room below the dial).
+    const CENTER_Y: f64 = 0.5;
     /// Where the ticks start, as shares of the radius: tenths, half tenths, hundredths.
     const TICK_IN: [f64; 3] = [0.84, 0.9, 0.94];
     /// The hand's ends, as shares of the radius: clear of the flash and of the ticks, so
     /// moving it never touches either.
     const HAND: (f64, f64) = (0.4, 0.8);
-    /// The flash's half side, as a share of the radius.
-    const FLASH_HALF: f64 = 0.24;
+    /// The flash's radius, as a share of the dial's.
+    const FLASH_R: f64 = 0.3;
     /// The tenths' labels: their middles' distance from the dial's middle and their
     /// height, as shares of the radius.
     const LABEL_AT: f64 = 1.13;
@@ -550,7 +550,7 @@ pub mod sync {
     /// The rate and missed-frames digits' height, as a share of the radius, and their
     /// top below the dial's middle.
     const DIGITS_H: f64 = 0.13;
-    const DIGITS_TOP: f64 = 1.32;
+    const DIGITS_TOP: f64 = 1.28;
 
     /// One frame's moving parts.
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -621,11 +621,21 @@ pub mod sync {
             .collect()
     }
 
-    /// The flash: a square in the dial's middle.
-    fn flash_rect(w: u32, h: u32) -> IRect {
+    /// The flash: a disc in the dial's middle, as one-pixel rows.
+    fn flash_rows(w: u32, h: u32) -> Vec<IRect> {
         let (cx, cy, r) = dial(w, h);
-        let half = (r * FLASH_HALF).round() as i32;
-        IRect::new(cx as i32 - half, cy as i32 - half, 2 * half, 2 * half)
+        let fr = r * FLASH_R;
+        let n = fr.ceil() as i32;
+        (-n..n)
+            .filter_map(|dy| {
+                // The row's middle, and the disc's half width there.
+                let y = f64::from(dy) + 0.5;
+                let half = (fr * fr - y * y).max(0.0).sqrt();
+                let x0 = (cx - half).round() as i32;
+                let x1 = (cx + half).round() as i32;
+                (x1 > x0).then(|| IRect::new(x0, cy as i32 + dy, x1 - x0, 1))
+            })
+            .collect()
     }
 
     /// The hand's squares at `turn`.
@@ -705,12 +715,12 @@ pub mod sync {
             Some(p) => {
                 out.extend(hand(w, h, p.turn).into_iter().map(|r| fill(r, BLACK)));
                 if p.flash && !now.flash {
-                    out.push(fill(flash_rect(w, h), BLACK));
+                    out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, BLACK)));
                 }
             }
         }
         if now.flash {
-            out.push(fill(flash_rect(w, h), WHITE));
+            out.extend(flash_rows(w, h).into_iter().map(|r| fill(r, WHITE)));
         }
         out.extend(hand(w, h, now.turn).into_iter().map(|r| fill(r, WHITE)));
         if prev.is_none_or(|p| (p.hz, p.missed) != (now.hz, now.missed)) {
@@ -787,23 +797,23 @@ pub mod sync {
             assert!(!layout(0, 3.07, 60, 0, 1920, 1080).flash);
             let on = layout(0, 3.01, 60, 0, 1920, 1080);
             let off = layout(0, 3.07, 60, 0, 1920, 1080);
-            let white = Fill {
-                rect: flash_rect(1920, 1080),
-                rgb: WHITE,
-            };
-            let black = Fill {
-                rect: flash_rect(1920, 1080),
-                rgb: BLACK,
-            };
-            assert!(fills(Some(&off), &on, 1920, 1080).contains(&white));
-            assert!(fills(Some(&on), &off, 1920, 1080).contains(&black));
+            let disc = flash_rows(1920, 1080);
+            let has =
+                |fills: &[Fill], rgb| disc.iter().all(|&rect| fills.contains(&Fill { rect, rgb }));
+            assert!(has(&fills(Some(&off), &on, 1920, 1080), WHITE));
+            assert!(has(&fills(Some(&on), &off, 1920, 1080), BLACK));
+            // A disc: as wide as it's tall, its middle row the widest.
+            let tall = disc.len() as i32;
+            let wide = disc.iter().map(|r| r.w).max().unwrap();
+            assert!((tall - wide).abs() <= 2, "{tall} × {wide}");
+            assert!(disc[0].w < wide / 2, "rounded at the top");
         }
 
         #[test]
         fn moving_the_hand_never_touches_the_dial_the_flash_or_the_edge() {
             for (w, h) in SIZES {
                 let marks = dial_marks(w, h);
-                let flash = flash_rect(w, h);
+                let flash = flash_rows(w, h);
                 let mut prev = layout(0, 0.0, 60, 0, w, h);
                 for i in 1..200 {
                     let now = layout(i, f64::from(i as u32) * 0.0173, 60, 0, w, h);
@@ -815,12 +825,12 @@ pub mod sync {
                                 && r.bottom() <= h as i32 - EDGE
                         );
                         assert!(
-                            r.intersect(&flash).is_none(),
+                            flash.iter().all(|f| r.intersect(f).is_none()),
                             "{w}×{h}: hand over the flash"
                         );
                     }
                     for f in fills(Some(&prev), &now, w, h) {
-                        if f.rgb == BLACK && f.rect != flash && f.rect != digits(w, h).0 {
+                        if f.rgb == BLACK && !flash.contains(&f.rect) && f.rect != digits(w, h).0 {
                             assert!(
                                 marks.iter().all(|m| m.intersect(&f.rect).is_none()),
                                 "{w}×{h}: erasing the hand hits the dial"
@@ -841,6 +851,16 @@ pub mod sync {
                 number(12345, 3, 0, 0, 40).count(),
                 number(345, 3, 0, 0, 40).count()
             );
+        }
+
+        #[test]
+        fn the_dial_is_in_the_middle_with_the_numbers_under_it() {
+            for (w, h) in SIZES {
+                let (cx, cy, r) = dial(w, h);
+                assert_eq!((cx, cy), (f64::from(w) / 2.0, f64::from(h) / 2.0));
+                let lowest_label = cy + r * (LABEL_AT + LABEL_H / 2.0);
+                assert!(f64::from(digits(w, h).0.y) > lowest_label, "{w}×{h}");
+            }
         }
 
         #[test]
