@@ -2483,7 +2483,7 @@ impl SeraphimApp {
         else {
             return;
         };
-        let path = self.folders.sounds_dir.join(&file);
+        let path = self.folders.sound_path(&file);
         let is_list = playlist::is_playlist(&file);
         let name = seraphim_core::sounds::display_name(&file).to_owned();
         let entries = if is_list {
@@ -2678,17 +2678,14 @@ impl SeraphimApp {
             Ok(()) => {
                 self.sound_notes.remove(&slot);
             }
-            Err(e) => {
+            Err((e, folder)) => {
                 tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
                 let name = file_name_of(&path.to_string_lossy());
                 let note = self.i18n.t_args(
                     "sound-not-saved",
                     &[
                         ("name", name.into()),
-                        (
-                            "folder",
-                            self.folders.sounds_dir.display().to_string().into(),
-                        ),
+                        ("folder", folder.display().to_string().into()),
                         ("error", e.to_string().into()),
                     ],
                 );

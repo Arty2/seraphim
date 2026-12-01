@@ -122,6 +122,21 @@ pub fn slots(files: &[String]) -> Vec<Option<String>> {
         .collect()
 }
 
+/// The soundboard's files from the shipped folder and your own: for each button, your
+/// own file if you have one numbered for it, else the shipped one. `(name, own)`.
+pub fn merged(shipped: &[String], own: &[String]) -> Vec<(String, bool)> {
+    let taken: Vec<usize> = own.iter().filter_map(|f| slot_of(f)).collect();
+    own.iter()
+        .map(|f| (f.clone(), true))
+        .chain(
+            shipped
+                .iter()
+                .filter(|f| slot_of(f).is_none_or(|s| !taken.contains(&s)))
+                .map(|f| (f.clone(), false)),
+        )
+        .collect()
+}
+
 /// How many numbered copies ([`free_name`]) are tried before giving up.
 const MAX_COPIES: u32 = 1000;
 
@@ -227,6 +242,22 @@ mod tests {
         assert_eq!(display_name("05_applause.mp3"), "applause.mp3");
         assert_eq!(display_name("05 applause.mp3"), "applause.mp3");
         assert_eq!(display_name("applause.mp3"), "applause.mp3");
+    }
+
+    #[test]
+    fn your_own_sound_takes_the_shipped_ones_place() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let shipped = names(&["01_ding.wav", "02_bells.wav", "03_announcement.wav"]);
+        let own = names(&["02_gong.mp3", "05_applause.mp3"]);
+        let m = merged(&shipped, &own);
+        let files: Vec<String> = m.iter().map(|(n, _)| n.clone()).collect();
+        let s = slots(&files);
+        assert_eq!(s[DING].as_deref(), Some("01_ding.wav"));
+        assert_eq!(s[BELLS].as_deref(), Some("02_gong.mp3"), "yours wins");
+        assert_eq!(s[4].as_deref(), Some("05_applause.mp3"));
+        assert!(m.contains(&("02_gong.mp3".to_owned(), true)));
+        assert!(m.contains(&("01_ding.wav".to_owned(), false)));
+        assert!(!files.contains(&"02_bells.wav".to_owned()));
     }
 
     #[test]

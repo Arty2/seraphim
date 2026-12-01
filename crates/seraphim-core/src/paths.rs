@@ -77,6 +77,13 @@ impl DataDirs {
         self.app.join("assets").join("sounds")
     }
 
+    /// Your own sounds: dropped or chosen on the soundboard, kept with your settings
+    /// (`%APPDATA%\Seraphim\assets\sounds\`, or `data\assets\sounds\` when portable).
+    /// For each button, one here takes the place of the shipped one ([`Self::sounds`]).
+    pub fn own_sounds(&self) -> PathBuf {
+        self.root.join("assets").join("sounds")
+    }
+
     /// The patterns kept as files (`seraphim_core::pattern_files`), in
     /// `assets\patterns\` beside the app, as the release zip has them.
     pub fn patterns(&self) -> PathBuf {
@@ -107,6 +114,11 @@ mod tests {
             roaming.join("Seraphim").join("seraphim.conf")
         );
         assert_eq!(d.logs, local.join("Seraphim").join("logs"));
+        // Your own sounds with your settings, in %APPDATA%.
+        assert_eq!(
+            d.own_sounds(),
+            roaming.join("Seraphim").join("assets").join("sounds")
+        );
         assert_eq!(DataDirs::resolve(&tmp, None, Some(local)), None);
 
         std::fs::write(tmp.join(PORTABLE_MARKER), "").unwrap();
@@ -117,6 +129,10 @@ mod tests {
         // Sounds and patterns in `assets` beside the app, as the zip has them.
         assert_eq!(d.sounds(), tmp.join("assets").join("sounds"));
         assert_eq!(d.patterns(), tmp.join("assets").join("patterns"));
+        assert_eq!(
+            d.own_sounds(),
+            tmp.join("data").join("assets").join("sounds")
+        );
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

@@ -355,8 +355,10 @@ screens, Identify side by side) need a second extended screen.
       to `02 my bell.wav`: still button 2. Copy any MP3 in as `01_gong.mp3` and delete
       `01_ding.wav`: within two seconds the first button plays the gong (and a
       countdown's Heads Up rings it). Delete `02_bells.wav`: its button is empty.
-      Drop a sound on button 5: `05_<name>` appears (spaces made dashes); drop another
-      on it: the first moves to `assets\sounds\replaced\`.
+      Drop a sound on button 5: `05_<name>` appears in `%APPDATA%\Seraphim\assets\sounds\`
+      (spaces made dashes), not beside the app; drop another on it: the first moves to
+      `replaced\` there. Put your own `02_x.wav` there: button 2 plays it instead of the
+      bell, and the shipped `02_bells.wav` is untouched.
 - [ ] **File contents**: copy a PNG over `assets\patterns\03_white.svg`: within two
       seconds White's tile in the Show panel has an orange outline, its tip says it's a
       PNG inside, and a screen showing White is black. Rename a JPEG to `clip.mp4` and

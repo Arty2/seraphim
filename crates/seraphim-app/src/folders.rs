@@ -44,16 +44,22 @@ pub type Playlists = HashMap<String, Result<Vec<seraphim_core::playlist::Entry>,
 
 /// What the folders' worker found changed: the sound files and their playlists, and the
 /// patterns (`None`: they didn't change).
-type Scan = (Vec<String>, Playlists, Option<PatternScan>);
+type Scan = (Vec<(String, bool)>, Playlists, Option<PatternScan>);
 
 /// The sounds and patterns folders and what was last seen in them.
 #[derive(Debug)]
 pub struct Folders {
-    /// Where the soundboard's numbered files are.
+    /// Where the soundboard's shipped files are (`assets\sounds\` beside the app).
     pub sounds_dir: PathBuf,
+    /// Where your own sounds go (`%APPDATA%\Seraphim\assets\sounds\`); `None` when it's
+    /// the same folder (the demo's).
+    pub own_sounds_dir: Option<PathBuf>,
+    /// Which of [`Self::sound_files`] are your own (in [`Self::own_sounds_dir`]).
+    own_sounds: std::collections::HashSet<String>,
     /// Where the patterns' numbered SVG files are.
     pub patterns_dir: PathBuf,
-    /// The sounds folder's file names (the soundboard: `seraphim_core::sounds::slots`).
+    /// The soundboard's file names, yours in the place of the shipped ones
+    /// (`seraphim_core::sounds::merged`, then `slots`).
     pub sound_files: Vec<String>,
     /// Its playlists, read by the worker (never on the UI thread: one may be on a slow
     /// share).
@@ -73,14 +79,18 @@ impl Folders {
     /// ([`Self::watch`]).
     pub fn open(dirs: &seraphim_core::paths::DataDirs) -> Self {
         let sounds_dir = dirs.sounds();
+        let own_sounds_dir = Some(dirs.own_sounds()).filter(|d| *d != sounds_dir);
         let patterns_dir = dirs.patterns();
-        let sound_files = names(&sounds_dir);
-        tracing::info!(
-            sounds = sound_files.len(),
-            "sounds and patterns folders set up"
-        );
+        let merged = merged_sounds(&sounds_dir, own_sounds_dir.as_deref());
+        tracing::info!(sounds = merged.len(), "sounds and patterns folders set up");
         Self {
-            sound_files,
+            own_sounds: merged
+                .iter()
+                .filter(|(_, own)| *own)
+                .map(|(n, _)| n.clone())
+                .collect(),
+            sound_files: merged.into_iter().map(|(n, _)| n).collect(),
+            own_sounds_dir,
             playlists: HashMap::new(),
             svgs: Arc::new(HashMap::new()),
             pattern_notes: HashMap::new(),
@@ -99,18 +109,22 @@ impl Folders {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let (sounds_dir, patterns_dir) = (self.sounds_dir.clone(), self.patterns_dir.clone());
+        let own_dir = self.own_sounds_dir.clone();
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("folders".into())
             .spawn(move || {
-                let mut sounds_seen: Option<Listing> = None;
+                let mut sounds_seen: Option<(Listing, Listing)> = None;
                 let mut patterns_seen: Option<Listing> = None;
                 loop {
-                    let sounds = listing(&sounds_dir);
+                    let sounds = (
+                        listing(&sounds_dir),
+                        own_dir.as_deref().map(listing).unwrap_or_default(),
+                    );
                     let patterns = read_patterns(&patterns_dir, &mut patterns_seen);
                     if sounds_seen.as_ref() != Some(&sounds) || patterns.is_some() {
-                        let files: Vec<String> = sounds.iter().map(|(n, ..)| n.clone()).collect();
-                        let playlists = read_playlists(&sounds_dir, &files);
+                        let files = merged_sounds(&sounds_dir, own_dir.as_deref());
+                        let playlists = read_playlists(&sounds_dir, own_dir.as_deref(), &files);
                         sounds_seen = Some(sounds);
                         if tx.send((files, playlists, patterns)).is_err() {
                             return;
@@ -130,7 +144,12 @@ impl Folders {
     pub fn take_scans(&mut self) -> Option<Vec<(Pattern, egui::ColorImage)>> {
         let mut previews = None;
         for (sounds, playlists, patterns) in self.scans.as_ref()?.try_iter().collect::<Vec<_>>() {
-            self.sound_files = sounds;
+            self.own_sounds = sounds
+                .iter()
+                .filter(|(_, own)| *own)
+                .map(|(n, _)| n.clone())
+                .collect();
+            self.sound_files = sounds.into_iter().map(|(n, _)| n).collect();
             self.playlists = playlists;
             if let Some((svgs, p, notes)) = patterns {
                 self.svgs = svgs;
@@ -141,19 +160,30 @@ impl Folders {
         previews
     }
 
+    /// Where the soundboard file `name` is: your own folder or the shipped one.
+    pub fn sound_path(&self, name: &str) -> PathBuf {
+        match &self.own_sounds_dir {
+            Some(own) if self.own_sounds.contains(name) => own.join(name),
+            _ => self.sounds_dir.join(name),
+        }
+    }
+
     /// Puts a dropped sound or playlist on button `slot` (0-based): copied in under the
-    /// button's number (a playlist's entries made full paths); what that button played
-    /// before moves to `replaced\`.
-    pub fn put_sound(&mut self, slot: usize, from: &Path) -> std::io::Result<()> {
+    /// button's number (a playlist's entries made full paths).
+    ///
+    /// Into your own folder first ([`Self::own_sounds_dir`]), where it takes the place of
+    /// the shipped one; where that can't be written, beside the app. What the button
+    /// played before from the same folder moves to its `replaced\`.
+    ///
+    /// # Errors
+    ///
+    /// When neither folder can be written to: the last error, and the folder.
+    pub fn put_sound(&mut self, slot: usize, from: &Path) -> Result<(), (std::io::Error, PathBuf)> {
         let name = from
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let to = self.sounds_dir.join(sounds::numbered(slot, &name));
-        if from == to {
-            return Ok(());
-        }
-        let mut bytes = std::fs::read(from)?;
+        let mut bytes = std::fs::read(from).map_err(|e| (e, from.to_path_buf()))?;
         // A playlist's entries made full paths: the copy isn't where the original was.
         if seraphim_core::playlist::is_playlist(&name)
             && let Some(folder) = from.parent()
@@ -161,20 +191,66 @@ impl Folders {
         {
             bytes = seraphim_core::playlist::written(&entries).into_bytes();
         }
-        let aside = self.sounds_dir.join(REPLACED);
-        for old in names(&self.sounds_dir)
-            .into_iter()
-            .filter(|f| sounds::slot_of(f) == Some(slot))
-        {
-            std::fs::create_dir_all(&aside)?;
-            let kept = sounds::free_name(&old, |n| aside.join(n).exists())
-                .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
-            std::fs::rename(self.sounds_dir.join(&old), aside.join(kept))?;
+        let numbered = sounds::numbered(slot, &name);
+        let mut last = None;
+        for dir in self.own_sounds_dir.iter().chain([&self.sounds_dir]) {
+            match put_in(dir, slot, from, &numbered, &bytes) {
+                Ok(()) => {
+                    let merged = merged_sounds(&self.sounds_dir, self.own_sounds_dir.as_deref());
+                    self.own_sounds = merged
+                        .iter()
+                        .filter(|(_, own)| *own)
+                        .map(|(n, _)| n.clone())
+                        .collect();
+                    self.sound_files = merged.into_iter().map(|(n, _)| n).collect();
+                    return Ok(());
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "soundboard: a sound folder can't be written to");
+                    last = Some((e, dir.clone()));
+                }
+            }
         }
-        seraphim_core::settings::write_atomic(&to, &bytes)?;
-        self.sound_files = names(&self.sounds_dir);
-        Ok(())
+        Err(last.unwrap_or_else(|| {
+            (
+                std::io::Error::other("no sounds folder"),
+                self.sounds_dir.clone(),
+            )
+        }))
     }
+}
+
+/// Copies a sound (`bytes`, from `from`) into `dir` as `numbered`, for button `slot`;
+/// what the button played from `dir` before moves to its `replaced\`.
+fn put_in(
+    dir: &Path,
+    slot: usize,
+    from: &Path,
+    numbered: &str,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let to = dir.join(numbered);
+    if from == to {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    let aside = dir.join(REPLACED);
+    for old in names(dir)
+        .into_iter()
+        .filter(|f| sounds::slot_of(f) == Some(slot))
+    {
+        std::fs::create_dir_all(&aside)?;
+        let kept = sounds::free_name(&old, |n| aside.join(n).exists())
+            .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
+        std::fs::rename(dir.join(&old), aside.join(kept))?;
+    }
+    seraphim_core::settings::write_atomic(&to, bytes)
+}
+
+/// The soundboard's files: the shipped ones in `shipped`, with your own in `own` taking
+/// their buttons. `(name, own)`.
+fn merged_sounds(shipped: &Path, own: Option<&Path>) -> Vec<(String, bool)> {
+    sounds::merged(&names(shipped), &own.map(names).unwrap_or_default())
 }
 
 /// Reads the pattern files and makes their previews, when the folder's listing differs
@@ -225,12 +301,14 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
 /// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
 const PREVIEW: (u32, u32) = (136, 80);
 
-/// The playlists among `files` in the sounds folder `dir`, read.
-fn read_playlists(dir: &Path, files: &[String]) -> Playlists {
+/// The playlists among the soundboard's `files`, read, each from its own folder (yours,
+/// or the shipped one), its entries relative to that folder.
+fn read_playlists(shipped: &Path, own: Option<&Path>, files: &[(String, bool)]) -> Playlists {
     files
         .iter()
-        .filter(|f| seraphim_core::playlist::is_playlist(f))
-        .map(|f| {
+        .filter(|(f, _)| seraphim_core::playlist::is_playlist(f))
+        .map(|(f, is_own)| {
+            let dir = own.filter(|_| *is_own).unwrap_or(shipped);
             let read = std::fs::read(dir.join(f))
                 .map_err(|e| PlaylistProblem::Unread(e.to_string()))
                 .and_then(|b| {

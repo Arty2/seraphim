@@ -31,6 +31,9 @@ The assets folder holds Seraphim's sounds and patterns. You can change these fil
                      Ctrl+1 to Ctrl+9 play the first nine buttons. Ctrl+Shift with the
                      same digit stops that sound. Ctrl+0 stops any sound.
                      To change a button's sound, replace its file and keep the number.
+                     Sounds you drop on the soundboard are kept in
+                     %APPDATA%\Seraphim\assets\sounds, where they take the place of
+                     the shipped ones with the same number.
                      The countdown rings button 1 (the ding) and button 2 (the bell).
                      A button can also hold an M3U playlist of files or streams. Its key
                      plays the next entry, and Ctrl+Shift goes back one.
