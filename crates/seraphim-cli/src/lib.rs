@@ -33,7 +33,7 @@ control commands ask the running Seraphim to act.
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
 Commands:
-  monitors [--ddc]   Connected monitors: ids, modes, positions, colour, sizes; with --ddc
+  monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
   profiles           Saved profiles and how many of their monitors are connected
@@ -44,7 +44,7 @@ Commands:
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   blackout <monitor> [on|off|toggle]
-  pattern <monitor> <name|off>        colour_bars, white, black, grey, grid, outline, motion
+  pattern <monitor> <name|off>        black, gray, white, color_bars, grid, outline, motion
   audience <monitor> [on|off|toggle]
   timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]

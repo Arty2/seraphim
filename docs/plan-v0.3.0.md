@@ -190,6 +190,8 @@ Numbers are for reference in review (they say nothing about order).
   Motion; Red, Green, Blue, the gradients and Image go, and Outline takes over Blend
   Check (its crosshair and the overlap ramp). **Done.**
 - **J2** Colour Bars: SMPTE RP 219 HD bars. **Done.**
+- **J5** Order: Black, Gray 50 %, White, then Color Bars, Grid, Outline, Motion. US
+  spelling everywhere (Color, Gray, center).
 - **J4** Motion also checks sound against picture: each second a white flash and a
   click at the same moment, so a delay between the projector and the speakers shows
   (by eye, or filmed with a phone).

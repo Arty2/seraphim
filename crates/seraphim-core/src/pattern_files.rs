@@ -1,7 +1,7 @@
 //! Patterns as files, in the `patterns\` folder beside the app.
 //!
-//! An SVG for each pattern that is a picture (Colour Bars, White, Black, Grey 50 %),
-//! numbered in the order ← → goes through them (`01 Colour Bars.svg`). Seraphim writes
+//! An SVG for each pattern that is a picture (Black, Gray 50 %, White, Color Bars),
+//! numbered in the order ← → goes through them (`01 Black.svg`). Seraphim writes
 //! the ones missing and draws from the files, stretched to the screen, so a pattern is
 //! switched by replacing its file (keep the number). Grid, Outline and Motion are drawn
 //! to the screen's exact pixels and stay built in. Pure: tested here.
@@ -10,10 +10,10 @@ use crate::patterns::{BarFill, Pattern, smpte_bars};
 
 /// The patterns kept as files.
 pub const FILE_PATTERNS: [Pattern; 4] = [
-    Pattern::ColourBars,
+    Pattern::ColorBars,
     Pattern::White,
     Pattern::Black,
-    Pattern::Grey50,
+    Pattern::Gray50,
 ];
 
 /// Default files of the first numbering (before the pattern list was trimmed): their
@@ -25,6 +25,15 @@ const RETIRED: [&str; 6] = [
     "06 Grey 50.svg",
     "07 Gradient.svg",
     "08 Gradient Vertical.svg",
+];
+
+/// Default files of the second numbering (Colour Bars, White, Black, Grey 50) and what
+/// they're called now: kept, with what's in them, under their new number and spelling.
+pub const RENAMED: [(&str, &str); 4] = [
+    ("01 Colour Bars.svg", "04 Color Bars.svg"),
+    ("02 White.svg", "03 White.svg"),
+    ("03 Black.svg", "01 Black.svg"),
+    ("04 Grey 50.svg", "02 Gray 50.svg"),
 ];
 
 /// Whether a file in the folder is an earlier default to set aside: one of [`RETIRED`],
@@ -40,13 +49,13 @@ pub fn number(p: Pattern) -> usize {
 }
 
 /// The default file name of a pattern kept as a file: its number, two digits, and its
-/// name (`01 Colour Bars.svg`); `None` for one drawn by Seraphim.
+/// name (`01 Black.svg`); `None` for one drawn by Seraphim.
 pub fn file_name(p: Pattern) -> Option<String> {
     let name = match p {
-        Pattern::ColourBars => "Colour Bars",
+        Pattern::ColorBars => "Color Bars",
         Pattern::White => "White",
         Pattern::Black => "Black",
-        Pattern::Grey50 => "Grey 50",
+        Pattern::Gray50 => "Gray 50",
         _ => return None,
     };
     Some(format!("{:02} {name}.svg", number(p)))
@@ -85,10 +94,10 @@ pub fn files_by_pattern(files: &[String]) -> Vec<(Pattern, String)> {
 /// itself, made to stretch to any screen (`preserveAspectRatio="none"`).
 pub fn default_svg(p: Pattern) -> Option<String> {
     let body = match p {
-        Pattern::ColourBars => bars_svg(),
+        Pattern::ColorBars => bars_svg(),
         Pattern::White => solid([255, 255, 255]),
         Pattern::Black => solid([0, 0, 0]),
-        Pattern::Grey50 => solid([128, 128, 128]),
+        Pattern::Gray50 => solid([128, 128, 128]),
         _ => return None,
     };
     Some(format!(
@@ -153,19 +162,19 @@ mod tests {
             assert!(!retired(&name, &svg), "{name}");
         }
         assert_eq!(
-            file_name(Pattern::ColourBars).as_deref(),
-            Some("01 Colour Bars.svg")
+            file_name(Pattern::ColorBars).as_deref(),
+            Some("04 Color Bars.svg")
         );
-        assert_eq!(file_name(Pattern::Black).as_deref(), Some("03 Black.svg"));
+        assert_eq!(file_name(Pattern::Black).as_deref(), Some("01 Black.svg"));
         assert_eq!(
-            file_name(Pattern::Grey50).as_deref(),
-            Some("04 Grey 50.svg")
+            file_name(Pattern::Gray50).as_deref(),
+            Some("02 Gray 50.svg")
         );
         // Drawn by Seraphim: no file.
         for p in [Pattern::Grid, Pattern::Outline, Pattern::Motion] {
             assert!(file_name(p).is_none() && default_svg(p).is_none());
         }
-        let bars = default_svg(Pattern::ColourBars).unwrap();
+        let bars = default_svg(Pattern::ColorBars).unwrap();
         assert_eq!(bars.matches("<rect").count(), smpte_bars().len());
         assert!(bars.contains("url(#ramp)") && bars.contains("#bfbfbf"));
     }
@@ -173,10 +182,10 @@ mod tests {
     #[test]
     fn files_are_found_by_their_number() {
         let files: Vec<String> = [
-            "02 Snow.SVG",
-            "02 White.svg",
+            "03 Snow.SVG",
+            "03 White.svg",
             "05 Grid.svg",
-            "01 bars.png",
+            "01 black.png",
             "notes.txt",
         ]
         .iter()
@@ -185,9 +194,18 @@ mod tests {
         // The first by name; Grid isn't a file pattern; a PNG isn't taken.
         assert_eq!(
             files_by_pattern(&files),
-            vec![(Pattern::White, "02 Snow.SVG".to_owned())]
+            vec![(Pattern::White, "03 Snow.SVG".to_owned())]
         );
-        assert_eq!(pattern_of("2 White.svg"), None);
+        assert_eq!(pattern_of("3 White.svg"), None);
+    }
+
+    #[test]
+    fn the_second_numbering_moves_to_the_new_names() {
+        for (old, new) in RENAMED {
+            // Each old name's pattern, by its spelling, is the new name's.
+            let p = pattern_of(new).unwrap();
+            assert_eq!(file_name(p).as_deref(), Some(new), "{old}");
+        }
     }
 
     #[test]
@@ -196,7 +214,7 @@ mod tests {
         assert!(retired("01 Colour Bars.svg", "<svg viewBox=\"0 0 8 1\">"));
         assert!(!retired(
             "01 Colour Bars.svg",
-            &default_svg(Pattern::ColourBars).unwrap()
+            &default_svg(Pattern::ColorBars).unwrap()
         ));
         assert!(!retired("03 Black.svg", ""));
     }

@@ -73,6 +73,7 @@ impl Folders {
         }
         write_built_in_sounds(&sounds_dir);
         set_aside_retired_patterns(&patterns_dir);
+        rename_earlier_patterns(&patterns_dir);
         write_default_patterns(&patterns_dir);
         let sound_files = names(&sounds_dir);
         tracing::info!(
@@ -230,7 +231,7 @@ fn set_aside_retired_patterns(dir: &Path) {
     for name in names(dir) {
         // Only a default's name can be retired: other files aren't read.
         if !pattern_files::retired(&name, "")
-            && pattern_files::file_name(Pattern::ColourBars).as_deref() != Some(name.as_str())
+            && pattern_files::file_name(Pattern::ColorBars).as_deref() != Some(name.as_str())
         {
             continue;
         }
@@ -245,6 +246,31 @@ fn set_aside_retired_patterns(dir: &Path) {
         });
         if let Err(e) = moved {
             tracing::warn!(error = %e, file = %name, "an earlier pattern file not set aside");
+        }
+    }
+}
+
+/// Pattern files of the second numbering (Colour Bars first) take their new number and
+/// spelling, keeping what's in them; one whose new name is taken moves to `replaced\`.
+fn rename_earlier_patterns(dir: &Path) {
+    let aside = dir.join(REPLACED);
+    for (old, new) in pattern_files::RENAMED {
+        let from = dir.join(old);
+        if !from.is_file() {
+            continue;
+        }
+        let to = dir.join(new);
+        let moved = if to.exists() {
+            std::fs::create_dir_all(&aside).and_then(|()| {
+                let kept = sounds::free_name(old, |n| aside.join(n).exists())
+                    .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
+                std::fs::rename(&from, aside.join(kept))
+            })
+        } else {
+            std::fs::rename(&from, &to)
+        };
+        if let Err(e) = moved {
+            tracing::warn!(error = %e, file = old, "an earlier pattern file not renamed");
         }
     }
 }

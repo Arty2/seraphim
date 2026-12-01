@@ -212,8 +212,8 @@ public static class SeraphimTestWin32 {
         }
     }
 
-    // The colour at a point given as fractions of the picture, packed 0xRRGGBB.
-    public static int ColourAt(string file, double fx, double fy) {
+    // The color at a point given as fractions of the picture, packed 0xRRGGBB.
+    public static int ColorAt(string file, double fx, double fy) {
         using (var bmp = new System.Drawing.Bitmap(file)) {
             int x = Math.Min(bmp.Width - 1, (int)(fx * bmp.Width));
             int y = Math.Min(bmp.Height - 1, (int)(fy * bmp.Height));
@@ -221,7 +221,7 @@ public static class SeraphimTestWin32 {
         }
     }
 
-    // Pixels within `tol` of a colour (each of r, g, b), every other one across and down.
+    // Pixels within `tol` of a color (each of r, g, b), every other one across and down.
     public static long CountNear(string file, int r, int g, int b, int tol) {
         using (var bmp = new System.Drawing.Bitmap(file)) {
             long n = 0;
@@ -252,12 +252,12 @@ public static class SeraphimTestWin32 {
     [System.Drawing.Rectangle].Assembly.Location
 ) | Select-Object -Unique)
 
-# Whether the PNG's colour at a point (fractions across and down) is within 3 of each of
+# Whether the PNG's color at a point (fractions across and down) is within 3 of each of
 # r, g, b. Returns $true, or what it found.
-function Test-ColourAt {
+function Test-ColorAt {
     param([string]$File, [double]$X, [double]$Y, [int]$R, [int]$G, [int]$B)
     if (-not $File) { return 'no screenshot' }
-    $c = [SeraphimTestWin32]::ColourAt($File, $X, $Y)
+    $c = [SeraphimTestWin32]::ColorAt($File, $X, $Y)
     $cr = ($c -shr 16) -band 255; $cg = ($c -shr 8) -band 255; $cb = $c -band 255
     if ([math]::Abs($cr - $R) -le 3 -and [math]::Abs($cg - $G) -le 3 -and [math]::Abs($cb - $B) -le 3) { return $true }
     return "found $cr,$cg,$cb, expected $R,$G,$B"
@@ -420,7 +420,7 @@ try {
         Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'colour_bars', 'white', 'grey', 'grid', 'outline', 'motion') {
+        foreach ($p in 'gray', 'white', 'color_bars', 'grid', 'outline', 'motion') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -430,13 +430,13 @@ try {
             $shot = Save-ScreenShot $A "pattern-$p"
             Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
         }
-        # Colour bars: SMPTE RP 219, drawn from patterns\01 Colour Bars.svg: the 40 % grey
-        # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % grey bottom side.
-        $shot = Join-Path $Out ('screen-{0}-pattern-colour_bars.png' -f $A)
-        if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-colour_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
-        Check 'colour bars are SMPTE: grey sides, 75 % bars' {
+        # Color bars: SMPTE RP 219, drawn from patterns\04 Color Bars.svg: the 40 % gray
+        # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
+        $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
+        if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-color_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
+        Check 'color bars are SMPTE: gray sides, 75 % bars' {
             foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.06, 0.62, 0, 255, 255), @(0.06, 0.9, 38, 38, 38))) {
-                $r = Test-ColourAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
+                $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
                 if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
             }
             $true
@@ -454,6 +454,13 @@ try {
         }
         $shot = Save-ScreenShot $A 'pattern-black'
         Check "screen $A is all black on the black pattern" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+        Check 'grey and colour_bars (from before) still work' {
+            Invoke-Cli @('pattern', "$A", 'grey') | Out-Null
+            $one = (Get-Screen (Get-State) $A).pattern
+            Invoke-Cli @('pattern', "$A", 'colour_bars') | Out-Null
+            $two = (Get-Screen (Get-State) $A).pattern
+            if ($one -eq 'gray' -and $two -eq 'color_bars') { $true } else { "state says $one, $two" }
+        }
         Check 'blend_check (from before) shows outline' {
             $r = Invoke-Cli @('pattern', "$A", 'blend_check')
             if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -711,7 +718,7 @@ foreach ($r in $Results) {
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Look at these')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('Screenshots of the screens (`screen-*.png`): the grid lines are 1 px and even, the colour bars are in order, the countdown and its message are centred and readable. Seraphim''s own window (`app-*.png`, and `views\` in demo mode): nothing cut off or overlapping.')
+[void]$md.AppendLine('Screenshots of the screens (`screen-*.png`): the grid lines are 1 px and even, the color bars are in order, the countdown and its message are centered and readable. Seraphim''s own window (`app-*.png`, and `views\` in demo mode): nothing cut off or overlapping.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Checks by eye (not automated)')
 [void]$md.AppendLine('')

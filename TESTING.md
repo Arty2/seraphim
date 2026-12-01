@@ -236,7 +236,7 @@ prints what to collect:
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
-patterns (every one on screen; the colour bars' SMPTE levels at five points, drawn from
+patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; Outline's red crosshair; Black all black; `blend_check` read as Outline; a
 removed `red` refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `sounds\` and `patterns\` folders and their
 numbered files; an unknown pattern,
@@ -250,7 +250,7 @@ the sections below for what they can't reach.
 Both scripts passed every check: demo 31 of 31, real 29 of 29 (one screen duplicating
 another, so the real run had a single desktop to test on). The logs had no errors; the only
 warning was the screenshot that must not replace a file (expected). Seen in the
-screenshots: the grid is 1 px and even, the outline and colour bars are right, the
+screenshots: the grid is 1 px and even, the outline and color bars are right, the
 countdown is centred.
 
 Found and fixed since: the clock's message was missing from `screenshot` (the screen showed
@@ -316,11 +316,11 @@ screens, Identify side by side) need a second extended screen.
       rings it). Drop a sound on button 5: `05 <name>` appears; drop another on it: the
       first moves to `sounds\replaced\`. Sounds from before this version are still on
       their buttons.
-- [ ] **Patterns**: the Show panel lists OFF, Colour Bars, White, Black, Grey 50 %,
+- [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
       Grid, Outline, Motion; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).
-- [ ] **Patterns folder**: `patterns\` has `01 Colour Bars.svg`, `02 White.svg`,
-      `03 Black.svg`, `04 Grey 50.svg` (files from the earlier list are in
+- [ ] **Patterns folder**: `patterns\` has `01 Black.svg`, `02 Gray 50.svg`,
+      `03 White.svg`, `04 Color Bars.svg` (files from the earlier list are in
       `patterns\replaced\`). Edit `02 White.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
       White redraws orange. Delete it and restart: White comes back.
@@ -437,7 +437,7 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       the preview): it covers both screens, not the taskbar; again: back where it was.
       Right-click a joined monitor's number → Bring All Windows Here: windows from other
       monitors land on the pair; Minimize All / Restore All take both halves.
-- [ ] **One picture**: Colour Bars, Grid on one half: both halves show their
+- [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
       half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.

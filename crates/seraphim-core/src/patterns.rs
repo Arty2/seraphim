@@ -9,10 +9,10 @@ use crate::settings::ImageFit;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pattern {
     /// SMPTE RP 219 HD colour bars ([`smpte_bars`]).
-    ColourBars,
+    ColorBars,
     White,
     Black,
-    Grey50,
+    Gray50,
     Grid,
     /// White border, diagonals, a circle and corner squares on black, for geometry and
     /// overscan, with a red crosshair at the middle; on joined projectors with an overlap,
@@ -26,10 +26,10 @@ pub enum Pattern {
 impl Pattern {
     /// Every pattern, in the order ← → cycles through them.
     pub const ALL: [Pattern; 7] = [
-        Pattern::ColourBars,
-        Pattern::White,
         Pattern::Black,
-        Pattern::Grey50,
+        Pattern::Gray50,
+        Pattern::White,
+        Pattern::ColorBars,
         Pattern::Grid,
         Pattern::Outline,
         Pattern::Motion,
@@ -38,10 +38,10 @@ impl Pattern {
     /// UI text id of the name.
     pub const fn text_id(self) -> &'static str {
         match self {
-            Pattern::ColourBars => "pattern-bars",
+            Pattern::ColorBars => "pattern-bars",
             Pattern::White => "pattern-white",
             Pattern::Black => "pattern-black",
-            Pattern::Grey50 => "pattern-grey",
+            Pattern::Gray50 => "pattern-grey",
             Pattern::Grid => "pattern-grid",
             Pattern::Outline => "pattern-outline",
             Pattern::Motion => "pattern-motion",
@@ -51,10 +51,10 @@ impl Pattern {
     /// Its stable name, for files (`show.json`).
     pub const fn name(self) -> &'static str {
         match self {
-            Pattern::ColourBars => "colour_bars",
+            Pattern::ColorBars => "color_bars",
             Pattern::White => "white",
             Pattern::Black => "black",
-            Pattern::Grey50 => "grey",
+            Pattern::Gray50 => "gray",
             Pattern::Grid => "grid",
             Pattern::Outline => "outline",
             Pattern::Motion => "motion",
@@ -65,8 +65,12 @@ impl Pattern {
     /// Outline, reads as Outline; the patterns since removed (Red, Green, Blue, the
     /// gradients, Image) as none.
     pub fn from_name(name: &str) -> Option<Pattern> {
-        if name == "blend_check" {
-            return Some(Pattern::Outline);
+        // Names from before: Blend Check joined Outline; British spellings.
+        match name {
+            "blend_check" => return Some(Pattern::Outline),
+            "colour_bars" => return Some(Pattern::ColorBars),
+            "grey" => return Some(Pattern::Gray50),
+            _ => {}
         }
         Self::ALL.into_iter().find(|p| p.name() == name)
     }
@@ -219,7 +223,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     };
     let solid = |c: [u8; 3]| move |_x: usize, _y: usize| c;
     let pixel: Box<dyn Fn(usize, usize) -> [u8; 3]> = match p {
-        Pattern::ColourBars => {
+        Pattern::ColorBars => {
             let bars = smpte_bars();
             Box::new(move |x, y| {
                 bars_at(
@@ -231,7 +235,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
         }
         Pattern::White => Box::new(solid([255, 255, 255])),
         Pattern::Black => Box::new(solid([0, 0, 0])),
-        Pattern::Grey50 => Box::new(solid([128, 128, 128])),
+        Pattern::Gray50 => Box::new(solid([128, 128, 128])),
         Pattern::Grid => {
             // Lines every 1/16 of the width (square cells), plus the edges.
             let step = (w / 16).max(8);
@@ -970,7 +974,7 @@ mod tests {
     fn solids() {
         let b = render(Pattern::Black, 4, 2);
         assert_eq!(px(&b, 4, 3, 1), [0, 0, 0, 255]); // BGRA
-        let g = render(Pattern::Grey50, 4, 2);
+        let g = render(Pattern::Gray50, 4, 2);
         assert_eq!(px(&g, 4, 0, 0), [128, 128, 128, 255]);
     }
 
@@ -989,7 +993,7 @@ mod tests {
         }
         // 1920×1080: 40 % grey sides 240 px wide, then the 75 % bars; BGRA.
         let (w, h) = (1920u32, 1080u32);
-        let p = render(Pattern::ColourBars, w, h);
+        let p = render(Pattern::ColorBars, w, h);
         assert_eq!(px(&p, w, 100, 100), [102, 102, 102, 255]);
         assert_eq!(px(&p, w, 300, 100), [191, 191, 191, 255]); // 75 % white
         assert_eq!(px(&p, w, 1600, 100), [191, 0, 0, 255]); // 75 % blue
@@ -1018,14 +1022,18 @@ mod tests {
     #[test]
     fn stepping_wraps() {
         let last = Pattern::ALL[Pattern::ALL.len() - 1];
-        assert_eq!(Pattern::ColourBars.step(false), last);
-        assert_eq!(last.step(true), Pattern::ColourBars);
-        assert_eq!(Pattern::White.step(true), Pattern::Black);
+        assert_eq!(Pattern::Black.step(false), last);
+        assert_eq!(last.step(true), Pattern::Black);
+        // Black, Gray 50 %, White, then Color Bars.
+        assert_eq!(Pattern::Black.step(true), Pattern::Gray50);
+        assert_eq!(Pattern::White.step(true), Pattern::ColorBars);
     }
 
     #[test]
     fn old_names_read_as_today_s_patterns() {
         assert_eq!(Pattern::from_name("blend_check"), Some(Pattern::Outline));
+        assert_eq!(Pattern::from_name("colour_bars"), Some(Pattern::ColorBars));
+        assert_eq!(Pattern::from_name("grey"), Some(Pattern::Gray50));
         for gone in [
             "red",
             "green",

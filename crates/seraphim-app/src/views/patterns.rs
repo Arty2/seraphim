@@ -175,7 +175,7 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }
-        Some(Pattern::ColourBars) => {
+        Some(Pattern::ColorBars) => {
             // The SMPTE bars, from the same layout the screen is drawn from.
             for b in seraphim_core::patterns::smpte_bars() {
                 let part = Rect::from_min_size(
@@ -214,7 +214,7 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         }
         Some(Pattern::White) => solid(Color32::WHITE),
         Some(Pattern::Black) => solid(Color32::BLACK),
-        Some(Pattern::Grey50) => solid(Color32::from_gray(128)),
+        Some(Pattern::Gray50) => solid(Color32::from_gray(128)),
         Some(Pattern::Grid) => {
             solid(Color32::BLACK);
             let step = (r.width() / 8.0).max(3.0);
