@@ -908,7 +908,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     match image {
         Some(i) => {
             let tp = &app.settings.test_pattern;
-            screen_image(ui, big, (m.rect.w, m.rect.h), &i.texture, tp);
+            screen_image(ui, big, (m.rect.w, m.rect.h), &i.sharp, tp);
         }
         None if video.is_some() => {
             let icon = Rect::from_center_size(big.center(), vec2(VIDEO_ICON, VIDEO_ICON));

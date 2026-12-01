@@ -46,6 +46,10 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- A pattern or picture fades in when it goes on an empty screen, and fades out when it's taken off (clicking the chosen one again), over the Fade Time, as one pattern crossfades to another
+- Inspector: the first tab has just its own padding before it (it had a margin too); Copy shows a check mark and Copied for a moment
+- Resolution and refresh rate menus: an asterisk after the native value (was "· native")
+- A picture shown as media is drawn sharp on its tile and in the Show panel (they used a small copy)
 - Bottom bar: Queue and Apply together as wide as the Inspector, right above it; Undo · Redo · History just left of it, then Discard. The Queue's count keeps its width up to 99. With no profile saved yet, the profile button says Manage Profiles
 - Keep-or-revert: Revert comes first and is the default (Enter), then Keep Changes
 - Volume (the canvas's, the soundboard's and a video's): a combo field: drag or type the percentage, ▾ for 0, 25, 50, 75 or 100 % (on the soundboard, right-click), double-click for 100 %. On the canvas: the output, the volume, then Mute (the slider is gone)

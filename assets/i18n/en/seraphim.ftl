@@ -95,7 +95,6 @@ staged-mirror = Display { $n } → duplicate of { $of }
 staged-extend = Display { $n } → extend
 before = PREVIOUS
     POSITION
-native = native
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
 
 ## Canvas, table and inspector

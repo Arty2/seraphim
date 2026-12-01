@@ -70,7 +70,7 @@ pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     let mut s = Section::new(i18n, "tab-settings");
     let (w, h) = (m.mode.width, m.mode.height);
     let res = if m.is_native(m.rotation, w, h) {
-        format!("{w} × {h} · {}", i18n.t("native"))
+        format!("{w} × {h} {}", crate::views::edit::NATIVE_MARK)
     } else {
         format!("{w} × {h}")
     };

@@ -57,7 +57,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         // Laid on the whole picture (a joined pair's) with its fit and scale, as the
         // output window does; this tile shows its own slice of that.
         let tp = &app.settings.test_pattern;
-        let [iw, ih] = img.texture.size();
+        let [iw, ih] = img.sharp.size();
         // Turned a quarter: its sides swap.
         let turns = (tp.rotation_deg / 90) as usize;
         let (iw, ih) = if turns % 2 == 1 { (ih, iw) } else { (iw, ih) };
@@ -78,7 +78,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             r.top() + ((h as f32 - size.y) / 2.0 + oy - slice.y as f32) * sy,
         );
         let at = Rect::from_min_size(min, vec2(size.x * sx, size.y * sy));
-        super::canvas::rotated_image(&p, img.texture.id(), at, turns);
+        super::canvas::rotated_image(&p, img.sharp.id(), at, turns);
     }
     if let Some(c) = &screen.clock {
         let area = screen

@@ -467,6 +467,8 @@ pub struct SeraphimApp {
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<seraphim_core::settings::Accent>,
+    /// Output windows fading out before they close, and when they're done.
+    closing_outputs: Vec<(std::time::Instant, Output)>,
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
@@ -690,6 +692,7 @@ impl SeraphimApp {
             last_escape: None,
             capture_excluded: None,
             accent_applied: None,
+            closing_outputs: Vec::new(),
             mute_after: None,
             unmute_to: None,
             self_rect: None,
@@ -1731,8 +1734,22 @@ impl SeraphimApp {
         };
         let screen = self.show.live(&id);
         if !screen.takes_input() || self.is_demo() {
-            // Dropping the handle closes the window.
-            self.outputs.remove(gdi_name);
+            // Dropping the handle closes the window; a pattern or picture taken away
+            // fades out first.
+            if let Some(o) = self.outputs.remove(gdi_name) {
+                let showed = o
+                    .shared
+                    .lock()
+                    .is_ok_and(|s| s.screen.pattern.is_some() || s.screen.media.is_some());
+                let ms = self.settings.test_pattern.fade_ms;
+                if showed && ms > 0 && !self.is_demo() {
+                    o.win.fade_window(0, ms);
+                    let until =
+                        std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+                    self.closing_outputs.push((until, o));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms)));
+                }
+            }
             return;
         }
         let Some(key) = self
@@ -1797,6 +1814,12 @@ impl SeraphimApp {
             render,
             self.pattern_tx.clone(),
             std::sync::Arc::new(move || wake.request_repaint()),
+            // A pattern or picture fades in, as a new one crossfades; the clock just shows.
+            if screen.pattern.is_some() || screen.media.is_some() {
+                fade_ms
+            } else {
+                0
+            },
         ) {
             Ok(win) => {
                 win.set_video(video, as_media);
@@ -2191,6 +2214,25 @@ impl SeraphimApp {
                                 preview,
                                 egui::TextureOptions::LINEAR,
                             );
+                            // A larger copy for the tiles and the Show panel's picture, so
+                            // the picture itself shows there, sharp.
+                            let k = (SHARP_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+                            let big = image::imageops::resize(
+                                &d.still,
+                                ((f64::from(w) * k).round() as u32).max(1),
+                                ((f64::from(h) * k).round() as u32).max(1),
+                                image::imageops::FilterType::Triangle,
+                            );
+                            let mut big_image = egui::ColorImage::from_rgba_unmultiplied(
+                                [big.width() as usize, big.height() as usize],
+                                big.as_raw(),
+                            );
+                            crate::icons::guard_transparent(&mut big_image);
+                            let sharp = ctx.load_texture(
+                                "pattern image sharp",
+                                big_image,
+                                egui::TextureOptions::LINEAR,
+                            );
                             self.pattern_image = Some(PatternImage {
                                 name,
                                 width: w,
@@ -2199,6 +2241,7 @@ impl SeraphimApp {
                                 animation: d.animation,
                                 loaded_at: std::time::Instant::now(),
                                 texture,
+                                sharp,
                                 turned: None,
                             });
                             self.turn_pattern_image();
@@ -4583,6 +4626,9 @@ impl eframe::App for SeraphimApp {
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);
+        // Faded-out output windows close (dropping them).
+        let now = std::time::Instant::now();
+        self.closing_outputs.retain(|(until, _)| *until > now);
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }
@@ -4988,6 +5034,9 @@ const DIGIT_KEYS: [egui::Key; 10] = [
 ];
 /// The chosen picture's preview in the swatch and picker, longest side in pixels.
 const PREVIEW_SIDE: f64 = 136.0;
+/// The media picture's copy for the tiles, px on its longer side: sharp on a large tile
+/// at 200 %.
+pub const SHARP_SIDE: f64 = 1600.0;
 
 /// A request from `seraphim-cli`, and where its answer goes.
 type ControlRequest = (
@@ -5943,6 +5992,8 @@ pub struct PatternImage {
     pub loaded_at: std::time::Instant,
     /// Small preview for the swatch and picker.
     pub texture: egui::TextureHandle,
+    /// A larger copy (up to [`SHARP_SIDE`] px across) for the tiles and the Show panel.
+    pub sharp: egui::TextureHandle,
     /// The still picture turned as Settings asks: the turn (degrees), its pixels and
     /// size. `None` when it isn't turned. A moving picture's frames aren't turned.
     pub turned: Option<(u32, std::sync::Arc<Vec<u8>>, u32, u32)>,

@@ -5,7 +5,7 @@ use seraphim_core::model::{Mode, Monitor, MonitorKey, Rotation, format_hz};
 use seraphim_core::staging::MonitorSetup;
 
 use crate::app::{Command, SeraphimApp};
-use crate::{i18n::I18n, specs};
+use crate::specs;
 
 /// One editable field: the staged value, the choices, and whether it differs from now.
 pub struct Choice<T> {
@@ -41,12 +41,24 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
     let resolutions = m
         .resolutions(t.rotation)
         .into_iter()
-        .map(|(w, h)| ((w, h), resolution_label(i18n, m, t.rotation, w, h)))
+        .map(|(w, h)| ((w, h), resolution_label(m, t.rotation, w, h)))
         .collect();
+    // The native rate, at the native resolution, gets an asterisk as the resolution does.
+    let native_rate = m
+        .native_mode()
+        .filter(|_| m.is_native(t.rotation, res.0, res.1))
+        .map(|n| n.refresh_mhz);
+    let rate_label = |r: u32| {
+        if native_rate.is_some_and(|n| seraphim_core::model::same_rate(n, r)) {
+            format!("{} {NATIVE_MARK}", format_hz(r))
+        } else {
+            format_hz(r)
+        }
+    };
     let mut rates: Vec<(u32, String)> = m
         .refresh_rates(t.rotation, res.0, res.1)
         .into_iter()
-        .map(|r| (r, format_hz(r)))
+        .map(|r| (r, rate_label(r)))
         .collect();
     // Windows reports the exact rate (143 980 mHz); the driver lists whole hertz (144):
     // the current value is the listed rate that's the same, or the exact one if none is.
@@ -55,7 +67,7 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
         .map(|&(r, _)| r)
         .find(|&r| seraphim_core::model::same_rate(r, t.mode.refresh_mhz))
         .unwrap_or_else(|| {
-            rates.push((t.mode.refresh_mhz, format_hz(t.mode.refresh_mhz)));
+            rates.push((t.mode.refresh_mhz, rate_label(t.mode.refresh_mhz)));
             t.mode.refresh_mhz
         });
     let rotations = [
@@ -130,14 +142,17 @@ pub fn fields(app: &SeraphimApp, m: &Monitor, t: &MonitorSetup) -> Fields {
     }
 }
 
-/// "2560 × 1440", with " · native" for the panel's native resolution.
-pub fn resolution_label(i18n: &I18n, m: &Monitor, r: Rotation, w: u32, h: u32) -> String {
+/// "2560 × 1440", with an asterisk for the panel's native resolution.
+pub fn resolution_label(m: &Monitor, r: Rotation, w: u32, h: u32) -> String {
     if m.is_native(r, w, h) {
-        format!("{w} × {h} · {}", i18n.t("native"))
+        format!("{w} × {h} {NATIVE_MARK}")
     } else {
         format!("{w} × {h}")
     }
 }
+
+/// After the native resolution and refresh rate in their menus.
+pub const NATIVE_MARK: &str = "*";
 
 /// A new resolution keeps the refresh rate when it's offered there, else takes the highest.
 pub fn stage_resolution(m: &Monitor, t: &MonitorSetup, (w, h): (u32, u32)) -> Command {

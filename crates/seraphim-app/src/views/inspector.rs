@@ -266,7 +266,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 /// Settings · Specs, and the Copy button while Specs is open.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let mut x = row.left() + 8.0;
+    // The first tab's own padding is its only space from the edge (no margin as well).
+    let mut x = row.left();
     for (tab, id) in [
         (InspectorTab::Settings, "tab-settings"),
         (InspectorTab::Specs, "tab-specs"),
@@ -318,7 +319,23 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
         );
-        // Copies as Markdown in one click: a quiet button, no menu of formats.
+        // Copies as Markdown in one click: a quiet button, no menu of formats. A check
+        // mark and Copied for a moment after.
+        let copied_key = Id::unique("inspector_copied");
+        let now = ui.input(|i| i.time);
+        let copied = ui
+            .ctx()
+            .data(|d| d.get_temp::<f64>(copied_key))
+            .is_some_and(|t| now - t < COPIED_SECS);
+        let (icon, copy) = if copied {
+            (Icon::Checkmark, app.i18n.t("copied"))
+        } else {
+            (Icon::Copy, copy)
+        };
+        if copied {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS));
+        }
         let resp = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -326,7 +343,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    Btn::new(Icon::Copy, &copy)
+                    Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
                         .tip(&tip)
                         .show(ui)
@@ -343,9 +360,13 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                 specs::export(&app.i18n, m, true)
             };
             out.push(Command::CopyText(text));
+            ui.ctx().data_mut(|d| d.insert_temp(copied_key, now));
         }
     }
 }
+
+/// How long Copy says Copied, with a check mark, after a click.
+const COPIED_SECS: f64 = 1.5;
 
 /// Collapsible raw EDID hex with its own copy icon (mockup `.coll` + `.hex`).
 fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {

@@ -36,9 +36,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, KillTimer, MSG, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE,
-    SetCursor, SetForegroundWindow, SetTimer, SetWindowDisplayAffinity, ShowWindow,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
+    KillTimer, LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongW, ShowWindow,
     TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
     WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
     WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -152,6 +153,11 @@ const VIDEO_TIMER: usize = 1;
 const VIDEO_TICK_MS: u32 = 100;
 /// Posted when a video's still has been decoded.
 const WM_STILL: u32 = WM_APP + 6;
+/// Posted to fade the whole window: `wparam` the opacity to reach (0–255), `lparam` over
+/// how many ms.
+const WM_WINDOW_FADE: u32 = WM_APP + 7;
+/// The whole window's fade, stepping about once a frame.
+const WINDOW_FADE_TIMER: usize = 6;
 /// The timer for a moving picture's next frame.
 const ANIM_TIMER: usize = 2;
 /// The timer that steps a crossfade.
@@ -210,13 +216,21 @@ struct State {
     still_rx: Receiver<StillDone>,
 }
 
+/// A fade of the whole window: from, to, when it started, over how many ms.
+type WindowFade = (u8, u8, Instant, u32);
+
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// The whole window's opacity now, and its fade (from, to, start, ms), if one is
+    /// under way. Only while it isn't 255 is the window layered.
+    static WINDOW_ALPHA: std::cell::Cell<(u8, Option<WindowFade>)> =
+        const { std::cell::Cell::new((255, None)) };
 }
 
 impl PatternWindow {
     /// Opens a pattern on the monitor at `rect` (desktop pixels). `wake` runs after each
-    /// event so the UI notices.
+    /// event so the UI notices. `fade_in_ms`: it fades in from nothing over that long
+    /// (0: at once).
     pub fn open(
         gdi_name: String,
         rect: IRect,
@@ -224,6 +238,7 @@ impl PatternWindow {
         render: Render,
         events: Sender<PatternEvent>,
         wake: Arc<dyn Fn() + Send + Sync>,
+        fade_in_ms: u32,
     ) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let (video, video_rx) = std::sync::mpsc::channel();
@@ -265,7 +280,10 @@ impl PatternWindow {
                         still_rx,
                     });
                 });
-                let hwnd = create_pattern_window(rect);
+                let hwnd = create_pattern_window(rect, fade_in_ms > 0);
+                if let Some(h) = hwnd.filter(|_| fade_in_ms > 0) {
+                    start_window_fade(h, 255, fade_in_ms);
+                }
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 if let Some(hwnd) = hwnd {
                     pump(hwnd);
@@ -347,6 +365,20 @@ impl PatternWindow {
         }
     }
 
+    /// Fades the whole window to `opacity` (0: nothing of it shows; 255: all of it) over
+    /// `ms`, smoothly, on its own thread: to take it away gently before closing it.
+    pub fn fade_window(&self, opacity: u8, ms: u32) {
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_WINDOW_FADE,
+                WPARAM(usize::from(opacity)),
+                LPARAM(ms as isize),
+            )
+        };
+    }
+
     pub fn close(&self) {
         // SAFETY: as in `set`.
         let _ = unsafe {
@@ -371,7 +403,7 @@ impl Drop for PatternWindow {
     }
 }
 
-fn create_pattern_window(rect: IRect) -> Option<HWND> {
+fn create_pattern_window(rect: IRect, faded_in: bool) -> Option<HWND> {
     // SAFETY: class registration and window creation on this thread.
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
@@ -383,9 +415,15 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassExW(&class);
+        // Fading in: layered, and clear, until the fade brings it up.
+        let ex = if faded_in {
+            WS_EX_TOOLWINDOW | WS_EX_LAYERED
+        } else {
+            WS_EX_TOOLWINDOW
+        };
         let hwnd = CreateWindowExW(
             // Not topmost: Seraphim keeps it just below itself.
-            WS_EX_TOOLWINDOW,
+            ex,
             w!("SeraphimTestPattern"),
             w!("Seraphim test pattern"),
             WS_POPUP | WS_CLIPCHILDREN,
@@ -400,6 +438,10 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
         )
         .inspect_err(|e| tracing::error!("test pattern window: {e}"))
         .ok()?;
+        if faded_in {
+            WINDOW_ALPHA.with(|a| a.set((0, None)));
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+        }
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let _ = ShowWindow(hwnd, SW_SHOW);
         // Focused, so ← → and Esc reach it.
@@ -720,9 +762,7 @@ fn sync_overlay(hwnd: HWND) {
 }
 
 fn create_overlay(owner: HWND) -> Option<HWND> {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowRect, LWA_COLORKEY, SetLayeredWindowAttributes,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, LWA_COLORKEY};
     // SAFETY: class registration and window creation on this thread; plain calls after.
     unsafe {
         let mut r = RECT::default();
@@ -1267,6 +1307,16 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             }
             LRESULT(0)
         }
+        WM_WINDOW_FADE => {
+            let to = wparam.0.min(255) as u8;
+            let ms = u32::try_from(lparam.0.max(0)).unwrap_or(0);
+            start_window_fade(hwnd, to, ms);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == WINDOW_FADE_TIMER => {
+            step_window_fade(hwnd);
+            LRESULT(0)
+        }
         WM_SET_PATTERN => {
             let p = Pattern::ALL.get(wparam.0).copied();
             let fade_ms = u32::try_from(lparam.0).unwrap_or(0);
@@ -1731,5 +1781,58 @@ impl std::fmt::Debug for PatternWindow {
 impl std::fmt::Debug for ScreenRing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenRing").finish_non_exhaustive()
+    }
+}
+
+/// Starts fading the whole window to `to` over `ms` from where it is now: layered while
+/// it fades (a layered window takes one opacity for all of it).
+fn start_window_fade(hwnd: HWND, to: u8, ms: u32) {
+    let (now, _) = WINDOW_ALPHA.with(std::cell::Cell::get);
+    // SAFETY: our own window, on its own thread.
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_LAYERED.0 == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED.0) as i32);
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), now, LWA_ALPHA);
+        }
+    }
+    WINDOW_ALPHA.with(|a| a.set((now, Some((now, to, Instant::now(), ms.max(1))))));
+    // SAFETY: a timer on our own window, killed when the fade ends.
+    unsafe { SetTimer(Some(hwnd), WINDOW_FADE_TIMER, FADE_STEP_MS, None) };
+}
+
+/// One step of the whole window's fade; at full opacity it stops being layered, so a
+/// video in it draws as before.
+fn step_window_fade(hwnd: HWND) {
+    let (_, fade) = WINDOW_ALPHA.with(std::cell::Cell::get);
+    let Some((from, to, start, ms)) = fade else {
+        // SAFETY: our own window's timer.
+        let _ = unsafe { KillTimer(Some(hwnd), WINDOW_FADE_TIMER) };
+        return;
+    };
+    let t = (start.elapsed().as_millis() as f32 / ms as f32).min(1.0);
+    // Smoothstep, as the blackout's fade: gentle at both ends.
+    let e = t * t * (3.0 - 2.0 * t);
+    let alpha = (f32::from(from) + (f32::from(to) - f32::from(from)) * e).round() as u8;
+    let done = t >= 1.0;
+    WINDOW_ALPHA.with(|a| a.set((alpha, (!done).then_some((from, to, start, ms)))));
+    // SAFETY: our own window, on its own thread.
+    unsafe {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        if done {
+            let _ = KillTimer(Some(hwnd), WINDOW_FADE_TIMER);
+            if alpha == 255 {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex & !WS_EX_LAYERED.0) as i32);
+                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                    Some(hwnd),
+                    None,
+                    None,
+                    windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN
+                        | windows::Win32::Graphics::Gdi::RDW_FRAME,
+                );
+            }
+        }
     }
 }
