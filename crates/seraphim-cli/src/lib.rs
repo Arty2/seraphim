@@ -37,7 +37,7 @@ Commands:
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
   profiles           Saved profiles and how many of their monitors are connected
-  stage <profile>    What loading the profile would change (the Staged list)
+  queue <profile>    What loading the profile would change (the Queue)
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
   help               This text
@@ -247,7 +247,8 @@ impl Args {
             Some("monitors") if words.len() == 1 => Command::Monitors { ddc },
             Some("watch") if words.len() == 1 => Command::Watch,
             Some("profiles") if words.len() == 1 => Command::Profiles,
-            Some("stage") => Command::Stage(arg(&words, "profile name")?),
+            // `stage`: its name before the Queue.
+            Some("queue" | "stage") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
@@ -698,7 +699,7 @@ fn output_name(o: OutputTech) -> &'static str {
     }
 }
 
-/// One entry of the Staged list.
+/// One entry of the Queue.
 #[derive(Serialize)]
 struct ChangeOut {
     /// position, primary, mode, orientation, scale, hdr, mirror

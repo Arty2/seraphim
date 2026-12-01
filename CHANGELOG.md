@@ -12,7 +12,7 @@
 - A monitor's diagonal or size set in the Inspector was ignored past 3 m wide (about 135″), so projection screens couldn't be entered: sizes up to 10 m (about 450″) are taken, and a value past the limits is fitted rather than dropped. The reset button sits left of the field
 - The Specs tab shows the size the monitor reports, not one set in the Inspector
 - Quitting asked to save the setup every time while no profile was saved, even with nothing changed: it asks only when something would be lost (changes staged but not applied, or joined monitors)
-- Reverting an applied change (or letting the countdown run out) leaves what was applied in Staged, to change and apply again, instead of dropping it
+- Reverting an applied change (or letting the countdown run out) leaves what was applied in the Queue, to change and apply again, instead of dropping it
 - A blackout stays over its screen's pattern, media and timer even after the screen's window is clicked or gets the keyboard (Windows raised it over the black)
 - Fading a blackout out on the screen Seraphim's window is on no longer flashes black over Seraphim (it left the top band before the black had gone)
 - Masks, blackouts and patterns stay over the taskbar: when another window comes to the front (the taskbar raises itself then), Seraphim puts them back on top
@@ -39,6 +39,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`, which still works)
 - Show panel: what's on the screen and what waits are marked apart. The chosen pattern, picture or mask has a red outline while Live and a dashed one while in Preview. A tile's number (and the Inspector's pattern square) gets a mark while anything waits in Preview, its tooltip saying what. Shift+Space over a section switches it between Preview and Live
 - Settings descriptions rewritten in plain English (Store Monitor … is now Save Monitor …)
 - The pattern window is the **Show panel**: its own title bar (the monitor, ▾ to pick another, Pin, Dock, Close), then Preview · Black · Live, and the Timer, Media, Masks and Patterns sections, each with a Preview | Live switch (Preview as in OBS and vision mixers: set up, not on screen). A section in Preview keeps its settings without showing; editing it doesn't put it Live. Preview takes every section off the screen, Live puts them all back, Black fades the screen to black. Pin keeps the floating panel on top (it always follows the selected monitor). Scripts (`seraphim-cli pattern`, `timer`) put their section Live

@@ -723,7 +723,7 @@ request #3, in rough order of risk.
       something in Windows Settings; "N missing" with a monitor unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
       checkboxes, Update from Current, Import / Export (round-trip a bundle).
-- [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
+- [ ] Picking a profile **stages** its settings (Queue count goes up); nothing changes on
       screen.
 - [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click
       deletes the profile and its file, waiting turns it back. Duplicate, Import…, Export
@@ -760,7 +760,7 @@ request #3, in rough order of risk.
 - [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
       show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
       it still ends touching, without alignment.
-- [ ] Release: the Staged count goes up and a dashed BEFORE outline shows where it was.
+- [ ] Release: the Queue count goes up and a dashed BEFORE outline shows where it was.
       Drag it back: the change disappears.
 - [ ] Select a monitor, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
       in contact (stops rather than detaching). Not while typing a nickname.
@@ -776,7 +776,7 @@ request #3, in rough order of risk.
 - [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale offers the steps Windows allows for that monitor and stages the pick; a custom
       scale shows without a dropdown.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
-- [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
+- [ ] Queue: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
       reads Confirm while the list is open (still disabled); Esc or a click outside closes.
 - [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
       (logged), others stay.
@@ -784,11 +784,11 @@ request #3, in rough order of risk.
 ### History (fills only in an Apply build)
 - [ ] History button opens the list; empty says so. Esc or a click outside closes it.
 - [ ] With entries (Apply build only): time, description, Undo → the old setup is staged
-      and the Staged list opens. Ctrl+Z does the same for the newest.
+      and the Queue list opens. Ctrl+Z does the same for the newest.
 
 ### Table editing (staged only)
 - [ ] Tabular: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
-      stages (Staged count, accent text). ☐ in the primary column stages primary.
+      stages (Queue count, accent text). ☐ in the primary column stages primary.
 - [ ] Tabular layout: compact rows; the blackout eye is the first column; the arrows of a
       column's dropdowns line up; a native resolution is bold; "—" is always grey; the
       search icon after the model sits on the text's baseline.
