@@ -231,7 +231,7 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
   <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1;color:var(--tx3);font-variant-numeric:tabular-nums">12:40</div><div class="b" style="width:70px">Clear</div></div>
   <div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><div class="b">${ic('skip--back')} Reset</div><div class="b on">${ic('timer')} Timer</div><div class="b">${ic('play')} Start</div></div>
   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:6px"><div class="b">−1</div><div class="b">+1</div><div class="b">−5</div><div class="b">+10</div></div>
-  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:6px"><div class="b on">${ic('notification')} Heads Up</div><div class="b">${ic('notification--new')} Ending</div><div class="b">Overtime</div></div>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:6px"><div class="b on">${ic('notification')} Warning</div><div class="b">${ic('notification--new')} Ending</div><div class="b">Overtime</div></div>
   <div style="display:flex;gap:6px;margin-top:6px"><div class="field" style="flex:1;color:var(--tx3)">Message</div><div class="b" style="width:70px">Send</div></div>
  </div>
  <div class="psec"><div class="k3">Media${tag('wait')}</div>
@@ -264,7 +264,7 @@ return `<div class="cap">Show panel <small>(F1–F10, G1–G10, H1–H6, I1, J1)
  <b>Switches</b> no fill: the lit half has an outline all round, and its ring and label, in its color (accent for Preview, red for Live).<br>
  <b>F4</b> Preview | Live switch per section, Patterns too (Live = audience red, disk in ring; ring and label centered on one line); editing a section never puts it Live. Shift+Space flips the section under the pointer (Space stays Start / Pause); the tooltips say so.<br>
  <b>G2</b> −1 +1 −5 +10 minutes. <b>G3</b> Reset = Carbon skip--back. <b>G4</b> Set / Send / buttons on one grid; once set, the field shows the countdown (disabled) and Set becomes Clear, which takes the timer away.<br>
- <b>G5/G6</b> Heads Up (was Warning: the bell sound, notification icon) · Ending (was End Sound: the three bells sound, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
+ <b>G5/G6</b> Warning (the bell sound, notification icon; briefly called Warning) · Ending (was End Sound: the three bells sound, notification--new icon); then one button for zero, showing what happens: Overtime (counts on; the default) or, clicked, Fade Out (fades to black and stops at 0:00; was Black).<br>
  <b>H1</b> the big tile is what's in Preview (no label on it: the switch above says it); small tiles below put it there. Tiles have square corners.<br>
  <b>H2</b> File… (folder-add icon) · show in folder (plain folder; the open-folder icon is never used); Play · Stop (outlined, like Play) · Loop · volume combo · Mute (red while muted; levels while sound plays, as on the canvas); then the four fits across the row, the chosen one with its name; then X / Y offset (double-click = centered), R (a quarter turn per click, right-click back; mpv turns videos, Windows' own player doesn't) and % filling the row.<br>
  <b>H3</b> video icon on video thumbnails; click the big tile's middle = play / pause.<br>
@@ -280,9 +280,9 @@ wide(){return `<div class="cap">Show panel wider than tall: sections side by sid
 
 screen(){const sc=(lbl,f)=>`<div><div class="cap">${lbl}</div><img src="png/timer-${f}.png" style="width:420px;height:236px;display:block;border:1px solid #333"></div>`;
  return `<div class="cap">On the screen, drawn by the app's core <small>(G1, G6–G9)</small></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
- ${sc('Running, Heads Up (bell) and Ending (bell with dot) on','1-running')}
+ ${sc('Running, Warning (bell) and Ending (bell with dot, over it) on','1-running')}
  ${sc('Paused: yellow, PAUSED','2-paused')}
- ${sc('Warned: Heads Up gone, Ending orange','3-warned')}
+ ${sc('Warned: Warning gone, Ending orange','3-warned')}
  ${sc('Overtime: + beside the digits, red; marks gone','4-overtime')}
  </div>`},
 

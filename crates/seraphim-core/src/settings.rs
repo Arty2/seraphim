@@ -236,7 +236,7 @@ pub struct SoundSettings {
     /// Ending: the Three Bells sound plays when a countdown reaches zero (the Show
     /// panel's Timer).
     pub bells_at_zero: bool,
-    /// Heads Up: the bell plays when a countdown turns to its warning (orange). Its old
+    /// Warning: the bell plays when a countdown turns to its warning (orange). Its old
     /// name stays, for the files already written.
     pub chime_at_warning: bool,
     /// A screen fades to black when its countdown reaches zero.

@@ -23,7 +23,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The longest countdown: 99:59:59, all the digits show.
 pub const MAX_COUNTDOWN_SECS: i64 = 100 * 3600 - 1;
 
-/// When a countdown turns orange (its Heads Up), by its length: (up to this many seconds
+/// When a countdown turns orange, by its length: (up to this many seconds
 /// long, this many seconds left). Longer ones warn at [`LONG_WARN_SECS`].
 pub const WARN_STEPS: [(i64, i64); 3] = [(60, 30), (2 * 60, 60), (10 * 60, 2 * 60)];
 /// Orange from five minutes left, for countdowns over ten minutes.
@@ -126,7 +126,7 @@ pub struct Face {
     pub colon: bool,
     /// A started countdown that's paused (PAUSED shows as its message).
     pub paused: bool,
-    /// Its Heads Up (the warning) has come: orange, or past zero.
+    /// Its warning has come: orange, or past zero.
     pub warned: bool,
 }
 
@@ -814,10 +814,11 @@ pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
 /// A paused countdown's digits and PAUSED: Carbon yellow 30.
 pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
 
-/// Where the Heads Up and Ending marks go above the digits [`clock_fills`] drew in `area`.
+/// Where the Warning and Ending marks go above the digits [`clock_fills`] drew in `area`.
 ///
-/// Squares a sixth of a digit tall, side by side, centered on the area as the
-/// digits are, a little above them. `n` marks; none when there are no digits.
+/// Squares a sixth of a digit tall, centered on the area as the digits are, a little
+/// above them. `n` marks, each a little right of the one before and over it (drawn
+/// after it), so two take little room; none when there are no digits.
 pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
     if n == 0 || fills.is_empty() {
         return Vec::new();
@@ -826,17 +827,22 @@ pub fn cue_marks(fills: &[Fill], area: IRect, n: usize) -> Vec<IRect> {
     let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap_or(0);
     let side = ((bottom - top) / CUE_MARK_PARTS).max(8);
     let gap = side / 2;
+    let step = side * CUE_MARK_STEP / 100;
     let n = n as i32;
-    let row = n * side + (n - 1) * gap;
+    let row = side + (n - 1) * step;
     let x0 = area.x + (area.w - row) / 2;
     let y = (top - gap - side).max(area.y);
     (0..n)
-        .map(|i| IRect::new(x0 + i * (side + gap), y, side, side))
+        .map(|i| IRect::new(x0 + i * step, y, side, side))
         .collect()
 }
 
 /// A cue mark's side, as a part of the digits' height.
 const CUE_MARK_PARTS: i32 = 6;
+
+/// How far right each cue mark sits of the one before, percent of its side: they
+/// overlap.
+const CUE_MARK_STEP: i32 = 55;
 
 /// Room left free on each side of the digits for overtime's `+`, in digit heights: the
 /// `+` (as wide as a digit, 1/2) and its gap (1/10). Less would let a long countdown's
@@ -952,39 +958,31 @@ const SEGMENTS: [u8; 10] = [
 
 /// A digit's rectangles in the box at `x`, `y`, `w`×`h`, strokes `t` thick.
 ///
-/// Seven segments, but 1 fills its box as the other digits do: a stem in the middle, a
-/// flag at its top left and a foot as wide as the box, so `11:11` isn't narrower than
-/// `88:88` and sits as centered.
-fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> Box<dyn Iterator<Item = IRect>> {
-    if d == 1 {
-        let stem = x + (w - t) / 2;
-        let flag = w / 4;
-        return Box::new(
-            [
-                IRect::new(stem, y, t, h - t),
-                IRect::new(stem - flag, y, flag, t),
-                IRect::new(x, y + h - t, w, t),
-            ]
-            .into_iter(),
-        );
-    }
+/// Seven separate segments, as an LCD draws them: the bars stop short of the uprights,
+/// and the upper and lower uprights short of each other, a small gap between each.
+fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
     let bits = SEGMENTS[usize::from(d.min(9))];
+    let g = (t / SEGMENT_GAP_PARTS).max(1);
     let half = h / 2;
+    // A bar between the uprights, and an upright between `top` and `bottom`.
+    let bar = |yy: i32| IRect::new(x + t + g, yy, w - 2 * (t + g), t);
+    let upright = |xx: i32, top: i32, bottom: i32| IRect::new(xx, top, t, bottom - top);
     let seg = [
-        IRect::new(x, y, w, t),
-        IRect::new(x + w - t, y, t, half),
-        IRect::new(x + w - t, y + half, t, h - half),
-        IRect::new(x, y + h - t, w, t),
-        IRect::new(x, y + half, t, h - half),
-        IRect::new(x, y, t, half),
-        IRect::new(x, y + half - t / 2, w, t),
+        bar(y),
+        upright(x + w - t, y, y + half - g / 2 - g % 2),
+        upright(x + w - t, y + half + g / 2, y + h),
+        bar(y + h - t),
+        upright(x, y + half + g / 2, y + h),
+        upright(x, y, y + half - g / 2 - g % 2),
+        bar(y + half - t / 2),
     ];
-    Box::new(
-        (0..7)
-            .filter(move |s| bits & (1 << s) != 0)
-            .map(move |s| seg[s]),
-    )
+    (0..7)
+        .filter(move |s| bits & (1 << s) != 0)
+        .map(move |s| seg[s])
 }
+
+/// The gap between a digit's segments, as a part of their thickness.
+const SEGMENT_GAP_PARTS: i32 = 3;
 
 /// Paints `fills` onto a top-down BGRA picture `w` wide.
 pub fn paint(buf: &mut [u8], w: u32, fills: &[Fill]) {
@@ -1379,26 +1377,16 @@ mod tests {
             paused: false,
             warned: false,
         };
-        // 1 fills its box as 8 does: every digit is as wide, and nothing moves as the
-        // digits change.
-        let bounds = |fills: &[Fill]| {
-            (
-                fills.iter().map(|f| f.rect.x).min(),
-                fills.iter().map(|f| f.rect.y).min(),
-                fills.iter().map(|f| f.rect.right()).max(),
-                fills.iter().map(|f| f.rect.bottom()).max(),
-            )
-        };
+        // 1 lights a subset of 8's segments: drawn at the same places, every digit is
+        // as wide, and nothing moves as the digits change.
         let (ones, _) = clock_fills(&face("11:11", false), area);
         let (eights, _) = clock_fills(&face("88:88", false), area);
-        assert_eq!(bounds(&ones), bounds(&eights));
-        for d in 0..10 {
-            let digit = |n| clock_fills(&face(&format!("{n}{n}:{n}{n}"), false), area).0;
-            assert_eq!(
-                bounds(&digit(d)).0,
-                bounds(&eights).0,
-                "{d} starts where 8 does"
-            );
+        assert!(ones.iter().all(|f| eights.contains(f)));
+        // The segments don't touch: an LCD's.
+        for (i, a) in eights.iter().enumerate() {
+            for b in &eights[i + 1..] {
+                assert!(a.rect.intersect(&b.rect).is_none(), "{a:?} and {b:?} touch");
+            }
         }
         // The + hangs left; the digits don't move.
         let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);

@@ -102,7 +102,14 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
         let marks = crate::app::cue_icons(&face, countdown, cues);
         let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
-        for ((icon, [cr, cg, cb]), r) in marks.into_iter().zip(at) {
+        for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {
+            // Over the one before: a black edge, as on the screen.
+            if i > 0 {
+                for (dx, dy) in crate::app::mark_edge(r.w) {
+                    let edge = IRect::new(r.x + dx, r.y + dy, r.w, r.h);
+                    icon.paint(ui, map(edge), Color32::BLACK);
+                }
+            }
             icon.paint(ui, map(r), Color32::from_rgb(cr, cg, cb));
         }
         if face.paused {

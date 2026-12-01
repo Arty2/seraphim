@@ -368,7 +368,7 @@ Apply for these (see "Apply" below for that).
       sections side by side under the title bar and Preview · Black · Live.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
       Clear; Clear: the timer leaves the screen and the field is empty to type again.
-      Heads Up on: at the warning the single bell rings; Ending on: the three bells at
+      Warning on: at the warning the single bell rings; Ending on: the three bells at
       zero.
 - [ ] **Media rotation**: a landscape picture as media, R: 90°: it stands upright on
       the screen, the tile and the panel's picture, fitted to its new shape; right-click R:
@@ -382,15 +382,16 @@ Apply for these (see "Apply" below for that).
       outline turns dashed cyan, the tile's number on the
       canvas gets a cyan dot (tooltip: what's waiting) and the Inspector's pattern square
       a dashed outline. Live again: all back. The same for a mask and a picture.
-- [ ] **Countdown marks**: Heads Up and Ending on, a 3-minute countdown: the bell and
-      the bell with a dot above the digits, small (on the tile too); at 2:00 orange, the
-      bell gone, the other orange; past zero (Overtime) both gone. Pause: digits, marks
-      and PAUSED yellow. A time with 1s in it (11:11) is as wide and as centered as 08:08.
+- [ ] **Countdown marks**: Warning and Ending on, a 3-minute countdown: the bell and
+      the bell with a dot above the digits, small, the second over the first and a little
+      right of it (on the tile too); at 2:00 orange, the bell gone, the other orange;
+      past zero (Overtime) both gone. Pause: digits, marks and PAUSED yellow. The digits'
+      segments stand apart, as on an LCD.
 - [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
       the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
 - [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
       Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
-      again: Timer), End and Page Down (Ending and Heads Up flip in the panel), Delete
+      again: Timer), End and Page Down (Ending and Warning flip in the panel), Delete
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
@@ -400,7 +401,7 @@ Apply for these (see "Apply" below for that).
       too, and the Live picture), Live puts them back and lights; Live again: all back in
       Preview; each section's own Preview | Live switch does the same for it alone; editing a
       staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
-      the screen to black and back. Timer: −1 +1 −5 +10 change the countdown; Heads Up,
+      the screen to black and back. Timer: −1 +1 −5 +10 change the countdown; Warning,
       Ending and Overtime / Fade Out (one button, Overtime by default) ring and act at
       the warning and at zero; a staged timer doesn't ring. Media: File… and the folder
       above the picture; Stop is outlined; the volume, then Mute (red when muted, moving

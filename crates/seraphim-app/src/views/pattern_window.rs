@@ -559,7 +559,7 @@ fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
 
 /// The Timer: its Stage | Live switch; the typed length or time (`15` minutes, `1830` or
 /// `18:30` a time to count to) and Set; Reset, Timer / Clock (showing which is on) and
-/// Start / Pause; −1 +1 −5 +10 minutes; Heads Up, Ending and what happens at zero; the
+/// Start / Pause; −1 +1 −5 +10 minutes; Warning, Ending and what happens at zero; the
 /// message.
 fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -716,12 +716,12 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
     });
 
-    // Heads Up (the chime at the warning) · Ending (the three bells at zero) · at zero,
+    // Warning (the bell at the warning) · Ending (the three bells at zero) · at zero,
     // Overtime (counts on) or Fade Out (to black). One setting each for every countdown.
     let snd = &app.settings.sounds;
     ui.horizontal(|ui| {
         let heads_up = snd.chime_at_warning;
-        if Btn::new(Icon::Notification, &t("pw-heads-up"))
+        if Btn::new(Icon::Notification, &t("pw-warning"))
             .on(heads_up)
             .min_width(third)
             .tip(&t(if heads_up {
@@ -779,7 +779,7 @@ fn focus_typed_id(gdi: &str) -> egui::Id {
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
-/// switches Timer ↔ Clock, End turns Ending on or off, Page Down Heads Up, and Delete
+/// switches Timer ↔ Clock, End turns Ending on or off, Page Down Warning, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};

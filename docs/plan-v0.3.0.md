@@ -139,7 +139,7 @@ Numbers are for reference in review (they say nothing about order).
 - **G2** Under Reset · Timer/Clock · Start, a row: −1, +1, −5, +10 (minutes).
 - **G3** Reset's icon: Carbon *skip--back*.
 - **G4** Set / Start / Ending / Send the same width, on a grid.
-- **G5** The row: **Heads Up** (was Warning: the single bell, *notification* icon) and
+- **G5** The row: **Warning** (briefly Heads Up; the single bell, *notification* icon) and
   **Ending** (was End Sound: the three bells, *notification--new* icon), everywhere
   (soundboard, timer, screen).
 - **G6** Beside them, one button for zero (was Black), showing what happens:
@@ -148,12 +148,12 @@ Numbers are for reference in review (they say nothing about order).
 - **G7** Overtime's + sits next to the digits (today it can be off screen).
 - **G8** Warning thresholds: under 2 min, the warning at 1:00; under 1 min, at 0:30
   (beside today's 5:00 for long ones).
-- **G9** Above the digits on the screen: the bullhorn when Heads Up is on, the three
-  bells when Ending is on, side by side. The bullhorn goes once Heads Up has rung; the
+- **G9** Above the digits on the screen: the bullhorn when Warning is on, the three
+  bells when Ending is on, side by side. The bullhorn goes once Warning has rung; the
   bells turn orange then and go at overtime.
 - **G10** Keys (pointer over a tile, or the panel focused): Insert puts the cursor in
   the time field; Enter sets it; once set, Enter starts / pauses; Page Up start / pause;
-  Home Timer ↔ Clock; End Ending on / off; Page Down Heads Up on / off; Delete fades
+  Home Timer ↔ Clock; End Ending on / off; Page Down Warning on / off; Delete fades
   to black.
 
 ### Media

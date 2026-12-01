@@ -189,7 +189,7 @@ pub enum Command {
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
     SetBellsAtZero(bool),
-    /// Heads Up: the bell when a countdown turns orange, or not.
+    /// Warning: the bell when a countdown turns orange, or not.
     SetChimeAtWarning(bool),
     /// A screen fades to black when its countdown reaches zero, or not.
     SetFadeAtZero(bool),
@@ -1828,7 +1828,7 @@ impl SeraphimApp {
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
         // A countdown on a connected screen just turned orange or reached zero: the
-        // bell (Heads Up), the three bells and the fade to black, each if asked for.
+        // bell (Warning), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
             let mut warned = false;
@@ -1844,7 +1844,7 @@ impl SeraphimApp {
             let s = &self.settings.sounds;
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
-                // Heads Up: the single bell.
+                // Warning: the single bell.
                 self.play_sound(seraphim_core::sounds::BELL);
             }
             if !zero.is_empty() && bells {
@@ -5657,7 +5657,14 @@ fn render_whole(
             let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
             let marks = cue_icons(&face, countdown, st.cues);
             let at = seraphim_core::show::cue_marks(&fills, area, marks.len());
-            for ((icon, rgb), r) in marks.into_iter().zip(at) {
+            for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
+                // A mark over the one before gets a black edge, to stand apart from it.
+                if i > 0 {
+                    for o in mark_edge(r.w) {
+                        let edge = IRect::new(r.x + o.0, r.y + o.1, r.w, r.h);
+                        paint_icon(&mut pixels, w, h, icon, edge, [0, 0, 0]);
+                    }
+                }
                 paint_icon(&mut pixels, w, h, icon, r, rgb);
             }
             (text, fills)
@@ -5701,17 +5708,17 @@ struct Imported {
     dropped: Option<Option<String>>,
 }
 
-/// Which countdown cues are on: Heads Up (the bell at the warning) and Ending (the three
+/// Which countdown cues are on: Warning (the bell when it turns orange) and Ending (the three
 /// bells at zero).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cues {
-    /// The bell at the warning (Heads Up) is on.
+    /// The bell at the warning is on.
     pub heads_up: bool,
     /// The three bells at zero are on.
     pub ending: bool,
 }
 
-/// The marks above a countdown's digits: the bell while its Heads Up is still to
+/// The marks above a countdown's digits: the bell while its warning is still to
 /// come, the bells while its Ending is (orange once warned); none for the clock or in
 /// overtime.
 pub fn cue_icons(
@@ -5772,6 +5779,22 @@ fn icon_pixels(icon: crate::icons::Icon, side: u32) -> Option<std::sync::Arc<egu
 }
 
 /// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
+/// Where a cue mark is drawn in black, around itself, for its edge: its side's 1/20th
+/// (at least a pixel) in the eight directions.
+pub fn mark_edge(side: i32) -> [(i32, i32); 8] {
+    let k = (side / 20).max(1);
+    [
+        (-k, -k),
+        (0, -k),
+        (k, -k),
+        (-k, 0),
+        (k, 0),
+        (-k, k),
+        (0, k),
+        (k, k),
+    ]
+}
+
 fn paint_icon(pixels: &mut [u8], w: u32, h: u32, icon: crate::icons::Icon, r: IRect, rgb: [u8; 3]) {
     let side = r.w.min(r.h).max(1) as u32;
     let Some(img) = icon_pixels(icon, side) else {
