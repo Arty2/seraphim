@@ -276,9 +276,9 @@ pub struct TestPatternSettings {
     /// A video's own volume, percent ([`VIDEO_VOLUME`]): above 100 boosts a quiet one
     /// (mpv only; Windows' player stops at 100).
     pub video_volume_pct: u32,
-    /// The picture's offset from the centre, screen pixels (right, down), within
-    /// [`MEDIA_OFFSET`].
+    /// The picture's offset right from the centre, screen pixels ([`MEDIA_OFFSET`]).
     pub offset_x: i32,
+    /// The picture's offset down from the centre, screen pixels ([`MEDIA_OFFSET`]).
     pub offset_y: i32,
 }
 

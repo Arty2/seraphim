@@ -276,13 +276,13 @@ fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
 }
 
 /// Stage · Black · Live, a third each. Stage holds every section on Stage (lit while
-/// any is); Live puts them all Live (lit while any is); Black fades the screen to black,
+/// any is); Live puts them all Live (lit while any set one is); Black fades the screen to black,
 /// as the panic eye does for the audience's screens.
 fn top_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let third = (WIDTH - 2.0 * ui.spacing().item_spacing.x) / 3.0;
     let any_staged = Section::ALL.iter().any(|x| s.staged.get(*x));
-    let any_live = Section::ALL.iter().any(|x| !s.staged.get(*x));
+    let any_live = Section::ALL.iter().any(|x| s.has(*x) && !s.staged.get(*x));
     let black = app.is_blacked_out(&m.gdi_name);
     ui.horizontal(|ui| {
         if Btn::new(Icon::RadioButton, &t("show-stage"))
@@ -734,7 +734,7 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         if Btn::icon(Icon::Folder)
             .tip(&t("pattern-reveal"))
-            .enabled(chosen)
+            .enabled(chosen && !seraphim_core::video::is_stream(&app.settings.test_pattern.image))
             .show(ui)
             .clicked()
         {

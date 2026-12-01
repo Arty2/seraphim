@@ -463,13 +463,18 @@ pub struct Screen {
 /// A section of a screen's layers, as the Show panel has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// The clock or countdown.
     Timer,
+    /// A picture or video full screen.
     Media,
+    /// The mask around a shape.
     Mask,
+    /// A test pattern.
     Pattern,
 }
 
 impl Section {
+    /// Every section, in the panel's order.
     pub const ALL: [Section; 4] = [
         Section::Timer,
         Section::Media,
@@ -484,12 +489,16 @@ impl Section {
 /// put Live. New sections are Live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Staged {
+    /// The timer is on Stage.
     #[serde(default)]
     pub timer: bool,
+    /// The media is on Stage.
     #[serde(default)]
     pub media: bool,
+    /// The mask is on Stage.
     #[serde(default)]
     pub mask: bool,
+    /// The pattern is on Stage.
     #[serde(default)]
     pub pattern: bool,
 }
@@ -500,6 +509,7 @@ impl Staged {
         *self == Staged::default()
     }
 
+    /// Whether section `s` is on Stage.
     pub fn get(&self, s: Section) -> bool {
         match s {
             Section::Timer => self.timer,
@@ -509,6 +519,7 @@ impl Staged {
         }
     }
 
+    /// Holds section `s` on Stage (true) or puts it Live.
     pub fn set(&mut self, s: Section, staged: bool) {
         match s {
             Section::Timer => self.timer = staged,

@@ -472,9 +472,14 @@ struct MotionLoop {
     long_run: u64,
     long_missed: u64,
     prev: Option<motion::Motion>,
-    /// The click played with each flash (a WAV kept here while it plays).
+    /// The click played with each flash (a WAV kept here while it plays); empty when
+    /// another screen's Motion has the sound ([`CLICKING`]).
     click: Vec<u8>,
 }
+
+/// Whether a Motion loop plays the clicks. Windows plays one such sound per process, so
+/// only the first screen showing Motion clicks; the others would cut it off.
+static CLICKING: AtomicBool = AtomicBool::new(false);
 
 impl MotionLoop {
     fn new(gdi_name: &str) -> Self {
@@ -488,13 +493,21 @@ impl MotionLoop {
             long_run: 0,
             long_missed: 0,
             prev: None,
-            click: seraphim_core::sounds::click_wav(),
+            // The first Motion on any screen takes the click.
+            click: if CLICKING.swap(true, Ordering::SeqCst) {
+                Vec::new()
+            } else {
+                seraphim_core::sounds::click_wav()
+            },
         }
     }
 
     /// Plays the click, at once (the flash's frame is being drawn).
     fn click(&self) {
         use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+        if self.click.is_empty() {
+            return;
+        }
         // SAFETY: the WAV lives in `self`, which outlives the sound (dropping the loop
         // stops it first).
         let _ = unsafe {
@@ -579,9 +592,14 @@ impl MotionLoop {
 impl Drop for MotionLoop {
     fn drop(&mut self) {
         use windows::Win32::Media::Audio::{PlaySoundW, SND_PURGE};
-        // Stops a click still playing before its WAV goes.
+        if self.click.is_empty() {
+            return;
+        }
+        // Stops a click still playing before its WAV goes, and lets the next Motion
+        // click.
         // SAFETY: plain call; no sound named.
         let _ = unsafe { PlaySoundW(windows::core::PCWSTR::null(), None, SND_PURGE) };
+        CLICKING.store(false, Ordering::SeqCst);
     }
 }
 

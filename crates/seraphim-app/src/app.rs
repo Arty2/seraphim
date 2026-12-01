@@ -1419,7 +1419,8 @@ impl SeraphimApp {
             }
             Command::RevealMedia => {
                 let name = &self.settings.test_pattern.image;
-                if Self::media_name_ok(name) {
+                // A link or a camera isn't in a folder.
+                if Self::media_name_ok(name) && !seraphim_core::video::is_stream(name) {
                     seraphim_win::shell::reveal(&self.media_path(name));
                 }
             }
@@ -1927,7 +1928,7 @@ impl SeraphimApp {
         let before = self.show.live(&id);
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
-        if self.show.screen(&id).mask != before.mask {
+        if self.show.live(&id).mask != before.mask {
             self.refresh_masks(gdi_name);
         }
         self.restack_if_changed(ctx, &before, &id);
@@ -1962,7 +1963,7 @@ impl SeraphimApp {
             p.staged = from.staged;
         });
         self.refresh_output(ctx, &pgdi);
-        if self.show.screen(&pid).mask != before.mask {
+        if self.show.live(&pid).mask != before.mask {
             self.refresh_masks(&pgdi);
         }
         self.restack_if_changed(ctx, &before, &pid);
@@ -5610,7 +5611,9 @@ struct Imported {
 /// bells at zero).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cues {
+    /// The chime at the warning is on.
     pub heads_up: bool,
+    /// The three bells at zero are on.
     pub ending: bool,
 }
 
@@ -5626,32 +5629,54 @@ pub fn cue_icons(
         return Vec::new();
     }
     let mut out = Vec::new();
+    // The digits' own colours: white, then orange once warned.
+    let white = seraphim_core::show::Band::Normal.rgb();
     if cues.heads_up && !face.warned {
-        out.push((crate::icons::Icon::Bullhorn, [255, 255, 255]));
+        out.push((crate::icons::Icon::Bullhorn, white));
     }
     if cues.ending {
         let rgb = if face.warned {
-            [255, 131, 43]
+            seraphim_core::show::Band::Warning.rgb()
         } else {
-            [255, 255, 255]
+            white
         };
         out.push((crate::icons::Icon::NotificationNew, rgb));
     }
     out
 }
 
+/// A Carbon icon drawn `side` pixels square, made once per icon and size: the countdown's
+/// marks are drawn again every second, on every screen with one.
+fn icon_pixels(icon: crate::icons::Icon, side: u32) -> Option<std::sync::Arc<egui::ColorImage>> {
+    type Cache = std::collections::HashMap<(&'static str, u32), std::sync::Arc<egui::ColorImage>>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side)) {
+        return Some(std::sync::Arc::clone(img));
+    }
+    let img = std::sync::Arc::new(
+        egui_extras::image::load_svg_bytes_with_size(
+            icon.svg().as_bytes(),
+            egui::SizeHint::Size {
+                width: side,
+                height: side,
+                maintain_aspect_ratio: true,
+            },
+            &resvg::usvg::Options::default(),
+        )
+        .ok()?,
+    );
+    cache
+        .lock()
+        .ok()?
+        .insert((icon.name(), side), std::sync::Arc::clone(&img));
+    Some(img)
+}
+
 /// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
 fn paint_icon(pixels: &mut [u8], w: u32, h: u32, icon: crate::icons::Icon, r: IRect, rgb: [u8; 3]) {
     let side = r.w.min(r.h).max(1) as u32;
-    let Ok(img) = egui_extras::image::load_svg_bytes_with_size(
-        icon.svg().as_bytes(),
-        egui::SizeHint::Size {
-            width: side,
-            height: side,
-            maintain_aspect_ratio: true,
-        },
-        &resvg::usvg::Options::default(),
-    ) else {
+    let Some(img) = icon_pixels(icon, side) else {
         return;
     };
     let [iw, ih] = img.size;

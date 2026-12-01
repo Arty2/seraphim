@@ -468,8 +468,6 @@ impl Drop for Video {
     }
 }
 
-/// The child window a video draws into: black, disabled (clicks never take the focus),
-/// no pointer.
 /// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
 /// the video moves with it, and the window it's in cuts it at the screen's edge.
 fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
@@ -486,6 +484,8 @@ fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
     };
 }
 
+/// The child window a video draws into: black, disabled (clicks never take the focus),
+/// no pointer.
 fn create_host(parent: HWND, w: u32, h: u32) -> Option<HWND> {
     // SAFETY: class registration and window creation on this thread.
     unsafe {
