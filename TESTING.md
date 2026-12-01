@@ -376,7 +376,10 @@ screens, Identify side by side) need a second extended screen.
       current one. With a pattern showing, Alt+0: the pattern goes (None).
 - [ ] **Stopwatch**: type 0 in the Timer field and Set, then Start: it counts up from
       00:00; Pause holds it (yellow), +1 adds a minute, −5 never goes below 00:00, Reset
-      goes back to 00:00. No orange, no bells. The mode button goes Timer → Clock →
+      goes back to 00:00. No orange, no bells. While it runs the button says Lap and
+      the field can't be typed in; press Lap three times: `1:53 / 1:50 / 1:52` style
+      laps above the count, newest first (on the tile too); Reset clears them; Pause:
+      the button is Clear again. The mode button goes Timer → Clock →
       Stopwatch → Timer (Home over a tile too).
 - [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
       fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.

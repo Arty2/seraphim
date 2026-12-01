@@ -50,6 +50,8 @@ pub enum Timer {
     /// Pause, or resume.
     Pause,
     Reset,
+    /// A running stopwatch's lap.
+    Lap,
     Message {
         text: String,
     },
@@ -375,6 +377,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 ["stopwatch"] => Timer::Stopwatch,
                 ["pause"] => Timer::Pause,
                 ["reset"] => Timer::Reset,
+                ["lap"] => Timer::Lap,
                 ["off"] => Timer::Off,
                 ["message", text @ ..] => Timer::Message {
                     text: text.join(" "),
@@ -391,7 +394,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 }
                 _ => {
                     return Err(
-                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | clock | pause | reset | message … | off"
+                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -498,6 +501,7 @@ mod tests {
         );
         assert_eq!(timer("timer 1 0"), Some(Timer::Stopwatch));
         assert_eq!(timer("timer 1 stopwatch"), Some(Timer::Stopwatch));
+        assert_eq!(timer("timer 1 lap"), Some(Timer::Lap));
         assert_eq!(
             p("sound 4 loop"),
             Ok(Request::Sound {

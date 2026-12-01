@@ -505,6 +505,23 @@ try {
             Invoke-Cli @('sync', 'offset', '0') | Out-Null
             if ((Get-State).sync_offset_ms -eq 0) { $true } else { 'not back to 0' }
         }
+        Check "blackout others $A, then back" {
+            Invoke-Cli @('blackout', 'others', "$A", 'on') | Out-Null
+            $st = Get-State
+            if ((Get-Screen $st $A).blackout) { return "$A went black too" }
+            $others = @($st.screens | Where-Object { $_.number -ne [int]$A })
+            if ($others | Where-Object { -not $_.blackout }) { return 'another screen still showing' }
+            Invoke-Cli @('blackout', 'others', "$A", 'off') | Out-Null
+            if (@((Get-State).screens | Where-Object { $_.blackout }).Count -eq 0) { $true } else { 'still black' }
+        }
+        Check "media $A off is accepted" {
+            $r = Invoke-Cli @('media', "$A", 'off')
+            if ($r.Code -eq 0) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'media 9 is refused (exit 2)' {
+            $r = Invoke-Cli @('media', "$A", '9')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check 'sync offset 0.9 is refused (exit 2)' {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
@@ -586,6 +603,38 @@ try {
             if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'clock') { $true } else { 'not the clock' }
         }
         $null = Save-ScreenShot $A 'clock'
+        Check 'short forms: 15 is a countdown, 18:30 counts to a time' {
+            Invoke-Cli @('timer', "$A", '15') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -ne 'minutes') { return 'not minutes' }
+            Invoke-Cli @('timer', "$A", '18:30') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.mode.kind -eq 'until') { $true } else { 'not until' }
+        }
+        Check 'a stopwatch (0) counts up and takes laps' {
+            Invoke-Cli @('timer', "$A", '0') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if ($c.mode.kind -ne 'stopwatch' -or -not $c.running) { return "mode $($c.mode.kind), running $($c.running)" }
+            Start-Sleep -Seconds $TickWaitSec
+            Invoke-Cli @('timer', "$A", 'lap') | Out-Null
+            Start-Sleep -Seconds $TickWaitSec
+            Invoke-Cli @('timer', "$A", 'lap') | Out-Null
+            $laps = @((Get-Screen (Get-State) $A).clock.laps)
+            if ($laps.Count -ne 2) { return "$($laps.Count) laps" }
+            if ($laps | Where-Object { $_ -notmatch '^\d+:\d\d$' }) { return "laps $($laps -join ' / ')" }
+            $true
+        }
+        $shot = Save-ScreenShot $A 'stopwatch-laps'
+        Check "screen $A shows the stopwatch and its laps (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
+        Check 'reset takes the laps away' {
+            Invoke-Cli @('timer', "$A", 'reset') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if (@($c.laps).Count -eq 0 -and $c.digits -eq '00:00') { $true } else { "$($c.digits), $(@($c.laps).Count) laps" }
+        }
+        Check 'lap with no clock on the screen is refused (exit 3)' {
+            Invoke-Cli @('timer', "$A", 'off') | Out-Null
+            $r = Invoke-Cli @('timer', "$A", 'lap')
+            Invoke-Cli @('timer', "$A", 'clock') | Out-Null
+            if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+        }
         Check "timer off on $A" {
             Invoke-Cli @('timer', "$A", 'off') | Out-Null
             if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }

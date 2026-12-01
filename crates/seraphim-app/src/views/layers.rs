@@ -168,8 +168,14 @@ fn clock_texture(
     small: IRect,
 ) -> (egui::TextureHandle, IRect, IRect) {
     let key = format!(
-        "{}|{}|{}|{:?}|{}x{}",
-        face.digits, face.plus, face.colon, face.band, small.w, small.h
+        "{}|{}|{}|{:?}|{}|{}x{}",
+        face.digits,
+        face.plus,
+        face.colon,
+        face.band,
+        face.laps.join(" "),
+        small.w,
+        small.h
     );
     let id = egui::Id::unique(("clock-tile", screen));
     let mut kept: Vec<ClockPicture> = ctx.data(|d| d.get_temp(id)).unwrap_or_default();

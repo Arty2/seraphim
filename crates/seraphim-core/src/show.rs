@@ -50,6 +50,16 @@ impl ClockMode {
     }
 }
 
+/// A lap's length as shown: `m:ss`, or `h:mm:ss` from an hour.
+pub fn lap_text(secs: i64) -> String {
+    let s = secs.max(0);
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
 /// The most digits a typed countdown takes: four make a time of day.
 pub const TYPED_DIGITS: usize = 4;
 
@@ -113,6 +123,9 @@ pub struct Clock {
     pub total_secs: i64,
     /// Paused at this moment (Unix seconds); the countdown resumes from where it was.
     pub paused_at: Option<i64>,
+    /// A stopwatch's laps, in order: each one's length, seconds ([`Clock::lap`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laps: Vec<i64>,
 }
 
 /// How the clock layer's digits are coloured.
@@ -141,6 +154,8 @@ pub struct Face {
     pub paused: bool,
     /// Its warning has come: orange, or past zero.
     pub warned: bool,
+    /// A stopwatch's laps, newest first (`1:53`), shown above its count.
+    pub laps: Vec<String>,
 }
 
 impl Clock {
@@ -151,6 +166,7 @@ impl Clock {
             ends_at: None,
             total_secs: 0,
             paused_at: None,
+            laps: Vec::new(),
         }
     }
 
@@ -240,6 +256,25 @@ impl Clock {
     pub fn reset(&mut self) {
         self.ends_at = None;
         self.paused_at = None;
+        self.laps.clear();
+    }
+
+    /// A running stopwatch's time since it started, seconds; `None` for anything else.
+    fn elapsed(&self, now: Now) -> Option<i64> {
+        if self.mode != ClockMode::Stopwatch {
+            return None;
+        }
+        let start = self.ends_at?;
+        Some((self.paused_at.unwrap_or(now.unix) - start).max(0))
+    }
+
+    /// A stopwatch's lap: the time since the last one (or since Start) is kept, newest
+    /// last. Nothing for a stopwatch not started, or anything else.
+    pub fn lap(&mut self, now: Now) {
+        if let Some(up) = self.elapsed(now) {
+            let before: i64 = self.laps.iter().sum();
+            self.laps.push((up - before).max(0));
+        }
     }
 
     /// Whether a countdown is counting now (started and not paused).
@@ -287,6 +322,7 @@ impl Clock {
                     colon: s.is_multiple_of(2),
                     paused: false,
                     warned: false,
+                    laps: Vec::new(),
                 }
             }
             ClockMode::Stopwatch => {
@@ -305,6 +341,7 @@ impl Clock {
                     colon: true,
                     paused,
                     warned: false,
+                    laps: self.laps.iter().rev().map(|l| lap_text(*l)).collect(),
                 }
             }
             ClockMode::Minutes { .. } | ClockMode::Until { .. } => {
@@ -342,6 +379,7 @@ impl Clock {
                     colon: true,
                     paused,
                     warned,
+                    laps: Vec::new(),
                 }
             }
         }
@@ -856,6 +894,11 @@ pub fn cue_marks(digits: IRect, area: IRect, n: usize) -> Vec<IRect> {
 /// A cue mark's side, percent of the digits' height.
 const CUE_MARK_PCT: i32 = 22;
 
+/// A stopwatch's laps line: its figures' height, and its gap above the count, percent
+/// of the count's height and of its own; in the room the cue marks have otherwise.
+const LAP_PCT: i32 = 13;
+const LAP_GAP_PCT: i32 = 60;
+
 /// How far right each cue mark sits of the one before, percent of its side: they
 /// overlap.
 const CUE_MARK_STEP: i32 = 55;
@@ -879,6 +922,8 @@ pub enum GlyphKind {
     Digit,
     Colon,
     Plus,
+    /// A stopwatch's laps, above its count.
+    Lap,
 }
 
 /// One glyph of the clock, filled.
@@ -1035,6 +1080,53 @@ pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) ->
             });
         }
     }
+    // A stopwatch's laps, newest first, on a line above the count, in the message's
+    // grey; as many as fit the area's width, then `…`.
+    if !face.laps.is_empty() {
+        let lap_h = h * LAP_PCT / 100;
+        let lap_scale = lap_h as f32 / cap;
+        let room = area.w as f32 * DIGITS_OF_WIDTH;
+        let width = |t: &str| {
+            t.chars()
+                .filter_map(|c| font.glyph(c))
+                .map(|g| font.advance(g) * lap_scale)
+                .sum::<f32>()
+        };
+        let mut line = String::new();
+        for (k, lap) in face.laps.iter().enumerate() {
+            let next = if k == 0 {
+                lap.clone()
+            } else {
+                format!("{line} / {lap}")
+            };
+            if k > 0 && width(&format!("{next} / …")) > room {
+                line.push_str(" / …");
+                break;
+            }
+            line = next;
+        }
+        // Above the digits as drawn (a font's figures can stand above its capitals).
+        let ink_top = out
+            .iter()
+            .filter(|g| g.kind == GlyphKind::Digit)
+            .map(|g| g.mask.rect.y)
+            .min()
+            .unwrap_or(y)
+            .min(y);
+        let baseline = (ink_top - lap_h * LAP_GAP_PCT / 100) as f32;
+        let mut pen = area.x as f32 + (area.w as f32 - width(&line)) / 2.0;
+        for c in line.chars() {
+            let Some(g) = font.glyph(c) else { continue };
+            if let Some(mask) = font.render(g, lap_scale, pen.round(), baseline) {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Lap,
+                    mask,
+                    rgb: MESSAGE_RGB,
+                });
+            }
+            pen += font.advance(g) * lap_scale;
+        }
+    }
     // Two thirds of the digits' height, kept inside the area (a long message is shrunk
     // to its width where it's drawn).
     let top = y + h + h / 4;
@@ -1063,6 +1155,7 @@ pub fn message_alone(area: IRect) -> IRect {
         colon: true,
         paused: false,
         warned: false,
+        laps: Vec::new(),
     };
     let line = clock_art(&face, area).message;
     IRect::new(line.x, area.y + (area.h - line.h) / 2, line.w, line.h)
@@ -1368,6 +1461,7 @@ mod tests {
             colon: true,
             paused: false,
             warned: false,
+            laps: Vec::new(),
         };
         for area in [
             IRect::new(0, 0, 1920, 1080),
@@ -1416,6 +1510,38 @@ mod tests {
     }
 
     #[test]
+    fn a_stopwatch_counts_laps_from_the_last() {
+        let mut c = Clock::new(ClockMode::Stopwatch);
+        c.lap(at(10, 0));
+        assert!(c.laps.is_empty(), "not started: no lap");
+        c.start(at(100, 0));
+        c.lap(at(213, 0));
+        c.lap(at(323, 0));
+        c.lap(at(435, 0));
+        assert_eq!(c.laps, vec![113, 110, 112]);
+        let f = c.face(at(440, 0));
+        assert_eq!(f.laps, vec!["1:52", "1:50", "1:53"], "newest first");
+        assert_eq!(lap_text(3725), "1:02:05");
+        // Drawn above the count, in grey.
+        if crate::glyphs::test_font() {
+            let art = clock_art(&f, IRect::new(0, 0, 1920, 1080));
+            let laps: Vec<&ClockGlyph> = art
+                .glyphs
+                .iter()
+                .filter(|g| g.kind == GlyphKind::Lap)
+                .collect();
+            assert!(!laps.is_empty());
+            assert!(
+                laps.iter()
+                    .all(|g| g.mask.rect.bottom() <= art.digits.y && g.rgb == MESSAGE_RGB)
+            );
+        }
+        // Reset clears them.
+        c.reset();
+        assert!(c.laps.is_empty());
+    }
+
+    #[test]
     fn a_countdown_stopped_at_zero_is_not_paused() {
         let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
         c.start(at(0, 0));
@@ -1457,6 +1583,7 @@ mod tests {
             colon: true,
             paused: false,
             warned: false,
+            laps: Vec::new(),
         };
         for area in [
             IRect::new(0, 0, 1920, 1080),
@@ -1507,6 +1634,7 @@ mod tests {
             colon: true,
             paused: false,
             warned: false,
+            laps: Vec::new(),
         };
         // Tabular figures: every digit in the same cell, so the row and the colon don't
         // move as the digits change.
@@ -1546,6 +1674,7 @@ mod tests {
             colon: true,
             paused: false,
             warned: false,
+            laps: Vec::new(),
         };
         let art = clock_art(&face, area);
         let mid = art.digits.y * 2 + art.digits.h;

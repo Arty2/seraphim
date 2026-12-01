@@ -603,7 +603,19 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             );
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
-            if Btn::text(&t("pw-clear"))
+            // A running stopwatch: Lap (the time since the last, shown above its count);
+            // otherwise Clear.
+            let lapping = c.mode == ClockMode::Stopwatch && c.running();
+            if lapping {
+                if Btn::text(&t("pw-lap"))
+                    .min_width(set_w)
+                    .tip(&t("pw-lap-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    edit(out, m, ScreenEdit::Lap);
+                }
+            } else if Btn::text(&t("pw-clear"))
                 .min_width(set_w)
                 .tip(&t("pw-clear-tip"))
                 .show(ui)

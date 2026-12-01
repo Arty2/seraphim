@@ -51,8 +51,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off
   audience <monitor> [on|off|toggle]
-  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | clock | pause
-                  | reset | message <text> | off     (0: a stopwatch)
+  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
+                  | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
   sound <n> [back|stop|loop [on|off|toggle]] | sound stop
                                       Soundboard button n (1-99): play it (a playlist:
                                       the next entry), back, stop, Loop; or stop every sound

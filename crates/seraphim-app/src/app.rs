@@ -5668,7 +5668,7 @@ impl SeraphimApp {
                 // Pause and reset act on a clock already there: with none on any of the
                 // screens there's nothing to do, which the caller is told. A message
                 // shows with a clock or alone.
-                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset);
+                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset | Timer::Lap);
                 if needs_clock
                     && !gdis.iter().any(|g| {
                         self.screen_id(g)
@@ -5693,6 +5693,7 @@ impl SeraphimApp {
                     ],
                     Timer::Pause => vec![ScreenEdit::StartPause],
                     Timer::Reset => vec![ScreenEdit::Reset],
+                    Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
                     Timer::Off => vec![ScreenEdit::Clock(None)],
                 };
@@ -5851,6 +5852,7 @@ impl SeraphimApp {
                             "mode": c.mode,
                             "digits": face.digits,
                             "running": c.running(),
+                            "laps": face.laps,
                         })
                     }),
                     "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
@@ -6089,8 +6091,10 @@ pub enum ScreenEdit {
     Clock(Option<seraphim_core::show::ClockMode>),
     /// Start, or pause / resume, the countdown.
     StartPause,
-    /// Back to the full length, stopped.
+    /// Back to the full length, stopped (a stopwatch: to 0:00, its laps gone).
     Reset,
+    /// A running stopwatch's lap: the time since the last one.
+    Lap,
     /// Adds seconds to the countdown (negative: takes them off).
     Adjust(i64),
     /// A typed countdown (minutes, or a time to count to), started at once.
@@ -6133,6 +6137,11 @@ impl ScreenEdit {
             ScreenEdit::Reset => {
                 if let Some(c) = &mut s.clock {
                     c.reset();
+                }
+            }
+            ScreenEdit::Lap => {
+                if let Some(c) = &mut s.clock {
+                    c.lap(now);
                 }
             }
             ScreenEdit::Adjust(secs) => {
