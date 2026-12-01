@@ -35,6 +35,16 @@ const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
+/// The global shortcuts' rows, in [`seraphim_core::settings::ShortcutSettings`]' order:
+/// toggle widget, identify, find mouse, panic, blackout here.
+const GLOBAL_SHORTCUT_IDS: [&str; 5] = [
+    "sc-toggle-widget",
+    "sc-identify",
+    "sc-find-mouse",
+    "sc-panic",
+    "sc-blackout-here",
+];
+
 /// In the order the page shows them: the app itself, then what's on the canvas, what's
 /// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
 const SECTIONS: [(Section, Icon, &str); 10] = [
@@ -79,13 +89,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
-    let recording_before: Vec<&str> = ["sc-toggle-widget", "sc-identify", "sc-find-mouse"]
+    let recording_before: Vec<&str> = GLOBAL_SHORTCUT_IDS
         .into_iter()
         .filter(|id| {
             ctx.data(|d| d.get_temp::<bool>(Id::unique(("shortcut_recording", *id))))
                 .unwrap_or(false)
         })
         .collect();
+    let searching_before = !search_text(&ctx).is_empty();
     let modal = Modal::new(Id::unique("settings_modal"))
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
@@ -128,8 +139,23 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     // Esc while recording a shortcut cancels the recording, not the window. (The flag is
     // read before this frame's keys cleared it.)
+    // Esc while searching clears the search first, not the window.
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if modal.should_close() && recording_before.is_empty() {
-        out.push(Command::OpenSettings(false));
+        if esc && searching_before {
+            ctx.data_mut(|d| d.insert_temp(search_id(), String::new()));
+        } else {
+            out.push(Command::OpenSettings(false));
+        }
+    }
+    // Reset Defaults puts every shortcut back: drop recordings and their messages too.
+    if out.contains(&Command::ResetSettings) {
+        ctx.data_mut(|d| {
+            for id in GLOBAL_SHORTCUT_IDS {
+                d.remove::<bool>(Id::unique(("shortcut_recording", id)));
+                d.remove::<String>(Id::unique(("shortcut_message", id)));
+            }
+        });
     }
     // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
     if s != app.settings && !out.contains(&Command::ResetSettings) {
@@ -485,10 +511,17 @@ fn page(
                     &t("set-countdown"),
                     Some(&t("set-countdown-sub")),
                     |ui| {
-                        let opts: Vec<_> = [15u32, 20, 30, 45, 60, 90, 120]
+                        let secs = |x: u32| app.i18n.t_args("seconds-value", &[("s", x.into())]);
+                        let mut opts: Vec<_> = [15u32, 20, 30, 45, 60, 90, 120]
                             .iter()
-                            .map(|&x| (x, app.i18n.t_args("seconds-value", &[("s", x.into())])))
+                            .map(|&x| (x, secs(x)))
                             .collect();
+                        // A value set in the file (any in range) shows as itself.
+                        let now = s.safety.revert_seconds;
+                        if !opts.iter().any(|(v, _)| *v == now) {
+                            opts.push((now, secs(now)));
+                            opts.sort_by_key(|(v, _)| *v);
+                        }
                         if let Some(v) = dropdown(ui, s.safety.revert_seconds, &opts, CONTROL_W) {
                             s.safety.revert_seconds = v;
                         }
@@ -552,23 +585,26 @@ fn page(
                     );
                     resp.on_hover_text(&folder);
                 });
-                ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), 44.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        // Profiles arrive in M5.
-                        Btn::new(Icon::DocumentExport, &t("export-all"))
-                            .enabled(false)
-                            .show(ui);
-                        Btn::new(Icon::DocumentImport, &t("import"))
-                            .enabled(false)
-                            .show(ui);
-                        if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
-                            let _ = std::fs::create_dir_all(&app.startup.dirs.root);
-                            out.push(Command::Open(folder.clone()));
-                        }
-                    },
-                );
+                // The folder's buttons go with the Profiles section, not with a search.
+                if !searching {
+                    ui.allocate_ui_with_layout(
+                        vec2(ui.available_width(), 44.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            // Profiles arrive in M5.
+                            Btn::new(Icon::DocumentExport, &t("export-all"))
+                                .enabled(false)
+                                .show(ui);
+                            Btn::new(Icon::DocumentImport, &t("import"))
+                                .enabled(false)
+                                .show(ui);
+                            if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                                let _ = std::fs::create_dir_all(&app.startup.dirs.root);
+                                out.push(Command::Open(folder.clone()));
+                            }
+                        },
+                    );
+                }
                 toggle_row(
                     ui,
                     &t("set-store-ddc"),
@@ -594,14 +630,14 @@ fn page(
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
                 let defaults = seraphim_core::settings::ShortcutSettings::default();
-                let globals = [
-                    ("sc-toggle-widget", 0usize),
-                    ("sc-identify", 1),
-                    ("sc-find-mouse", 2),
-                    ("sc-panic", 3),
-                    ("sc-blackout-here", 4),
-                ];
-                for (id, i) in globals {
+                // The countdown's keys can't be a global shortcut's too: one would fail
+                // to register.
+                let clock_keys: Vec<Shortcut> =
+                    [&s.shortcuts.clock_start, &s.shortcuts.clock_reset]
+                        .into_iter()
+                        .filter_map(|k| k.trim().parse::<Shortcut>().ok())
+                        .collect();
+                for (i, id) in GLOBAL_SHORTCUT_IDS.into_iter().enumerate() {
                     let k = &mut s.shortcuts;
                     let all = [
                         k.toggle_widget,
@@ -615,6 +651,7 @@ fn page(
                         .enumerate()
                         .filter(|(j, _)| *j != i)
                         .map(|(_, s)| *s)
+                        .chain(clock_keys.iter().copied())
                         .collect();
                     let default = [
                         defaults.toggle_widget,
@@ -769,8 +806,12 @@ fn search_id() -> Id {
 
 /// The search typed in the section list, trimmed and in lower case; empty when not searching.
 fn search(ui: &Ui) -> String {
-    ui.ctx()
-        .data(|d| d.get_temp::<String>(search_id()))
+    search_text(ui.ctx())
+}
+
+/// [`search`], from the context.
+fn search_text(ctx: &egui::Context) -> String {
+    ctx.data(|d| d.get_temp::<String>(search_id()))
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default()
 }
@@ -1055,9 +1096,17 @@ fn shortcut_row(
                     theme::TEXT3
                 },
             );
-            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() && !others.contains(&default) {
-                *value = default;
-                ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() {
+                if others.contains(&default) {
+                    // Another shortcut has the default now: say so rather than do nothing.
+                    let m = app
+                        .i18n
+                        .t_args("shortcut-taken", &[("keys", default.to_string().into())]);
+                    ui.ctx().data_mut(|d| d.insert_temp(msg_id, m));
+                } else {
+                    *value = default;
+                    ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+                }
             }
             ui.add_space(6.0);
         }

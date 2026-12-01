@@ -1419,7 +1419,7 @@ impl Visitor for Reader<'_> {
         };
         let nearest = *allowed
             .iter()
-            .min_by_key(|a| (i64::from(**a) - raw).unsigned_abs())
+            .min_by_key(|a| i64::from(**a).abs_diff(raw))
             .expect("allowed list is never empty");
         if i64::from(nearest) != raw {
             self.fix(
@@ -1823,6 +1823,14 @@ mod tests {
         let (back, fixes) = read(&text);
         assert_eq!(fixes, vec![]);
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn extreme_numbers_snap_without_overflow() {
+        for n in ["-9223372036854775808", "-1e300"] {
+            let (s, _) = read(&format!("schema_version = 1\n[ui]\nfps = {n}\n"));
+            assert_eq!(s.ui.fps, PREVIEW_FPS[0]);
+        }
     }
 
     #[test]
