@@ -45,6 +45,8 @@ pub enum Timer {
     },
     /// The clock.
     Clock,
+    /// A stopwatch, started now: counts up from 0:00.
+    Up,
     /// Pause, or resume.
     Pause,
     Reset,
@@ -53,6 +55,19 @@ pub enum Timer {
     },
     /// Take it away.
     Off,
+}
+
+/// What a `sound` request does to its button: as its key (Ctrl+digit), as Ctrl+Shift,
+/// or a stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundAction {
+    /// Plays it (a playlist: starts, then goes to the next entry).
+    Play,
+    /// A playlist's entry before (a stream, a single sound: stops).
+    Back,
+    /// Fades it out (every sound, with no button).
+    Stop,
 }
 
 /// One request.
@@ -84,6 +99,13 @@ pub enum Request {
         target: Target,
         section: Option<crate::show::Section>,
         state: Switch,
+    },
+    /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
+    /// slot, every sound stopped.
+    Sound {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<usize>,
+        action: SoundAction,
     },
     /// What every screen shows now (for scripts and tests).
     State,
@@ -250,6 +272,30 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: (*name).to_owned(),
         }),
         ["state"] => Ok(Request::State),
+        ["sound", "stop"] => Ok(Request::Sound {
+            slot: None,
+            action: SoundAction::Stop,
+        }),
+        ["sound", n, rest @ ..] if rest.len() <= 1 => {
+            let slot = n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
+                .ok_or_else(|| {
+                    format!("{n}: a button number, 1 to {}", crate::sounds::MAX_SLOTS)
+                })?
+                - 1;
+            let action = match rest.first().copied() {
+                None | Some("play") => SoundAction::Play,
+                Some("back") => SoundAction::Back,
+                Some("stop") => SoundAction::Stop,
+                Some(other) => return Err(format!("{other}: play, back or stop")),
+            };
+            Ok(Request::Sound {
+                slot: Some(slot),
+                action,
+            })
+        }
         ["screenshot", t, path] => Ok(Request::Screenshot {
             target: parse_target(t),
             path: (*path).to_owned(),
@@ -265,15 +311,26 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                         .ok_or_else(|| format!("{at}: a time like 18:30"))?,
                 },
                 ["clock"] => Timer::Clock,
+                ["up"] => Timer::Up,
                 ["pause"] => Timer::Pause,
                 ["reset"] => Timer::Reset,
                 ["off"] => Timer::Off,
                 ["message", text @ ..] => Timer::Message {
                     text: text.join(" "),
                 },
+                // As typed in the Show panel: 15 (minutes), 1830 or 18:30, 0 (stopwatch).
+                [typed] if crate::show::parse_typed(typed).is_some() => {
+                    match crate::show::parse_typed(typed) {
+                        Some(crate::show::ClockMode::Minutes { secs }) => Timer::Start { secs },
+                        Some(crate::show::ClockMode::Until { minute_of_day }) => {
+                            Timer::To { minute_of_day }
+                        }
+                        _ => Timer::Up,
+                    }
+                }
                 _ => {
                     return Err(
-                        "timer <monitor> start 15m | to 18:30 | clock | pause | reset | message … | off"
+                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | up | clock | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -283,9 +340,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 timer,
             })
         }
-        _ => {
-            Err("blackout | pattern | audience | timer | profile load | state | screenshot".into())
-        }
+        _ => Err(
+            "blackout | pattern | audience | timer | sound | profile load | state | screenshot"
+                .into(),
+        ),
     }
 }
 
@@ -335,6 +393,53 @@ pub fn save_screenshot(path: &std::path::Path, png: &[u8], replace: bool) -> std
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sounds_and_short_timers_from_words() {
+        let p = |s: &str| parse(&s.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        assert_eq!(
+            p("sound 3"),
+            Ok(Request::Sound {
+                slot: Some(2),
+                action: SoundAction::Play
+            })
+        );
+        assert_eq!(
+            p("sound 3 back"),
+            Ok(Request::Sound {
+                slot: Some(2),
+                action: SoundAction::Back
+            })
+        );
+        assert_eq!(
+            p("sound stop"),
+            Ok(Request::Sound {
+                slot: None,
+                action: SoundAction::Stop
+            })
+        );
+        assert!(p("sound 0").is_err() && p("sound 3 loud").is_err());
+        let timer = |s: &str| match p(s) {
+            Ok(Request::Timer { timer, .. }) => Some(timer),
+            _ => None,
+        };
+        assert_eq!(timer("timer 1 15"), Some(Timer::Start { secs: 900 }));
+        assert_eq!(
+            timer("timer 1 18:30"),
+            Some(Timer::To {
+                minute_of_day: 1110
+            })
+        );
+        assert_eq!(
+            timer("timer 1 1830"),
+            Some(Timer::To {
+                minute_of_day: 1110
+            })
+        );
+        assert_eq!(timer("timer 1 0"), Some(Timer::Up));
+        assert_eq!(timer("timer 1 up"), Some(Timer::Up));
+        assert_eq!(timer("timer 1 99999"), None);
+    }
+
     use super::*;
 
     fn words(s: &str) -> Vec<String> {

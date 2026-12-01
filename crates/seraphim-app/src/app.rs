@@ -5635,6 +5635,10 @@ impl SeraphimApp {
                         ScreenEdit::StartPause,
                     ],
                     Timer::Clock => vec![ScreenEdit::Clock(Some(ClockMode::Clock))],
+                    Timer::Up => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Up)),
+                        ScreenEdit::StartPause,
+                    ],
                     Timer::Pause => vec![ScreenEdit::StartPause],
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
@@ -5654,6 +5658,23 @@ impl SeraphimApp {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
                 }
+                Reply::ok()
+            }
+            Request::Sound { slot, action } => {
+                use seraphim_core::control::SoundAction;
+                if let Some(i) = slot {
+                    let files = seraphim_core::sounds::slots(&self.folders.sound_files);
+                    if files.get(i).is_none_or(Option::is_none) {
+                        return Reply::not_found(format!("no sound on button {}", i + 1));
+                    }
+                }
+                let command = match (slot, action) {
+                    (Some(i), SoundAction::Play) => Command::PlaySound(i),
+                    (Some(i), SoundAction::Back) => Command::SoundBack(i),
+                    (Some(i), SoundAction::Stop) => Command::StopSound(i),
+                    (None, _) => Command::StopSounds,
+                };
+                self.dispatch(ctx, command);
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
@@ -5962,7 +5983,7 @@ impl ScreenEdit {
             ScreenEdit::Clock(None) => s.clock = None,
             ScreenEdit::Clock(Some(mode)) => {
                 let mut c = Clock::new(*mode);
-                // The clock runs at once; a countdown waits for Start.
+                // The clock runs at once; a countdown or stopwatch waits for Start.
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
                 }
@@ -6209,7 +6230,7 @@ fn render_whole(
                     rgb: seraphim_core::show::MESSAGE_RGB,
                 })
             };
-            let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
+            let countdown = c.mode.counts_down();
             let marks = cue_icons(&face, countdown, st.cues);
             let at = seraphim_core::show::cue_marks(art.digits, area, marks.len());
             for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {

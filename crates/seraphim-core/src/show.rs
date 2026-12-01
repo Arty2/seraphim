@@ -39,6 +39,15 @@ pub enum ClockMode {
     Minutes { secs: i64 },
     /// Down to this time of day (minutes after midnight, 0–1440; 1440 is 24:00).
     Until { minute_of_day: u32 },
+    /// Up from 0:00: a stopwatch, started, paused and reset as a countdown is.
+    Up,
+}
+
+impl ClockMode {
+    /// A countdown: it has a zero, a warning, Heads Up and Time's Up.
+    pub fn counts_down(self) -> bool {
+        matches!(self, ClockMode::Minutes { .. } | ClockMode::Until { .. })
+    }
 }
 
 /// The most digits a typed countdown takes: four make a time of day.
@@ -46,8 +55,9 @@ pub const TYPED_DIGITS: usize = 4;
 
 /// A countdown typed as digits.
 ///
-/// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to (`1830` → until 18:30; `2400` is midnight). `18:30`
-/// works too. `None` for anything else, or nothing to count.
+/// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to
+/// (`1830` → until 18:30; `2400` is midnight); `18:30` works too. `0` counts up from 0:00
+/// (a stopwatch). `None` for anything else.
 pub fn parse_typed(s: &str) -> Option<ClockMode> {
     let s = s.trim();
     // With a colon it's always a time: `9:30`, `18:30`.
@@ -66,6 +76,9 @@ pub fn parse_typed(s: &str) -> Option<ClockMode> {
         return None;
     }
     let n: u32 = digits.parse().ok()?;
+    if n == 0 && digits.len() == 1 {
+        return Some(ClockMode::Up);
+    }
     match digits.len() {
         1..=3 if n > 0 => Some(ClockMode::Minutes {
             secs: i64::from(n) * 60,
@@ -149,6 +162,12 @@ impl Clock {
                 self.ends_at = None;
                 return;
             }
+            // A stopwatch keeps when it started where a countdown keeps its end.
+            ClockMode::Up => {
+                self.total_secs = 0;
+                self.ends_at = Some(now.unix);
+                return;
+            }
             ClockMode::Minutes { secs } => secs.clamp(0, MAX_COUNTDOWN_SECS),
             ClockMode::Until { minute_of_day } => {
                 let target = i64::from(minute_of_day.min(24 * 60)) * 60;
@@ -181,7 +200,12 @@ impl Clock {
     /// past zero while counting. The clock doesn't change.
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
-            (ClockMode::Clock, _) => {}
+            (ClockMode::Clock, _) | (ClockMode::Up, None) => {}
+            // A stopwatch: as if started that much earlier (or later, never past now).
+            (ClockMode::Up, Some(start)) => {
+                let at = self.paused_at.unwrap_or(now.unix);
+                self.ends_at = Some((start - secs).min(at));
+            }
             (ClockMode::Minutes { secs: len }, None) => {
                 *len = len.saturating_add(secs).clamp(60, MAX_COUNTDOWN_SECS);
             }
@@ -228,7 +252,7 @@ impl Clock {
     /// Both are Unix seconds: the moment to ring its bells, seen once.
     pub fn reached_zero(&self, from: i64, to: i64) -> bool {
         self.running()
-            && !matches!(self.mode, ClockMode::Clock)
+            && self.mode.counts_down()
             && self.ends_at.is_some_and(|end| from < end && end <= to)
     }
 
@@ -238,7 +262,7 @@ impl Clock {
     pub fn reached_warning(&self, from: i64, to: i64) -> bool {
         let warn = warn_secs(self.total_secs);
         self.running()
-            && !matches!(self.mode, ClockMode::Clock)
+            && self.mode.counts_down()
             && self.total_secs > warn
             && self
                 .ends_at
@@ -262,6 +286,24 @@ impl Clock {
                     band: Band::Normal,
                     colon: s.is_multiple_of(2),
                     paused: false,
+                    warned: false,
+                }
+            }
+            ClockMode::Up => {
+                let at = self.paused_at.unwrap_or(now.unix);
+                let up = self.ends_at.map_or(0, |start| (at - start).max(0));
+                let paused = self.ends_at.is_some() && self.paused_at.is_some();
+                let digits = if up >= 3600 {
+                    format!("{}:{:02}:{:02}", up / 3600, up / 60 % 60, up % 60)
+                } else {
+                    format!("{:02}:{:02}", up / 60, up % 60)
+                };
+                Face {
+                    digits,
+                    plus: false,
+                    band: if paused { Band::Paused } else { Band::Normal },
+                    colon: true,
+                    paused,
                     warned: false,
                 }
             }
@@ -1192,7 +1234,7 @@ mod tests {
             Some(ClockMode::Until { minute_of_day: 570 })
         );
         for bad in [
-            "", "0", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
+            "", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
         ] {
             assert_eq!(parse_typed(bad), None, "{bad:?}");
         }
@@ -1344,6 +1386,33 @@ mod tests {
                 "{area:?}: {msg:?} too small for digits {digit_h} tall"
             );
         }
+    }
+
+    #[test]
+    fn a_stopwatch_counts_up_pauses_and_resets() {
+        assert_eq!(parse_typed("0"), Some(ClockMode::Up));
+        assert_eq!(parse_typed("00"), None);
+        let mut c = Clock::new(ClockMode::Up);
+        assert_eq!(c.face(at(100, 0)).digits, "00:00", "before Start");
+        c.start(at(100, 0));
+        assert_eq!(c.face(at(165, 0)).digits, "01:05");
+        assert_eq!(c.face(at(100 + 3725, 0)).digits, "1:02:05");
+        // Paused: yellow, held; resumed where it was.
+        c.toggle_pause(at(130, 0));
+        let f = c.face(at(500, 0));
+        assert!(f.paused && f.band == Band::Paused && f.digits == "00:30");
+        c.toggle_pause(at(500, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "00:40");
+        // +1 minute, −5 never below zero.
+        c.adjust(60, at(510, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "01:40");
+        c.adjust(-300, at(510, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "00:00");
+        // No zero, no warning, no bells.
+        assert!(!c.reached_zero(0, 10_000) && !c.reached_warning(0, 10_000));
+        assert!(!c.face(at(9_000, 0)).warned);
+        c.reset();
+        assert_eq!(c.face(at(9_000, 0)).digits, "00:00");
     }
 
     #[test]

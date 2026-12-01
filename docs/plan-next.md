@@ -10,8 +10,7 @@ before it is.
   the Nintendo DS and Wii Sports Resort: light, bright, calm.
 - Simple to build and adds almost nothing to the download: the music is generated as it
   plays (a few short phrases and chords, varied by chance), not a recording.
-- Its icon: Carbon's **Partition Auto** (`partition--auto`; not in `assets/icons/carbon`
-  yet: add it from the Carbon set).
+- Its icon: Carbon's **Partition Auto** (`partition--auto`, in `assets/icons/carbon`).
 - It always loops, so Loop in its right-click menu is shown but disabled (ticked).
 - Stopped like any sound: its own Ctrl+Shift key, or Ctrl+0, fading over a second.
 - Open: its key (Ctrl+0 is "stop all"), and whether its number 00 can be replaced by
@@ -25,7 +24,7 @@ before it is.
 - Pairing with a **4-digit PIN**, chosen at random by Seraphim and shown on the
   computer; a device without it gets nothing.
 - Opened from a **Devices** button (Carbon's `devices` icon) in the Show panel's title
-  bar, left of the monitor number box (`devices` is not in `assets/icons/carbon` yet): it shows the address to open, a QR code, the PIN,
+  bar, left of the monitor number box (`devices`, in `assets/icons/carbon`): it shows the address to open, a QR code, the PIN,
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.

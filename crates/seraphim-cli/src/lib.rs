@@ -46,7 +46,10 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   blackout <monitor> [on|off|toggle]
   pattern <monitor> <name|off>        black, gray, white, color_bars, grid, outline, sync
   audience <monitor> [on|off|toggle]
-  timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
+  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | up | clock | pause | reset
+                  | message <text> | off     (0 or up: a stopwatch)
+  sound <n> [back|stop] | sound stop   Soundboard button n (1–99): play it (a playlist:
+                                      the next entry), back, or stop; or stop every sound
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
   profile load <name>
@@ -252,7 +255,7 @@ impl Args {
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
                 "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
-                | "screenshot",
+                | "screenshot" | "sound",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.

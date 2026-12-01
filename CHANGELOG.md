@@ -37,6 +37,8 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Timer: a stopwatch, counting up from 0:00 (type 0, or the mode button: Timer → Clock → Stopwatch; Home does the same). Start, Pause, Reset and −1 +1 −5 +10 work on it; it has no warning and rings nothing
+- `seraphim-cli sound <n>` plays soundboard button n (a playlist: the next entry), `sound <n> back` and `sound <n> stop` as Ctrl+Shift and Stop, `sound stop` stops every sound; `timer <monitor> 15 | 18:30 | 0` as typed in the Show panel, and `timer <monitor> up` for a stopwatch
 - Soundboard: right-click a button for Play, Loop, Stop and Replace…, with their keys. A looping button plays again from the start when it ends (a playlist from its first entry); a dimmed circle round its icon shows it, in the accent color round the moving bars while it plays. Kept in the settings
 - Sync: Space leaves a red ghost of the hand where you saw it when you pressed, one at a time, with its reading in the middle (+0.12: the sound 12 hundredths late; −0.04: early)
 - Sync: ↑ and ↓ move the click a hundredth of a second later or earlier, to cancel a delay already measured (a TV's processing, Bluetooth speakers). A green ghost marks the offset, with its value; it's kept in the settings

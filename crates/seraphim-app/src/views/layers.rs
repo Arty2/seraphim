@@ -109,7 +109,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             heads_up: app.settings.sounds.chime_at_warning,
             ending: app.settings.sounds.bells_at_zero,
         };
-        let countdown = c.mode != seraphim_core::show::ClockMode::Clock;
+        let countdown = c.mode.counts_down();
         let marks = crate::app::cue_icons(&face, countdown, cues);
         let at = seraphim_core::show::cue_marks(digits, small, marks.len());
         for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {

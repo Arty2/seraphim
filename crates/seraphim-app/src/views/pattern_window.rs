@@ -571,7 +571,9 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     stage_switch(ui, app, m, s, Section::Timer, out);
     let clock = s.clock.as_ref();
     let mode = clock.map(|c| c.mode);
-    let countdown = mode.filter(|m| *m != ClockMode::Clock);
+    let countdown = mode.filter(|m| m.counts_down());
+    // A countdown or a stopwatch: something to start, pause and reset.
+    let timed = mode.is_some_and(|m| m != ClockMode::Clock);
     let gap = ui.spacing().item_spacing.x;
     let third = (WIDTH - 2.0 * gap) / 3.0;
     let quarter = (WIDTH - 3.0 * gap) / 4.0;
@@ -654,17 +656,16 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
     ui.horizontal(|ui| {
         if Btn::new(Icon::SkipBack, &t("pw-reset"))
             .min_width(third)
-            .enabled(countdown.is_some())
+            .enabled(timed)
             .show(ui)
             .clicked()
         {
             edit(out, m, ScreenEdit::Reset);
         }
-        let is_clock = mode == Some(ClockMode::Clock);
-        let (icon, label, tip) = if is_clock {
-            (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip"))
-        } else {
-            (Icon::Timer, t("pw-mode-timer"), t("pw-mode-timer-tip"))
+        let (icon, label, tip) = match mode {
+            Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
+            Some(ClockMode::Up) => (Icon::Watch, t("pw-mode-up"), t("pw-mode-up-tip")),
+            _ => (Icon::Timer, t("pw-mode-timer"), t("pw-mode-timer-tip")),
         };
         if Btn::new(icon, &label)
             .on(clock.is_some())
@@ -673,14 +674,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             .show(ui)
             .clicked()
         {
-            // None yet, or the clock: the last countdown here comes on; a countdown: the
-            // clock.
-            let next = if is_clock || clock.is_none() {
-                last
-            } else {
-                ClockMode::Clock
-            };
-            edit(out, m, ScreenEdit::Clock(Some(next)));
+            edit(out, m, ScreenEdit::Clock(Some(next_mode(mode, last))));
         }
         let running = clock.is_some_and(seraphim_core::show::Clock::running);
         let (icon, label) = if running {
@@ -690,7 +684,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         };
         if Btn::new(icon, &label)
             .min_width(third)
-            .enabled(countdown.is_some())
+            .enabled(timed)
             .show(ui)
             .clicked()
         {
@@ -781,9 +775,19 @@ fn focus_typed_id(gdi: &str) -> egui::Id {
     egui::Id::unique(("focus typed countdown", gdi))
 }
 
+/// The timer's next mode, for its mode button and Home: the last countdown here (none
+/// yet), then the clock, then the stopwatch, then the countdown again.
+fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
+    match now {
+        Some(m) if m.counts_down() => ClockMode::Clock,
+        Some(ClockMode::Clock) => ClockMode::Up,
+        _ => last_countdown,
+    }
+}
+
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
-/// switches Timer ↔ Clock, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// switches Timer → Clock → Stopwatch, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -807,13 +811,11 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
             edit(out, m, ScreenEdit::StartPause);
         }
         if i.consume_key(none, Key::Home) {
-            let is_clock = clock.is_some_and(|c| c.mode == ClockMode::Clock);
-            let next = if is_clock || clock.is_none() {
-                last
-            } else {
-                ClockMode::Clock
-            };
-            edit(out, m, ScreenEdit::Clock(Some(next)));
+            edit(
+                out,
+                m,
+                ScreenEdit::Clock(Some(next_mode(clock.map(|c| c.mode), last))),
+            );
         }
         if i.consume_key(none, Key::End) {
             out.push(Command::SetBellsAtZero(!snd.bells_at_zero));

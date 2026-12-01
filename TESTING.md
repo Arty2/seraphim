@@ -365,6 +365,14 @@ screens, Identify side by side) need a second extended screen.
       choose it as media: nothing plays and the Show panel says it's a JPEG inside;
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
+- [ ] **Stopwatch**: type 0 in the Timer field and Set, then Start: it counts up from
+      00:00; Pause holds it (yellow), +1 adds a minute, −5 never goes below 00:00, Reset
+      goes back to 00:00. No orange, no bells. The mode button goes Timer → Clock →
+      Stopwatch → Timer (Home over a tile too).
+- [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
+      fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
+      `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` a
+      stopwatch.
 - [ ] **Loop**: right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
       Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends; Stop
