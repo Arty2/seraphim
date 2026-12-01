@@ -101,7 +101,9 @@ mod tests {
             let text = i18n.t(id);
             assert!(!text.is_empty() && text != id, "{id} → {text:?}");
         }
-        assert!(profile_error(&i18n, &ProfileError::Newer(9)).contains("newer version of Seraphim"));
+        assert!(
+            profile_error(&i18n, &ProfileError::Newer(9)).contains("newer version of Seraphim")
+        );
         use seraphim_core::filetype::{Format, Mismatch};
         for text in [
             not_svg(&i18n, "01_black.svg", Mismatch::Other(Format::Png)),
