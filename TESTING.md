@@ -357,6 +357,16 @@ screens, Identify side by side) need a second extended screen.
       countdown's Heads Up rings it). Delete `02_bells.wav`: its button is empty.
       Drop a sound on button 5: `05_<name>` appears (spaces made dashes); drop another
       on it: the first moves to `assets\sounds\replaced\`.
+- [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
+      one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
+      first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
+      plays on into the next and stops after the last; the tip shows what plays. Ctrl+0
+      fades it out over a second. A playlist with an internet radio address: Ctrl+N
+      plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
+      gets an orange outline and its tip says the stream stopped, nothing else stops.
+      Rename a picture to `06_bad.m3u` and press Ctrl+6: orange outline, "isn't a
+      playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
+      plays: it fades out.
 - [ ] **Patterns**: the Show panel lists OFF, Black, Gray 50 %, White, Color Bars,
       Grid, Outline, Sync; ← → on a screen goes through them in that order (the
       script checks the bars, crosshair and names).

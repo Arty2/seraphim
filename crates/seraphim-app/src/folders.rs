@@ -115,8 +115,9 @@ impl Folders {
         previews
     }
 
-    /// Puts a dropped sound on button `slot` (0-based): copied in under the button's
-    /// number; what that button played before moves to `replaced\`.
+    /// Puts a dropped sound or playlist on button `slot` (0-based): copied in under the
+    /// button's number (a playlist's entries made full paths); what that button played
+    /// before moves to `replaced\`.
     pub fn put_sound(&mut self, slot: usize, from: &Path) -> std::io::Result<()> {
         let name = from
             .file_name()
@@ -126,7 +127,14 @@ impl Folders {
         if from == to {
             return Ok(());
         }
-        let bytes = std::fs::read(from)?;
+        let mut bytes = std::fs::read(from)?;
+        // A playlist's entries made full paths: the copy isn't where the original was.
+        if seraphim_core::playlist::is_playlist(&name)
+            && let Some(folder) = from.parent()
+            && let Ok(entries) = seraphim_core::playlist::parse_m3u(&bytes, folder)
+        {
+            bytes = seraphim_core::playlist::written(&entries).into_bytes();
+        }
         let aside = self.sounds_dir.join(REPLACED);
         for old in names(&self.sounds_dir)
             .into_iter()

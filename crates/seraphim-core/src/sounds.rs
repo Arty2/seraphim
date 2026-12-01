@@ -66,11 +66,13 @@ pub fn leading_number(file_name: &str) -> Option<usize> {
 ///
 /// Its name starts with the button's number, two digits ([`leading_number`]; anything
 /// may follow: `05_applause.mp3` is the fifth button, Ctrl+5). `None` for any other
-/// file, or one that isn't a sound.
+/// file, or one that isn't a sound or a playlist ([`crate::playlist`]).
 pub fn slot_of(file_name: &str) -> Option<usize> {
     let n = leading_number(file_name)?;
     let ext = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
-    if !SOUND_TYPES.contains(&ext.as_str()) {
+    if !SOUND_TYPES.contains(&ext.as_str())
+        && !crate::playlist::PLAYLIST_TYPES.contains(&ext.as_str())
+    {
         return None;
     }
     (n <= MAX_SLOTS).then(|| n - 1)
@@ -185,6 +187,7 @@ mod tests {
             "10 last.flac",
             "notes.txt",
             "06-readme.txt",
+            "07_walk-in.m3u8",
             "00-zero.wav",
             "applause.mp3",
         ]));
@@ -192,7 +195,8 @@ mod tests {
         assert_eq!(s[4].as_deref(), Some("05-applause.mp3"));
         assert_eq!(s[9].as_deref(), Some("10 last.flac"));
         assert_eq!(s.len(), 11, "one empty after the tenth");
-        assert_eq!(s.iter().flatten().count(), 3);
+        assert_eq!(s[6].as_deref(), Some("07_walk-in.m3u8"), "a playlist");
+        assert_eq!(s.iter().flatten().count(), 4);
         // Two for one number: the first by name wins.
         let s = slots(&names(&["02_gong.mp3", "02-another.wav"]));
         assert_eq!(s[BELLS].as_deref(), Some("02-another.wav"));

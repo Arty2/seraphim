@@ -1,7 +1,9 @@
-//! The soundboard: a narrow bar down the window's right side, above the bottom bar. One
-//! square button per sound (the bell, the three-tone chime, the three bells, then the
-//! user's slots), each played once with a click or Ctrl+1 … Ctrl+9; a sound file dropped
-//! on a slot loads it.
+//! The soundboard: a narrow bar down the window's right side, above the bottom bar.
+//!
+//! One square button per sound (the ding, the bells, the announcement, then the user's
+//! slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift: stop; Ctrl+0
+//! stops all); a playlist plays its entries, the key going to the next, Ctrl+Shift back.
+//! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. The volume menu sits at the bottom; the buttons
 //! scroll above it when the window is short.
 
@@ -106,6 +108,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 (Some(_), DING) => Icon::Notification,
                 (Some(_), BELLS) => Icon::NotificationNew,
                 (Some(_), ANNOUNCEMENT) => Icon::Bullhorn,
+                (Some(f), _) if seraphim_core::playlist::is_playlist(f) => Icon::Music,
                 (Some(_), _) => Icon::DocumentAudio,
             };
             let color = if sound.is_some() {
@@ -129,14 +132,38 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             Some(n) => seraphim_core::sounds::display_name(n).to_owned(),
             None => app.i18n.t("sound-empty"),
         };
-        let tip = if i < seraphim_core::sounds::KEYED_SLOTS {
-            app.i18n.t_args(
+        let list = sound
+            .as_deref()
+            .is_some_and(seraphim_core::playlist::is_playlist);
+        let mut tip = match (i < seraphim_core::sounds::KEYED_SLOTS, list) {
+            (true, true) => app.i18n.t_args(
+                "sound-playlist-tip",
+                &[("name", name.into()), ("n", key_digit(i).into())],
+            ),
+            (true, false) => app.i18n.t_args(
                 "sound-tip",
                 &[("name", name.into()), ("n", key_digit(i).into())],
-            )
-        } else {
-            name
+            ),
+            (false, _) => name,
         };
+        if let Some(entry) = app.sound_entry(i) {
+            tip.push('\n');
+            tip.push_str(
+                &app.i18n
+                    .t_args("sound-now", &[("entry", entry.to_owned().into())]),
+            );
+        }
+        // A problem it had: an orange outline, and why in its tip.
+        if let Some(note) = app.sound_notes.get(&i) {
+            ui.painter().rect_stroke(
+                r.shrink(1.0),
+                CornerRadius::same(theme::BUTTON_RADIUS),
+                Stroke::new(1.5, theme::WARNING_ORANGE),
+                egui::StrokeKind::Inside,
+            );
+            tip.push('\n');
+            tip.push_str(note);
+        }
         let resp = resp
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);

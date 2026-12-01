@@ -87,7 +87,7 @@ impl Shortcut {
                 false,
                 Key::Letter('T' | 'P' | 'I' | 'J' | 'B' | 'Z' | 'Y' | 'W')
             ) | (false, Key::Enter | Key::Digit(_))
-                | (true, Key::Letter('Z' | 'W'))
+                | (true, Key::Letter('Z' | 'W') | Key::Digit(_))
         )
     }
 }
@@ -227,6 +227,7 @@ mod tests {
             "Ctrl+Shift+W",
             "Ctrl+1",
             "Ctrl+0",
+            "Ctrl+Shift+3",
             "Ctrl+Z",
             "Ctrl+Enter",
         ] {

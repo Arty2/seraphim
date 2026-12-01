@@ -22,8 +22,11 @@ seraphim.exe --demo). It uses made-up monitors and changes nothing.
 The assets folder holds Seraphim's sounds and patterns, as files you can change:
   assets\sounds\     the soundboard, one file per button, numbered (01_ding.wav,
                      02_bells.wav, 03_announcement.wav, then 04 onwards for your own;
-                     Ctrl+1 ... Ctrl+9 play the first nine). Replace a file, keeping its
-                     number, to change that button's sound; the countdown rings 01 and 02.
+                     Ctrl+1 ... Ctrl+9 play the first nine, Ctrl+Shift stops one, Ctrl+0
+                     stops any). Only the number counts: name the rest as you like.
+                     Replace a file, keeping its number, to change that button's sound;
+                     the countdown rings 01 and 02. An M3U playlist plays its files or
+                     streams: the key goes to the next, Ctrl+Shift back.
   assets\patterns\   the test patterns that are pictures, as SVG files numbered in the
                      order the arrow keys go through them (01_black.svg ...
                      04_color-bars.svg). Replace one, keeping its number, to change that

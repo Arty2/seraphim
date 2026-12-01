@@ -187,6 +187,11 @@ pub enum Command {
     SetVideoVolume(u32),
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
+    /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
+    /// single sound: stop).
+    SoundBack(usize),
+    /// Ctrl+0: fade out whatever the soundboard plays.
+    StopSounds,
     /// Choose a sound file for an empty soundboard slot (copied in under its number).
     ChooseSound(usize),
     /// The soundboard's volume, percent.
@@ -437,6 +442,14 @@ pub struct SeraphimApp {
     pub identify_demo: bool,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
     sounds: Option<seraphim_win::sound::Sounds>,
+    /// Each playlist button's entry, playing or last played, with the file it was in (a
+    /// new file starts again at its first).
+    sound_at: std::collections::HashMap<usize, (String, usize)>,
+    /// What the soundboard plays now, to go on with its playlist when it ends.
+    sound_now: Option<NowPlaying>,
+    /// A problem a button had, shown on it: a playlist that can't be read, a stream that
+    /// stopped, a sound that couldn't play. Cleared when it plays again.
+    pub sound_notes: std::collections::HashMap<usize, String>,
     /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
     pub folders: crate::folders::Folders,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
@@ -816,6 +829,9 @@ impl SeraphimApp {
             media_workers: crate::media::Workers::default(),
             // The demo plays the soundboard too (a sound touches no settings of Windows'),
             // but not while it walks through the views for screenshots.
+            sound_at: std::collections::HashMap::new(),
+            sound_now: None,
+            sound_notes: std::collections::HashMap::new(),
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
@@ -1472,12 +1488,18 @@ impl SeraphimApp {
                     tracing::warn!(error = %e, "cameras not listed");
                 }
             }
-            Command::PlaySound(i) => self.play_sound(i),
+            Command::PlaySound(i) => self.press_sound(i, false),
+            Command::SoundBack(i) => self.press_sound(i, true),
+            Command::StopSounds => self.stop_sounds(),
             Command::ChooseSound(slot) => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
                         self.i18n.t("filter-sounds"),
-                        seraphim_core::sounds::SOUND_TYPES,
+                        &[
+                            seraphim_core::sounds::SOUND_TYPES,
+                            seraphim_core::playlist::PLAYLIST_TYPES,
+                        ]
+                        .concat(),
                     )
                     .pick_file()
                     && let Err(e) = self.folders.put_sound(slot, &path)
@@ -1944,10 +1966,10 @@ impl SeraphimApp {
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
                 // Heads Up: the single bell.
-                self.play_sound(seraphim_core::sounds::DING);
+                self.press_sound(seraphim_core::sounds::DING, false);
             }
             if !zero.is_empty() && bells {
-                self.play_sound(seraphim_core::sounds::BELLS);
+                self.press_sound(seraphim_core::sounds::BELLS, false);
             }
             if fade {
                 for g in zero {
@@ -2409,24 +2431,158 @@ impl SeraphimApp {
             .and_then(seraphim_win::sound::Sounds::playing)
     }
 
-    /// Plays soundboard button `i` once: its file in the sounds folder (a built-in sound's
-    /// written again if it was taken away).
-    fn play_sound(&mut self, i: usize) {
+    /// A soundboard button pressed: a click or Ctrl+digit (`back` false), Ctrl+Shift+digit
+    /// (`back` true). A sound plays from its start (back: stops); a playlist starts, goes
+    /// on or back ([`seraphim_core::playlist::press`]). A playlist that can't be read is
+    /// noted on its button; nothing else stops.
+    fn press_sound(&mut self, i: usize, back: bool) {
+        use seraphim_core::playlist::{self, Entry, Press};
         let Some(Some(file)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
             .nth(i)
         else {
             return;
         };
-        let path = self.folders.sounds_dir.join(file);
+        let path = self.folders.sounds_dir.join(&file);
+        let is_list = playlist::is_playlist(&file);
+        let name = seraphim_core::sounds::display_name(&file).to_owned();
+        let entries = if is_list {
+            let read = std::fs::read(&path).map_err(|e| {
+                self.i18n.t_args(
+                    "sound-playlist-unread",
+                    &[
+                        ("name", name.clone().into()),
+                        ("error", e.to_string().into()),
+                    ],
+                )
+            });
+            match read.and_then(|b| {
+                playlist::parse_m3u(&b, &self.folders.sounds_dir).map_err(|e| {
+                    let id = match e {
+                        playlist::PlaylistError::NotText => "sound-playlist-not-text",
+                        playlist::PlaylistError::Empty => "sound-playlist-empty",
+                    };
+                    self.i18n.t_args(id, &[("name", name.clone().into())])
+                })
+            }) {
+                Ok(e) => e,
+                Err(why) => {
+                    tracing::warn!(slot = i, "soundboard: {why}");
+                    self.sound_notes.insert(i, why);
+                    return;
+                }
+            }
+        } else {
+            vec![Entry {
+                location: path.to_string_lossy().into_owned(),
+                title: None,
+            }]
+        };
+        let at = self
+            .sound_at
+            .get(&i)
+            .filter(|(f, _)| *f == file)
+            .map_or(0, |(_, a)| *a);
+        let playing = self.sound_playing() == Some(i);
+        match playlist::press(&entries, is_list, at, playing, back) {
+            Press::Play(k) => self.play_entry(i, file, entries, k, is_list),
+            Press::Stop if playing => self.stop_sounds(),
+            Press::Stop => {}
+        }
+    }
+
+    /// Plays entry `k` of button `slot`'s `entries` (its file `file`).
+    fn play_entry(
+        &mut self,
+        slot: usize,
+        file: String,
+        entries: Vec<seraphim_core::playlist::Entry>,
+        k: usize,
+        playlist: bool,
+    ) {
+        let Some(entry) = entries.get(k) else {
+            return;
+        };
+        self.sound_notes.remove(&slot);
         if let Some(s) = &self.sounds {
             s.play(
-                i,
-                path,
+                slot,
+                entry.location.clone(),
                 self.settings.sounds.volume_pct as f32 / 100.0,
-                self.settings.test_pattern.fade_ms,
             );
         }
+        self.sound_at.insert(slot, (file.clone(), k));
+        self.sound_now = Some(NowPlaying {
+            slot,
+            file,
+            entries,
+            at: k,
+            playlist,
+        });
+    }
+
+    /// Fades out whatever the soundboard plays, over a second.
+    fn stop_sounds(&mut self) {
+        if let Some(s) = &self.sounds {
+            s.stop();
+        }
+        self.sound_now = None;
+    }
+
+    /// What the soundboard's player reported: a playlist goes on to its next entry when
+    /// one ends; a stream that stopped, or a sound that couldn't play, is noted on its
+    /// button (never a dialog: the show goes on).
+    fn sound_events(&mut self) {
+        let Some(events) = self
+            .sounds
+            .as_ref()
+            .map(seraphim_win::sound::Sounds::events)
+        else {
+            return;
+        };
+        for ev in events {
+            let (slot, error) = match ev {
+                seraphim_win::sound::SoundEvent::Ended { slot } => (slot, None),
+                seraphim_win::sound::SoundEvent::Failed { slot, error } => (slot, Some(error)),
+            };
+            let Some(now) = self.sound_now.take_if(|n| n.slot == slot) else {
+                continue;
+            };
+            let entry = &now.entries[now.at];
+            let label = entry.label().to_owned();
+            match error {
+                Some(error) => {
+                    tracing::warn!(slot, %error, "soundboard: a sound couldn't play");
+                    let why = self.i18n.t_args(
+                        "sound-failed",
+                        &[("name", label.into()), ("error", error.into())],
+                    );
+                    self.sound_notes.insert(slot, why);
+                }
+                None if entry.is_stream() => {
+                    tracing::info!(slot, "soundboard: a stream stopped");
+                    let why = self
+                        .i18n
+                        .t_args("sound-stream-stopped", &[("name", label.into())]);
+                    self.sound_notes.insert(slot, why);
+                }
+                None => {
+                    if now.playlist
+                        && let Some(k) = seraphim_core::playlist::after_end(&now.entries, now.at)
+                    {
+                        self.play_entry(slot, now.file, now.entries, k, true);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The label of what button `slot` plays now from its playlist, if it does.
+    pub fn sound_entry(&self, slot: usize) -> Option<&str> {
+        self.sound_now
+            .as_ref()
+            .filter(|n| n.slot == slot && n.playlist)
+            .map(|n| n.entries[n.at].label())
     }
 
     /// A sound file dropped on the soundboard: copied into the sounds folder for the user
@@ -2559,7 +2715,9 @@ impl SeraphimApp {
         // Sound files go to the soundboard.
         if let Some(sound) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
             p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                seraphim_core::sounds::SOUND_TYPES.contains(&e.to_ascii_lowercase().as_str())
+                let e = e.to_ascii_lowercase();
+                seraphim_core::sounds::SOUND_TYPES.contains(&e.as_str())
+                    || seraphim_core::playlist::PLAYLIST_TYPES.contains(&e.as_str())
             })
         }) {
             self.drop_sound(ctx, &sound, at);
@@ -4955,25 +5113,23 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
-        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9.
+        self.sound_events();
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
+        // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (stop all, fading).
         if !ctx.egui_wants_keyboard_input() {
-            use egui::{Key, KeyboardShortcut, Modifiers};
-            let keys = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ];
+            use egui::{KeyboardShortcut, Modifiers};
             ctx.input_mut(|i| {
-                for (n, key) in keys.into_iter().enumerate() {
-                    if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)) {
+                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+                for (n, key) in DIGIT_KEYS[1..].iter().enumerate() {
+                    // Ctrl+Shift first: a Ctrl shortcut also takes Shift with it.
+                    if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, *key)) {
+                        cmds.push(Command::SoundBack(n));
+                    } else if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *key)) {
                         cmds.push(Command::PlaySound(n));
                     }
+                }
+                if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, DIGIT_KEYS[0])) {
+                    cmds.push(Command::StopSounds);
                 }
             });
         }
@@ -5097,6 +5253,17 @@ pub struct WidgetRestore {
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// What the soundboard plays now.
+#[derive(Debug)]
+struct NowPlaying {
+    slot: usize,
+    /// The button's file (a playlist, or the sound itself).
+    file: String,
+    entries: Vec<seraphim_core::playlist::Entry>,
+    at: usize,
+    playlist: bool,
+}
 
 /// How often the UI wakes while a clock shows: four times a second, so the second's
 /// change is never more than a quarter of a second late on the tiles.

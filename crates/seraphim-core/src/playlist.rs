@@ -1,0 +1,299 @@
+//! Playlists on the soundboard: an M3U file (`.m3u`, `.m3u8`) on a button plays its
+//! entries, files or streams, one after another.
+//!
+//! Its key (Ctrl+digit, or a click) starts it, and while it plays goes to the next entry;
+//! Ctrl+Shift+digit goes back one (a stream: stops). A stream with nothing after it
+//! starts again. Pure: tested here.
+
+use std::path::Path;
+
+/// Playlist files a button takes, by extension.
+pub const PLAYLIST_TYPES: &[&str] = &["m3u", "m3u8"];
+
+/// Whether `file_name` is a playlist, by its extension.
+pub fn is_playlist(file_name: &str) -> bool {
+    file_name
+        .rsplit_once('.')
+        .is_some_and(|(_, e)| PLAYLIST_TYPES.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// One entry: a file's full path, or a stream's address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub location: String,
+    /// Its title from the playlist (`#EXTINF`), if it has one.
+    pub title: Option<String>,
+}
+
+impl Entry {
+    /// A stream (an address like `https://…`), not a file.
+    pub fn is_stream(&self) -> bool {
+        scheme(&self.location).is_some()
+    }
+
+    /// What a button shows for it: its title, else its file name or address.
+    pub fn label(&self) -> &str {
+        if let Some(t) = &self.title {
+            return t;
+        }
+        if self.is_stream() {
+            return &self.location;
+        }
+        self.location
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(&self.location)
+    }
+}
+
+/// Why a playlist can't be played.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistError {
+    /// Not a text file (a binary file named `.m3u`).
+    NotText,
+    /// Text, but no entries in it.
+    Empty,
+}
+
+/// The address scheme at the start of `s` (`https` in `https://…`), if it has one: two
+/// letters or more, so a drive letter (`C:\…`) isn't taken for one.
+fn scheme(s: &str) -> Option<&str> {
+    let (head, _) = s.split_once("://")?;
+    (head.len() >= 2
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)))
+    .then_some(head)
+}
+
+/// The entries of an M3U playlist's bytes, files relative to `folder` (the playlist's
+/// own) made full paths.
+///
+/// Reads plain and extended M3U: `#EXTINF:<seconds>,<title>` gives the next entry its
+/// title, other `#` lines are skipped, `file:///` addresses become paths. UTF-8 (an
+/// `.m3u8`, or a byte-order mark), else Windows' Western code page as older players
+/// write it.
+///
+/// # Errors
+///
+/// [`PlaylistError::NotText`] for a binary file, [`PlaylistError::Empty`] for one with
+/// no entries.
+pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistError> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    if bytes.contains(&0) {
+        return Err(PlaylistError::NotText);
+    }
+    let text = match std::str::from_utf8(bytes) {
+        Ok(t) => t.to_owned(),
+        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+    };
+    let mut out = Vec::new();
+    let mut title = None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(info) = line.strip_prefix("#EXTINF:") {
+            title = info
+                .split_once(',')
+                .map(|(_, t)| t.trim().to_owned())
+                .filter(|t| !t.is_empty());
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let location = match scheme(line) {
+            Some(s) if s.eq_ignore_ascii_case("file") => {
+                let path = line[s.len() + 3..].trim_start_matches('/');
+                percent_decoded(path).replace('/', "\\")
+            }
+            Some(_) => line.to_owned(),
+            None if is_absolute(line) => line.to_owned(),
+            None => folder.join(line).to_string_lossy().into_owned(),
+        };
+        out.push(Entry {
+            location,
+            title: title.take(),
+        });
+    }
+    if out.is_empty() {
+        Err(PlaylistError::Empty)
+    } else {
+        Ok(out)
+    }
+}
+
+/// A full Windows path (`D:\…`, `\\server\…`), whatever system reads it.
+fn is_absolute(s: &str) -> bool {
+    let b = s.as_bytes();
+    let drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    drive || s.starts_with('\\') || Path::new(s).is_absolute()
+}
+
+/// A playlist written out again with every entry a full path or an address.
+///
+/// For a copy kept elsewhere than the original (the sounds folder), where entries
+/// relative to the original's folder would be lost. UTF-8 with a byte-order mark, read as such by
+/// [`parse_m3u`] whatever its extension.
+pub fn written(entries: &[Entry]) -> String {
+    let mut out = String::from("\u{feff}#EXTM3U\r\n");
+    for e in entries {
+        if let Some(t) = &e.title {
+            out.push_str(&format!("#EXTINF:-1,{t}\r\n"));
+        }
+        out.push_str(&e.location);
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// `%20` and the like in a `file:///` address, decoded.
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (
+                b.get(i + 1).and_then(|c| hex(*c)),
+                b.get(i + 2).and_then(|c| hex(*c)),
+            )
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What a button's key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    /// Play this entry (a single file: entry 0) from its start.
+    Play(usize),
+    /// Fade out what plays.
+    Stop,
+}
+
+/// What pressing a button does: Ctrl+digit or a click (`back` false), Ctrl+Shift+digit
+/// (`back` true).
+///
+/// `entries` is the button's playlist (one entry for a single sound file, `playlist`
+/// false); `at` the entry playing, or last played; `playing` whether the button's sound
+/// plays now.
+///
+/// - A single file: forward plays it from the start; back stops it.
+/// - A playlist, forward: starts at `at` when nothing plays, else the next entry (after
+///   the last, the first; a stream with nothing after it starts again).
+/// - A playlist, back: a stream stops; a file goes to the entry before.
+pub fn press(entries: &[Entry], playlist: bool, at: usize, playing: bool, back: bool) -> Press {
+    let n = entries.len();
+    if n == 0 {
+        return Press::Stop;
+    }
+    let at = at.min(n - 1);
+    if !playlist {
+        return if back { Press::Stop } else { Press::Play(0) };
+    }
+    let stream = entries[at].is_stream();
+    match (back, playing) {
+        (false, false) => Press::Play(at),
+        (false, true) => Press::Play((at + 1) % n),
+        (true, _) if stream => Press::Stop,
+        (true, false) => Press::Play(at),
+        (true, true) => Press::Play((at + n - 1) % n),
+    }
+}
+
+/// What follows when entry `at` of a playlist ends by itself: the next entry, or `None`
+/// after the last (the playlist stops there).
+pub fn after_end(entries: &[Entry], at: usize) -> Option<usize> {
+    (at + 1 < entries.len()).then_some(at + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> &'static Path {
+        Path::new(r"C:\Seraphim\assets\sounds")
+    }
+
+    #[test]
+    fn extended_m3u_with_files_streams_and_titles() {
+        let text = "\u{feff}#EXTM3U\r\n#EXTINF:123,Overture\r\nmusic\\01 overture.mp3\r\n\r\n# a note\r\nhttps://radio.example.com/live\r\n#EXTINF:-1,\r\nD:\\Show\\walk-in.flac\r\nfile:///E:/Cues/bow%20music.wav\r\n";
+        let e = parse_m3u(text.as_bytes(), folder()).unwrap();
+        assert_eq!(e.len(), 4);
+        assert_eq!(
+            Path::new(&e[0].location),
+            folder().join("music\\01 overture.mp3")
+        );
+        assert_eq!(e[0].label(), "Overture");
+        assert!(e[1].is_stream() && !e[0].is_stream());
+        assert_eq!(e[1].label(), "https://radio.example.com/live");
+        assert_eq!(e[2].location, "D:\\Show\\walk-in.flac");
+        assert_eq!(e[2].title, None, "an empty title is none");
+        assert_eq!(e[2].label(), "walk-in.flac");
+        assert_eq!(e[3].location, "E:\\Cues\\bow music.wav");
+        assert!(!e[3].is_stream(), "a file address is a file");
+        // Written out again, read back the same from anywhere.
+        let again = parse_m3u(written(&e).as_bytes(), Path::new(r"X:\\elsewhere")).unwrap();
+        assert_eq!(again, e);
+    }
+
+    #[test]
+    fn malformed_playlists_are_told_apart() {
+        assert_eq!(parse_m3u(b"", folder()), Err(PlaylistError::Empty));
+        assert_eq!(
+            parse_m3u(b"#EXTM3U\n# only notes\n", folder()),
+            Err(PlaylistError::Empty)
+        );
+        assert_eq!(
+            parse_m3u(b"ID3\x03\x00\x00binary", folder()),
+            Err(PlaylistError::NotText)
+        );
+        // Older players' Western code page: read, not refused.
+        let e = parse_m3u(b"caf\xe9.mp3\n", folder()).unwrap();
+        assert!(e[0].location.ends_with("café.mp3"));
+        assert!(is_playlist("05_walk-in.M3U8") && !is_playlist("05_walk-in.mp3"));
+    }
+
+    #[test]
+    fn keys_go_forward_back_and_stop() {
+        let files: Vec<Entry> = ["a.mp3", "b.mp3", "c.mp3"]
+            .iter()
+            .map(|l| Entry {
+                location: (*l).into(),
+                title: None,
+            })
+            .collect();
+        // A single file: play from the start; back stops.
+        assert_eq!(press(&files[..1], false, 0, true, false), Press::Play(0));
+        assert_eq!(press(&files[..1], false, 0, true, true), Press::Stop);
+        // A playlist: starts where it was, then next, wrapping; back goes before.
+        assert_eq!(press(&files, true, 1, false, false), Press::Play(1));
+        assert_eq!(press(&files, true, 1, true, false), Press::Play(2));
+        assert_eq!(press(&files, true, 2, true, false), Press::Play(0));
+        assert_eq!(press(&files, true, 0, true, true), Press::Play(2));
+        assert_eq!(after_end(&files, 1), Some(2));
+        assert_eq!(after_end(&files, 2), None);
+        // Streams: next stream, or the same one again; back stops.
+        let streams: Vec<Entry> = ["https://a.example/live", "http://b.example/live"]
+            .iter()
+            .map(|l| Entry {
+                location: (*l).into(),
+                title: None,
+            })
+            .collect();
+        assert_eq!(press(&streams, true, 0, true, false), Press::Play(1));
+        assert_eq!(press(&streams[..1], true, 0, true, false), Press::Play(0));
+        assert_eq!(press(&streams, true, 0, true, true), Press::Stop);
+        assert_eq!(press(&[], true, 0, false, false), Press::Stop);
+    }
+}

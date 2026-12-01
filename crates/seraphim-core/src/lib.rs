@@ -22,6 +22,7 @@ pub mod paths;
 pub mod pattern_files;
 pub mod patterns;
 pub mod pixels;
+pub mod playlist;
 pub mod profiles;
 pub mod published;
 pub mod rate;

@@ -1,11 +1,13 @@
-//! The soundboard's player: plays a sound file once through Windows' Media Foundation
-//! (`MFPlay`), which decodes whatever Windows supports (WAV, MP3, WMA, AAC, FLAC).
+//! The soundboard's player: a sound file or a stream, through Windows' Media Foundation.
+//!
+//! `MFPlay` decodes whatever Windows supports (WAV, MP3, WMA, AAC, FLAC; HTTP streams it
+//! can open).
 //!
 //! One sound at a time: starting another while one plays fades the old one out and the
-//! new one in. Its own thread, which pumps messages (MFPlay works through them) and steps
-//! the fades.
+//! new one in; a stop fades out. Every fade takes [`FADE_MS`]. A sound that ends, or
+//! can't be played, is reported ([`Sounds::events`]), never stopping anything else. Its
+//! own thread, which pumps messages (MFPlay works through them) and steps the fades.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -23,17 +25,29 @@ use windows::core::HSTRING;
 
 /// How often the thread wakes while something plays: fades step and the end is noticed.
 const TICK: Duration = Duration::from_millis(20);
-/// How long a sound may take to start before it's given up (an unreadable file).
+/// How long a file may take to start before it's given up (an unreadable file).
 const START_LIMIT: Duration = Duration::from_secs(5);
+/// How long a stream may take to start: it connects and buffers first.
+const STREAM_START_LIMIT: Duration = Duration::from_secs(20);
+/// Every fade, in and out, and every stop: one second.
+pub const FADE_MS: u32 = 1000;
+
+/// What happened to a sound, for the soundboard to show or act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SoundEvent {
+    /// Button `slot`'s sound came to its end by itself (not stopped or replaced).
+    Ended { slot: usize },
+    /// Button `slot`'s sound couldn't be played, or stopped with an error: why.
+    Failed { slot: usize, error: String },
+}
 /// No sound playing (the published slot).
 const NONE: usize = usize::MAX;
 
 enum Cmd {
     Play {
         slot: usize,
-        path: PathBuf,
+        source: String,
         volume: f32,
-        fade_ms: u32,
     },
     Volume(f32),
     Stop,
@@ -43,6 +57,7 @@ enum Cmd {
 pub struct Sounds {
     tx: Sender<Cmd>,
     playing: Arc<AtomicUsize>,
+    events: Receiver<SoundEvent>,
 }
 
 impl std::fmt::Debug for Sounds {
@@ -59,23 +74,32 @@ impl Sounds {
     /// When the thread can't be started.
     pub fn start(wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (tx, rx) = channel();
+        let (told, events) = channel();
         let playing = Arc::new(AtomicUsize::new(NONE));
         let shown = Arc::clone(&playing);
         std::thread::Builder::new()
             .name("soundboard".into())
-            .spawn(move || run(&rx, &shown, &wake))?;
-        Ok(Self { tx, playing })
+            .spawn(move || run(&rx, &shown, &told, &wake))?;
+        Ok(Self {
+            tx,
+            playing,
+            events,
+        })
     }
 
-    /// Plays `path` once for button `slot` at `volume` (0–1); one that plays already fades
-    /// out over `fade_ms` while this one fades in.
-    pub fn play(&self, slot: usize, path: PathBuf, volume: f32, fade_ms: u32) {
+    /// Plays `source` (a file's path, or a stream's address) once for button `slot` at
+    /// `volume` (0–1); one that plays already fades out while this one fades in.
+    pub fn play(&self, slot: usize, source: String, volume: f32) {
         let _ = self.tx.send(Cmd::Play {
             slot,
-            path,
+            source,
             volume: volume.clamp(0.0, 1.0),
-            fade_ms,
         });
+    }
+
+    /// What happened since last asked: sounds that ended or failed.
+    pub fn events(&self) -> Vec<SoundEvent> {
+        self.events.try_iter().collect()
     }
 
     /// The buttons' volume (0–1), for what plays now too.
@@ -83,7 +107,7 @@ impl Sounds {
         let _ = self.tx.send(Cmd::Volume(volume.clamp(0.0, 1.0)));
     }
 
-    /// Stops what plays (fading it out quickly).
+    /// Stops what plays, fading it out over [`FADE_MS`].
     pub fn stop(&self) {
         let _ = self.tx.send(Cmd::Stop);
     }
@@ -106,6 +130,8 @@ struct Voice {
     slot: usize,
     player: IMFPMediaPlayer,
     started: Instant,
+    /// How long it may take to start ([`START_LIMIT`], longer for a stream).
+    limit: Duration,
     /// It reported playing at least once (before that, "stopped" means "not yet").
     began: bool,
     /// Its level now, and where it's going: (from, to, start, ms).
@@ -136,7 +162,7 @@ impl Drop for Voice {
     }
 }
 
-fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, wake: &dyn Fn()) {
+fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wake: &dyn Fn()) {
     // SAFETY: COM and Media Foundation for this thread, shut down at its end.
     let ok = unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
@@ -164,38 +190,48 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, wake: &dyn Fn()) {
         match cmd {
             Some(Cmd::Play {
                 slot,
-                path,
+                source,
                 volume: v,
-                fade_ms,
             }) => {
                 volume = v;
                 for old in &mut voices {
                     old.leaving = true;
-                    old.fade_to(0.0, fade_ms);
+                    old.fade_to(0.0, FADE_MS);
                 }
                 let fading_in = !voices.is_empty();
-                if let Some(player) = open(&path) {
-                    let start = if fading_in { 0.0 } else { 1.0 };
-                    voices.push(Voice {
-                        slot,
-                        player,
-                        started: Instant::now(),
-                        began: false,
-                        fade: (
-                            start,
-                            1.0,
-                            Instant::now(),
-                            if fading_in { fade_ms } else { 1 },
-                        ),
-                        leaving: false,
-                    });
+                match open(&source) {
+                    Ok(player) => {
+                        let start = if fading_in { 0.0 } else { 1.0 };
+                        voices.push(Voice {
+                            slot,
+                            player,
+                            started: Instant::now(),
+                            limit: if source.contains("://") {
+                                STREAM_START_LIMIT
+                            } else {
+                                START_LIMIT
+                            },
+                            began: false,
+                            fade: (
+                                start,
+                                1.0,
+                                Instant::now(),
+                                if fading_in { FADE_MS } else { 1 },
+                            ),
+                            leaving: false,
+                        });
+                    }
+                    Err(error) => {
+                        let _ = told.send(SoundEvent::Failed { slot, error });
+                        wake();
+                    }
                 }
             }
             Some(Cmd::Volume(v)) => volume = v,
             Some(Cmd::Stop) => {
                 for v in &mut voices {
                     v.leaving = true;
-                    v.fade_to(0.0, 150);
+                    v.fade_to(0.0, FADE_MS);
                 }
             }
             None => {}
@@ -209,12 +245,33 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, wake: &dyn Fn()) {
                 let _ = v.player.SetVolume(level * volume);
                 v.player.GetState()
             };
-            let now_playing = state.is_ok_and(|s| s == MFP_MEDIAPLAYER_STATE_PLAYING);
+            let now_playing = state
+                .as_ref()
+                .is_ok_and(|s| *s == MFP_MEDIAPLAYER_STATE_PLAYING);
             v.began |= now_playing;
             let ended = v.began && !now_playing;
-            let never = !v.began && v.started.elapsed() > START_LIMIT;
+            let never = !v.began && v.started.elapsed() > v.limit;
             let faded = v.leaving && level <= 0.001;
-            !(ended || never || faded)
+            if !v.leaving {
+                let event = match (&state, ended, never) {
+                    (Err(e), ..) => Some(SoundEvent::Failed {
+                        slot: v.slot,
+                        error: e.message(),
+                    }),
+                    (_, true, _) => Some(SoundEvent::Ended { slot: v.slot }),
+                    (_, _, true) => Some(SoundEvent::Failed {
+                        slot: v.slot,
+                        error: "it didn't start".to_owned(),
+                    }),
+                    _ => None,
+                };
+                if let Some(e) = event {
+                    let _ = told.send(e);
+                    wake();
+                    return false;
+                }
+            }
+            !(ended || never || faded || state.is_err())
         });
         let now = voices
             .iter()
@@ -233,9 +290,10 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, wake: &dyn Fn()) {
     }
 }
 
-/// A player for `path`, starting at once (silent until its level is set).
-fn open(path: &std::path::Path) -> Option<IMFPMediaPlayer> {
-    let url = HSTRING::from(path.as_os_str());
+/// A player for `source` (a file's path or a stream's address), starting at once
+/// (silent until its level is set); why not when it can't be opened.
+fn open(source: &str) -> Result<IMFPMediaPlayer, String> {
+    let url = HSTRING::from(source);
     let mut player: Option<IMFPMediaPlayer> = None;
     // SAFETY: plain call; the out-pointer is valid for it.
     let made = unsafe {
@@ -252,13 +310,13 @@ fn open(path: &std::path::Path) -> Option<IMFPMediaPlayer> {
         (Ok(()), Some(p)) => {
             // SAFETY: plain COM call; quiet until the first level is set.
             let _ = unsafe { p.SetVolume(0.0) };
-            Some(p)
+            Ok(p)
         }
         (Err(e), _) => {
-            tracing::warn!(error = %e, "soundboard: can't play a sound file");
-            None
+            tracing::warn!(error = %e, "soundboard: can't play a sound");
+            Err(e.message())
         }
-        _ => None,
+        _ => Err("no player".to_owned()),
     }
 }
 
