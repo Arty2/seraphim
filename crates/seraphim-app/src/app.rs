@@ -2657,8 +2657,7 @@ impl SeraphimApp {
             volume_pct: t.video_volume_pct,
             fade_ms: t.fade_ms,
             offset: (t.offset_x, t.offset_y),
-            // mpv turns video reliably only in quarter turns: the nearest one.
-            rotation_deg: (t.rotation_deg % 360 + 45) / 90 * 90 % 360,
+            rotation_deg: t.rotation_deg % 360,
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
         })
     }
