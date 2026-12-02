@@ -16,9 +16,8 @@ pub const SWATCH: f32 = 28.0;
 /// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
 /// redraw.
 const SYNC_PREVIEW_FPS: f64 = 20.0;
-/// The Outline corner squares' distance from the edges, as a share of their side: the
-/// pattern's 16 px on a 108 px square (a 1080-line screen).
-const OUTLINE_MARGIN_SHARE: f32 = 16.0 / 108.0;
+/// Rows of squares on the Checkerboard's swatch.
+const CHECKER_SWATCH_ROWS: f32 = 4.0;
 
 /// The swatch button; opens the picker.
 pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut Vec<Command>) {
@@ -229,32 +228,25 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         ) => {
             solid(Color32::BLACK);
         }
-        Some(Pattern::Outline) => {
-            // The pattern scaled down (`seraphim_core::patterns::render`): the edge, both
-            // diagonals, the circle touching the shorter sides, and a square in each corner.
-            solid(Color32::BLACK);
-            let s = Stroke::new(1.0, Color32::WHITE);
-            painter.rect_stroke(r, CornerRadius::ZERO, s, StrokeKind::Inside);
-            painter.line_segment([r.left_top(), r.right_bottom()], s);
-            painter.line_segment([r.right_top(), r.left_bottom()], s);
-            let short = r.width().min(r.height());
-            painter.circle_stroke(r.center(), short / 2.0 - 0.5, s);
-            let side = (short / 10.0).round().max(3.0);
-            let margin = (side * OUTLINE_MARGIN_SHARE).round().max(1.0);
-            for (x, y) in [
-                (r.left() + margin, r.top() + margin),
-                (r.right() - margin - side, r.top() + margin),
-                (r.left() + margin, r.bottom() - margin - side),
-                (r.right() - margin - side, r.bottom() - margin - side),
-            ] {
-                let sq = Rect::from_min_size(pos2(x, y), vec2(side, side));
-                painter.rect_stroke(sq, CornerRadius::ZERO, s, StrokeKind::Inside);
+        Some(Pattern::Checkerboard) => {
+            // Its squares, four rows of them, in the two grays (no names: too small).
+            let [lr, lg, lb] = seraphim_core::patterns::CHECKER_LIGHT;
+            let [dr, dg, db] = seraphim_core::patterns::CHECKER_DARK;
+            solid(Color32::from_rgb(dr, dg, db));
+            let side = r.height() / CHECKER_SWATCH_ROWS;
+            let cols = (r.width() / side).ceil() as i32;
+            let p = painter.with_clip_rect(r);
+            for row in 0..CHECKER_SWATCH_ROWS as i32 {
+                for col in 0..cols {
+                    if (row + col) % 2 == 0 {
+                        let sq = Rect::from_min_size(
+                            pos2(r.left() + col as f32 * side, r.top() + row as f32 * side),
+                            vec2(side, side),
+                        );
+                        p.rect_filled(sq, CornerRadius::ZERO, Color32::from_rgb(lr, lg, lb));
+                    }
+                }
             }
-            // The red crosshair through the middle.
-            let [cr, cg, cb] = seraphim_core::patterns::OUTLINE_CROSS;
-            let red = Stroke::new(1.5, Color32::from_rgb(cr, cg, cb));
-            painter.vline(r.center().x, r.y_range(), red);
-            painter.hline(r.x_range(), r.center().y, red);
         }
         Some(Pattern::Sync) => {
             // The dial with its hand turning once a second and the flash at 0, as on the

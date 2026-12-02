@@ -46,7 +46,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back
-  pattern <monitor> <name|none>       sync, grid, color_bars, white, black, gray, outline,
+  pattern <monitor> <name|none>       sync, grid, color_bars, white, black, gray, checkerboard,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off

@@ -817,6 +817,46 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
     picked.filter(|v| *v != current)
 }
 
+/// `resp`'s right-click menu: every screen but `gdi`'s to black, or back. As wide as its
+/// rows need.
+pub fn blackout_others_menu(
+    resp: &Response,
+    app: &crate::app::SeraphimApp,
+    gdi: &str,
+    out: &mut Vec<crate::app::Command>,
+) {
+    egui::Popup::context_menu(resp)
+        .frame(popup_frame())
+        .show(|ui| {
+            let (on_label, off_label) = (
+                app.i18n.t("blackout-others"),
+                app.i18n.t("blackout-others-off"),
+            );
+            let w = choice_menu_width(ui, [on_label.as_str(), off_label.as_str()], MENU_MIN_W);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            let others = app.others_than(gdi);
+            let any_out = others.iter().any(|g| app.is_blacked_out(g));
+            let all_out = !others.is_empty() && others.iter().all(|g| app.is_blacked_out(g));
+            if menu_row(
+                ui,
+                Some(Icon::ViewOff),
+                &on_label,
+                None,
+                !all_out && !app.task_manager,
+            )
+            .clicked()
+            {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), true));
+                ui.close();
+            }
+            if menu_row(ui, Some(Icon::View), &off_label, None, any_out).clicked() {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), false));
+                ui.close();
+            }
+        });
+}
+
 /// The blackout eye (Carbon `view` / `view--off`): accent while the monitor is blacked
 /// out. Shows "paused" while Task Manager hides blackouts.
 pub fn blackout_eye(
@@ -852,38 +892,7 @@ pub fn blackout_eye(
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
     let resp = resp.on_hover_text(tip);
-    // Right-click: every other screen to black, or back.
-    egui::Popup::context_menu(&resp)
-        .frame(popup_frame())
-        .show(|ui| {
-            let others = app.others_than(gdi);
-            let any_out = others.iter().any(|g| app.is_blacked_out(g));
-            let all_out = !others.is_empty() && others.iter().all(|g| app.is_blacked_out(g));
-            if menu_row(
-                ui,
-                Some(Icon::ViewOff),
-                &app.i18n.t("blackout-others"),
-                None,
-                !all_out && !paused,
-            )
-            .clicked()
-            {
-                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), true));
-                ui.close();
-            }
-            if menu_row(
-                ui,
-                Some(Icon::View),
-                &app.i18n.t("blackout-others-off"),
-                None,
-                any_out,
-            )
-            .clicked()
-            {
-                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), false));
-                ui.close();
-            }
-        });
+    blackout_others_menu(&resp, app, gdi, out);
     if paused && !on {
         return;
     }

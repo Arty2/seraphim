@@ -237,7 +237,7 @@ prints what to collect:
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; Outline's red crosshair; Black all black; `red`, not a pattern,
+`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -320,7 +320,7 @@ screens, Identify side by side) need a second extended screen.
       still covers it. Toggle off: the plain desktop again. Note where the pointer and
       clicks land on the right projector (expected: the overlap's width off).
 - [ ] **Gap** (two monitors with frames, joined side by side): Gap 40 px (or measure
-      your frames): a Grid or Outline pattern's diagonal carries straight across the two
+      your frames): a Grid pattern's diagonal carries straight across the two
       frames; turn it up and down until it does. Setting Overlap clears Gap and back.
       Desktop Too with a gap: a window across the seam lines up across the frames; the
       right monitor's last strip is black.
@@ -366,8 +366,8 @@ screens, Identify side by side) need a second extended screen.
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
 - [ ] **Your own patterns**: copy any SVG into `assets\patterns\` as `07_test-card.svg`:
-      within two seconds the Show panel lists "test card" after Outline, with its
-      preview; ← → on a screen goes Outline → test card → Sync; `seraphim-cli pattern 1
+      within two seconds the Show panel lists "test card" after Checkerboard, with its
+      preview; ← → on a screen goes Checkerboard → test card → Sync; `seraphim-cli pattern 1
       07` shows it. A PNG renamed `08_x.svg`: an orange outline, as for the shipped ones.
 - [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
       other screen fades to black, 2 stays; right-click again → Show All Other Screens.
@@ -404,9 +404,12 @@ screens, Identify side by side) need a second extended screen.
       playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
       plays: it fades out.
 - [ ] **Patterns**: the Show panel lists OFF, Sync, Grid, Color Bars, White, Black,
-      Gray 50 %, Outline; ← → on a screen goes through them in that order (the script
-      checks the bars, crosshair and names). The Grid is a framing chart whose squares
-      stay square on any screen shape (16:9, 16:10, 5:4), the grid filling the sides.
+      Gray 50 %, Checkerboard; ← → on a screen goes through them in that order (the
+      script checks the bars, the checkerboard and names). The Grid is a framing chart
+      whose squares stay square on any screen shape (16:9, 16:10, 5:4), the grid filling
+      the sides, with a thin white line round the screen's edge behind it. The
+      Checkerboard's squares are the Grid's size, 80 % and 50 % gray in turn, each named
+      in seven-segment letters (A1, A2 … B1) where the name fits.
 - [ ] **Patterns folder**: `assets\patterns\` has `01_grid.svg`, `02_color-bars.svg`,
       `03_white.svg`, `04_black.svg`, `05_gray-50.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
@@ -458,15 +461,51 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
-- [ ] **Wide Show panel**: float it and stretch it wide (and shorter than wide): the four
-      sections side by side under the title bar and Preview · Black · Live.
+- [ ] **Show panel layout**: float it: it can be made taller or shorter but not wider;
+      the buttons all fit (Mute and the volume, the size field, the mask color). One ×
+      (the window's own; docked, the panel's own). A line runs under the header; the
+      sections scroll right under it, down to the window's bottom edge with no gap. The
+      ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
+      the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
+      floating panel stays above it.
+- [ ] **Preview / Live**: with nothing set, a section's Live half is greyed and can't be
+      clicked (Timer, Media, Masks, Patterns; the top row too). Reset (the arrow right of
+      each switch) clears the section and puts it in Preview. Switching the Timer or a
+      mask between Preview and Live fades it in and out over the Fade Time. The rings
+      sit level with their labels. A section in Preview: the chosen pattern, picture or
+      mask shape has a dashed border, with no second border inside or outside it.
+- [ ] **Double-click to Live**: double-click a pattern, a mask shape, a recent picture
+      or the big picture, or Set (with 5 typed): it's chosen and its section goes Live at
+      once. A single click acts after a short pause (as before, but never also on a
+      double-click).
+- [ ] **Blackout over the timer**: a video as media with a countdown over it, Live; black
+      out that screen: the countdown goes black too (it was left above the black).
+- [ ] **Masks row**: the four shapes as wide as their labels, the custom field filling the
+      rest; each shape's tip says what it's for; a shape the screen already has is greyed
+      and its tip says why. Nowhere does an empty tip pop up.
+- [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
+      over it), not only an icon. The name has the size on its right (1920 × 1080); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
+      corners on the screen); −90 gives 270°. The X label sits level with its field. The
+      volume is as wide as the canvas's, with its ▾.
+- [ ] **Camera size**: the ▾ right of the camera: Camera's own, 3840 × 2160 … 640 × 480;
+      pick 1280 × 720 with a camera showing: it opens again at that size. A size the
+      camera can't send: it doesn't show (pick Camera's own).
+- [ ] **Download a link** (mpv and yt-dlp): paste a YouTube link, click the download
+      arrow: it plays at once, "Downloading 1 video…" shows; when done the file is in
+      `images\` and joins the recent pictures (what plays doesn't change).
+- [ ] **Black out all others from the Show panel**: right-click Black in the panel's top
+      row: the same menu as the eye's, only as wide as its words (the eye's too).
+- [ ] **Tile header**: the ☐ / ★ mark's top is level with the number square's top (as in
+      the Inspector); the title is centered on the mark.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
       Clear; Clear: the timer leaves the screen and the field is empty to type again.
       Heads Up on: at the warning the ding rings; Time's Up on: the bell at zero.
-- [ ] **Media rotation**: a landscape picture as media, R: 90°: it stands upright on
-      the screen, the tile and the panel's picture, fitted to its new shape; right-click R:
-      back. A video with mpv turns too (Windows' player doesn't; the tooltip says so).
-      Restart: the turn is kept.
+- [ ] **Media rotation**: a landscape picture as media, R: type 90, Enter: it stands
+      upright on the screen, the tile and the panel's picture, fitted to its new shape;
+      type 0: back. A video with mpv turns too (Windows' player doesn't; the tooltip says
+      so). Restart: the turn is kept.
 - [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
       tile and the panel's picture; Y −100: up; double-click either: centred. The same
       with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).
@@ -514,8 +553,8 @@ Apply for these (see "Apply" below for that).
       flicker as the seconds change, over a video too), about two thirds the digits'
       height; a long one (a full sentence) gets smaller to fit, not cut off. The
       monitor's tile and the widget show the message too.
-- [ ] **Outline swatch**: the Show panel's Outline swatch looks like the screen: edge,
-      diagonals, circle touching the top and bottom, four corner squares.
+- [ ] **Checkerboard swatch**: the Show panel's Checkerboard swatch shows its squares in
+      the two grays.
 - [ ] **Borderless**: right-click a window on a preview → Borderless: the menu item says
       just "Borderless"; open the menu again: icon and text purple. Hover that window in
       the preview: a purple outline (others stay blue). Borderless again: back to normal.
@@ -548,8 +587,8 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.
       Changing any of these from the other half's Show panel changes both.
 - [ ] **Overlap** (projectors that blend): Overlap 10 % (or the px field): the picture
-      narrows, the strip at the seam shows on both projectors. Outline: the diagonals
-      meet across the seam, the red crosshair is in the middle of the pair, a black-to-white
+      narrows, the strip at the seam shows on both projectors. Checkerboard: the squares
+      line up across the seam, their corner in the middle of the pair, and a black-to-white
       ramp runs across the overlap on both projectors. `seraphim-cli screenshot` of each
       half shows its share, the ramp on both.
 - [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a

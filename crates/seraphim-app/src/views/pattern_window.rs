@@ -381,18 +381,19 @@ fn top_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Ve
             Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
             None => {}
         }
-        if Btn::icon(Icon::ViewOff)
+        let resp = Btn::icon(Icon::ViewOff)
             .on(black)
             .tip(&t(if black {
                 "show-black-on-tip"
             } else {
                 "show-black-tip"
             }))
-            .show(ui)
-            .clicked()
-        {
+            .show(ui);
+        if resp.clicked() {
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
         }
+        // Right-click: every other screen to black, as the eye's.
+        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, out);
     });
 }
 

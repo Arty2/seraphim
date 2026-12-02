@@ -14,20 +14,21 @@ pub enum Pattern {
     Black,
     Gray50,
     Grid,
-    /// White border, diagonals, a circle and corner squares on black, for geometry and
-    /// overscan, with a red crosshair at the middle; on joined projectors with an overlap,
-    /// a black-to-white ramp over it that both show ([`blend_ramp`]), to line them up.
-    Outline,
+    /// Squares the size of the Grid's, 80 % and 50 % gray in turn, each named by its row
+    /// letter and column number (A1, A2 … B1) in seven-segment letters: to find a spot on
+    /// the screen by name. On joined projectors with an overlap, a black-to-white ramp over
+    /// it that both show ([`blend_ramp`]), to line them up.
+    Checkerboard,
     /// Moving: a clock face turning once a second with a flash and a beep at 0, to read
     /// how far the sound lags the picture, and the measured refresh rate and missed
     /// frames ([`sync`]).
     Sync,
     /// One of your own: an SVG numbered 07 to 99 in the patterns folder
-    /// ([`crate::pattern_files`]), after Outline in ← → order.
+    /// ([`crate::pattern_files`]), after the Checkerboard in ← → order.
     Extra(u8),
 }
 
-/// The numbers your own patterns can have: after Outline (06), up to 99.
+/// The numbers your own patterns can have: after the Checkerboard (06), up to 99.
 pub const EXTRA_NUMBERS: std::ops::RangeInclusive<u8> = 7..=99;
 
 impl Pattern {
@@ -39,7 +40,7 @@ impl Pattern {
         Pattern::White,
         Pattern::Black,
         Pattern::Gray50,
-        Pattern::Outline,
+        Pattern::Checkerboard,
     ];
 
     /// UI text id of the name (your own patterns are named by their files instead).
@@ -50,7 +51,7 @@ impl Pattern {
             Pattern::Black => "pattern-black",
             Pattern::Gray50 => "pattern-grey",
             Pattern::Grid => "pattern-grid",
-            Pattern::Outline => "pattern-outline",
+            Pattern::Checkerboard => "pattern-checkerboard",
             Pattern::Sync => "pattern-sync",
             Pattern::Extra(_) => "pattern-extra",
         }
@@ -65,7 +66,7 @@ impl Pattern {
             Pattern::Black => "black",
             Pattern::Gray50 => "gray",
             Pattern::Grid => "grid",
-            Pattern::Outline => "outline",
+            Pattern::Checkerboard => "checkerboard",
             Pattern::Sync => "sync",
             Pattern::Extra(n) => return std::borrow::Cow::Owned(format!("{n:02}")),
         })
@@ -234,8 +235,146 @@ fn bars_at(bars: &[Bar], fx: f64, fy: f64) -> [u8; 3] {
     }
 }
 
-/// The Outline's crosshair colour.
-pub const OUTLINE_CROSS: [u8; 3] = [255, 64, 64];
+/// The Grid file's own shape (its `viewBox`, chart units) and its squares' side: the
+/// Checkerboard's squares are the Grid's, at the size it's drawn ([`checker_side`]).
+pub const GRID_VIEW: (f64, f64) = (2400.0, 1500.0);
+pub const GRID_SQUARE: f64 = 100.0;
+/// The Checkerboard's two grays: 80 % and 50 %.
+pub const CHECKER_LIGHT: [u8; 3] = [204, 204, 204];
+pub const CHECKER_DARK: [u8; 3] = [128, 128, 128];
+/// A Checkerboard square's name's height, as a share of the square's side.
+const CHECKER_LABEL: f64 = 0.28;
+
+/// A Checkerboard square's side on a `w`×`h` screen, pixels: the Grid's squares, as the
+/// Grid is drawn there (its whole shape fitted in the screen).
+pub fn checker_side(w: u32, h: u32) -> f64 {
+    let k = (f64::from(w) / GRID_VIEW.0).min(f64::from(h) / GRID_VIEW.1);
+    (GRID_SQUARE * k).max(4.0)
+}
+
+/// A square's name: its row's letters (A … Z, then AA …) and its column's number from 1.
+pub fn checker_name(row: u32, col: u32) -> String {
+    let mut letters = String::new();
+    let mut n = row + 1;
+    while n > 0 {
+        let k = (n - 1) % 26;
+        letters.insert(0, char::from(b'A' + k as u8));
+        n = (n - 1) / 26;
+    }
+    format!("{letters}{}", col + 1)
+}
+
+/// The Checkerboard's pixels (RGB, top-down): squares lined up on the screen's middle,
+/// as the Grid's lines are, each with its name in its middle in black.
+fn checkerboard(w: u32, h: u32) -> Vec<[u8; 3]> {
+    let side = checker_side(w, h);
+    let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+    // The squares' indexes from the middle: the first (partly shown) row and column.
+    let first_col = (-cx / side).floor() as i64;
+    let first_row = (-cy / side).floor() as i64;
+    let mut px = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        let row = ((f64::from(y) + 0.5 - cy) / side).floor() as i64;
+        for x in 0..w {
+            let col = ((f64::from(x) + 0.5 - cx) / side).floor() as i64;
+            px.push(if (row + col).rem_euclid(2) == 0 {
+                CHECKER_LIGHT
+            } else {
+                CHECKER_DARK
+            });
+        }
+    }
+    // Names, on the squares whose name fits on the screen.
+    let text_h = (side * CHECKER_LABEL).round().max(5.0) as i32;
+    let last_col = ((f64::from(w) - cx) / side).ceil() as i64;
+    let last_row = ((f64::from(h) - cy) / side).ceil() as i64;
+    for row in first_row..last_row {
+        for col in first_col..last_col {
+            let name = checker_name((row - first_row) as u32, (col - first_col) as u32);
+            let mid_x = (cx + (col as f64 + 0.5) * side).round() as i32;
+            let mid_y = (cy + (row as f64 + 0.5) * side).round() as i32;
+            let rects = seven_segment_text(&name, mid_x, mid_y, text_h);
+            let fits = rects
+                .iter()
+                .all(|r| r.x >= 0 && r.y >= 0 && r.right() <= w as i32 && r.bottom() <= h as i32);
+            if !fits {
+                continue;
+            }
+            for r in rects {
+                for y in r.y..r.bottom() {
+                    for x in r.x..r.right() {
+                        px[(y as u32 * w + x as u32) as usize] = [0, 0, 0];
+                    }
+                }
+            }
+        }
+    }
+    px
+}
+
+/// Segments a–g of a character (a top, b top right, c bottom right, d bottom, e bottom
+/// left, f top left, g middle): digits, and letters as seven-segment displays show them.
+fn seven_segment_bits(ch: char) -> u8 {
+    match ch.to_ascii_uppercase() {
+        '0' | 'O' => 0b0111111,
+        '1' => 0b0000110,
+        '2' | 'Z' => 0b1011011,
+        '3' => 0b1001111,
+        '4' => 0b1100110,
+        '5' | 'S' => 0b1101101,
+        '6' => 0b1111101,
+        '7' => 0b0000111,
+        '8' | 'B' => 0b1111111,
+        '9' => 0b1101111,
+        'A' | 'R' => 0b1110111,
+        'C' => 0b0111001,
+        'D' => 0b1011110,
+        'E' => 0b1111001,
+        'F' => 0b1110001,
+        'G' => 0b0111101,
+        'H' | 'X' | 'K' => 0b1110110,
+        'I' => 0b0110000,
+        'J' => 0b0011110,
+        'L' => 0b0111000,
+        'M' | 'N' => 0b0110111,
+        'P' => 0b1110011,
+        'Q' => 0b1100111,
+        'T' => 0b1111000,
+        'U' | 'V' | 'W' => 0b0111110,
+        'Y' => 0b1101110,
+        _ => 0,
+    }
+}
+
+/// `text` in seven-segment characters `h` tall, centered on (`cx`, `cy`): as rectangles,
+/// as the Sync pattern draws its digits (half as wide as tall, a quarter of the height
+/// between them).
+pub fn seven_segment_text(text: &str, cx: i32, cy: i32, h: i32) -> Vec<crate::model::IRect> {
+    use crate::model::IRect;
+    let w = (h / 2).max(2);
+    let t = (h / 10).max(1);
+    let advance = w + h / 4;
+    let n = text.chars().count() as i32;
+    let total = n * advance - h / 4;
+    let (x0, y) = (cx - total / 2, cy - h / 2);
+    let half = h / 2;
+    let mut out = Vec::new();
+    for (i, ch) in text.chars().enumerate() {
+        let dx = x0 + i as i32 * advance;
+        let seg = [
+            IRect::new(dx, y, w, t),
+            IRect::new(dx + w - t, y, t, half),
+            IRect::new(dx + w - t, y + half, t, h - half),
+            IRect::new(dx, y + h - t, w, t),
+            IRect::new(dx, y + half, t, h - half),
+            IRect::new(dx, y, t, half),
+            IRect::new(dx, y + half - t / 2, w, t),
+        ];
+        let bits = seven_segment_bits(ch);
+        out.extend((0..7).filter(|s| bits & (1 << s) != 0).map(|s| seg[s]));
+    }
+    out
+}
 
 /// Renders a pattern as top-down BGRA (opaque).
 pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
@@ -274,44 +413,11 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
-        // A shape check: the border and diagonals for overscan, and a circle that's round
-        // and squares that are square only when the mode's pixels are (no stretching).
-        Pattern::Outline => Box::new(move |x, y| {
-            let edge = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
-            // Diagonals: distance from each line, in pixels, under 1.5.
-            let (fx, fy, fw, fh) = (x as f64, y as f64, (w - 1) as f64, (h - 1) as f64);
-            let len = (fw * fw + fh * fh).sqrt().max(1.0);
-            let d1 = (fy * fw - fx * fh).abs() / len;
-            let d2 = ((fh - fy) * fw - fx * fh).abs() / len;
-            // The circle touches the shorter sides, less a margin.
-            let (cx, cy) = (fw / 2.0, fh / 2.0);
-            let r = fw.min(fh) / 2.0 - 8.0;
-            let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
-            let ring = (d - r).abs() < 1.5;
-            // Squares in the corners, a tenth of the shorter side.
-            let side = (fw.min(fh) / 10.0).round().max(4.0);
-            let square = |ox: f64, oy: f64| {
-                let (dx, dy) = (fx - ox, fy - oy);
-                (0.0..=side).contains(&dx)
-                    && (0.0..=side).contains(&dy)
-                    && (dx < 2.0 || dy < 2.0 || dx > side - 2.0 || dy > side - 2.0)
-            };
-            let m = 16.0;
-            let squares = square(m, m)
-                || square(fw - m - side, m)
-                || square(m, fh - m - side)
-                || square(fw - m - side, fh - m - side);
-            // The red crosshair through the middle: lines that must meet straight across
-            // a seam.
-            let cross = (fx - cx).abs() < 1.5 || (fy - cy).abs() < 1.5;
-            if cross {
-                OUTLINE_CROSS
-            } else if edge || d1 < 1.5 || d2 < 1.5 || ring || squares {
-                [255, 255, 255]
-            } else {
-                [0, 0, 0]
-            }
-        }),
+        Pattern::Checkerboard => {
+            let (wu, hu) = (w as u32, h as u32);
+            let px = checkerboard(wu, hu);
+            Box::new(move |x, y| px[y * w + x])
+        }
         // The dial with the hand at a quarter turn: what the swatch shows; the window
         // animates it ([`sync`]).
         Pattern::Sync => {
@@ -572,7 +678,30 @@ pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
     out
 }
 
-/// Paints the Outline's black-to-white ramp over `band` of a `width`-wide picture.
+/// The Grid's white line round the screen's edge, pixels thick: as the Sync pattern's.
+pub const GRID_EDGE: u32 = sync::EDGE as u32;
+
+/// A white line `thick` pixels wide round the edge of a top-down BGRA picture, behind
+/// what's drawn: only its black (background) pixels turn white, so lines that reach the
+/// edge stay on top.
+pub fn edge_behind(pixels: &mut [u8], w: u32, h: u32, thick: u32) {
+    let (w, h) = (w as usize, h as usize);
+    if pixels.len() < w * h * 4 {
+        return;
+    }
+    let t = thick as usize;
+    for y in 0..h {
+        for x in 0..w {
+            let edge = x < t || y < t || x + t >= w || y + t >= h;
+            let i = (y * w + x) * 4;
+            if edge && pixels[i..i + 3] == [0, 0, 0] {
+                pixels[i..i + 3].copy_from_slice(&[255, 255, 255]);
+            }
+        }
+    }
+}
+
+/// Paints the Checkerboard's black-to-white ramp over `band` of a `width`-wide picture.
 ///
 /// The picture is top-down BGRA; `band` is the overlap of two joined projectors, so each
 /// shows the same ramp there and their blend can be tuned until the strip looks even.
@@ -608,7 +737,7 @@ pub mod sync {
     use crate::model::IRect;
     use std::f64::consts::TAU;
 
-    /// The white edge's thickness, pixels: as the Outline pattern's, so the two agree.
+    /// The white edge's thickness, pixels.
     pub const EDGE: i32 = 2;
     /// How long the flash lasts at the start of each second: a few frames.
     pub const FLASH_SECS: f64 = 0.05;
@@ -1315,14 +1444,45 @@ mod tests {
     }
 
     #[test]
-    fn outline_and_grid_have_edges() {
-        let o = render(Pattern::Outline, 100, 50);
-        assert_eq!(px(&o, 100, 0, 10)[0], 255);
-        // The red crosshair through the middle.
-        let [r, g, b] = OUTLINE_CROSS;
-        assert_eq!(px(&o, 100, 50, 10), [b, g, r, 255]);
-        assert_eq!(px(&o, 100, 30, 25), [b, g, r, 255]);
-        assert_eq!(px(&o, 100, 40, 5)[0], 0);
+    fn checkerboard_squares_are_the_grids_and_named() {
+        // 2400×1500 is the Grid's own shape: its squares are 100 px there.
+        assert!((checker_side(2400, 1500) - 100.0).abs() < 1e-9);
+        assert!((checker_side(1920, 1080) - 72.0).abs() < 1e-9);
+        let (w, h) = (1920u32, 1080u32);
+        let c = render(Pattern::Checkerboard, w, h);
+        // The squares meet at the middle: light on one side, dark on the other.
+        let [lr, ..] = CHECKER_LIGHT;
+        let [dr, ..] = CHECKER_DARK;
+        assert_eq!(px(&c, w, 961, 541)[2], lr);
+        assert_eq!(px(&c, w, 958, 541)[2], dr);
+        // Some name was drawn (black) in a square's middle.
+        assert!(c.chunks_exact(4).any(|p| p[..3] == [0, 0, 0]));
+        assert_eq!(checker_name(0, 0), "A1");
+        assert_eq!(checker_name(1, 11), "B12");
+        assert_eq!(checker_name(26, 0), "AA1");
+        // Every letter has segments.
+        for ch in 'A'..='Z' {
+            assert!(
+                !seven_segment_text(&ch.to_string(), 50, 50, 20).is_empty(),
+                "{ch}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_grid_edge_goes_behind() {
+        // 4×3, black, with one gray pixel on the top edge.
+        let mut px4 = vec![0u8; 4 * 3 * 4];
+        px4[4..8].copy_from_slice(&[122, 122, 122, 255]);
+        edge_behind(&mut px4, 4, 3, 1);
+        assert_eq!(px(&px4, 4, 0, 0)[0], 255, "black edge turns white");
+        assert_eq!(px(&px4, 4, 1, 0)[0], 122, "a line at the edge stays on top");
+        assert_eq!(px(&px4, 4, 1, 1)[0], 0, "the middle is untouched");
+        assert_eq!(px(&px4, 4, 3, 2)[0], 255);
+    }
+
+    #[test]
+    fn grid_has_edges() {
         let g = render(Pattern::Grid, 160, 90);
         assert_eq!(px(&g, 160, 10, 10)[0], 255);
         assert_eq!(px(&g, 160, 15, 15)[0], 0);
@@ -1332,7 +1492,7 @@ mod tests {
     #[test]
     fn stepping_wraps() {
         let last = Pattern::ALL[Pattern::ALL.len() - 1];
-        assert_eq!(last, Pattern::Outline);
+        assert_eq!(last, Pattern::Checkerboard);
         assert_eq!(Pattern::Sync.step(false, &[]), last);
         assert_eq!(last.step(true, &[]), Pattern::Sync);
         // Sync, Grid, Color Bars, White, Black, Gray 50 %, Outline.
@@ -1351,8 +1511,8 @@ mod tests {
         assert_eq!(Pattern::from_name("7"), None);
         assert_eq!(Pattern::from_name("+7"), None);
         assert_eq!(Pattern::Sync.number(), 0);
-        assert_eq!(Pattern::Outline.number(), 6);
-        assert_eq!(Pattern::from_number(6), Some(Pattern::Outline));
+        assert_eq!(Pattern::Checkerboard.number(), 6);
+        assert_eq!(Pattern::from_number(6), Some(Pattern::Checkerboard));
         assert_eq!(Pattern::from_number(42), Some(Pattern::Extra(42)));
         assert_eq!(Pattern::from_number(100), None);
     }
@@ -1377,7 +1537,7 @@ mod tests {
     #[test]
     fn the_blend_ramp_runs_across_the_overlap_only() {
         let (w, h) = (100u32, 10u32);
-        let mut pixels = render(Pattern::Outline, w, h);
+        let mut pixels = render(Pattern::Checkerboard, w, h);
         let before = pixels.clone();
         // A side-by-side overlap 20 px wide: black at its left, white at its right.
         let band = crate::model::IRect::new(40, 0, 20, 10);
@@ -1391,7 +1551,7 @@ mod tests {
             assert_eq!(px(&pixels, w, x, 5), px(&before, w, x, 5));
         }
         // Stacked projectors: top to bottom.
-        let mut tall = render(Pattern::Outline, 10, 100);
+        let mut tall = render(Pattern::Checkerboard, 10, 100);
         blend_ramp(
             &mut tall,
             10,

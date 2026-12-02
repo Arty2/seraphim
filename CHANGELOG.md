@@ -3,6 +3,9 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A blackout covers the timer over a video too (the timer's own window opened above the black)
+- The Show panel's large picture shows a video's frame (it showed only an icon), with the play mark over it
+- The X label sits level with its field
 - A countdown that fades to black at zero showed 0:00 in yellow with PAUSED; it shows as ended (orange)
 - Overlap Desktop: changing a seam line or anything else that leaves a pair's place as it was no longer restarts its desktop copy (each restart held up the app and flickered the projector); the copy stays above the taskbar on its own too
 - With a gap and Desktop Too, a window spanning the pair reaches the far edge (it stopped short by the gap's width, as for an overlap)
@@ -37,7 +40,14 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
-- Your own patterns: an SVG numbered 07 to 99 in `assets\patterns\` (`07_test-card.svg`) is a pattern after Outline, named in the Show panel by its file (`test card`), in ← → order by number, and `07` in scripts (`seraphim-cli pattern 1 07`)
+- Checkerboard (06), in Outline's place: squares the Grid's size in 80 % and 50 % gray, each named by its row letter and column number (A1, A2 … B1) in seven-segment letters, to name a spot on the screen. `checkerboard` in scripts; on joined projectors it carries the blend ramp
+- The Grid has a thin white line round the screen's edge, behind the chart
+- Reset beside each section's Preview | Live switch: the section cleared and back in Preview
+- Double-click a pattern, a mask shape, a picture or Set: it's chosen and its section goes Live at once (a single click now waits the double-click time)
+- Media: any rotation angle, typed (45, −90); the picture's size beside its name and in the recent pictures' tips; a camera size picker (Camera's own, 3840 × 2160 … 640 × 480; mpv); a Download button beside the link: it plays at once while yt-dlp keeps a copy in `images\`, which then joins the recent media
+- Right-click Black in the Show panel: Black Out All Other Screens, as on the eyes
+- Mask shapes have tips saying what each is for
+- Your own patterns: an SVG numbered 07 to 99 in `assets\patterns\` (`07_test-card.svg`) is a pattern after the Checkerboard, named in the Show panel by its file (`test card`), in ← → order by number, and `07` in scripts (`seraphim-cli pattern 1 07`)
 - Right-click any blackout eye: Black Out All Other Screens (leaving only that one showing), or Show All Other Screens; both fade
 - Alt+1 … Alt+5 over a screen (its tile, or the Show panel) put the recent media on it, Live: 1 the one in use, 2 to 5 the ones before it; Alt+0 takes its pattern away (None)
 - Timer: a stopwatch, counting up from 0:00 (type 0, or the mode button: Timer → Clock → Stopwatch; Home does the same). Start, Pause, Reset and −1 +1 −5 +10 work on it; it has no warning and rings nothing. While it runs, the field's button is **Lap**: each lap (the time since the last one) shows above the count, newest first, `1:53 / 1:50 / 1:52 / …`; Reset clears them; paused, the button is Clear again. `seraphim-cli timer <monitor> lap`, and `state` lists the laps
@@ -52,13 +62,19 @@
 - A playlist that can't be read (not text, or nothing listed), a stream that stops, or a sound that can't be played is shown on its button (an orange outline and the reason in its tip), never as a dialog: the show goes on
 - `seraphim-cli live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]`: put a screen's sections Live or in Preview (for scripts and Stream Deck buttons); `state` lists each screen's sections in Preview (`preview`)
 - An `assets\sounds\` folder beside the app, shipped in the zip, is the soundboard: one file per button, numbered: only the two-digit number at the start counts, the rest of the name is free, and the first file by name wins when two share a number (`01_ding.wav`, `02_bells.wav`, `03_announcement.wav`, then `04_…` onwards for your own; Ctrl+1 … Ctrl+9 the first nine). Replace a file, keeping its number, to switch that button's sound (the countdown rings 01 at Heads Up, 02 at Time's Up). A sound dropped on a button is copied into your own `%APPDATA%\Seraphim\assets\sounds\` under its number (beside the app only when that can't be written), where it takes the shipped one's place; one of yours it replaces moves to `replaced\` there. A missing file leaves its button empty; Seraphim writes none back
-- An `assets\patterns\` folder beside the app, shipped in the zip: the patterns that are pictures (Grid, Color Bars, White, Black, Gray 50 %) as SVG files, numbered in ← → order (`01_grid.svg` … `05_gray-50.svg`). Each is drawn stretched to the screen, or at its own shape in the middle when the file asks (the Grid, so its squares stay square). Replace a file, keeping its number, to switch the pattern; the Show panel's previews show the file, and a missing one shows black. Sync (00) and Outline (06) are drawn to the screen's exact pixels and stay built in. Changes in either folder show within two seconds
+- An `assets\patterns\` folder beside the app, shipped in the zip: the patterns that are pictures (Grid, Color Bars, White, Black, Gray 50 %) as SVG files, numbered in ← → order (`01_grid.svg` … `05_gray-50.svg`). Each is drawn stretched to the screen, or at its own shape in the middle when the file asks (the Grid, so its squares stay square). Replace a file, keeping its number, to switch the pattern; the Show panel's previews show the file, and a missing one shows black. Sync (00) and the Checkerboard (06) are drawn to the screen's exact pixels and stay built in. Changes in either folder show within two seconds
 - The shipped sounds and patterns are files in the repository, made by `tools/make-assets/make_assets.py`: a ding (Heads Up) and a theater's electric call bell ringing once (Time's Up), the ding one strike of the bell's gong, and the announcement chime
 - Gap, for joined monitors with frames (Inspector → Mode, beside Overlap): the strip of picture that would lie behind the two frames is left out, so lines carry straight across them (bezel compensation). Overlap and Gap are one setting: setting one clears the other. Desktop Too (was Overlap Desktop) shifts the desktop for a gap as well
 - Overlap Desktop, for joined projectors with an overlap (Inspector → Mode): the desktop and apps overlap too. The second projector shows a live copy of the desktop moved over by the overlap, its first strip repeating the first projector's last; apps run once, no windows are duplicated. Its far strip isn't shown (the projectors give it up for the blend), and windows maximized across the pair stop short of it
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The Show panel has one fixed width (wider, so every button fits) and no side-by-side layout; a line runs under its header and the sections scroll right under it to the bottom edge. Floating, it has only the window's own ×, stays above Seraphim's overlays, and stays up, pinned, in widget mode
+- Switching a section between Preview and Live fades the timer and mask bars in and out; Live can't be picked for a section with nothing set; the rings sit level with their labels; a section in Preview marks its choice with a dashed border instead of a second outline
+- Mask presets are as wide as their labels and the custom field takes the rest of the row; an empty tip never shows, and a greyed button's tip does
+- Media: Tile is off for videos; the video volume is the canvas's width
+- The Black Out All Other Screens menu is only as wide as its words
+- A tile's ☐ / ★ mark is level with the number square's top (as in the Inspector), the title centered on it
 - The text in Settings, the tooltips, the messages and README.txt rewritten in plain English: short sentences, everyday words, one idea at a time
 - The Motion pattern is now **Sync** (`sync` in scripts): a clock face turning once a second over a dial marked in tenths (0 … 9) and hundredths, in the middle of the screen, a white disc flashing in its center and a beep at 0. Film the screen with its sound: where the hand is when the beep is heard is how late the sound is, in hundredths of a second. The refresh rate and missed frames stay, under the dial
 - Window menu presets: IrfanView 32-bit (Enter) and the Photos app of earlier Windows 11 (`microsoft.photos.exe`, F11), beside IrfanView 64-bit (Enter), VLC (F) and Photos (F11). Settings → Canvas → Add Presets puts any missing ones into an existing list
@@ -108,7 +124,7 @@
 - Masks: a contrast button after the shapes makes the bars white or black (black by default)
 - Countdown on the screen: bigger digits (less margin) in Segoe UI Bold, the UI's own font (each digit in a cell of one width, so none moves as they change; the colon and overtime's + centered on the digits' height; smooth edges, the same on every screen, tile and screenshot); the marks above them smaller, yellow while paused, and the Time's Up mark over the Heads Up one, a little to its right, hiding the part of it behind, so the pair takes little room
 - The Timer's message shows without a clock or countdown too, in the middle of the screen; clearing the timer keeps it (Hide or an empty Send takes it away). `seraphim-cli timer <monitor> message …` works on any screen, and `state` gives it as each screen's `message` (was `clock.message`)
-- Patterns in the order Sync, Grid, Color Bars, White, Black, Gray 50 %, Outline (← → and the files' numbers follow: Sync is 00, `01_grid.svg` … `05_gray-50.svg`, Outline 06). The Grid is a framing chart: a square grid with a 16:10 frame, 4:3, 16:9 and 2.39:1 boxes, numbered axes (seven-segment digits, as the Sync pattern's), the diagonals and circles. US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray`
+- Patterns in the order Sync, Grid, Color Bars, White, Black, Gray 50 %, Checkerboard (← → and the files' numbers follow: Sync is 00, `01_grid.svg` … `05_gray-50.svg`, Checkerboard 06). The Grid is a framing chart: a square grid with a 16:10 frame, 4:3, 16:9 and 2.39:1 boxes, numbered axes (seven-segment digits, as the Sync pattern's), the diagonals and circles. US spelling throughout: Color Bars, Gray, center; scripts' names are `color_bars` and `gray`
 - The display changes waiting for Apply are the **Queue** (was Staged): the bottom bar's button, its list and tips; `seraphim-cli queue <profile>` (was `stage`)
 - Show panel: what's on the screen and what waits are marked apart. The chosen pattern, picture or mask has a red outline while Live and a dashed one while in Preview. A tile's number (and the Inspector's pattern square) gets a mark while anything waits in Preview, its tooltip saying what. Shift+Space over a section switches it between Preview and Live
 - Settings descriptions rewritten in plain English (Store Monitor … is now Save Monitor …)

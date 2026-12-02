@@ -421,7 +421,7 @@ try {
         Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'outline') {
+        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -442,10 +442,15 @@ try {
             }
             $true
         } $shot
-        $shot = Get-ChildItem -Path $Out -Filter '*pattern-outline*.png' | Select-Object -First 1 -ExpandProperty FullName
-        Check 'outline has the red crosshair' {
+        # Checkerboard: its squares meet at the middle, 80 % gray right of it and 50 % left.
+        $shot = Get-ChildItem -Path $Out -Filter '*pattern-checkerboard*.png' | Select-Object -First 1 -ExpandProperty FullName
+        Check 'checkerboard squares meet at the middle' {
             if (-not $shot) { return 'no screenshot' }
-            if ([SeraphimTestWin32]::RedNear($shot, 0.5, 0.3, 3) -and [SeraphimTestWin32]::RedNear($shot, 0.3, 0.5, 3)) { $true } else { 'no red line through the middle' }
+            foreach ($t in @(@(0.505, 0.505, 204, 204, 204), @(0.495, 0.505, 128, 128, 128))) {
+                $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
+                if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
+            }
+            $true
         } $shot
         Check "pattern black on $A" {
             $r = Invoke-Cli @('pattern', "$A", 'black')

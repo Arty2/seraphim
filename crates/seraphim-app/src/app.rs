@@ -6409,7 +6409,7 @@ fn render_screen(
         return render_whole(st, p, w, h);
     };
     let mut whole = render_whole(st, p, cut.width, cut.height);
-    if p == Some(seraphim_core::patterns::Pattern::Outline)
+    if p == Some(seraphim_core::patterns::Pattern::Checkerboard)
         && let Some((band, across)) = cut.overlap
     {
         seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
@@ -6471,6 +6471,18 @@ fn render_whole(
             st.svgs
                 .get(&p)
                 .and_then(|svg| crate::folders::render_svg(svg, w, h))
+                .map(|mut px| {
+                    // The Grid: a thin white line round the screen's edge, behind it.
+                    if p == Pattern::Grid {
+                        seraphim_core::patterns::edge_behind(
+                            &mut px,
+                            w,
+                            h,
+                            seraphim_core::patterns::GRID_EDGE,
+                        );
+                    }
+                    px
+                })
                 .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h))
         })
     {

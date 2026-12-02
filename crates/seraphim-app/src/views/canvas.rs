@@ -1081,19 +1081,17 @@ fn header(
 
     let text_left = badge.right() + 9.0;
     let text_w = eye.left() - 6.0 - text_left;
-    // The title's capitals start level with the badge's top; the subtitle ends level with
-    // its bottom.
+    // The ☐ / ★ level with the badge's top, as in the Inspector; the title's capitals
+    // centered on it. The subtitle ends level with the badge's bottom.
+    let marker = Rect::from_min_size(
+        pos2(text_left, badge.top() + MARKER_DROP),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
     let cap = theme::title().size * crate::widgets::CAP_HEIGHT;
-    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
-    // The ☐ / ★ centred on the title's capitals.
-    let title_mid = badge.top() + cap / 2.0;
-    let marker = Rect::from_center_size(
-        pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
-        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
-    );
+    let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
     let (color, tip) = if m.primary {
         (theme::TEXT, app.i18n.t("primary-tip"))
     } else {
@@ -1843,6 +1841,9 @@ pub(crate) fn media_size(
     };
     vec2(iw * kx, ih * ky) * scale
 }
+
+/// The ☐ / ★ mark's top below the number badge's, as in the Inspector's header.
+const MARKER_DROP: f32 = 2.0;
 
 /// Side of a canvas grid dot, in points.
 const DOT: f32 = 1.5;
