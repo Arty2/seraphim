@@ -152,12 +152,14 @@ choice!(
 choice!(
     /// Settings → Mouse → Find My Mouse → On the Screen.
     FindMouseScreen {
-        /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
+        /// Ring the real pointer on the screens too, always.
+        Always = "always",
+        /// Ring the real pointer only while Seraphim is hidden (tray) or minimized.
         WhenHidden = "when_hidden",
         /// Only on Seraphim's previews.
         Never = "never",
     }
-    default WhenHidden
+    default Always
 );
 choice!(
     /// Settings → Mouse → Mouse Between Screens.
@@ -621,7 +623,7 @@ impl Default for Settings {
             },
             profiles: ProfileSettings {
                 store_ddc: true,
-                store_input: false,
+                store_input: true,
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),

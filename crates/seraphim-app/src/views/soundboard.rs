@@ -210,8 +210,17 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     let mut v = pct;
     let tip = app.i18n.t("sound-volume-tip");
     let label = |p: u32| app.i18n.t_args("volume-value", &[("pct", p.into())]);
+    // Its width fixed: the field doesn't grow as the value gets a digit, nor while typed.
     let resp = ui
-        .put(at, crate::widgets::percent_field(&mut v, 0..=100, &label))
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            ui.set_clip_rect(at.intersect(ui.clip_rect()));
+            ui.spacing_mut().interact_size.x = at.width();
+            ui.add_sized(
+                at.size(),
+                crate::widgets::percent_field(&mut v, 0..=100, &label),
+            )
+        })
+        .inner
         .on_hover_text(&tip);
     if resp.double_clicked() {
         out.push(Command::SetSoundVolume(100));

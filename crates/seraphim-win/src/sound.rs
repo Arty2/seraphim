@@ -3,8 +3,8 @@
 //! `MFPlay` decodes whatever Windows supports (WAV, MP3, WMA, AAC, FLAC; HTTP streams it
 //! can open).
 //!
-//! One sound at a time: starting another while one plays fades the old one out and the
-//! new one in; a stop fades out. Every fade takes [`FADE_MS`]. A sound that ends, or
+//! One sound at a time: another starts at full level at once while the one before fades
+//! out under it; a stop fades out. Every fade takes [`FADE_MS`]. A sound that ends, or
 //! can't be played, is reported ([`Sounds::events`]), never stopping anything else. Its
 //! own thread, which pumps messages (MFPlay works through them) and steps the fades.
 
@@ -227,8 +227,9 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                             old.leaving = true;
                             old.fade_to(0.0, FADE_MS);
                         }
-                        let fading_in = !voices.is_empty();
-                        let start = if fading_in { 0.0 } else { 1.0 };
+                        // The new sound at full level at once, clear from its first
+                        // moment; only the old one fades, under it.
+                        let start = 1.0;
                         voices.push(Voice {
                             slot,
                             id,
@@ -240,12 +241,7 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                                 START_LIMIT
                             },
                             began: false,
-                            fade: (
-                                start,
-                                1.0,
-                                Instant::now(),
-                                if fading_in { FADE_MS } else { 1 },
-                            ),
+                            fade: (start, 1.0, Instant::now(), 1),
                             leaving: false,
                         });
                     }

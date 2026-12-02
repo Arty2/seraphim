@@ -676,7 +676,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
         let (icon, label, tip) = match mode {
             Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
-            Some(ClockMode::Stopwatch) => (Icon::Watch, t("pw-mode-up"), t("pw-mode-up-tip")),
+            Some(ClockMode::Stopwatch) => (Icon::AlarmAdd, t("pw-mode-up"), t("pw-mode-up-tip")),
             _ => (Icon::Timer, t("pw-mode-timer"), t("pw-mode-timer-tip")),
         };
         if Btn::new(icon, &label)
@@ -704,12 +704,14 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         }
     });
 
-    // −1 +1 −5 +10 minutes.
+    // −1 +1 −5 +10 minutes. With no timer yet, +1 and +10 make a countdown that long: a
+    // quick way to one.
     ui.horizontal(|ui| {
         for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
+            let starts_one = clock.is_none() && secs > 0;
             if Btn::text(label)
                 .min_width(quarter)
-                .enabled(timed)
+                .enabled(timed || starts_one)
                 .tip(&app.i18n.t_args(
                     if secs > 0 {
                         "pw-more-tip"
@@ -721,18 +723,25 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
                 .show(ui)
                 .clicked()
             {
-                edit(out, m, ScreenEdit::Adjust(secs));
+                if starts_one {
+                    edit(out, m, ScreenEdit::Clock(Some(ClockMode::Minutes { secs })));
+                } else {
+                    edit(out, m, ScreenEdit::Adjust(secs));
+                }
             }
         }
     });
 
     // Heads Up (the bell at the warning) · Time's Up (the three bells at zero) · at zero,
     // Overtime (counts on) or Fade Out (to black). One setting each for every countdown.
+    // A stopwatch has no zero: none of these apply to it.
     let snd = &app.settings.sounds;
+    let cues = mode != Some(ClockMode::Stopwatch);
     ui.horizontal(|ui| {
         let heads_up = snd.chime_at_warning;
         if Btn::new(Icon::Notification, &t("pw-heads-up"))
             .on(heads_up)
+            .enabled(cues)
             .min_width(third)
             .tip(&t(if heads_up {
                 "pw-chime-on-tip"
@@ -747,6 +756,7 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
         let ending = snd.bells_at_zero;
         if Btn::new(Icon::NotificationNew, &t("pw-times-up"))
             .on(ending)
+            .enabled(cues)
             .min_width(third)
             .tip(&t(if ending {
                 "pw-bells-on-tip"
@@ -759,15 +769,19 @@ fn clock_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             out.push(Command::SetBellsAtZero(!ending));
         }
         let fade = snd.fade_at_zero;
-        if Btn::text(&t(if fade { "pw-fade-out" } else { "pw-overtime" }))
-            .min_width(third)
-            .tip(&t(if fade {
-                "pw-fade-on-tip"
-            } else {
-                "pw-overtime-tip"
-            }))
-            .show(ui)
-            .clicked()
+        if Btn::new(
+            if fade { Icon::Fade } else { Icon::Delay },
+            &t(if fade { "pw-fade-out" } else { "pw-overtime" }),
+        )
+        .enabled(cues)
+        .min_width(third)
+        .tip(&t(if fade {
+            "pw-fade-on-tip"
+        } else {
+            "pw-overtime-tip"
+        }))
+        .show(ui)
+        .clicked()
         {
             out.push(Command::SetFadeAtZero(!fade));
         }

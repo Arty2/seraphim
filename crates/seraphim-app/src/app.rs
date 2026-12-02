@@ -2898,7 +2898,7 @@ impl SeraphimApp {
                     cfg.double_ctrl,
                     cfg.shake,
                     cfg.shake_distance_px,
-                    cfg.on_screen == seraphim_core::settings::FindMouseScreen::WhenHidden,
+                    cfg.on_screen != seraphim_core::settings::FindMouseScreen::Never,
                     move || repaint.request_repaint(),
                 ) {
                     Ok(f) => self.find_mouse = Some(f),
@@ -2911,7 +2911,10 @@ impl SeraphimApp {
             return;
         };
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        f.set_app_hidden(self.hidden || minimized);
+        // Always: the ring on the screens as if Seraphim were hidden.
+        let always =
+            self.settings.find_mouse.on_screen == seraphim_core::settings::FindMouseScreen::Always;
+        f.set_app_hidden(always || self.hidden || minimized);
         let now = std::time::Instant::now();
         match f.take() {
             Some(Output::Show) => match seraphim_win::shell::cursor_pos() {

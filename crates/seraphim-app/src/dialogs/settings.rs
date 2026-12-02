@@ -626,7 +626,7 @@ fn page(
                     &mut s.safety.clear_history_on_exit,
                 );
                 heading(ui, Section::Profiles, "nav-profiles");
-                let folder = app.startup.dirs.root.display().to_string();
+                let folder = app.startup.dirs.profiles().display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
                     let g = crate::widgets::truncated(
                         ui,
@@ -666,7 +666,7 @@ fn page(
                                 .show(ui);
                             // The same folder icon as Media's Show in Folder.
                             if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
-                                let _ = std::fs::create_dir_all(&app.startup.dirs.root);
+                                let _ = std::fs::create_dir_all(app.startup.dirs.profiles());
                                 out.push(Command::Open(folder.clone()));
                             }
                         },
@@ -791,6 +791,7 @@ fn page(
                         Some(&t("find-mouse-screen-sub")),
                         |ui| {
                             let opts = [
+                                (FindMouseScreen::Always, t("find-mouse-always")),
                                 (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
                                 (FindMouseScreen::Never, t("find-mouse-never")),
                             ];
