@@ -44,7 +44,7 @@
 - The Grid has a thin white line round the screen's edge, behind the chart
 - Reset beside each section's Preview | Live switch: the section cleared and back in Preview
 - Double-click a pattern, a mask shape, a picture or Set: it's chosen and its section goes Live at once (a single click now waits the double-click time)
-- Media: any rotation angle, typed (45, −90); the picture's size beside its name and in the recent pictures' tips; a camera size picker (Camera's own, 3840 × 2160 … 640 × 480; mpv); a Download button beside the link: it plays at once while yt-dlp keeps a copy in `images\`, which then joins the recent media
+- Media: any rotation angle, typed (45, −90; a video turns to the nearest quarter turn, with mpv); the picture's size beside its name and in the recent pictures' tips; a camera size picker (Camera's own, 3840 × 2160 … 640 × 480; mpv); a Download button beside the link: it plays at once while yt-dlp keeps a copy in `images\`, which then joins the recent media
 - Right-click Black in the Show panel: Black Out All Other Screens, as on the eyes
 - Mask shapes have tips saying what each is for
 - Your own patterns: an SVG numbered 07 to 99 in `assets\patterns\` (`07_test-card.svg`) is a pattern after the Checkerboard, named in the Show panel by its file (`test card`), in ← → order by number, and `07` in scripts (`seraphim-cli pattern 1 07`)

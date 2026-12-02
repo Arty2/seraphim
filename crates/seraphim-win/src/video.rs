@@ -162,6 +162,10 @@ pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, Downloa
             "--no-warnings",
             "--no-simulate",
             "--windows-filenames",
+            // The printed path in UTF-8 (read as such below), not the console's code
+            // page, so a title outside it still names the file that was made.
+            "--encoding",
+            "utf-8",
             "--print",
             "after_move:filepath",
             "-o",

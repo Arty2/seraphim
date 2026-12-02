@@ -1835,6 +1835,10 @@ pub(crate) fn media_size(
     let (bw, bh) = seraphim_core::patterns::rotated_box(f64::from(iw), f64::from(ih), deg);
     let (fx, fy) = (w / bw.max(1.0) as f32, h / bh.max(1.0) as f32);
     let (kx, ky) = match fit {
+        // The turned box is stretched to the screen: each of the picture's own sides
+        // takes the scale of the screen axis it ends up along (its sides swap nearer a
+        // quarter turn; exact at quarter turns).
+        ImageFit::Stretch if (45..135).contains(&(deg % 180)) => (fy, fx),
         ImageFit::Stretch => (fx, fy),
         ImageFit::Cover => (fx.max(fy), fx.max(fy)),
         ImageFit::Fit | ImageFit::Tile => (fx.min(fy), fx.min(fy)),

@@ -353,6 +353,9 @@ pub struct SeraphimApp {
     /// Downloads that finished: the link, and its file or why there's none.
     downloads_tx: std::sync::mpsc::Sender<Downloaded>,
     downloads_rx: Receiver<Downloaded>,
+    /// The media picture being turned on a worker: its name, the turn, and the turned
+    /// pixels and size.
+    turning: Option<Receiver<TurnedPicture>>,
     /// The cameras Windows has, once listed (a worker lists them when asked).
     pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// The video is paused (on every screen that shows it).
@@ -398,9 +401,15 @@ pub struct SeraphimApp {
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
-    /// Blackouts fading out (with their monitor's GDI name), closed once their fade is
-    /// over. Until then Seraphim stays above them, or it would flash black.
-    fading_out: Vec<(std::time::Instant, String, seraphim_win::overlay::Blackout)>,
+    /// Blackouts and mask bars fading out (with their monitor's GDI name and the layer
+    /// they stay in while they fade), closed once their fade is over. Until then Seraphim
+    /// stays above them, or it would flash black.
+    fading_out: Vec<(
+        std::time::Instant,
+        String,
+        seraphim_win::overlay::Blackout,
+        Overlay,
+    )>,
     /// The foreground window last frame. When it changes the taskbar may have raised
     /// itself over the overlays, so they're put back on top.
     last_foreground: Option<seraphim_win::Hwnd>,
@@ -801,6 +810,7 @@ impl SeraphimApp {
             downloading: Vec::new(),
             downloads_tx,
             downloads_rx,
+            turning: None,
             cameras: std::sync::Arc::new(std::sync::Mutex::new(None)),
             video_paused: false,
             video_fail_told: false,
@@ -1750,7 +1760,7 @@ impl SeraphimApp {
             }
             Command::SetMediaRotation(deg) => {
                 self.settings.test_pattern.rotation_deg = deg % 360;
-                self.turn_pattern_image();
+                self.turn_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }
             Command::SetMediaOffset(x, y) => {
@@ -1965,7 +1975,8 @@ impl SeraphimApp {
             let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
             for b in old {
                 b.fade(0, ms);
-                self.fading_out.push((till, gdi_name.to_owned(), b));
+                self.fading_out
+                    .push((till, gdi_name.to_owned(), b, Overlay::Mask));
             }
         }
         let Some(m) = self
@@ -2389,7 +2400,7 @@ impl SeraphimApp {
                                 sharp,
                                 turned: None,
                             });
-                            self.turn_pattern_image();
+                            self.turn_pattern_image(ctx);
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "test pattern image not read");
@@ -2534,9 +2545,11 @@ impl SeraphimApp {
                         Err(_) => path.to_string_lossy().into_owned(),
                     };
                     let current = self.settings.test_pattern.image.clone();
+                    // What plays now stays first, if it was (a camera isn't in the list).
+                    let first = self.settings.test_pattern.recent().first().copied()
+                        == Some(current.as_str());
                     self.settings.test_pattern.remember(&name);
-                    // Still first in the list: what plays now.
-                    if !current.is_empty() {
+                    if first {
                         self.settings.test_pattern.remember(&current);
                     }
                     self.thumbs_asked.remove(&name);
@@ -2545,7 +2558,7 @@ impl SeraphimApp {
                 Err(e) => {
                     // yt-dlp's words can name the video: not logged.
                     tracing::warn!("link not downloaded");
-                    self.media_note = Some(e.to_string());
+                    self.media_note = Some(crate::messages::download_error(&self.i18n, &e));
                 }
             }
         }
@@ -2576,16 +2589,58 @@ impl SeraphimApp {
     }
 
     /// Turns the media picture as asked, once (not on every drawing).
-    fn turn_pattern_image(&mut self) {
+    ///
+    /// The turned copy is made on a worker (a big picture at an odd angle takes a while);
+    /// the screens show it once it's ready ([`Self::turned_image`]).
+    fn turn_pattern_image(&mut self, ctx: &Context) {
         let deg = self.settings.test_pattern.rotation_deg % 360;
         let Some(i) = self.pattern_image.as_mut() else {
             return;
         };
         if deg == 0 {
             i.turned = None;
-        } else if i.turned.as_ref().is_none_or(|t| t.0 != deg) {
-            let (px, w, h) = seraphim_core::patterns::rotate_any(&i.rgba, i.width, i.height, deg);
-            i.turned = Some((deg, std::sync::Arc::new(px), w, h));
+            self.turning = None;
+            return;
+        }
+        if i.turned.as_ref().is_some_and(|t| t.0 == deg) {
+            return;
+        }
+        let (rgba, w, h, name) = (
+            std::sync::Arc::clone(&i.rgba),
+            i.width,
+            i.height,
+            i.name.clone(),
+        );
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("turn-picture".into())
+            .spawn(move || {
+                let (px, tw, th) = seraphim_core::patterns::rotate_any(&rgba, w, h, deg);
+                let _ = tx.send((name, deg, std::sync::Arc::new(px), tw, th));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.turning = Some(rx),
+            Err(e) => tracing::warn!(error = %e, "picture not turned"),
+        }
+    }
+
+    /// A turned copy made by [`Self::turn_pattern_image`]: used if it's still for the
+    /// picture and angle chosen, and the screens drawn again.
+    fn turned_image(&mut self, ctx: &Context) {
+        let Some(done) = self.turning.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.turning = None;
+        let (name, deg, px, w, h) = done;
+        let want = self.settings.test_pattern.rotation_deg % 360;
+        if let Some(i) = self.pattern_image.as_mut()
+            && i.name == name
+            && deg == want
+        {
+            i.turned = Some((deg, px, w, h));
+            self.reopen_patterns(ctx);
         }
     }
 
@@ -2602,7 +2657,8 @@ impl SeraphimApp {
             volume_pct: t.video_volume_pct,
             fade_ms: t.fade_ms,
             offset: (t.offset_x, t.offset_y),
-            rotation_deg: t.rotation_deg,
+            // mpv turns video reliably only in quarter turns: the nearest one.
+            rotation_deg: (t.rotation_deg % 360 + 45) / 90 * 90 % 360,
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
         })
     }
@@ -4258,7 +4314,8 @@ impl SeraphimApp {
         if let Some(b) = self.blackouts.remove(&gdi) {
             if let Some(b) = b {
                 b.fade(0, ms);
-                self.fading_out.push((till, gdi.clone(), b));
+                self.fading_out
+                    .push((till, gdi.clone(), b, Overlay::Blackout));
             }
             tracing::info!(screen = %gdi, "blackout fading off");
         } else {
@@ -4577,7 +4634,7 @@ impl SeraphimApp {
         let fading = self
             .fading_out
             .iter()
-            .map(|(_, _, b)| (Overlay::Blackout, b.hwnd()));
+            .map(|(_, _, b, layer)| (*layer, b.hwnd()));
         let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
         let desktops = self
             .overlapped
@@ -4656,7 +4713,7 @@ impl SeraphimApp {
         self.monitors().iter().any(|m| {
             let g = &m.gdi_name;
             (self.blackouts.contains_key(g)
-                || self.fading_out.iter().any(|(_, f, _)| f == g)
+                || self.fading_out.iter().any(|(_, f, ..)| f == g)
                 || self.masks.get(g).is_some_and(|v| !v.is_empty())
                 || self.outputs.contains_key(g))
                 && (m.rect.x..m.rect.right()).contains(&cx)
@@ -5214,11 +5271,12 @@ impl eframe::App for SeraphimApp {
         self.dropped_files(ctx);
         self.imported_media(ctx);
         self.downloaded(ctx);
+        self.turned_image(ctx);
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         let fading = self.fading_out.len();
-        self.fading_out.retain(|(till, _, _)| *till > now);
+        self.fading_out.retain(|(till, ..)| *till > now);
         if self.fading_out.len() != fading {
             // Seraphim may leave the topmost band now the black is gone.
             self.restack(ctx);
@@ -6329,6 +6387,9 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
         y as f32 / ppp - inner.min.y,
     ))
 }
+
+/// A turned copy of the media picture: its name, the turn, its pixels and size.
+type TurnedPicture = (String, u32, std::sync::Arc<Vec<u8>>, u32, u32);
 
 /// A link's download, finished.
 struct Downloaded {

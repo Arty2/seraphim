@@ -1313,7 +1313,10 @@ fn media_section(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &
             )
             .on_hover_text(t("pw-rotate-tip"));
         if resp.lost_focus() {
-            if let Some(v) = parse_degrees(&typed) {
+            // Only a new angle: the same one would reopen every screen's media for nothing.
+            if let Some(v) = parse_degrees(&typed)
+                && v != deg
+            {
                 out.push(Command::SetMediaRotation(v));
             }
             ui.data_mut(|d| d.remove::<String>(key));

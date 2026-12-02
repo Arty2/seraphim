@@ -60,6 +60,19 @@ pub fn wrong_media(
     }
 }
 
+/// Why a link wasn't downloaded, with yt-dlp's or the system's own words as the detail.
+pub fn download_error(i18n: &I18n, e: &seraphim_win::video::DownloadError) -> String {
+    use seraphim_win::video::DownloadError;
+    match e {
+        DownloadError::Start(d) => {
+            i18n.t_args("err-download-start", &[("detail", d.clone().into())])
+        }
+        DownloadError::Failed(d) => {
+            i18n.t_args("err-download-failed", &[("detail", d.clone().into())])
+        }
+    }
+}
+
 /// Why Apply or Revert failed, for the Staged popover.
 #[cfg(feature = "apply")]
 pub fn apply_error(i18n: &I18n, e: &seraphim_win::apply::ApplyError) -> String {
