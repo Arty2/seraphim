@@ -45,7 +45,8 @@ pub enum Done {
     /// A preview of a recent file (`None`: unreadable), by file name.
     Thumb {
         name: String,
-        image: Option<egui::ColorImage>,
+        /// The preview, and the file's own size in pixels.
+        image: Option<(egui::ColorImage, (u32, u32))>,
     },
 }
 
@@ -339,17 +340,22 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
 }
 
 /// A `w`×`h` (at most) preview of a picture or a video (a frame a tenth of the way in).
-fn thumb(path: &Path, w: u32, h: u32) -> Option<egui::ColorImage> {
+fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> {
     let name = path.to_string_lossy();
     let img = if seraphim_core::video::is_video(&name) {
-        let p = seraphim_win::media::video_frame(path, None, w.max(h)).ok()?;
+        // The whole frame, for the video's own size; made small below.
+        let p = seraphim_win::media::video_frame(path, None, u32::MAX).ok()?;
         image::RgbaImage::from_raw(p.width, p.height, p.rgba)?
     } else {
         decode(path, true).ok()?.still
     };
+    let size = img.dimensions();
     let t = image::imageops::thumbnail(&img, w, h);
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        [t.width() as usize, t.height() as usize],
-        t.as_raw(),
+    Some((
+        egui::ColorImage::from_rgba_unmultiplied(
+            [t.width() as usize, t.height() as usize],
+            t.as_raw(),
+        ),
+        size,
     ))
 }

@@ -187,8 +187,9 @@ impl<'a> Btn<'a> {
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &response, galley, badge);
         }
-        if let Some(tip) = self.tip {
-            response = response.on_hover_text(tip);
+        // An empty tip shows nothing; a disabled button's tip still shows (it says why).
+        if let Some(tip) = self.tip.filter(|t| !t.is_empty()) {
+            response = response.on_hover_text(tip).on_disabled_hover_text(tip);
         }
         if self.enabled {
             response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1049,20 +1050,21 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             );
         }
         LiveMark::Waiting => {
+            // The dashes are the border itself: a dim line under them hides whatever
+            // border was drawn before, so none shows between the dashes.
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::accent().gamma_multiply(WAITING_GAP_ALPHA)),
+                kind,
+            );
             let r = if kind == StrokeKind::Outside {
                 r.expand(1.0)
             } else {
                 r.shrink(1.0)
             };
-            let pts = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
             p.extend(egui::Shape::dashed_line(
-                &pts,
+                &rounded_path(r, f32::from(radius)),
                 Stroke::new(2.0, theme::accent()),
                 5.0,
                 3.0,
@@ -1077,6 +1079,50 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             );
         }
     }
+}
+
+/// How strongly the dim line between a waiting border's dashes shows.
+const WAITING_GAP_ALPHA: f32 = 0.3;
+
+/// The points around `r` (closed), its corners rounded by `radius`.
+fn rounded_path(r: Rect, radius: f32) -> Vec<egui::Pos2> {
+    /// Points on each rounded corner.
+    const STEPS: usize = 4;
+    let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    if radius <= 0.0 {
+        return vec![
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+            r.left_top(),
+        ];
+    }
+    // Each corner's center, and the angle its arc starts at (clockwise from the top left).
+    let corners = [
+        (
+            pos2(r.left() + radius, r.top() + radius),
+            std::f32::consts::PI,
+        ),
+        (
+            pos2(r.right() - radius, r.top() + radius),
+            1.5 * std::f32::consts::PI,
+        ),
+        (pos2(r.right() - radius, r.bottom() - radius), 0.0),
+        (
+            pos2(r.left() + radius, r.bottom() - radius),
+            0.5 * std::f32::consts::PI,
+        ),
+    ];
+    let mut pts = Vec::with_capacity(4 * (STEPS + 1) + 1);
+    for (c, start) in corners {
+        for i in 0..=STEPS {
+            let a = start + std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+            pts.push(pos2(c.x + radius * a.cos(), c.y + radius * a.sin()));
+        }
+    }
+    pts.push(pts[0]);
+    pts
 }
 
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"

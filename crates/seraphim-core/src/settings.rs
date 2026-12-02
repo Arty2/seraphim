@@ -327,8 +327,10 @@ pub struct TestPatternSettings {
     pub offset_x: i32,
     /// The picture's offset down from the centre, screen pixels ([`MEDIA_OFFSET`]).
     pub offset_y: i32,
-    /// The picture turned clockwise, degrees: one of [`ROTATIONS`].
+    /// The picture turned clockwise, degrees, any angle ([`ROTATION_DEG`]).
     pub rotation_deg: u32,
+    /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
+    pub camera_size: String,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
     /// negative): to cancel a delay already measured ([`SYNC_OFFSET_MS`]).
     pub sync_offset_ms: i32,
@@ -340,8 +342,24 @@ pub const SYNC_OFFSET_MS: std::ops::RangeInclusive<i32> = -500..=500;
 /// One press of ↑ or ↓ over the Sync pattern moves its click this far, milliseconds.
 pub const SYNC_OFFSET_STEP_MS: i32 = 10;
 
-/// The turns a picture or video can take, degrees clockwise.
-pub const ROTATIONS: &[u32] = &[0, 90, 180, 270];
+/// The sizes a camera can be asked for, pixels, largest first.
+pub const CAMERA_SIZES: [(u32, u32); 4] = [(3840, 2160), (1920, 1080), (1280, 720), (640, 480)];
+
+impl TestPatternSettings {
+    /// The size a camera is asked for ([`Self::camera_size`]); `None` for its own.
+    pub fn camera_size(&self) -> Option<(u32, u32)> {
+        let (w, h) = self.camera_size.trim().split_once(['x', 'X', '×'])?;
+        Some((w.trim().parse().ok()?, h.trim().parse().ok()?)).filter(|&(w, h)| w > 0 && h > 0)
+    }
+
+    /// Asks cameras for `size`, or (`None`) for their own.
+    pub fn set_camera_size(&mut self, size: Option<(u32, u32)>) {
+        self.camera_size = size.map_or_else(String::new, |(w, h)| format!("{w}x{h}"));
+    }
+}
+
+/// How far a picture or video can be turned, degrees clockwise.
+pub const ROTATION_DEG: RangeInclusive<u32> = 0..=359;
 
 /// How far the picture can be moved from the centre, pixels either way.
 pub const MEDIA_OFFSET: std::ops::RangeInclusive<i32> = -16_000..=16_000;
@@ -395,6 +413,7 @@ impl Default for TestPatternSettings {
             offset_x: 0,
             offset_y: 0,
             rotation_deg: 0,
+            camera_size: String::new(),
             sync_offset_ms: 0,
         }
     }
@@ -814,6 +833,11 @@ impl Settings {
             FADE_MS,
         );
         v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.string(
+            "test_pattern",
+            "camera_size",
+            &mut self.test_pattern.camera_size,
+        );
         v.range(
             "test_pattern",
             "scale_pct",
@@ -854,11 +878,11 @@ impl Settings {
             &mut self.test_pattern.offset_y,
             MEDIA_OFFSET,
         );
-        v.one_of(
+        v.range(
             "test_pattern",
             "rotation_deg",
             &mut self.test_pattern.rotation_deg,
-            ROTATIONS,
+            ROTATION_DEG,
         );
     }
 
@@ -1873,7 +1897,8 @@ mod tests {
             video_volume_pct: 160,
             offset_x: -120,
             offset_y: 40,
-            rotation_deg: 90,
+            rotation_deg: 45,
+            camera_size: "1280x720".into(),
             sync_offset_ms: -120,
         };
         s.monitors.insert(
@@ -2149,5 +2174,18 @@ mod tests {
                 let _ = Settings::from_toml(&text);
             }
         }
+    }
+
+    #[test]
+    fn camera_size_reads_back() {
+        let mut t = TestPatternSettings::default();
+        assert_eq!(t.camera_size(), None);
+        t.set_camera_size(Some((1920, 1080)));
+        assert_eq!(t.camera_size, "1920x1080");
+        assert_eq!(t.camera_size(), Some((1920, 1080)));
+        t.camera_size = "junk".into();
+        assert_eq!(t.camera_size(), None);
+        t.set_camera_size(None);
+        assert!(t.camera_size.is_empty());
     }
 }

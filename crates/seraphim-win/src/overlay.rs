@@ -497,14 +497,14 @@ impl Blackout {
         Self::open_at(rect, 255)
     }
 
-    /// Opens it white and opaque: a mask's bars, where white was chosen.
-    pub fn open_white(rect: IRect) -> std::io::Result<Self> {
-        Self::open_with(rect, 255, true)
-    }
-
     /// Opens it at `opacity` (0 to fade in from nothing).
     pub fn open_at(rect: IRect, opacity: u8) -> std::io::Result<Self> {
         Self::open_with(rect, opacity, false)
+    }
+
+    /// Opens it at `opacity`, white or black: a mask's bars, which can fade in.
+    pub fn open_colored(rect: IRect, opacity: u8, white: bool) -> std::io::Result<Self> {
+        Self::open_with(rect, opacity, white)
     }
 
     fn open_with(rect: IRect, opacity: u8, white: bool) -> std::io::Result<Self> {

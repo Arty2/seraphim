@@ -175,6 +175,10 @@ pub enum Command {
     UseCamera(Option<String>),
     /// Shows a web video (a YouTube link, say) as the media.
     UseLink(String),
+    /// Downloads a link (streaming it meanwhile) into the recent media.
+    DownloadLink(String),
+    /// The size cameras are asked for (`None`: their own).
+    SetCameraSize(Option<(u32, u32)>),
     /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
     ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
@@ -342,6 +346,13 @@ pub struct SeraphimApp {
     pub mpv: bool,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
+    /// Where yt-dlp is, to download links with.
+    ytdlp_exe: Option<PathBuf>,
+    /// Links being downloaded into `images\` (each on a worker of its own).
+    pub downloading: Vec<String>,
+    /// Downloads that finished: the link, and its file or why there's none.
+    downloads_tx: std::sync::mpsc::Sender<Downloaded>,
+    downloads_rx: Receiver<Downloaded>,
     /// The cameras Windows has, once listed (a worker lists them when asked).
     pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// The video is paused (on every screen that shows it).
@@ -462,7 +473,8 @@ pub struct SeraphimApp {
     /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
     pub folders: crate::folders::Folders,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
-    recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Each recent file's preview and its size in pixels (`None`: it can't be read).
+    recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
     typed: Option<(String, String)>,
     /// Previews being made.
@@ -621,6 +633,8 @@ impl SeraphimApp {
 
         // Links and cameras play only with mpv (and web video needs yt-dlp too).
         let mpv_exe = seraphim_win::video::find_mpv();
+        let ytdlp_exe = seraphim_win::video::find_ytdlp(mpv_exe.as_deref());
+        let (downloads_tx, downloads_rx) = channel();
 
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
@@ -782,7 +796,11 @@ impl SeraphimApp {
             pattern_image_tried: false,
             pattern_video: None,
             mpv: mpv_exe.is_some(),
-            ytdlp: seraphim_win::video::has_ytdlp(mpv_exe.as_deref()),
+            ytdlp: ytdlp_exe.is_some(),
+            ytdlp_exe,
+            downloading: Vec::new(),
+            downloads_tx,
+            downloads_rx,
             cameras: std::sync::Arc::new(std::sync::Mutex::new(None)),
             video_paused: false,
             video_fail_told: false,
@@ -1489,6 +1507,18 @@ impl SeraphimApp {
                     self.reopen_patterns(ctx);
                 }
             }
+            Command::DownloadLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.download_link(ctx, link);
+                }
+            }
+            Command::SetCameraSize(size) => {
+                self.settings.test_pattern.set_camera_size(size);
+                // A camera showing now opens again at the new size.
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.reopen_patterns(ctx);
+                }
+            }
             Command::UseLink(link) => {
                 if let Some(link) = seraphim_core::video::parse_link(&link) {
                     self.use_recent_image(ctx, &link);
@@ -1719,7 +1749,7 @@ impl SeraphimApp {
                 self.reopen_patterns(ctx);
             }
             Command::SetMediaRotation(deg) => {
-                self.settings.test_pattern.rotation_deg = deg % 360 / 90 * 90;
+                self.settings.test_pattern.rotation_deg = deg % 360;
                 self.turn_pattern_image();
                 self.reopen_patterns(ctx);
             }
@@ -1848,13 +1878,16 @@ impl SeraphimApp {
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
         if let Some(o) = self.outputs.get_mut(gdi_name) {
-            // A new pattern or picture crossfades; the clock and masks just change.
+            // A new pattern or picture crossfades, as does the timer or message coming or
+            // going (Preview ↔ Live); a ticking clock just changes.
             let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
                 // A new picture only fades where it shows.
                 let shows_picture = state.screen.media.is_some();
                 fade = s.screen.pattern != state.screen.pattern
                     || s.screen.media.is_some() != state.screen.media.is_some()
+                    || s.screen.clock.is_some() != state.screen.clock.is_some()
+                    || s.screen.message.is_empty() != state.screen.message.is_empty()
                     || (shows_picture && !same_picture(&s, &state));
                 *s = state;
             }
@@ -1897,12 +1930,8 @@ impl SeraphimApp {
             render,
             self.pattern_tx.clone(),
             std::sync::Arc::new(move || wake.request_repaint()),
-            // A pattern or picture fades in, as a new one crossfades; the clock just shows.
-            if screen.pattern.is_some() || screen.media.is_some() {
-                fade_ms
-            } else {
-                0
-            },
+            // Whatever it shows fades in, as a change crossfades.
+            fade_ms,
         ) {
             Ok(win) => {
                 win.set_video(video, as_media);
@@ -1923,9 +1952,22 @@ impl SeraphimApp {
         }
     }
 
-    /// Puts a screen's mask bars up, moves them, or takes them down.
-    fn refresh_masks(&mut self, gdi_name: &str) {
-        self.masks.remove(gdi_name);
+    /// Puts a screen's mask bars up, moves them, or takes them down; with `fade`, the old
+    /// bars fade out as the new ones fade in.
+    fn refresh_masks(&mut self, gdi_name: &str, fade: bool) {
+        let ms = if fade && !self.is_demo() {
+            self.settings.test_pattern.fade_ms
+        } else {
+            0
+        };
+        let old = self.masks.remove(gdi_name).unwrap_or_default();
+        if ms > 0 {
+            let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+            for b in old {
+                b.fade(0, ms);
+                self.fading_out.push((till, gdi_name.to_owned(), b));
+            }
+        }
         let Some(m) = self
             .monitors()
             .iter()
@@ -1959,15 +2001,17 @@ impl SeraphimApp {
             .filter_map(|b| b.intersect(&slice))
             .filter_map(|b| {
                 let r = IRect::new(m.rect.x + b.x - slice.x, m.rect.y + b.y - slice.y, b.w, b.h);
-                if live.mask_white {
-                    seraphim_win::overlay::Blackout::open_white(r)
-                } else {
-                    seraphim_win::overlay::Blackout::open(r)
-                }
-                .inspect_err(
-                    |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
-                )
-                .ok()
+                let opacity = if ms > 0 { 0 } else { 255 };
+                seraphim_win::overlay::Blackout::open_colored(r, opacity, live.mask_white)
+                    .inspect(|b| {
+                        if ms > 0 {
+                            b.fade(255, ms);
+                        }
+                    })
+                    .inspect_err(
+                        |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
+                    )
+                    .ok()
             })
             .collect();
         self.masks.insert(gdi_name.to_owned(), bars);
@@ -2098,7 +2142,7 @@ impl SeraphimApp {
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);
         if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
-            self.refresh_masks(gdi_name);
+            self.refresh_masks(gdi_name, true);
         }
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
@@ -2137,7 +2181,7 @@ impl SeraphimApp {
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);
         if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
-            self.refresh_masks(&pgdi);
+            self.refresh_masks(&pgdi, true);
         }
         self.restack_if_changed(ctx, &before, &pid);
     }
@@ -2206,6 +2250,7 @@ impl SeraphimApp {
                         o.win.set_video_paused(paused);
                     }
                 }
+                seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),
                 seraphim_win::pattern::PatternEvent::SyncOffset(ms) => {
                     self.settings.test_pattern.sync_offset_ms = ms;
                 }
@@ -2383,9 +2428,14 @@ impl SeraphimApp {
                 }
                 crate::media::Done::VideoChecked { .. } => {}
                 crate::media::Done::Thumb { name, image } => {
-                    let tex = image.map(|mut i| {
+                    let tex = image.map(|(mut i, size)| {
                         crate::icons::guard_transparent(&mut i);
-                        ctx.load_texture(format!("recent {name}"), i, egui::TextureOptions::LINEAR)
+                        let tex = ctx.load_texture(
+                            format!("recent {name}"),
+                            i,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        (tex, size)
                     });
                     self.recent_thumbs.insert(name, tex);
                 }
@@ -2437,6 +2487,70 @@ impl SeraphimApp {
                 || !(name.contains(['/', '\\', ':']) || name.starts_with('.')))
     }
 
+    /// Starts downloading a link with yt-dlp, on a worker; it streams meanwhile.
+    fn download_link(&mut self, ctx: &Context, link: String) {
+        let Some(exe) = self.ytdlp_exe.clone() else {
+            return;
+        };
+        if self.settings.test_pattern.image != link {
+            self.use_recent_image(ctx, &link);
+        }
+        if self.downloading.contains(&link) || self.is_demo() {
+            return;
+        }
+        let dir = self.startup.dirs.images();
+        let tx = self.downloads_tx.clone();
+        let wake = ctx.clone();
+        let job = link.clone();
+        let spawned = std::thread::Builder::new()
+            .name("download".into())
+            .spawn(move || {
+                let result = std::fs::create_dir_all(&dir)
+                    .map_err(|e| seraphim_win::video::DownloadError::Start(e.to_string()))
+                    .and_then(|()| seraphim_win::video::download(&exe, &job, &dir));
+                let _ = tx.send(Downloaded { link: job, result });
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                tracing::info!("link download started");
+                self.downloading.push(link);
+            }
+            Err(e) => tracing::warn!(error = %e, "link download not started"),
+        }
+    }
+
+    /// Downloads that finished: the file joins the recent media (what plays doesn't
+    /// change).
+    fn downloaded(&mut self, ctx: &Context) {
+        for done in self.downloads_rx.try_iter().collect::<Vec<_>>() {
+            self.downloading.retain(|l| *l != done.link);
+            match done.result {
+                Ok(path) => {
+                    tracing::info!("link downloaded");
+                    let images = self.startup.dirs.images();
+                    let name = match path.strip_prefix(&images) {
+                        Ok(rel) => rel.to_string_lossy().into_owned(),
+                        Err(_) => path.to_string_lossy().into_owned(),
+                    };
+                    let current = self.settings.test_pattern.image.clone();
+                    self.settings.test_pattern.remember(&name);
+                    // Still first in the list: what plays now.
+                    if !current.is_empty() {
+                        self.settings.test_pattern.remember(&current);
+                    }
+                    self.thumbs_asked.remove(&name);
+                    ctx.request_repaint();
+                }
+                Err(e) => {
+                    // yt-dlp's words can name the video: not logged.
+                    tracing::warn!("link not downloaded");
+                    self.media_note = Some(e.to_string());
+                }
+            }
+        }
+    }
+
     /// Uses media chosen or dropped.
     fn imported_media(&mut self, ctx: &Context) {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
@@ -2470,8 +2584,7 @@ impl SeraphimApp {
         if deg == 0 {
             i.turned = None;
         } else if i.turned.as_ref().is_none_or(|t| t.0 != deg) {
-            let (px, w, h) =
-                seraphim_core::patterns::rotate_pixels(&i.rgba, i.width, i.height, deg / 90);
+            let (px, w, h) = seraphim_core::patterns::rotate_any(&i.rgba, i.width, i.height, deg);
             i.turned = Some((deg, std::sync::Arc::new(px), w, h));
         }
     }
@@ -2490,6 +2603,7 @@ impl SeraphimApp {
             fade_ms: t.fade_ms,
             offset: (t.offset_x, t.offset_y),
             rotation_deg: t.rotation_deg,
+            camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
         })
     }
 
@@ -2761,7 +2875,12 @@ impl SeraphimApp {
     /// A small preview of a recent picture or video, made on a worker the first time it's
     /// asked for.
     pub fn recent_thumb(&self, name: &str) -> Option<&egui::TextureHandle> {
-        self.recent_thumbs.get(name).and_then(Option::as_ref)
+        self.recent_thumbs.get(name)?.as_ref().map(|(t, _)| t)
+    }
+
+    /// A recent picture's or video's size in pixels, once its preview is made.
+    pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
     }
 
     fn load_recent_thumbs(&mut self, ctx: &Context) {
@@ -3099,7 +3218,7 @@ impl SeraphimApp {
             .collect();
         for g in gdis {
             self.refresh_output(ctx, &g);
-            self.refresh_masks(&g);
+            self.refresh_masks(&g, false);
         }
         self.refresh_seams();
         self.refresh_overlapped();
@@ -4240,7 +4359,7 @@ impl SeraphimApp {
                 self.refresh_output(ctx, &gdi);
             }
             if screen.mask.is_some() {
-                self.refresh_masks(&gdi);
+                self.refresh_masks(&gdi, false);
             }
         }
         tracing::info!("show restored");
@@ -4263,7 +4382,7 @@ impl SeraphimApp {
             // A window over the old area is closed (quietly) and opened again.
             self.outputs.remove(&g);
             self.refresh_output(ctx, &g);
-            self.refresh_masks(&g);
+            self.refresh_masks(&g, false);
         }
         self.refresh_seams();
         // The captures start over: a display change can end them even where nothing moved.
@@ -4473,6 +4592,7 @@ impl SeraphimApp {
                 .chain(blackouts),
         );
         // Each goes to the top of the band in turn: the last one ends highest.
+        let any = !overlays.is_empty();
         for h in overlays {
             match me.filter(|_| top) {
                 // Just under Seraphim, in the topmost band with it.
@@ -4480,18 +4600,19 @@ impl SeraphimApp {
                 None => seraphim_win::shell::set_topmost(h, true),
             }
         }
+        // The floating Show panel goes above them all: it's never covered.
+        if any
+            && let Some(title) = views::pattern_window::window_title(self)
+            && let Some(panel) = seraphim_win::shell::own_window(&title)
+        {
+            seraphim_win::shell::set_topmost(panel, true);
+        }
     }
 
     /// Puts the overlays back over the taskbar, which raises itself when another window
     /// comes to the front. Checked about once a second while any overlay is up.
     fn keep_overlays_up(&mut self, ctx: &Context) {
-        let any = !self.blackouts.is_empty()
-            || self.masks.values().any(|v| !v.is_empty())
-            || !self.outputs.is_empty()
-            || !self.seams.is_empty()
-            || !self.overlapped.is_empty()
-            || !self.fading_out.is_empty();
-        if !any || self.is_demo() {
+        if !self.overlays_up() || self.is_demo() {
             self.last_foreground = None;
             return;
         }
@@ -4501,6 +4622,16 @@ impl SeraphimApp {
             self.restack(ctx);
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
+    /// Whether any overlay window is up on a screen (a blackout, mask, output, seam).
+    pub fn overlays_up(&self) -> bool {
+        !self.blackouts.is_empty()
+            || self.masks.values().any(|v| !v.is_empty())
+            || !self.outputs.is_empty()
+            || !self.seams.is_empty()
+            || !self.overlapped.is_empty()
+            || !self.fading_out.is_empty()
     }
 
     /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
@@ -5082,6 +5213,7 @@ impl eframe::App for SeraphimApp {
         self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
+        self.downloaded(ctx);
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
@@ -5306,6 +5438,10 @@ impl eframe::App for SeraphimApp {
 
         if self.widget.is_some() {
             views::widget::show(ui, self, &mut cmds);
+            // A pinned Show panel stays up beside the widget.
+            if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
+                views::pattern_window::floating(ui, self, &mut cmds);
+            }
             chrome::resize_edges(ui, &mut cmds);
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
@@ -6112,6 +6248,8 @@ pub enum ScreenEdit {
     Stage(seraphim_core::show::Section, bool),
     /// Every section on Stage, or every one Live.
     StageAll(bool),
+    /// A section back as it started (nothing set), in Preview.
+    Clear(seraphim_core::show::Section),
 }
 
 impl ScreenEdit {
@@ -6157,6 +6295,7 @@ impl ScreenEdit {
             ScreenEdit::MaskWhite(white) => s.mask_white = *white,
             ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
             ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
+            ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),
@@ -6190,6 +6329,15 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
         y as f32 / ppp - inner.min.y,
     ))
 }
+
+/// A link's download, finished.
+struct Downloaded {
+    link: String,
+    result: Result<PathBuf, seraphim_win::video::DownloadError>,
+}
+
+/// A recent file's preview, and the file's size in pixels.
+type RecentThumb = (egui::TextureHandle, (u32, u32));
 
 /// A screen's output window and what it draws from.
 struct Output {

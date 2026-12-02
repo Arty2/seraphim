@@ -21,7 +21,7 @@ use crate::{specs, theme};
 
 /// The volume menu button's width: fits "100 %" and its chevron, so the row doesn't shift
 /// as the number changes.
-const VOLUME_W: f32 = 92.0;
+pub(crate) const VOLUME_W: f32 = 92.0;
 const OUTPUT_MAX_W: f32 = 190.0;
 /// Neutral grey of an unselected link (`.acurve path`).
 const LINK_GREY: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);

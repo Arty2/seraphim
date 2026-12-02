@@ -676,6 +676,24 @@ impl Screen {
         }
     }
 
+    /// Takes what's set in a section away (as a new screen has it) and puts the section
+    /// in Preview.
+    pub fn clear(&mut self, s: Section) {
+        match s {
+            Section::Timer => {
+                self.clock = None;
+                self.message.clear();
+            }
+            Section::Media => self.media = None,
+            Section::Mask => {
+                self.mask = None;
+                self.mask_white = false;
+            }
+            Section::Pattern => self.pattern = None,
+        }
+        self.staged.set(s, true);
+    }
+
     /// Nothing on it, and nothing held on Stage: the desktop shows.
     pub fn is_clear(&self) -> bool {
         !self.blackout
@@ -1789,6 +1807,25 @@ mod tests {
                 || dir.join("show.json.bad").exists()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_a_section_leaves_the_others_and_puts_it_in_preview() {
+        let mut s = Screen {
+            message: "Doors open".into(),
+            clock: Some(Clock::new(ClockMode::Minutes { secs: 60 })),
+            pattern: Some(Pattern::Grid),
+            mask_white: true,
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            ..Default::default()
+        };
+        s.clear(Section::Timer);
+        assert!(!s.has(Section::Timer));
+        assert!(s.staged.get(Section::Timer));
+        assert_eq!(s.pattern, Some(Pattern::Grid));
+        s.clear(Section::Mask);
+        assert!(s.mask.is_none() && !s.mask_white);
+        assert!(!s.staged.get(Section::Pattern));
     }
 
     #[test]

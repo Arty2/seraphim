@@ -1788,6 +1788,62 @@ pub(crate) fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, tu
     p.add(egui::Shape::mesh(mesh));
 }
 
+/// A picture `size` big (as it is, not turned) turned `deg` clockwise about `center`.
+pub(crate) fn turned_image(
+    p: &egui::Painter,
+    tex: egui::TextureId,
+    center: egui::Pos2,
+    size: Vec2,
+    deg: u32,
+) {
+    let a = (deg % 360) as f32 * std::f32::consts::PI / 180.0;
+    let rot = egui::emath::Rot2::from_angle(a);
+    let half = size / 2.0;
+    let corners = [
+        vec2(-half.x, -half.y),
+        vec2(half.x, -half.y),
+        vec2(half.x, half.y),
+        vec2(-half.x, half.y),
+    ];
+    let uv = [
+        pos2(0.0, 0.0),
+        pos2(1.0, 0.0),
+        pos2(1.0, 1.0),
+        pos2(0.0, 1.0),
+    ];
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for (c, uv) in corners.iter().zip(uv) {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: center + rot * *c,
+            uv,
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// The size a picture `iw`×`ih` is drawn at on a `w`×`h` screen, as it is (not turned):
+/// turned `deg`, its box is fitted as `fit` says, then scaled by `scale`.
+pub(crate) fn media_size(
+    (iw, ih): (f32, f32),
+    (w, h): (f32, f32),
+    fit: seraphim_core::settings::ImageFit,
+    scale: f32,
+    deg: u32,
+) -> Vec2 {
+    use seraphim_core::settings::ImageFit;
+    let (iw, ih) = (iw.max(1.0), ih.max(1.0));
+    let (bw, bh) = seraphim_core::patterns::rotated_box(f64::from(iw), f64::from(ih), deg);
+    let (fx, fy) = (w / bw.max(1.0) as f32, h / bh.max(1.0) as f32);
+    let (kx, ky) = match fit {
+        ImageFit::Stretch => (fx, fy),
+        ImageFit::Cover => (fx.max(fy), fx.max(fy)),
+        ImageFit::Fit | ImageFit::Tile => (fx.min(fy), fx.min(fy)),
+    };
+    vec2(iw * kx, ih * ky) * scale
+}
+
 /// Side of a canvas grid dot, in points.
 const DOT: f32 = 1.5;
 

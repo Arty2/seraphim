@@ -5,7 +5,6 @@
 
 use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use seraphim_core::model::{IRect, Monitor};
-use seraphim_core::settings::ImageFit;
 use seraphim_core::show::Screen;
 
 use crate::app::SeraphimApp;
@@ -58,27 +57,29 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         // output window does; this tile shows its own slice of that.
         let tp = &app.settings.test_pattern;
         let [iw, ih] = img.sharp.size();
-        // Turned a quarter: its sides swap.
-        let turns = (tp.rotation_deg / 90) as usize;
-        let (iw, ih) = if turns % 2 == 1 { (ih, iw) } else { (iw, ih) };
-        let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
-        let (fx, fy) = (w as f32 / iw, h as f32 / ih);
-        let size = match tp.fit {
-            ImageFit::Stretch => vec2(w as f32, h as f32),
-            ImageFit::Cover => vec2(iw, ih) * fx.max(fy),
-            ImageFit::Fit | ImageFit::Tile => vec2(iw, ih) * fx.min(fy),
-        } * (tp.scale_pct as f32 / 100.0);
+        let size = super::canvas::media_size(
+            (iw as f32, ih as f32),
+            (w as f32, h as f32),
+            tp.fit,
+            tp.scale_pct as f32 / 100.0,
+            tp.rotation_deg,
+        );
         let (sx, sy) = (
             r.width() / slice.w.max(1) as f32,
             r.height() / slice.h.max(1) as f32,
         );
         let (ox, oy) = (tp.offset_x as f32, tp.offset_y as f32);
-        let min = pos2(
-            r.left() + ((w as f32 - size.x) / 2.0 + ox - slice.x as f32) * sx,
-            r.top() + ((h as f32 - size.y) / 2.0 + oy - slice.y as f32) * sy,
+        let center = pos2(
+            r.left() + (w as f32 / 2.0 + ox - slice.x as f32) * sx,
+            r.top() + (h as f32 / 2.0 + oy - slice.y as f32) * sy,
         );
-        let at = Rect::from_min_size(min, vec2(size.x * sx, size.y * sy));
-        super::canvas::rotated_image(&p, img.sharp.id(), at, turns);
+        super::canvas::turned_image(
+            &p,
+            img.sharp.id(),
+            center,
+            vec2(size.x * sx, size.y * sy),
+            tp.rotation_deg,
+        );
     }
     if let Some(c) = &screen.clock {
         let area = screen

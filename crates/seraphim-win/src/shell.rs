@@ -429,3 +429,16 @@ pub fn foreground() -> Option<Hwnd> {
     let h = unsafe { GetForegroundWindow() };
     (!h.0.is_null()).then_some(Hwnd(h.0 as isize))
 }
+
+/// Seraphim's own top-level window with this exact title (another app's never counts).
+pub fn own_window(title: &str) -> Option<Hwnd> {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 calls; the title outlives them.
+    unsafe {
+        let h = FindWindowW(None, &HSTRING::from(title)).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (pid == GetCurrentProcessId()).then_some(Hwnd(h.0 as isize))
+    }
+}

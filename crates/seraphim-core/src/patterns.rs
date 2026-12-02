@@ -383,6 +383,54 @@ pub fn rotate_pixels(src: &[u8], w: u32, h: u32, turns: u32) -> (Vec<u8>, u32, u
     (out, nw as u32, nh as u32)
 }
 
+/// The size of the box a `w`×`h` picture fills once turned `deg` clockwise.
+pub fn rotated_box(w: f64, h: f64, deg: u32) -> (f64, f64) {
+    let a = f64::from(deg % 360).to_radians();
+    let (c, s) = (a.cos().abs(), a.sin().abs());
+    (w * c + h * s, w * s + h * c)
+}
+
+/// A picture turned `deg` clockwise, any angle: quarter turns exactly, others smoothly
+/// into the box that holds it ([`rotated_box`]), black around it.
+pub fn rotate_any(src: &[u8], w: u32, h: u32, deg: u32) -> (Vec<u8>, u32, u32) {
+    let deg = deg % 360;
+    if deg.is_multiple_of(90) || src.len() < (w as usize) * (h as usize) * 4 {
+        return rotate_pixels(src, w, h, deg / 90);
+    }
+    let (bw, bh) = rotated_box(f64::from(w), f64::from(h), deg);
+    let (nw, nh) = (bw.ceil().max(1.0) as usize, bh.ceil().max(1.0) as usize);
+    let a = f64::from(deg).to_radians();
+    let (cos, sin) = (a.cos(), a.sin());
+    let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+    let (ncx, ncy) = (nw as f64 / 2.0, nh as f64 / 2.0);
+    let (wi, hi) = (w as usize, h as usize);
+    let px = |x: usize, y: usize, k: usize| f64::from(src[(y * wi + x) * 4 + k]);
+    let mut out = Vec::with_capacity(nw * nh * 4);
+    for y in 0..nh {
+        for x in 0..nw {
+            // Back through the turn to the picture's own pixels (centres at .5).
+            let (dx, dy) = (x as f64 + 0.5 - ncx, y as f64 + 0.5 - ncy);
+            let sx = cos * dx + sin * dy + cx - 0.5;
+            let sy = -sin * dx + cos * dy + cy - 0.5;
+            if sx < -0.5 || sy < -0.5 || sx > f64::from(w) - 0.5 || sy > f64::from(h) - 0.5 {
+                out.extend_from_slice(&[0, 0, 0, 255]);
+                continue;
+            }
+            // Between the four nearest pixels.
+            let (x0, y0) = (sx.floor().max(0.0), sy.floor().max(0.0));
+            let (fx, fy) = ((sx - x0).clamp(0.0, 1.0), (sy - y0).clamp(0.0, 1.0));
+            let (x0, y0) = ((x0 as usize).min(wi - 1), (y0 as usize).min(hi - 1));
+            let (x1, y1) = ((x0 + 1).min(wi - 1), (y0 + 1).min(hi - 1));
+            for k in 0..4 {
+                let top = px(x0, y0, k) * (1.0 - fx) + px(x1, y0, k) * fx;
+                let bottom = px(x0, y1, k) * (1.0 - fx) + px(x1, y1, k) * fx;
+                out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+            }
+        }
+    }
+    (out, nw as u32, nh as u32)
+}
+
 /// [`compose_image_scaled`], moved `offset` screen pixels (right, down) from the
 /// centre; what's uncovered is black.
 #[expect(
@@ -1421,5 +1469,25 @@ mod tests {
         let (three, w, h) = rotate_pixels(&src, 2, 1, 3);
         assert_eq!((w, h, three[0], three[4]), (1, 2, 2, 1));
         assert_eq!(rotate_pixels(&src, 2, 1, 4).0, src);
+    }
+
+    #[test]
+    fn pictures_turn_any_angle() {
+        // Quarter turns are exact.
+        let src = [1u8, 1, 1, 1, 2, 2, 2, 2];
+        assert_eq!(rotate_any(&src, 2, 1, 90), rotate_pixels(&src, 2, 1, 1));
+        assert_eq!(rotate_any(&src, 2, 1, 450), rotate_pixels(&src, 2, 1, 1));
+        // 45°: a 10×10 white square fills a box √2 wider, black in its corners and
+        // white in the middle.
+        let white = vec![255u8; 10 * 10 * 4];
+        let (px, w, h) = rotate_any(&white, 10, 10, 45);
+        assert_eq!((w, h), (15, 15));
+        assert_eq!(px.len(), 15 * 15 * 4);
+        assert_eq!(&px[0..4], &[0, 0, 0, 255], "the corner is black");
+        let mid = ((7 * 15) + 7) * 4;
+        assert_eq!(&px[mid..mid + 4], &[255, 255, 255, 255]);
+        let (bw, bh) = rotated_box(16.0, 9.0, 30);
+        assert!((bw - (16.0 * 0.866_025 + 9.0 * 0.5)).abs() < 1e-3);
+        assert!((bh - (16.0 * 0.5 + 9.0 * 0.866_025)).abs() < 1e-3);
     }
 }

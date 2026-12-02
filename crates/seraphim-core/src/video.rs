@@ -191,8 +191,10 @@ pub struct MpvStart {
     pub paused: bool,
     /// Percent of the video's own level, up to [`VOLUME_MAX`].
     pub volume_pct: u32,
-    /// Turned clockwise, degrees (0, 90, 180, 270).
+    /// Turned clockwise, degrees, any angle.
     pub rotation_deg: u32,
+    /// A camera asked for this size, pixels; `None` for its own.
+    pub camera_size: Option<(u32, u32)>,
 }
 
 /// What mpv is started with to draw inside window `wid`, answering on `pipe`.
@@ -209,6 +211,7 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         paused,
         volume_pct,
         rotation_deg,
+        camera_size,
     } = *start;
     let yes = |b: bool| if b { "yes" } else { "no" };
     let mut args = vec![
@@ -242,6 +245,9 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         format!("--volume={}", volume_pct.min(VOLUME_MAX)),
         format!("--video-rotate={}", rotation_deg % 360),
     ];
+    if let Some((w, h)) = camera_size {
+        args.push(format!("--demuxer-lavf-o=video_size={w}x{h}"));
+    }
     for (name, value) in mpv_fit(fit, scale) {
         let v = match value {
             serde_json::Value::Bool(b) => yes(b).to_owned(),
@@ -412,6 +418,7 @@ mod tests {
             paused: true,
             volume_pct: 150,
             rotation_deg: 90,
+            camera_size: None,
         };
         let args = mpv_args(1234, r"\\.\pipe\x", &start);
         for want in [
@@ -446,9 +453,14 @@ mod tests {
                 paused: false,
                 volume_pct: 999,
                 rotation_deg: 0,
+                camera_size: Some((1280, 720)),
             },
         );
         assert!(args.iter().any(|a| a == "--volume=200"), "capped");
+        assert!(
+            args.iter()
+                .any(|a| a == "--demuxer-lavf-o=video_size=1280x720")
+        );
         assert!(args.iter().any(|a| a == "--keepaspect=no"));
         assert!(args.iter().any(|a| a == "--loop-file=no"));
         assert!(args.iter().any(|a| a == "--video-zoom=0.0"));

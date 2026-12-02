@@ -533,11 +533,18 @@ pw-camera-mpv-tip = Cameras play with mpv. Put mpv.exe beside Seraphim, or in a 
 pw-cameras-looking = Looking for cameras…
 pw-cameras-none = No cameras found
 pw-link-hint = https://...
+pw-link-download-tip = Download: keep a copy of the video with yt-dlp. It plays from the web until the copy is done, then the copy joins your recent media.
+pw-link-downloading = { $count ->
+    [one] Downloading 1 video…
+   *[other] Downloading { $count } videos…
+}
+pw-camera-size-own = Camera's own
+pw-camera-size-tip = The picture size to ask the camera for. A camera that can't send that size won't show; pick Camera's own then.
 pw-link-tip = Show a web video as the media, from its link. mpv plays it with the help of yt-dlp.
 pw-link-mpv-tip = Links play with mpv. Put mpv.exe beside Seraphim, or in a folder on PATH.
 pw-link-ytdlp-tip = Links need yt-dlp. Put yt-dlp.exe beside Seraphim or mpv, or in a folder on PATH.
 pw-link-bad = A link starts with https:// and then a website's name.
-pw-rotate-tip = Turn it a quarter turn clockwise. Right-click to turn it back. Windows' own video player can't turn videos; mpv can.
+pw-rotate-tip = How far it's turned clockwise, in degrees: type any angle, such as 90 or 45, and press Enter. Windows' own video player can't turn videos; mpv can.
 pw-offset-tip = How far it is moved from the center, in the screen's pixels. Double-click to center it.
 drop-here = Show it here
 sound-empty = Empty. Click to choose a sound, or drop one here.
@@ -586,6 +593,11 @@ pattern-reveal = Show the picture or video in its folder
 pw-media-show-tip = Show it on the screen
 pw-media-hide-tip = Take it off the screen
 pw-mask-same-tip = The screen already has this shape
+pw-mask-tip = { $shape }: { $what }. Bars cover the rest of the screen. Double-click to put it Live.
+pw-mask-use-16-9 = the shape of HD video and most screens
+pw-mask-use-4-3 = the shape of older TVs and slides
+pw-mask-use-wide = the wide shape of cinema films
+pw-mask-use-1-1 = a square, as for social media video
 pw-mask-custom-hint = 1.85:1
 pw-mask-custom-tip = A shape of your own, such as 1.85:1 or 21:9. Press Enter to use it.
 pw-mask-black-tip = The bars are black. Click to make them white.
@@ -625,6 +637,7 @@ pw-message-send-tip = Show this message under the numbers (Enter)
 pw-message-hide = Hide
 pw-message-hide-tip = Take the message off the screen
 fit-tile = Tile
+fit-tile-video-tip = Tile: only for pictures. A video can't be tiled.
 fit-fit = Fit
 fit-cover = Cover
 

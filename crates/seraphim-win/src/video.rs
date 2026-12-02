@@ -80,6 +80,8 @@ pub struct VideoSpec {
     pub offset: (i32, i32),
     /// Turned clockwise, degrees (mpv only; Windows' player doesn't turn video).
     pub rotation_deg: u32,
+    /// A camera asked for this size, pixels; `None` for its own (mpv only).
+    pub camera_size: Option<(u32, u32)>,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -107,6 +109,11 @@ pub enum Engine {
 /// Whether yt-dlp (which mpv uses for YouTube and other web video) is installed: beside
 /// Seraphim, beside mpv, or on PATH.
 pub fn has_ytdlp(mpv: Option<&Path>) -> bool {
+    find_ytdlp(mpv).is_some()
+}
+
+/// Where `yt-dlp.exe` is, looked for as [`has_ytdlp`] does.
+pub fn find_ytdlp(mpv: Option<&Path>) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(d) = std::env::current_exe()
         .ok()
@@ -120,7 +127,71 @@ pub fn has_ytdlp(mpv: Option<&Path>) -> bool {
     if let Some(p) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&p));
     }
-    dirs.iter().any(|d| d.join("yt-dlp.exe").is_file())
+    dirs.into_iter()
+        .map(|d| d.join("yt-dlp.exe"))
+        .find(|p| p.is_file())
+}
+
+/// Why a link wasn't downloaded.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DownloadError {
+    /// yt-dlp couldn't be started (the system's message).
+    #[error("yt-dlp didn't start: {0}")]
+    Start(String),
+    /// yt-dlp stopped without a file (its last words).
+    #[error("yt-dlp couldn't download it: {0}")]
+    Failed(String),
+}
+
+/// Downloads the video at `link` into `dir` with yt-dlp and returns the file it made.
+///
+/// It waits until the download is done, so call it on a worker. It takes the best video
+/// and sound yt-dlp can join (with ffmpeg), else the best single file, named after the
+/// video's title.
+///
+/// # Errors
+///
+/// When yt-dlp can't be started or makes no file.
+pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, DownloadError> {
+    use std::os::windows::process::CommandExt;
+    let out = Command::new(ytdlp)
+        .args([
+            "--no-playlist",
+            "--no-progress",
+            "--quiet",
+            "--no-warnings",
+            "--no-simulate",
+            "--windows-filenames",
+            "--print",
+            "after_move:filepath",
+            "-o",
+            "%(title).80B.%(ext)s",
+            "-P",
+        ])
+        .arg(dir)
+        .arg("--")
+        .arg(link)
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| DownloadError::Start(e.to_string()))?;
+    let printed = String::from_utf8_lossy(&out.stdout);
+    let file = printed
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
+    match file {
+        Some(p) if out.status.success() => Ok(p),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let last = err.lines().map(str::trim).rfind(|l| !l.is_empty());
+            Err(DownloadError::Failed(
+                last.unwrap_or("no file was made").to_owned(),
+            ))
+        }
+    }
 }
 
 /// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
@@ -324,6 +395,11 @@ impl Video {
             Player::Mpv(m) => m.shared.at_end.load(Ordering::Relaxed),
             Player::Windows(m) => m.ended,
         }
+    }
+
+    /// The size its camera was asked for, if it's a camera asked for one.
+    pub fn camera_size(&self) -> Option<(u32, u32)> {
+        self.spec.camera_size
     }
 
     /// Takes a new fit, scale, loop or mute for the same file.
@@ -606,6 +682,7 @@ impl Mpv {
                 paused,
                 volume_pct: spec.volume_pct,
                 rotation_deg: spec.rotation_deg,
+                camera_size: spec.camera_size,
             },
         );
         let mut process = Command::new(exe)

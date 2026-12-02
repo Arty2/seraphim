@@ -134,6 +134,9 @@ pub enum PatternEvent {
     VideoFailed(String, crate::video::VideoError),
     /// ↑ or ↓ over the Sync pattern moved its click: the new offset, milliseconds.
     SyncOffset(i32),
+    /// A window of its own opened above an output window (the clock over a video): what
+    /// covers the screen goes back above it.
+    Restack,
 }
 
 /// What the app tells a window about its video.
@@ -817,7 +820,20 @@ fn sync_overlay(hwnd: HWND) {
             let _ = unsafe { InvalidateRect(Some(HWND(o as *mut std::ffi::c_void)), None, false) };
             Some(o)
         }
-        (true, None) => create_overlay(hwnd).map(|h| h.0 as isize),
+        (true, None) => {
+            let made = create_overlay(hwnd).map(|h| h.0 as isize);
+            // A new window above the output window: the app puts blackouts and masks
+            // back over it.
+            if made.is_some() {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        let _ = st.events.send(PatternEvent::Restack);
+                        (st.wake)();
+                    }
+                });
+            }
+            made
+        }
         (false, Some(o)) => {
             // SAFETY: our own window, on this thread.
             let _ = unsafe { DestroyWindow(HWND(o as *mut std::ffi::c_void)) };
@@ -1137,7 +1153,10 @@ fn sync_video(hwnd: HWND) {
     let mut failed = None;
     let video = match (wants, current) {
         (None, _) => None,
-        (Some(spec), Some(mut v)) if v.path() == spec.path => {
+        // The same file (a camera at the same size): changed where it plays.
+        (Some(spec), Some(mut v))
+            if v.path() == spec.path && v.camera_size() == spec.camera_size =>
+        {
             v.update(&spec);
             Some(v)
         }
