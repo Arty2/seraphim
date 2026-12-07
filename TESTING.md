@@ -236,18 +236,21 @@ prints what to collect:
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
-grid, colour bars and outline patterns (screenshots) and pattern off; an unknown pattern,
+patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
+`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
+refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
+numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
-(demo); a countdown starts, pauses, resets, shows a message, counts to a time, turns into
-the clock and goes off; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back; and in demo mode a screenshot of each view. Then go through
+(demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
+the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
+screen touched is put back (Preview included; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)
 Both scripts passed every check: demo 31 of 31, real 29 of 29 (one screen duplicating
 another, so the real run had a single desktop to test on). The logs had no errors; the only
 warning was the screenshot that must not replace a file (expected). Seen in the
-screenshots: the grid is 1 px and even, the outline and colour bars are right, the
+screenshots: the grid is 1 px and even, the outline and color bars are right, the
 countdown is centred.
 
 Found and fixed since: the clock's message was missing from `screenshot` (the screen showed
@@ -261,6 +264,176 @@ front), the new items just below, and the lists after them. On a PC with a singl
 the audience check and anything across two screens (sending windows, mouse between
 screens, Identify side by side) need a second extended screen.
 
+### New in v0.3.0 (test these first)
+
+#### The rest of the v0.3.0 plan (built, not yet tried on Windows)
+- [ ] **Accent**: cyan everywhere; Settings → Window & Tray → Accent Color: Windows shows
+      Windows' own accent (Settings → Personalization → Colors).
+- [ ] **Menus**: every dropdown as wide as its longest item (the sound output menu too).
+- [ ] **Tiles**: joined pair with a gap: a gap between the tiles; an overlap: they
+      overlap. Touching tiles: one border between them. The mark before a title is a
+      circle (a disk in a circle for audience); double-click: audience; hold: primary;
+      a click on the number selects. A blacked-out tile: black outline and number box.
+      The square right of the eye shows the pattern / picture / timer; a click opens the
+      Show panel. Overlays see-through (Settings → Preview → Overlays on Previews:
+      Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
+      tile at its real size.
+- [ ] **Eyes**: a click fades, a double-click switches at once; the panic eye too.
+- [ ] **Windows on previews**: a window across two monitors is outlined on both; its
+      menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
+      without bringing it forward; dragged onto Seraphim's monitor it lands behind
+      Seraphim (Seraphim maximized there: in front, not maximized).
+- [ ] **Show button** top right of the canvas opens the Show panel.
+- [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
+      Manage Profiles. Keep-or-revert: Revert first, Enter reverts.
+- [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
+      the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
+      unmute fades back in to the level before.
+- [ ] **Soundboard**: Ctrl+1 … 9; a 12th file (`12 …`) adds buttons up to it plus one
+      empty; digits show only while Ctrl is held; an empty slot asks for a file.
+- [ ] **Fades**: a pattern or picture fades in on an empty screen and out when taken off
+      (a video too: check it plays normally once in).
+- [ ] **Tabular**: number first, mark, preview (with overlays), eye, square; the name is
+      edited in place; sideways scroll on a narrow window.
+- [ ] **Identify**: labels with model, size, port, card, mode, color; red for audience;
+      Esc ends it.
+- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates on
+      the Changelog line; the version in the title bar opens the changelog unfolded;
+      Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
+- [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
+- [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
+      the colon and overtime's + centered on the digits' height; with Heads Up and Time's
+      Up both on, the front bell hides the one behind (bells 1.3× the earlier size).
+- [ ] **Video volume**: play a video with sound (Mute off). The % field beside Mute: 50 %
+      quieter, 150 % and 200 % louder than the file (with mpv), each change fading over the
+      Fade Time, no clicks; dragging the field follows smoothly. Without mpv (Windows'
+      player) 150 % plays as 100 %. Restart: the level is kept.
+- [ ] **No mpv controls**: with mpv, move the mouse over a playing video, click it, press
+      keys and the keyboard's media keys: no controls bar, seek bar, text or stats appear;
+      Space and ← → still do Seraphim's play / pause and seek.
+- [ ] **Overlap Desktop** (two projectors joined side by side, Overlap set, e.g. 10 %):
+      Inspector → Mode → Overlap Desktop on. A window across the seam: the overlap strip
+      shows on both projectors and lines up on the wall; moving or playing video in it
+      stays smooth (say if it lags or stutters, and the projectors' refresh rate). The
+      right projector's far strip shows nothing of the desktop. Maximize across the pair:
+      the window stops short of that strip. Seraphim's own pattern / clock on the pair
+      still covers it. Toggle off: the plain desktop again. Note where the pointer and
+      clicks land on the right projector (expected: the overlap's width off).
+- [ ] **Gap** (two monitors with frames, joined side by side): Gap 40 px (or measure
+      your frames): a Grid pattern's diagonal carries straight across the two
+      frames; turn it up and down until it does. Setting Overlap clears Gap and back.
+      Desktop Too with a gap: a window across the seam lines up across the frames; the
+      right monitor's last strip is black.
+- [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
+      for about three seconds, then fades; nothing in the corners is covered.
+
+- [ ] **Blackout wins** (K1): on a screen, start a pattern, a timer and a video, then
+      black it out. Click the screen and press ← → and Space there: the black stays on
+      top. Turn the blackout off: everything under it shows again.
+- [ ] **Fade-out over Seraphim** (K3): put Seraphim's window on a screen, black it out,
+      then hold the eye to fade it back: Seraphim stays visible the whole time, no black
+      flash over it.
+- [ ] **Masks over the taskbar** (I2): a mask on the screen with the taskbar; click
+      another app, then the taskbar, then the Start button: within a second the mask's
+      bar is over the taskbar again (say if it stays under).
+- [ ] **Fit / Cover** (H7): a wide picture as media on a 16:9 screen; switch Tile,
+      Stretch, Fit and Cover. The large picture in the Show panel, the tile and the
+      screen agree each time; Fit shows bars, Cover crops. The % size does the same in
+      all three. Same with a video (screen only).
+- [ ] **Video on the tile** (H8): load a video from the Show panel and show it as
+      media: the tile's preview shows it playing. Pause: the still stays. Media off: the
+      desktop again. (Screen sharing apps now see the video too; say if that's unwanted.)
+- [ ] **Patterns pane** (F6): docked and floating, scroll to the end: the last row of
+      patterns and their names show whole, with room under them.
+- [ ] **Previews toggle** (B11): switch Preview off and on: the monitors stay exactly
+      where they were (labels move inside the tiles and back).
+- [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
+      to mark it as audience: red border; again: it's unmarked. Say if it can't be.
+- [ ] **Sounds folder**: beside seraphim.exe, `assets\sounds\` has `01_ding.wav`,
+      `02_bells.wav`, `03_announcement.wav` (from the zip). Listen to each: a ding, the
+      call bell ringing once (at the ding's pitch), the announcement chime. Rename one
+      to `02 my bell.wav`: still button 2. Copy any MP3 in as `01_gong.mp3` and delete
+      `01_ding.wav`: within two seconds the first button plays the gong (and a
+      countdown's Heads Up rings it). Delete `02_bells.wav`: its button is empty.
+      Drop a sound on button 5: `05_<name>` appears in `%APPDATA%\Seraphim\assets\sounds\`
+      (spaces made dashes), not beside the app; drop another on it: the first moves to
+      `replaced\` there. Put your own `02_x.wav` there: button 2 plays it instead of the
+      bell, and the shipped `02_bells.wav` is untouched.
+- [ ] **File contents**: copy a PNG over `assets\patterns\03_white.svg`: within two
+      seconds White's tile in the Show panel has an orange outline, its tip says it's a
+      PNG inside, and a screen showing White is black. Rename a JPEG to `clip.mp4` and
+      choose it as media: nothing plays and the Show panel says it's a JPEG inside;
+      rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
+      `.png`: "its contents aren't a picture or video Seraphim knows".
+- [ ] **Your own patterns**: copy any SVG into `assets\patterns\` as `07_test-card.svg`:
+      within two seconds the Show panel lists "test card" after Checkerboard, with its
+      preview; ← → on a screen goes Checkerboard → test card → Sync; `seraphim-cli pattern 1
+      07` shows it. A PNG renamed `08_x.svg`: an orange outline, as for the shipped ones.
+- [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
+      other screen fades to black, 2 stays; right-click again → Show All Other Screens.
+- [ ] **Recent media keys**: with three pictures used before, point at a tile and press
+      Alt+2: the picture before the current one shows on that screen, Live; Alt+1 the
+      current one. With a pattern showing, Alt+0: the pattern goes (None).
+- [ ] **Stopwatch**: type 0 in the Timer field and Set, then Start: it counts up from
+      00:00; Pause holds it (yellow), +1 adds a minute, −5 never goes below 00:00, Reset
+      goes back to 00:00. No orange, no bells. While it runs the button says Lap and
+      the field can't be typed in; press Lap three times: `1:53 / 1:50 / 1:52` style
+      laps above the count, newest first (on the tile too); Reset clears them; Pause:
+      the button is Clear again. The mode button goes Timer → Clock →
+      Stopwatch → Timer (Home over a tile too).
+- [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
+      fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
+      `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` (or
+      `stopwatch`) a stopwatch. `sound 4 loop on`: button 4 shows its loop circle.
+      `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
+      others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
+      at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
+- [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
+      Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
+      the accent color inside an accent circle, and it starts again when it ends; Stop
+      (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
+      playlist goes back to its first entry after its last.
+- [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
+      one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
+      first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
+      plays on into the next and stops after the last; the tip shows what plays. Ctrl+0
+      fades it out over a second. A playlist with an internet radio address: Ctrl+N
+      plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
+      gets an orange outline and its tip says the stream stopped, nothing else stops.
+      Rename a picture to `06_bad.m3u` and press Ctrl+6: orange outline, "isn't a
+      playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
+      plays: it fades out.
+- [ ] **Patterns**: the Show panel lists OFF, Sync, Grid, Color Bars, White, Black,
+      Gray 50 %, Checkerboard; ← → on a screen goes through them in that order (the
+      script checks the bars, the checkerboard and names). The Grid is a framing chart
+      whose squares stay square on any screen shape (16:9, 16:10, 5:4), the grid filling
+      the sides, with a thin white line round the screen's edge behind it. The
+      Checkerboard's squares are the Grid's size, 80 % and 50 % gray in turn, each named
+      in seven-segment letters (A1, A2 … B1) where the name fits.
+- [ ] **Patterns folder**: `assets\patterns\` has `01_grid.svg`, `02_color-bars.svg`,
+      `03_white.svg`, `04_black.svg`, `05_gray-50.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
+      within two seconds its tile in the Show panel turns orange, and a screen showing
+      White redraws orange. Delete it: the tile and the screen show black (Seraphim
+      writes nothing back).
+- [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
+      (Identify's): it's refused with "already used"; Identify still works.
+- [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no
+      countdown says so and exits non-zero; with one, it pauses.
+- [ ] **Drop target**: with the pointer last over tile 1, drag a picture from Explorer
+      over tile 3: tile 3 lights up, and dropping shows it there. A sound dropped on a
+      particular empty soundboard slot lands in that slot.
+- [ ] **Image in ← →**: open a Grid pattern on a screen, then choose a picture in the
+      Show panel; in the screen's window ← → reaches Image. With no picture, it
+      skips Image.
+- [ ] **Quick pause**: pause a video for a while, play it a few seconds, pause again:
+      it stays at the second pause; Play goes on from there.
+- [ ] **Seraphim on its tile** (B12): previews on, Hide from Screen Captures off: the
+      tile under Seraphim's window shows a plain box with its outline and ꙮ, not the
+      window. Turn Hide from Screen Captures on: what's under the window, with the outline
+      and ꙮ over it.
+- [ ] **Fade Time** (O6): Settings → Show: Fade Time's description wraps short of its
+      dropdown, nothing under it; other rows look as before.
+
 ### New since 65f7ca6 (test these first)
 Easiest on a PC where one screen duplicates another (Win+P → Duplicate). Don't press
 Apply for these (see "Apply" below for that).
@@ -273,9 +446,99 @@ Apply for these (see "Apply" below for that).
       label reads "Extends here after Apply" with a map under it: every screen that would
       extend, numbered, its own place in the accent colour, in the same arrangement as the
       canvas. The source's label is as before (no map). Click again: all gone.
-- [ ] **Pin the pattern window**: open it on one monitor, select another (it follows),
-      click Pin: it stays on the one it showed; select a third: it doesn't move. Unpin:
-      it follows again.
+- [ ] **Camera and links** (mpv beside Seraphim; yt-dlp for links): the camera menu lists
+      your cameras; pick one, put Media Live: its picture on the screen (and the tile).
+      No Camera: back to the picture. Paste a YouTube link, Enter: it plays; it's in the
+      recent row with a video icon. Without mpv both are off and say why; without yt-dlp
+      the link field says so.
+- [ ] **Sync**: Sync on a projector with sound through its speakers: a dial marked 0 … 9
+      (tenths) with hundredths ticks, the hand turning once a second; at 0 the middle
+      flashes white and a beep plays. Film it with a phone: in the frame where the beep
+      is heard, read the hand (say how many hundredths, and the setup). Press Space
+      when you hear the beep: a red ghost of the hand stays where you saw it; Space
+      again moves it (only one); its reading shows in the middle (+0.12 when late).
+      ↑ three times: a green ghost at +0.03 with its value, and the beep comes that
+      much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
+      screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
+      together, with one beep. Change the pattern: no beep left playing.
+- [ ] **Show panel layout**: float it: it can be made taller or shorter but not wider;
+      the buttons all fit (Mute and the volume, the size field, the mask color). One ×
+      (the window's own; docked, the panel's own). A line runs under the header; the
+      sections scroll right under it, down to the window's bottom edge with no gap. The
+      ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
+      the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
+      floating panel stays above it.
+- [ ] **Preview / Live**: with nothing set, a section's Live half is greyed and can't be
+      clicked (Timer, Media, Masks, Patterns; the top row too). Reset (the arrow right of
+      each switch) clears the section and puts it in Preview. Switching the Timer or a
+      mask between Preview and Live fades it in and out over the Fade Time. The rings
+      sit level with their labels. A section in Preview: the chosen pattern, picture or
+      mask shape has a dashed border, with no second border inside or outside it.
+- [ ] **Double-click to Live**: double-click a pattern, a mask shape, a recent picture
+      or the big picture, or Set (with 5 typed): it's chosen and its section goes Live at
+      once. A single click acts after a short pause (as before, but never also on a
+      double-click).
+- [ ] **Blackout over the timer**: a video as media with a countdown over it, Live; black
+      out that screen: the countdown goes black too (it was left above the black).
+- [ ] **Masks row**: the four shapes as wide as their labels, the custom field filling the
+      rest; each shape's tip says what it's for; a shape the screen already has is greyed
+      and its tip says why. Nowhere does an empty tip pop up.
+- [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
+      over it), not only an icon. The name has the size on its right (1920 × 1080); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
+      corners on the screen); −90 gives 270°. The X label sits level with its field. The
+      volume is as wide as the canvas's, with its ▾.
+- [ ] **Camera size**: the ▾ right of the camera: Camera's own, 3840 × 2160 … 640 × 480;
+      pick 1280 × 720 with a camera showing: it opens again at that size. A size the
+      camera can't send: it doesn't show (pick Camera's own).
+- [ ] **Download a link** (mpv and yt-dlp): paste a YouTube link, click the download
+      arrow: it plays at once, "Downloading 1 video…" shows; when done the file is in
+      `images\` and joins the recent pictures (what plays doesn't change).
+- [ ] **Black out all others from the Show panel**: right-click Black in the panel's top
+      row: the same menu as the eye's, only as wide as its words (the eye's too).
+- [ ] **Tile header**: the ☐ / ★ mark's top is level with the number square's top (as in
+      the Inspector); the title is centered on the mark.
+- [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
+      Clear; Clear: the timer leaves the screen and the field is empty to type again.
+      Heads Up on: at the warning the ding rings; Time's Up on: the bell at zero.
+- [ ] **Media rotation**: a landscape picture as media, R: type 90, Enter: it stands
+      upright on the screen, the tile and the panel's picture, fitted to its new shape;
+      type 0: back. A video with mpv turns too (Windows' player doesn't; the tooltip says
+      so). Restart: the turn is kept.
+- [ ] **Media offset**: a picture as media, X 200: it moves right on the screen, the
+      tile and the panel's picture; Y −100: up; double-click either: centred. The same
+      with a video (mpv and Windows' player), and paused for 30 s (the still keeps it).
+- [ ] **Live and Preview marks**: in the Show panel, choose Grid (Patterns Live): its tile
+      has a red outline. Put Patterns in Preview (or Shift+Space over the section): the
+      outline turns dashed cyan, the tile's number on the
+      canvas gets a cyan dot (tooltip: what's waiting) and the Inspector's pattern square
+      a dashed outline. Live again: all back. The same for a mask and a picture.
+- [ ] **Countdown marks**: Heads Up and Time's Up on, a 3-minute countdown: the bell and
+      the bell with a dot above the digits, small, the second over the first and a little
+      right of it (on the tile too); at 2:00 orange, the bell gone, the other orange;
+      past zero (Overtime) both gone. Pause: digits, marks and PAUSED yellow.
+- [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
+      the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
+- [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
+      Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
+      again: Timer), End and Page Down (Time's Up and Heads Up flip in the panel), Delete
+      (fades to black; again: back).
+- [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
+      picks another monitor (and selects it). Floating, Pin keeps it above other windows;
+      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
+      sections leaves the header (title bar, the Preview and Live pictures, the switch and
+      Black) in place. The header's Preview takes every section off the screen (the tile
+      too, and the Live picture), Live puts them back and lights; Live again: all back in
+      Preview; each section's own Preview | Live switch does the same for it alone; editing a
+      staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
+      the screen to black and back. Timer: −1 +1 −5 +10 change the countdown; Heads Up,
+      Time's Up and Overtime / Fade Out (one button, Overtime by default) ring and act at
+      the warning and at zero; a staged timer doesn't ring. Media: File… and the folder
+      above the picture; Stop is outlined; the volume, then Mute (red when muted, moving
+      levels while a video plays with sound); clicking a playing video's picture pauses
+      it. Masks: the presets and your own shape the same width; the contrast button turns the bars white and back. `seraphim-cli pattern` and
+      `timer` put their section Live.
 - [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
       Extend, then unplug and replug a monitor (and, in an Apply build, Apply a duplicate
       turned into extend): Seraphim stays open; no crash report at the next start.
@@ -283,15 +546,15 @@ Apply for these (see "Apply" below for that).
       pattern on it: it stays black. Blackout off: the pattern shows, over the countdown
       and media; a mask (2.39:1) added after doesn't cover the pattern. Pattern off: the
       countdown and media with the mask bars.
-- [ ] **Motion**: a white edge on all four sides of the screen, the bar never touching it;
-      in the pattern window (and on the tile) the Motion swatch moves: a cell stepping
-      along the top, a bar sweeping across.
+- [ ] **Sync swatch**: a white edge on all four sides of the screen; in the Show panel
+      (and on the tile) the Sync swatch's hand turns once a second, its middle flashing
+      at the top.
 - [ ] **Clock message**: a countdown with a message: the message stays steady (no
       flicker as the seconds change, over a video too), about two thirds the digits'
       height; a long one (a full sentence) gets smaller to fit, not cut off. The
       monitor's tile and the widget show the message too.
-- [ ] **Outline swatch**: the pattern window's Outline swatch looks like the screen: edge,
-      diagonals, circle touching the top and bottom, four corner squares.
+- [ ] **Checkerboard swatch**: the Show panel's Checkerboard swatch shows its squares in
+      the two grays.
 - [ ] **Borderless**: right-click a window on a preview → Borderless: the menu item says
       just "Borderless"; open the menu again: icon and text purple. Hover that window in
       the preview: a purple outline (others stay blue). Borderless again: back to normal.
@@ -318,22 +581,25 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       the preview): it covers both screens, not the taskbar; again: back where it was.
       Right-click a joined monitor's number → Bring All Windows Here: windows from other
       monitors land on the pair; Minimize All / Restore All take both halves.
-- [ ] **One picture**: Colour Bars, Gradient, Grid on one half: both halves show their
+- [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
       half. A 2.39:1 mask: bars across both. A picture as media: one picture across both.
-      Changing any of these from the other half's pattern window changes both.
+      Changing any of these from the other half's Show panel changes both.
 - [ ] **Overlap** (projectors that blend): Overlap 10 % (or the px field): the picture
-      narrows, the strip at the seam shows on both projectors. Blend Check: grid lines
-      meet across the seam, the crosshair is in the middle of the pair, a black-to-white
+      narrows, the strip at the seam shows on both projectors. Checkerboard: the squares
+      line up across the seam, their corner in the middle of the pair, and a black-to-white
       ramp runs across the overlap on both projectors. `seraphim-cli screenshot` of each
       half shows its share, the ramp on both.
 - [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a
       pattern, under a blackout; off: gone. Not in screenshots or screen recordings.
+      With an overlap: two lines on each screen, at the overlap's two edges; on the
+      projected picture both pairs fall on the same two places (the canvas tiles show
+      the same two).
 - [ ] **Out of line**: move one monitor (Windows Settings, or in an Apply build) so they no
       longer touch: each shows its own picture again; Join With still shows the partner
       so you can split. Unplug one: the other carries on alone; plug it back: joined.
-- [ ] Not yet across a join: video (each screen plays it whole) and Motion (each screen
+- [ ] Not yet across a join: video (each screen plays it whole) and Sync (each screen
       its own).
 
 ### Apply (Apply builds only; never tried on real monitors)
@@ -395,7 +661,7 @@ where in the rest of the checklist its details are.
       it stays where it is in the stack.
 - [ ] **Windows menu**: right-click a monitor's number, title or subtitle: Bring All Windows Here, Minimize
       All, Restore All (restores minimized windows on that monitor), the window list.
-- [ ] **Video**: choose an MP4 in the pattern window's Media section and click its tile:
+- [ ] **Video**: choose an MP4 in the Show panel's Media section and click its tile:
       it plays on the screen, looping and muted. Without mpv: Windows plays it (the log
       says "playing with Windows"); a WebM or MKV without its codec extension says it
       can't play, once. With `mpv.exe` on PATH: mpv plays both ("playing with mpv"), no
@@ -411,7 +677,7 @@ where in the rest of the checklist its details are.
       in step. A PNG with see-through parts shows black there.
 - [ ] **Crossfades**: switch pattern to pattern and picture to picture on a screen: each
       crossfades over the Fade Time (Settings); the clock ticking and a mask changing
-      don't fade. Switching quickly mid-fade carries on from what shows. Motion cuts.
+      don't fade. Switching quickly mid-fade carries on from what shows. Sync cuts.
 - [ ] **Typed countdowns**: pointer over a tile, type 15 (a hint follows the pointer),
       Enter: a 15-minute countdown starts there. 1830 Enter counts to 18:30; 2460 is
       refused; Backspace and Esc work; moving off the tiles drops what was typed. Same
@@ -425,8 +691,7 @@ where in the rest of the checklist its details are.
       0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
       Time. Dragging the slider while muted unmutes. In `--demo`, every audio control
       works.
-- [ ] **Pattern window**: click a swatch. Move it; select other monitors (it follows;
-      pinned, it stays). Clock: the time with a blinking colon. Countdown 2 min: orange
+- [ ] **Show panel**: click a swatch. Move it; select other monitors (it follows). Clock: the time with a blinking colon. Countdown 2 min: orange
       at once, red + after zero. Countdown 15 min: orange at 5:00. Until 24:00 near
       midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
       screen leaves bars, click through them. Patterns: click again to take one away;
@@ -481,8 +746,8 @@ request #3, in rough order of risk.
       Windows offers there (compare after applying), and a bigger staged scale goes back.
 - [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
       tile; right-click a tile → Bring All Windows Here. Also in the widget.
-- [ ] **Motion pattern** (*Test patterns*): the rate matches the monitor's refresh, the
-      bar moves smoothly, missed frames stay near 0 when nothing else is busy.
+- [ ] **Sync pattern** (*Test patterns*): the rate matches the monitor's refresh, the
+      hand moves smoothly, missed frames stay near 0 when nothing else is busy.
 - [ ] **Docks and dongles** (*Displays*): a monitor on a USB dock (DisplayLink), a
       USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
       box, and Specs → Connection → Through names the dock or adapter; monitors plugged
@@ -602,7 +867,7 @@ request #3, in rough order of risk.
       something in Windows Settings; "N missing" with a monitor unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
       checkboxes, Update from Current, Import / Export (round-trip a bundle).
-- [ ] Picking a profile **stages** its settings (Staged count goes up); nothing changes on
+- [ ] Picking a profile **stages** its settings (Queue count goes up); nothing changes on
       screen.
 - [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click
       deletes the profile and its file, waiting turns it back. Duplicate, Import…, Export
@@ -625,10 +890,9 @@ request #3, in rough order of risk.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
 
 ### Test patterns
-- [ ] Motion (in the pattern picker, or ← → on a pattern): one ticker cell lit per frame,
-      a white bar sweeping smoothly left to right, big digits with the monitor's refresh
-      rate (60, 144…) and missed frames (amber when not zero). On a second monitor at a
-      different rate, its own rate shows. A phone photo of the ticker shows one lit cell.
+- [ ] Sync (in the pattern picker, or ← → on a pattern): the hand sweeping smoothly,
+      digits under the dial with the monitor's refresh rate (60, 144…) and missed frames
+      (amber when not zero). On a second monitor at a different rate, its own rate shows.
 - [ ] Swatch at the top right of the inspector: pick a pattern; it fills that monitor
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
@@ -639,7 +903,7 @@ request #3, in rough order of risk.
 - [ ] Pixels canvas: drag a monitor; it snaps to touch the others, dashed accent guides
       show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
       it still ends touching, without alignment.
-- [ ] Release: the Staged count goes up and a dashed BEFORE outline shows where it was.
+- [ ] Release: the Queue count goes up and a dashed BEFORE outline shows where it was.
       Drag it back: the change disappears.
 - [ ] Select a monitor, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
       in contact (stops rather than detaching). Not while typing a nickname.
@@ -655,7 +919,7 @@ request #3, in rough order of risk.
 - [ ] HDR switch (HDR monitors only) stages HDR on / off. Scale offers the steps Windows allows for that monitor and stages the pick; a custom
       scale shows without a dropdown.
 - [ ] Click ☐ next to a non-primary monitor's name: it shows ★, the old one ☐.
-- [ ] Staged: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
+- [ ] Queue: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
       reads Confirm while the list is open (still disabled); Esc or a click outside closes.
 - [ ] Discard drops everything. Unplug a monitor with staged changes: they're dropped
       (logged), others stay.
@@ -663,11 +927,11 @@ request #3, in rough order of risk.
 ### History (fills only in an Apply build)
 - [ ] History button opens the list; empty says so. Esc or a click outside closes it.
 - [ ] With entries (Apply build only): time, description, Undo → the old setup is staged
-      and the Staged list opens. Ctrl+Z does the same for the newest.
+      and the Queue list opens. Ctrl+Z does the same for the newest.
 
 ### Table editing (staged only)
 - [ ] Tabular: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
-      stages (Staged count, accent text). ☐ in the primary column stages primary.
+      stages (Queue count, accent text). ☐ in the primary column stages primary.
 - [ ] Tabular layout: compact rows; the blackout eye is the first column; the arrows of a
       column's dropdowns line up; a native resolution is bold; "—" is always grey; the
       search icon after the model sits on the text's baseline.

@@ -181,6 +181,9 @@ jobs:
           Copy-Item LICENSE "$dir/licenses/LICENSE.txt"
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item TESTING.md $dir
+          # The shipped sounds and patterns (made by tools/make-assets), read from beside the exe.
+          New-Item -ItemType Directory -Force -Path "$dir/assets" | Out-Null
+          Copy-Item -Recurse assets/sounds, assets/patterns "$dir/assets"
           # The automated tests, beside the exes they look for.
           Copy-Item scripts/seraphim-demo-test.ps1, scripts/seraphim-real-test.ps1 $dir
           # README.txt with the release details filled in, CRLF for Notepad.

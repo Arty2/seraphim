@@ -11,8 +11,9 @@ use egui::{
     ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
-    BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
-    NUDGE_STEPS, PreviewQuality, SHAKE_DISTANCES, Settings, WIDGET_FPS,
+    Accent, BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
+    NUDGE_STEPS, PreviewCursor, PreviewOverlays, PreviewQuality, SHAKE_DISTANCES, Settings,
+    WIDGET_FPS,
 };
 
 use seraphim_core::shortcut::Shortcut;
@@ -24,16 +25,28 @@ use crate::{debug, theme};
 use seraphim_core::settings::SettingsSection as Section;
 
 const WIDTH: f32 = 820.0;
-const MAX_HEIGHT: f32 = 560.0;
+const MAX_HEIGHT: f32 = 760.0;
 const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
 /// The changelog's height when unfolded: most of the page, so it reads without
 /// scrolling the page too.
+/// The unfolded changelog is at least this tall, points; it takes the page's whole
+/// height when there's more.
 const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+
+/// The global shortcuts' rows, in [`seraphim_core::settings::ShortcutSettings`]' order:
+/// toggle widget, identify, find mouse, panic, blackout here.
+const GLOBAL_SHORTCUT_IDS: [&str; 5] = [
+    "sc-toggle-widget",
+    "sc-identify",
+    "sc-find-mouse",
+    "sc-panic",
+    "sc-blackout-here",
+];
 
 /// In the order the page shows them: the app itself, then what's on the canvas, what's
 /// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
@@ -79,13 +92,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
-    let recording_before: Vec<&str> = ["sc-toggle-widget", "sc-identify", "sc-find-mouse"]
+    let recording_before: Vec<&str> = GLOBAL_SHORTCUT_IDS
         .into_iter()
         .filter(|id| {
             ctx.data(|d| d.get_temp::<bool>(Id::unique(("shortcut_recording", *id))))
                 .unwrap_or(false)
         })
         .collect();
+    let searching_before = !search_text(&ctx).is_empty();
     let modal = Modal::new(Id::unique("settings_modal"))
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
@@ -120,16 +134,32 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
 
             nav_list(ui, app, nav, &mut state);
+            reset_button(ui, app, nav, out);
             ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
                 page(ui, app, &mut s, &mut state, out)
             });
-            dialog_footer(ui, app, footer, out);
+            dialog_footer(ui, app, footer);
         });
 
     // Esc while recording a shortcut cancels the recording, not the window. (The flag is
     // read before this frame's keys cleared it.)
+    // Esc while searching clears the search first, not the window.
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if modal.should_close() && recording_before.is_empty() {
-        out.push(Command::OpenSettings(false));
+        if esc && searching_before {
+            ctx.data_mut(|d| d.insert_temp(search_id(), String::new()));
+        } else {
+            out.push(Command::OpenSettings(false));
+        }
+    }
+    // Reset Defaults puts every shortcut back: drop recordings and their messages too.
+    if out.contains(&Command::ResetSettings) {
+        ctx.data_mut(|d| {
+            for id in GLOBAL_SHORTCUT_IDS {
+                d.remove::<bool>(Id::unique(("shortcut_recording", id)));
+                d.remove::<String>(Id::unique(("shortcut_message", id)));
+            }
+        });
     }
     // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
     if s != app.settings && !out.contains(&Command::ResetSettings) {
@@ -169,19 +199,13 @@ fn dialog_header(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comma
     }
 }
 
-fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect) {
     let inner = rect.shrink2(vec2(14.0, 0.0));
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(inner)
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
-            if Btn::new(Icon::Reset, &app.i18n.t("reset-defaults"))
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::ResetSettings);
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(app.i18n.t("settings-saved"))
@@ -193,8 +217,58 @@ fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comma
     );
 }
 
+/// Reset Defaults at the foot of the section list, as wide as it, with the same margin
+/// left, right and below. It asks again: the first click turns it into "Click Again to
+/// Reset" for a few seconds.
+fn reset_button(ui: &mut Ui, app: &SeraphimApp, nav: Rect, out: &mut Vec<Command>) {
+    const ASK_SECS: f64 = 4.0;
+    let margin = 8.0;
+    let r = Rect::from_min_max(
+        pos2(nav.left() + margin, nav.bottom() - margin - theme::BUTTON_H),
+        pos2(nav.right() - margin, nav.bottom() - margin),
+    );
+    let id = Id::unique("reset_defaults_asked");
+    let now = ui.input(|i| i.time);
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .is_some_and(|t| now - t < ASK_SECS);
+    let label = app.i18n.t(if asked {
+        "reset-defaults-again"
+    } else {
+        "reset-defaults"
+    });
+    let clicked = ui
+        .scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            Btn::new(Icon::Reset, &label)
+                .kind(if asked { Kind::Danger } else { Kind::Normal })
+                .min_width(r.width())
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        if asked {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            out.push(Command::ResetSettings);
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(id, now));
+        }
+    }
+    if asked {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(ASK_SECS));
+    }
+}
+
 fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
-    let mut y = rect.top() + 8.0;
+    // The search field first, above the sections.
+    let field = Rect::from_min_size(
+        pos2(rect.left() + 8.0, rect.top() + 10.0),
+        vec2(rect.width() - 16.0, theme::BUTTON_H),
+    );
+    search_bar(ui, app, field);
+    let mut y = field.bottom() + 8.0;
     for (section, icon, id) in SECTIONS {
         let r = Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(rect.width() - 16.0, 36.0));
         let resp = ui.interact(r, Id::unique(("settings_nav", id)), Sense::click());
@@ -208,7 +282,7 @@ fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
             ui.painter().rect_filled(
                 Rect::from_min_size(r.min, vec2(2.0, r.height())),
                 CornerRadius::ZERO,
-                theme::ACCENT,
+                theme::accent(),
             );
         } else if resp.hovered() {
             ui.painter().rect_filled(
@@ -243,14 +317,6 @@ fn page(
 ) {
     let jump = state.jump.take();
     let mut tops = Vec::new();
-    Frame::new()
-        .inner_margin(Margin {
-            left: 22,
-            right: 22,
-            top: 10,
-            bottom: 4,
-        })
-        .show(ui, |ui| search_bar(ui, app));
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique("settings_hits"), 0u32));
     let output = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -303,7 +369,7 @@ fn page(
                 toggle_row(
                     ui,
                     &t("set-autostart"),
-                    None,
+                    Some(&t("set-autostart-sub")),
                     &mut s.window.start_with_windows,
                 );
                 toggle_row(
@@ -324,13 +390,21 @@ fn page(
                     Some(&t("set-hide-capture-sub")),
                     &mut s.window.hide_from_capture,
                 );
-                row(ui, &t("set-close-button"), None, |ui| {
+                // The close button: the widget (default) or a real ×.
+                let mut to_widget = s.window.close_button == CloseButton::WidgetMode;
+                toggle_row(ui, &t("set-close-widget"), None, &mut to_widget);
+                s.window.close_button = if to_widget {
+                    CloseButton::WidgetMode
+                } else {
+                    CloseButton::Quit
+                };
+                row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
-                        (CloseButton::WidgetMode, t("close-widget")),
-                        (CloseButton::Quit, t("close-quit")),
+                        (Accent::Cyan, t("accent-cyan")),
+                        (Accent::Windows, t("accent-windows")),
                     ];
-                    if let Some(v) = dropdown(ui, s.window.close_button, &opts, CONTROL_W) {
-                        s.window.close_button = v;
+                    if let Some(v) = dropdown(ui, s.window.accent, &opts, CONTROL_W) {
+                        s.window.accent = v;
                     }
                 });
 
@@ -366,7 +440,25 @@ fn page(
                         s.preview.quality = v;
                     }
                 });
-                toggle_row(ui, &t("set-show-cursor"), None, &mut s.preview.show_cursor);
+                row(ui, &t("set-cursor"), Some(&t("set-cursor-sub")), |ui| {
+                    let opts = [
+                        (PreviewCursor::Larger, t("cursor-larger")),
+                        (PreviewCursor::Actual, t("cursor-actual")),
+                        (PreviewCursor::Off, t("cursor-off")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.preview.cursor, &opts, CONTROL_W) {
+                        s.preview.cursor = v;
+                    }
+                });
+                row(ui, &t("set-overlays"), Some(&t("set-overlays-sub")), |ui| {
+                    let opts = [
+                        (PreviewOverlays::Translucent, t("overlays-translucent")),
+                        (PreviewOverlays::Opaque, t("overlays-opaque")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.preview.overlays, &opts, CONTROL_W) {
+                        s.preview.overlays = v;
+                    }
+                });
                 row(ui, &t("set-widget-fps"), None, |ui| {
                     let opts: Vec<_> = WIDGET_FPS
                         .iter()
@@ -437,25 +529,46 @@ fn page(
                     &mut s.safety.warn_audience_drop,
                 );
 
-                // The countdown's: typed, unset by default.
-                for (id, slot) in [
-                    ("sc-clock-start", &mut s.shortcuts.clock_start),
-                    ("sc-clock-reset", &mut s.shortcuts.clock_reset),
+                // The countdown's: typed, unset by default. Each field shows its own example,
+                // and the same keys in both are refused (one key can't do both).
+                let start_keys = s.shortcuts.clock_start.trim().parse::<Shortcut>().ok();
+                let reset_keys = s.shortcuts.clock_reset.trim().parse::<Shortcut>().ok();
+                let same = start_keys.is_some() && start_keys == reset_keys;
+                // Another global shortcut's keys can't be registered twice.
+                let globals = {
+                    let k = &s.shortcuts;
+                    [
+                        k.toggle_widget,
+                        k.identify,
+                        k.find_mouse,
+                        k.panic,
+                        k.blackout_here,
+                    ]
+                };
+                for (id, slot, example) in [
+                    ("sc-clock-start", &mut s.shortcuts.clock_start, "Ctrl+Alt+S"),
+                    ("sc-clock-reset", &mut s.shortcuts.clock_reset, "Ctrl+Alt+R"),
                 ] {
                     let parsed = slot.trim().parse::<Shortcut>();
                     let bad = !slot.trim().is_empty() && parsed.is_err();
                     let sub = if bad {
                         t("sc-not-a-shortcut")
-                    } else if let Some(k) = parsed.as_ref().ok().filter(|k| k.is_in_app()) {
+                    } else if let Some(k) = parsed
+                        .as_ref()
+                        .ok()
+                        .filter(|k| k.is_in_app() || globals.contains(k))
+                    {
                         app.i18n
                             .t_args("shortcut-taken", &[("keys", k.to_string().into())])
+                    } else if same {
+                        t("sc-clock-same")
                     } else {
                         t("sc-clock-sub")
                     };
                     row(ui, &t(id), Some(&sub), |ui| {
                         ui.add(
                             crate::widgets::field(slot)
-                                .hint_text("Ctrl+Alt+S")
+                                .hint_text(example)
                                 .desired_width(CONTROL_W),
                         );
                     });
@@ -466,10 +579,15 @@ fn page(
                     &t("set-countdown"),
                     Some(&t("set-countdown-sub")),
                     |ui| {
-                        let opts: Vec<_> = [15u32, 20, 30, 45, 60, 90, 120]
-                            .iter()
-                            .map(|&x| (x, app.i18n.t_args("seconds-value", &[("s", x.into())])))
-                            .collect();
+                        let secs = |x: u32| app.i18n.t_args("seconds-value", &[("s", x.into())]);
+                        let mut opts: Vec<_> =
+                            [15u32, 30, 60].iter().map(|&x| (x, secs(x))).collect();
+                        // A value set in the file (any in range) shows as itself.
+                        let now = s.safety.revert_seconds;
+                        if !opts.iter().any(|(v, _)| *v == now) {
+                            opts.push((now, secs(now)));
+                            opts.sort_by_key(|(v, _)| *v);
+                        }
                         if let Some(v) = dropdown(ui, s.safety.revert_seconds, &opts, CONTROL_W) {
                             s.safety.revert_seconds = v;
                         }
@@ -508,7 +626,7 @@ fn page(
                     &mut s.safety.clear_history_on_exit,
                 );
                 heading(ui, Section::Profiles, "nav-profiles");
-                let folder = app.startup.dirs.root.display().to_string();
+                let folder = app.startup.dirs.profiles().display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
                     let g = crate::widgets::truncated(
                         ui,
@@ -533,26 +651,27 @@ fn page(
                     );
                     resp.on_hover_text(&folder);
                 });
-                ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), 44.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        // Profiles arrive in M5.
-                        Btn::new(Icon::DocumentExport, &t("export-all"))
-                            .enabled(false)
-                            .show(ui);
-                        Btn::new(Icon::DocumentImport, &t("import"))
-                            .enabled(false)
-                            .show(ui);
-                        if Btn::new(Icon::FolderOpen, &t("open-folder"))
-                            .show(ui)
-                            .clicked()
-                        {
-                            let _ = std::fs::create_dir_all(&app.startup.dirs.root);
-                            out.push(Command::Open(folder.clone()));
-                        }
-                    },
-                );
+                // The folder's buttons go with the Profiles section, not with a search.
+                if !searching {
+                    ui.allocate_ui_with_layout(
+                        vec2(ui.available_width(), 44.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            // Profiles arrive in M5.
+                            Btn::new(Icon::DocumentExport, &t("export-all"))
+                                .enabled(false)
+                                .show(ui);
+                            Btn::new(Icon::DocumentImport, &t("import"))
+                                .enabled(false)
+                                .show(ui);
+                            // The same folder icon as Media's Show in Folder.
+                            if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                                let _ = std::fs::create_dir_all(app.startup.dirs.profiles());
+                                out.push(Command::Open(folder.clone()));
+                            }
+                        },
+                    );
+                }
                 toggle_row(
                     ui,
                     &t("set-store-ddc"),
@@ -578,14 +697,14 @@ fn page(
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
                 let defaults = seraphim_core::settings::ShortcutSettings::default();
-                let globals = [
-                    ("sc-toggle-widget", 0usize),
-                    ("sc-identify", 1),
-                    ("sc-find-mouse", 2),
-                    ("sc-panic", 3),
-                    ("sc-blackout-here", 4),
-                ];
-                for (id, i) in globals {
+                // The countdown's keys can't be a global shortcut's too: one would fail
+                // to register.
+                let clock_keys: Vec<Shortcut> =
+                    [&s.shortcuts.clock_start, &s.shortcuts.clock_reset]
+                        .into_iter()
+                        .filter_map(|k| k.trim().parse::<Shortcut>().ok())
+                        .collect();
+                for (i, id) in GLOBAL_SHORTCUT_IDS.into_iter().enumerate() {
                     let k = &mut s.shortcuts;
                     let all = [
                         k.toggle_widget,
@@ -599,6 +718,7 @@ fn page(
                         .enumerate()
                         .filter(|(j, _)| *j != i)
                         .map(|(_, s)| *s)
+                        .chain(clock_keys.iter().copied())
                         .collect();
                     let default = [
                         defaults.toggle_widget,
@@ -671,6 +791,7 @@ fn page(
                         Some(&t("find-mouse-screen-sub")),
                         |ui| {
                             let opts = [
+                                (FindMouseScreen::Always, t("find-mouse-always")),
                                 (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
                                 (FindMouseScreen::Never, t("find-mouse-never")),
                             ];
@@ -682,7 +803,6 @@ fn page(
                     );
                 }
 
-                caps(ui, &t("mouse-edges"));
                 row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
                     let opts = [
                         (MouseEdges::Off, t("mouse-edges-off")),
@@ -751,10 +871,14 @@ fn search_id() -> Id {
     Id::unique("settings_search")
 }
 
-/// The search typed above the page, trimmed and in lower case; empty when not searching.
+/// The search typed in the section list, trimmed and in lower case; empty when not searching.
 fn search(ui: &Ui) -> String {
-    ui.ctx()
-        .data(|d| d.get_temp::<String>(search_id()))
+    search_text(ui.ctx())
+}
+
+/// [`search`], from the context.
+fn search_text(ctx: &egui::Context) -> String {
+    ctx.data(|d| d.get_temp::<String>(search_id()))
         .map(|q| q.trim().to_lowercase())
         .unwrap_or_default()
 }
@@ -782,31 +906,43 @@ fn caps(ui: &mut Ui, text: &str) {
     }
 }
 
-/// The search field over the page: finds settings by their title or description.
-fn search_bar(ui: &mut Ui, app: &SeraphimApp) {
+/// The search field at the top of the section list, in `r`: finds settings by their
+/// title or description. The magnifier sits inside it, and × clears it.
+fn search_bar(ui: &mut Ui, app: &SeraphimApp, r: Rect) {
     let mut q: String = ui
         .ctx()
         .data(|d| d.get_temp(search_id()))
         .unwrap_or_default();
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-        Icon::Search.paint(ui, r, theme::TEXT3);
-        let resp = ui.add(
-            crate::widgets::field(&mut q)
-                .hint_text(app.i18n.t("settings-search"))
-                .desired_width(ui.available_width() - 34.0),
-        );
-        if !q.is_empty()
-            && (Btn::icon(Icon::Close)
-                .kind(Kind::Quiet)
-                .tip(&app.i18n.t("settings-search-clear"))
-                .show(ui)
-                .clicked()
-                || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))))
-        {
+    let resp = ui.put(
+        r,
+        crate::widgets::field(&mut q)
+            .hint_text(app.i18n.t("settings-search"))
+            .margin(Margin {
+                left: 28,
+                right: 26,
+                top: 4,
+                bottom: 4,
+            })
+            .desired_width(r.width()),
+    );
+    let glass = Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(14.0, 14.0));
+    Icon::Search.paint(ui, glass, theme::TEXT3);
+    if !q.is_empty() {
+        let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
+        let clear = ui
+            .interact(x, Id::unique("settings_search_clear"), Sense::click())
+            .on_hover_text(app.i18n.t("settings-search-clear"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let color = if clear.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT3
+        };
+        Icon::Close.paint(ui, x.shrink(3.0), color);
+        if clear.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             q.clear();
         }
-    });
+    }
     ui.ctx().data_mut(|d| d.insert_temp(search_id(), q));
 }
 
@@ -926,42 +1062,49 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
     if !matches_search(ui, label, sub) {
         return;
     }
-    let h = if sub.is_some() { 48.0 } else { 40.0 };
+    // The text wraps short of the control (its width from the last frame), so a long
+    // line never runs under it; the row grows for a second line.
+    let width_id = egui::Id::unique(("settings_row_control_w", label));
+    let control_w: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(CONTROL_W);
+    let text_w = (ui.available_width() - control_w - ROW_TEXT_GAP).max(80.0);
+    let wrapped = |text: &str, font: egui::FontId, color| {
+        ui.painter().layout(text.to_owned(), font, color, text_w)
+    };
+    let label_g = wrapped(label, theme::body(), theme::TEXT);
+    let sub_g = sub.map(|s| wrapped(s, theme::small(), theme::TEXT3));
+    let text_h = label_g.size().y + sub_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let h = (if sub.is_some() { 48.0_f32 } else { 40.0 }).max(text_h + 16.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
-    let label_y = if sub.is_some() {
-        rect.center().y - 8.0
-    } else {
-        rect.center().y
-    };
-    p.text(
-        pos2(rect.left(), label_y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
-    if let Some(sub) = sub {
-        p.text(
-            pos2(rect.left(), rect.center().y + 9.0),
-            Align2::LEFT_CENTER,
-            sub,
-            theme::small(),
-            theme::TEXT3,
-        );
+    let top = rect.center().y - text_h / 2.0;
+    let sub_top = top + label_g.size().y + 2.0;
+    p.galley(pos2(rect.left(), top), label_g, theme::TEXT);
+    if let Some(g) = sub_g {
+        p.galley(pos2(rect.left(), sub_top), g, theme::TEXT3);
     }
     p.hline(
         rect.x_range(),
         rect.bottom() - 0.5,
         Stroke::new(1.0, ROW_LINE),
     );
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::right_to_left(Align::Center)),
-        control,
-    );
+    let used = ui
+        .scope_builder(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(Layout::right_to_left(Align::Center)),
+            control,
+        )
+        .response
+        .rect;
+    let w = (rect.right() - used.left()).max(0.0);
+    if (w - control_w).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(width_id, w));
+        ui.ctx().request_repaint();
+    }
 }
+
+/// Space between a row's text and its control.
+const ROW_TEXT_GAP: f32 = 16.0;
 
 fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     row(ui, label, sub, |ui| {
@@ -986,7 +1129,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-quit", "Ctrl+Shift+W"),
     ("sc-quit-click", "Ctrl+Shift+Click"),
     ("sc-send-unasked", "Shift+Drop"),
-    ("sc-sounds", "Ctrl+1 … Ctrl+0"),
+    ("sc-sounds", "Ctrl+1 … Ctrl+9"),
     ("sc-apply", "Ctrl+Enter"),
     ("sc-undo", "Ctrl+Z"),
     ("sc-redo", "Ctrl+Y"),
@@ -1020,9 +1163,17 @@ fn shortcut_row(
                     theme::TEXT3
                 },
             );
-            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() && !others.contains(&default) {
-                *value = default;
-                ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() {
+                if others.contains(&default) {
+                    // Another shortcut has the default now: say so rather than do nothing.
+                    let m = app
+                        .i18n
+                        .t_args("shortcut-taken", &[("keys", default.to_string().into())]);
+                    ui.ctx().data_mut(|d| d.insert_temp(msg_id, m));
+                } else {
+                    *value = default;
+                    ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+                }
             }
             ui.add_space(6.0);
         }
@@ -1135,7 +1286,7 @@ fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
 
 /// A shortcut drawn as a key cap; accent while recording.
 fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
-    let color = if active { theme::ACCENT } else { theme::TEXT };
+    let color = if active { theme::accent() } else { theme::TEXT };
     let g = ui
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
@@ -1149,7 +1300,7 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(1.0, if active { theme::ACCENT } else { theme::LINE }),
+        Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
@@ -1218,7 +1369,7 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         })
         .inner
     };
-    if link(ui, Icon::Launch, "heracl.es/seraphim", theme::ACCENT)
+    if link(ui, Icon::Launch, "heracl.es/seraphim", theme::accent())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {
@@ -1238,56 +1389,69 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .color(theme::TEXT3),
     );
     ui.add_space(12.0);
-    // Updates: ask now, and what the last check found.
+    // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
+    // and on its line, at the right, Check for Updates.
+    let open_id = changelog_open_id();
+    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
     ui.horizontal(|ui| {
-        let can = app.settings.window.check_updates;
-        let tip = if can {
-            t("check-updates-tip")
+        let icon = if open {
+            Icon::ChevronDown
         } else {
-            t("check-updates-off-tip")
+            Icon::ChevronRight
         };
-        if Btn::new(Icon::Renew, &t("check-updates"))
-            .enabled(can)
-            .tip(&tip)
+        if Btn::new(icon, &t("about-changelog"))
+            .kind(Kind::Quiet)
+            .tip(&t(if open {
+                "changelog-hide"
+            } else {
+                "changelog-show"
+            }))
             .show(ui)
             .clicked()
         {
-            out.push(Command::CheckUpdates);
+            ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
         }
-        let status = match (&app.update, app.update_status.as_str()) {
-            (Some(u), _) => app
-                .i18n
-                .t_args("update-available", &[("tag", u.tag.clone().into())]),
-            (None, "checking") => t("update-checking"),
-            (None, s) if s.contains("up to date") => t("update-current"),
-            _ => String::new(),
-        };
-        ui.label(RichText::new(status).color(theme::TEXT3));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let can = app.settings.window.check_updates;
+            let tip = if can {
+                t("check-updates-tip")
+            } else {
+                t("check-updates-off-tip")
+            };
+            // What the last check found: Checking… while it runs (the button keeps its
+            // width), Up to Date with a check mark when there's nothing newer.
+            let checking = app.update.is_none() && app.update_status == "checking";
+            let current = app.update.is_none() && app.update_status.contains("up to date");
+            let (icon, label) = if checking {
+                (Icon::Renew, t("update-checking"))
+            } else if current {
+                (Icon::Checkmark, t("update-up-to-date"))
+            } else {
+                (Icon::Renew, t("check-updates"))
+            };
+            if Btn::new(icon, &label)
+                .min_width(UPDATE_BUTTON_W)
+                .enabled(can && !checking)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::CheckUpdates);
+            }
+            if let Some(u) = &app.update {
+                ui.label(
+                    RichText::new(
+                        app.i18n
+                            .t_args("update-available", &[("tag", u.tag.clone().into())]),
+                    )
+                    .color(theme::TEXT3),
+                );
+            }
+        });
     });
     if let Some(u) = &app.update {
         ui.add_space(8.0);
         crate::chrome::update_notice(ui, app, u, out);
-    }
-    ui.add_space(12.0);
-    // Folded until clicked, so its own scroll doesn't catch the page's.
-    let open_id = Id::unique("about_changelog_open");
-    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
-    let icon = if open {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-    if Btn::new(icon, &t("about-changelog"))
-        .kind(Kind::Quiet)
-        .tip(&t(if open {
-            "changelog-hide"
-        } else {
-            "changelog-show"
-        }))
-        .show(ui)
-        .clicked()
-    {
-        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
     }
     if open {
         Frame::new()
@@ -1296,16 +1460,29 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
+                // As tall as the page shows (three times what it was), so it reads as a
+                // page of its own.
+                let tall = (ui.clip_rect().height() - 24.0).max(CHANGELOG_H);
                 ScrollArea::vertical()
                     .id_salt("about_changelog")
-                    .max_height(CHANGELOG_H)
+                    .max_height(tall)
                     .auto_shrink([false, true])
                     .show(ui, crate::chrome::render_changelog);
             });
     }
 }
 
-/// Read-only debug report with a Copy button at the field's top right.
+/// Whether Settings → About's changelog is unfolded (the version in the title bar opens
+/// Settings with it unfolded).
+pub fn changelog_open_id() -> Id {
+    Id::unique("about_changelog_open")
+}
+
+/// Check for Updates keeps this width whatever it says (Checking…, Up to Date).
+const UPDATE_BUTTON_W: f32 = 170.0;
+
+/// Read-only debug report, with a labelled Copy button above it (outside the text, which
+/// would otherwise take the click for selecting) that says Copied for a moment after.
 fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.label(
         RichText::new(app.i18n.t("debug-sub"))
@@ -1314,16 +1491,15 @@ fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
     ui.add_space(8.0);
     let report = debug::report(app, ui.ctx());
-    let field = Frame::new()
+    if copy_button(ui, app, "debug_report_copied") {
+        out.push(Command::CopyText(report.clone()));
+    }
+    ui.add_space(4.0);
+    Frame::new()
         .fill(Color32::from_rgb(0x1a, 0x1a, 0x1a))
         .stroke(Stroke::new(1.0, theme::LINE))
         .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin {
-            left: 10,
-            right: 44,
-            top: 8,
-            bottom: 8,
-        })
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             // A `&str` buffer makes the TextEdit read-only but still selectable.
@@ -1336,22 +1512,39 @@ fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .desired_rows(16),
             );
         });
-    let corner = Rect::from_min_size(
-        pos2(
-            field.response.rect.right() - 6.0 - 34.0,
-            field.response.rect.top() + 6.0,
-        ),
-        vec2(34.0, 34.0),
-    );
+}
+
+/// How long a Copy button says Copied after a click, seconds.
+const COPIED_SECS: f64 = 1.5;
+
+/// A right-aligned Copy button that shows a check mark and "Copied" for
+/// [`COPIED_SECS`] after a click; `id` keeps each button's moment apart. Returns whether
+/// it was clicked.
+fn copy_button(ui: &mut Ui, app: &SeraphimApp, id: &str) -> bool {
+    let key = egui::Id::unique(id);
+    let now = ui.input(|i| i.time);
+    let since: Option<f64> = ui.ctx().data(|d| d.get_temp(key));
+    let copied = since.is_some_and(|t| now - t < COPIED_SECS);
+    let label = if copied {
+        app.i18n.t("copied")
+    } else {
+        app.i18n.t("copy")
+    };
+    let icon = if copied { Icon::Checkmark } else { Icon::Copy };
     let clicked = ui
-        .scope_builder(UiBuilder::new().max_rect(corner), |ui| {
-            Btn::icon(Icon::Copy)
+        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            Btn::new(icon, &label)
                 .tip(&app.i18n.t("debug-copy-tip"))
                 .show(ui)
                 .clicked()
         })
         .inner;
     if clicked {
-        out.push(Command::CopyText(report));
+        ui.ctx().data_mut(|d| d.insert_temp(key, now));
     }
+    if copied {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS));
+    }
+    clicked
 }

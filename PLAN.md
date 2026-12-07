@@ -70,8 +70,8 @@ This document covers how to build it.
   linked badge-to-badge by a cable (no stacked tile). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
-  opens a picker: None, Colour Bars, White, Red, Green, Blue, Grey 50%, Gradient, Grid,
-  Outline (white border and diagonals on black, for geometry and overscan), and **Image**. Image uses a picture file (PNG, JPEG, BMP, WebP) chosen with
+  opens a picker: None, Colour Bars (SMPTE RP 219), White, Black, Grey 50%, Grid,
+  Outline (white border, diagonals and a red crosshair on black, for geometry and overscan; a ramp over a joined pair's overlap), and Motion (v0.3.0 trimmed the list; pictures show as media). Media uses a picture file (PNG, JPEG, BMP, WebP) chosen with
   **Choose…**; a **Folder** button shows the chosen file in Explorer; shown with **Tile** (repeated at 1:1 pixels from the top-left), **Fit** (whole image,
   letterboxed) or **Cover** (cropped to fill). The chosen
   file is used where it is (by full path; names from before v0.2.1 are in `images\`), remembered
@@ -397,6 +397,11 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    is an **overlap** both screens show; Seraphim does no software blending. Joins are
    saved in profiles only (not `show.json`), and set the Inspector's new MODE section
    (Duplicate, Join With, Overlap, Seam Line), above Role; the old Mode is now Display.
+   With **Overlap Desktop** the desktop overlaps too, without duplicating windows: the
+   following projector shows a live copy of the desktop shifted by the overlap (captured
+   and repainted by Seraphim); its far strip goes unseen, as the projectors give it up.
+   A GPU driver's own overlap (NVIDIA Mosaic) or a virtual display driver would avoid the
+   capture, but aren't Seraphim's to switch on or install.
 
 ---
 

@@ -36,10 +36,17 @@ pub enum Done {
         name: String,
         decoded: anyhow::Result<Decoded>,
     },
+    /// A chosen video checked ([`Workers::check_video`]): what it is inside instead, if
+    /// it isn't a video.
+    VideoChecked {
+        name: String,
+        mismatch: Option<seraphim_core::filetype::Mismatch>,
+    },
     /// A preview of a recent file (`None`: unreadable), by file name.
     Thumb {
         name: String,
-        image: Option<egui::ColorImage>,
+        /// The preview, and the file's own size in pixels.
+        image: Option<(egui::ColorImage, (u32, u32))>,
     },
 }
 
@@ -86,6 +93,28 @@ impl Workers {
         }
     }
 
+    /// Checks that the video `name` at `path` is a video inside (its first bytes), on a
+    /// worker: a file on a slow share never stalls the window.
+    pub fn check_video(&self, ctx: &egui::Context, name: String, path: PathBuf) {
+        let tx = self.tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("media-check".into())
+            .spawn(move || {
+                let mismatch = seraphim_core::filetype::read_head(&path)
+                    .ok()
+                    .and_then(|h| {
+                        seraphim_core::filetype::check(&h, seraphim_core::filetype::Kind::Video)
+                            .err()
+                    });
+                let _ = tx.send(Done::VideoChecked { name, mismatch });
+                wake.request_repaint();
+            });
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "video check not started");
+        }
+    }
+
     /// Makes a `w`×`h` preview of the picture or video `name` at `path` (its first
     /// frame), queued behind the others.
     pub fn thumb(&self, ctx: &egui::Context, name: String, path: PathBuf, w: u32, h: u32) {
@@ -124,12 +153,31 @@ impl Workers {
     }
 }
 
+/// A file whose contents aren't a picture, whatever its name says.
+#[derive(Debug, Clone, Copy)]
+pub struct WrongContent(pub seraphim_core::filetype::Mismatch);
+
+impl std::fmt::Display for WrongContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not a picture: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for WrongContent {}
+
 /// Decodes a picture file.
+///
+/// Its first bytes are checked first ([`seraphim_core::filetype`]): a file that isn't a
+/// picture inside fails with [`WrongContent`], before any decoder sees it.
 ///
 /// # Errors
 ///
-/// When nothing can read it; the message is for the log.
+/// When it isn't a picture, or nothing can read it; the message is for the log.
 pub fn decode(path: &Path, first_only: bool) -> anyhow::Result<Decoded> {
+    let head = seraphim_core::filetype::read_head(path)?;
+    if let Err(m) = seraphim_core::filetype::check(&head, seraphim_core::filetype::Kind::Picture) {
+        return Err(WrongContent(m).into());
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -292,17 +340,22 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
 }
 
 /// A `w`×`h` (at most) preview of a picture or a video (a frame a tenth of the way in).
-fn thumb(path: &Path, w: u32, h: u32) -> Option<egui::ColorImage> {
+fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> {
     let name = path.to_string_lossy();
     let img = if seraphim_core::video::is_video(&name) {
-        let p = seraphim_win::media::video_frame(path, None, w.max(h)).ok()?;
+        // The whole frame, for the video's own size; made small below.
+        let p = seraphim_win::media::video_frame(path, None, u32::MAX).ok()?;
         image::RgbaImage::from_raw(p.width, p.height, p.rgba)?
     } else {
         decode(path, true).ok()?.still
     };
+    let size = img.dimensions();
     let t = image::imageops::thumbnail(&img, w, h);
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        [t.width() as usize, t.height() as usize],
-        t.as_raw(),
+    Some((
+        egui::ColorImage::from_rgba_unmultiplied(
+            [t.width() as usize, t.height() as usize],
+            t.as_raw(),
+        ),
+        size,
     ))
 }

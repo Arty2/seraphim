@@ -97,8 +97,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         badge,
         m.number,
         egui::FontId::new(16.0, theme::semibold()),
-        theme::ACCENT,
-        theme::ACCENT,
+        theme::accent(),
+        theme::accent(),
         link.is_dock_or_adapter(),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
@@ -173,7 +173,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         );
         // An underline shows it's being edited.
         ui.painter()
-            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::ACCENT));
+            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::accent()));
         if !resp.has_focus() && !resp.lost_focus() {
             resp.request_focus();
         }
@@ -266,7 +266,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 /// Settings · Specs, and the Copy button while Specs is open.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    let mut x = row.left() + 8.0;
+    // The first tab's own padding is its only space from the edge (no margin as well).
+    let mut x = row.left();
     for (tab, id) in [
         (InspectorTab::Settings, "tab-settings"),
         (InspectorTab::Specs, "tab-specs"),
@@ -294,7 +295,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             ui.painter().rect_filled(
                 Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.right_bottom()),
                 CornerRadius::ZERO,
-                theme::ACCENT,
+                theme::accent(),
             );
         }
         if resp.clicked() {
@@ -318,7 +319,23 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
             vec2(84.0, 32.0),
         );
-        // Copies as Markdown in one click: a quiet button, no menu of formats.
+        // Copies as Markdown in one click: a quiet button, no menu of formats. A check
+        // mark and Copied for a moment after.
+        let copied_key = Id::unique("inspector_copied");
+        let now = ui.input(|i| i.time);
+        let copied = ui
+            .ctx()
+            .data(|d| d.get_temp::<f64>(copied_key))
+            .is_some_and(|t| now - t < COPIED_SECS);
+        let (icon, copy) = if copied {
+            (Icon::Checkmark, app.i18n.t("copied"))
+        } else {
+            (Icon::Copy, copy)
+        };
+        if copied {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS));
+        }
         let resp = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -326,7 +343,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    Btn::new(Icon::Copy, &copy)
+                    Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
                         .tip(&tip)
                         .show(ui)
@@ -343,9 +360,13 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                 specs::export(&app.i18n, m, true)
             };
             out.push(Command::CopyText(text));
+            ui.ctx().data_mut(|d| d.insert_temp(copied_key, now));
         }
     }
 }
+
+/// How long Copy says Copied, with a check mark, after a click.
+const COPIED_SECS: f64 = 1.5;
 
 /// Collapsible raw EDID hex with its own copy icon (mockup `.coll` + `.hex`).
 fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -437,14 +458,21 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
     // Some(None) = back to EDID; Some(Some(size)) = new override.
     let mut change: Option<Option<(f64, f64)>> = None;
 
-    let drag = |ui: &mut Ui, v: &mut f64| {
+    // Each field takes what the size range allows (inches across, or cm per side).
+    let (lo, hi) = (
+        *seraphim_core::settings::SIZE_MM.start(),
+        *seraphim_core::settings::SIZE_MM.end(),
+    );
+    let diag_range = (lo / 25.4)..=(hi * (1.0 + 1.0 / (aspect * aspect)).sqrt() / 25.4);
+    let cm_range = (lo / 10.0)..=(hi / 10.0);
+    let drag = |ui: &mut Ui, v: &mut f64, range: &std::ops::RangeInclusive<f64>| {
         ui.visuals_mut().override_text_color = Some(color);
         ui.add_sized(
             vec2(58.0, 24.0),
             egui::DragValue::new(v)
                 .speed(0.1)
                 .fixed_decimals(1)
-                .range(1.0..=300.0),
+                .range(range.clone()),
         )
         .changed()
     };
@@ -467,7 +495,15 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
 
     let r = row(ui, &t("k-diagonal-in"));
     ui.scope_builder(right(r), |ui| {
+        // Right to left: the field, then (left of it) the reset to the reported size.
+        let mut diag = (w_mm * w_mm + h_mm * h_mm).sqrt() / 25.4;
+        if drag(ui, &mut diag, &diag_range) {
+            // Same aspect ratio: w = d / √(1 + 1/a²), h = w / a.
+            let w = diag * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
+            change = Some(Some((w, w / aspect)));
+        }
         if overridden {
+            ui.add_space(4.0);
             let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             Icon::Reset.paint(
                 ui,
@@ -481,24 +517,17 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
             if resp.on_hover_text(t("size-reset-tip")).clicked() {
                 change = Some(None);
             }
-            ui.add_space(4.0);
-        }
-        let mut diag = (w_mm * w_mm + h_mm * h_mm).sqrt() / 25.4;
-        if drag(ui, &mut diag) {
-            // Same aspect ratio: w = d / √(1 + 1/a²), h = w / a.
-            let w = diag * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
-            change = Some(Some((w, w / aspect)));
         }
     });
     let r = row(ui, &t("k-width-height-cm"));
     ui.scope_builder(right(r), |ui| {
         let (mut w_cm, mut h_cm) = (w_mm / 10.0, h_mm / 10.0);
-        if drag(ui, &mut h_cm) {
+        if drag(ui, &mut h_cm, &cm_range) {
             change = Some(Some((h_cm * 10.0 * aspect, h_cm * 10.0)));
         }
         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
         Icon::Link.paint(ui, r.shrink(2.0), theme::TEXT3);
-        if drag(ui, &mut w_cm) {
+        if drag(ui, &mut w_cm, &cm_range) {
             change = Some(Some((w_cm * 10.0, w_cm * 10.0 / aspect)));
         }
     });
@@ -510,7 +539,11 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
 /// A settings row with a control at the right; the label turns accent when staged.
 fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-    let color = if changed { theme::ACCENT } else { theme::TEXT2 };
+    let color = if changed {
+        theme::accent()
+    } else {
+        theme::TEXT2
+    };
     ui.painter().text(
         pos2(rect.left(), rect.center().y),
         Align2::LEFT_CENTER,
@@ -592,38 +625,57 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     let (Some(span), Some(other)) = (app.span_of(&m.key), partner) else {
         return;
     };
-    // Overlap: pixels, or a percentage of the two screens together.
-    edit_row(ui, &i18n.t("k-overlap"), false, |ui| {
-        let max = join::max_overlap(m, other, span.axis);
-        let mut pct = span.overlap_pct();
-        let pct_resp = ui
-            .add_sized(
-                vec2(72.0, 28.0),
-                egui::DragValue::new(&mut pct)
-                    .range(0.0..=50.0)
-                    .speed(0.1)
-                    .fixed_decimals(1)
-                    .suffix(" %"),
-            )
-            .on_hover_text(i18n.t("overlap-tip"));
-        if pct_resp.changed() {
-            let px = join::overlap_from_pct(m, other, span.axis, pct).min(max);
-            out.push(Command::SetOverlap(m.key.clone(), px));
-        }
-        let mut px = span.overlap_px;
-        let px_resp = ui
-            .add_sized(
-                vec2(84.0, 28.0),
-                egui::DragValue::new(&mut px)
-                    .range(0..=max)
-                    .speed(1.0)
-                    .suffix(" px"),
-            )
-            .on_hover_text(i18n.t("overlap-tip"));
-        if px_resp.changed() {
-            out.push(Command::SetOverlap(m.key.clone(), px));
-        }
-    });
+    // Overlap (projectors that blend) or Gap (monitors' frames): pixels, or a percentage
+    // of the two screens together. One value, so setting one clears the other.
+    let max = join::max_overlap(m, other, span.axis);
+    let o = span.overlap_px;
+    let pct = span.overlap_pct();
+    for (key, tip, amount, share, sign) in [
+        ("k-overlap", "overlap-tip", o.max(0), pct.max(0.0), 1),
+        ("k-gap", "gap-tip", (-o).max(0), (-pct).max(0.0), -1),
+    ] {
+        edit_row(ui, &i18n.t(key), false, |ui| {
+            let mut pct = share;
+            let pct_resp = ui
+                .add_sized(
+                    vec2(72.0, 28.0),
+                    egui::DragValue::new(&mut pct)
+                        .range(0.0..=50.0)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" %"),
+                )
+                .on_hover_text(i18n.t(tip));
+            if pct_resp.changed() {
+                let px = join::overlap_from_pct(m, other, span.axis, pct).min(max) as i32;
+                out.push(Command::SetOverlap(m.key.clone(), sign * px));
+            }
+            let mut px = amount as u32;
+            let px_resp = ui
+                .add_sized(
+                    vec2(84.0, 28.0),
+                    egui::DragValue::new(&mut px)
+                        .range(0..=max)
+                        .speed(1.0)
+                        .suffix(" px"),
+                )
+                .on_hover_text(i18n.t(tip));
+            if px_resp.changed() {
+                out.push(Command::SetOverlap(m.key.clone(), sign * px as i32));
+            }
+        });
+    }
+    // With an overlap or a gap: the desktop too (a shifted copy on the following screen).
+    if o != 0 {
+        let on = join::join_of(&app.joins, &m.key).is_some_and(|j| j.desktop);
+        edit_row(ui, &i18n.t("k-desktop-overlap"), false, |ui| {
+            let resp =
+                crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("desktop-overlap-tip"));
+            if resp.clicked() {
+                out.push(Command::SetDesktopOverlap(m.key.clone(), !on));
+            }
+        });
+    }
     let seam = join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam);
     edit_row(ui, &i18n.t("k-seam"), false, |ui| {
         let resp = crate::widgets::toggle(ui, seam, true).on_hover_text(i18n.t("seam-tip"));
@@ -710,18 +762,30 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
 fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("sec-role"));
-    // Primary, as staged: switched on here (one monitor always is, so it can't be
-    // switched off; a duplicate can't be).
+    // Primary, as staged: switched on here (one monitor always is; a duplicate can't
+    // be). Switched off, the primary passes to the other monitor when there are just
+    // two; with more, another is made primary instead.
     let primary = app.staging.target(&m.key).map_or(m.primary, |s| s.primary);
-    let can = !primary && m.mirror_of.is_none() && !app.read_only();
+    let others: Vec<&seraphim_core::staging::MonitorSetup> = app
+        .staging
+        .targets()
+        .iter()
+        .filter(|o| o.key != m.key && o.mirror_of.is_none())
+        .collect();
+    let hand_over = (primary && others.len() == 1).then(|| others[0].key.clone());
+    let can = (!primary || hand_over.is_some()) && m.mirror_of.is_none() && !app.read_only();
     edit_row(ui, &t("k-primary"), primary != m.primary, |ui| {
-        let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(if primary {
-            "primary-toggle-on-tip"
-        } else {
-            "primary-toggle-tip"
-        }));
+        let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(
+            match (primary, hand_over.is_some()) {
+                (true, true) => "primary-toggle-pass-tip",
+                (true, false) => "primary-toggle-on-tip",
+                (false, _) => "primary-toggle-tip",
+            },
+        ));
         if can && resp.clicked() {
-            out.push(Command::StagePrimary(m.key.clone()));
+            out.push(Command::StagePrimary(
+                hand_over.unwrap_or_else(|| m.key.clone()),
+            ));
         }
     });
     let audience = app.is_audience(&m.key);
@@ -836,7 +900,7 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Opti
             vec2(bar.width() * f32::from(pct) / 100.0, bar.height()),
         );
         let color = if writable {
-            theme::ACCENT
+            theme::accent()
         } else {
             theme::TEXT3
         };

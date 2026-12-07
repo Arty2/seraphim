@@ -154,7 +154,7 @@ fn edid_by_number_or_id() {
 
 #[test]
 fn arguments() {
-    let a = args(&["--demo", "--pretty", "stage", "Desk"]).unwrap();
+    let a = args(&["--demo", "--pretty", "queue", "Desk"]).unwrap();
     assert!(a.demo && a.pretty);
     assert_eq!(a.command, Command::Stage("Desk".into()));
     assert_eq!(
@@ -193,7 +193,7 @@ fn the_binary_prints_json_and_exits_with_the_codes() {
     let out = Process::new(exe())
         .args(["--demo", "--data"])
         .arg(&dir)
-        .args(["stage", "Nope"])
+        .args(["queue", "Nope"])
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(3));

@@ -56,7 +56,7 @@ pub fn set_capture_excluded(h: Hwnd, excluded: bool) {
     };
     // SAFETY: plain Win32 call on a window handle owned by this process.
     if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd(h), affinity) } {
-        tracing::warn!("SetWindowDisplayAffinity({excluded}) failed: {e}");
+        tracing::warn!(excluded, error = %e, "SetWindowDisplayAffinity failed");
     }
 }
 
@@ -76,7 +76,7 @@ pub fn place_below(h: Hwnd, above: Hwnd) {
         )
     };
     if let Err(e) = r {
-        tracing::warn!("SetWindowPos(below) failed: {e}");
+        tracing::warn!(error = %e, "SetWindowPos(below) failed");
     }
 }
 
@@ -301,9 +301,8 @@ fn apply_autostart(enabled: bool) {
             }
         }
     });
-    match result {
-        Ok(()) => remove_legacy_run_value(),
-        Err(e) => tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated"),
+    if let Err(e) = result {
+        tracing::warn!(enabled, error = %e, "Start with Windows: shortcut not updated");
     }
 }
 
@@ -337,28 +336,13 @@ fn write_startup_link(link: &std::path::Path) -> windows::core::Result<()> {
     unsafe {
         let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shortcut.SetPath(&HSTRING::from(exe.as_path()))?;
+        // Started with Windows, it waits in the tray.
+        shortcut.SetArguments(w!("--tray"))?;
         shortcut.SetWorkingDirectory(&HSTRING::from(dir))?;
         shortcut.SetDescription(w!("Seraphim"))?;
         shortcut
             .cast::<IPersistFile>()?
             .Save(&HSTRING::from(link), true)
-    }
-}
-
-/// Removes the `HKCU\…\Run\Seraphim` value earlier builds used for Start with Windows.
-fn remove_legacy_run_value() {
-    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
-    // SAFETY: plain registry call with valid static strings.
-    let r = unsafe {
-        RegDeleteKeyValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Run"),
-            w!("Seraphim"),
-        )
-    };
-    if r.is_err() && r != ERROR_FILE_NOT_FOUND {
-        tracing::warn!(error = ?r, "Start with Windows: old Run value not removed");
     }
 }
 
@@ -435,5 +419,26 @@ pub fn set_taskbar_button(h: Hwnd, shown: bool) {
                 if shown { "add" } else { "remove" }
             );
         }
+    }
+}
+
+/// The window in the foreground (the one the user works in), if any.
+pub fn foreground() -> Option<Hwnd> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: plain Win32 call without arguments.
+    let h = unsafe { GetForegroundWindow() };
+    (!h.0.is_null()).then_some(Hwnd(h.0 as isize))
+}
+
+/// Seraphim's own top-level window with this exact title (another app's never counts).
+pub fn own_window(title: &str) -> Option<Hwnd> {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 calls; the title outlives them.
+    unsafe {
+        let h = FindWindowW(None, &HSTRING::from(title)).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (pid == GetCurrentProcessId()).then_some(Hwnd(h.0 as isize))
     }
 }

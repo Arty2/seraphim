@@ -152,7 +152,7 @@ fn profile_list(
                         ui.painter().rect_filled(
                             Rect::from_min_size(r.min, vec2(2.0, r.height())),
                             CornerRadius::ZERO,
-                            theme::ACCENT,
+                            theme::accent(),
                         );
                     } else if resp.hovered() {
                         ui.painter().rect_filled(
@@ -215,9 +215,16 @@ fn profile_list(
             {
                 out.push(Command::ExportProfiles);
             }
+            // Update from Current takes the same width, below (`footer_row`).
+            let w = ui.min_rect().width();
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(Id::unique(IMPORT_ROW_W), w));
         },
     );
 }
+
+/// Where Import · Export All leave their width together, for Update from Current.
+const IMPORT_ROW_W: &str = "profiles_import_row_w";
 
 /// How long the armed Delete waits for its second click.
 const DELETE_ARMED: std::time::Duration = std::time::Duration::from_secs(3);
@@ -291,7 +298,7 @@ fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
         )
         .shrink(0.5);
         let stroke = if d.primary && selected {
-            theme::ACCENT
+            theme::accent()
         } else {
             Color32::from_rgb(0x66, 0x66, 0x66)
         };
@@ -419,7 +426,7 @@ fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
     let b = Rect::from_min_size(pos2(r.left(), r.center().y - 8.0), vec2(16.0, 16.0));
     if *value {
         ui.painter()
-            .rect_filled(b, CornerRadius::same(3), theme::ACCENT);
+            .rect_filled(b, CornerRadius::same(3), theme::accent());
         Icon::Checkmark.paint(ui, b.shrink(2.0), Color32::WHITE);
     } else {
         ui.painter().rect_stroke(
@@ -542,13 +549,19 @@ fn footer_row(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
+    // With Import's padding on the left, and as wide as Import, the gap and Export All.
+    let row_w: f32 = ui
+        .ctx()
+        .data(|d| d.get_temp(Id::unique(IMPORT_ROW_W)))
+        .unwrap_or(0.0);
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(rect.shrink2(vec2(14.0, 0.0)))
+            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             let can = profile.is_some() && !app.monitors().is_empty();
             if Btn::new(Icon::Renew, &t("update-from-current"))
+                .min_width(row_w)
                 .enabled(can)
                 .show(ui)
                 .clicked()

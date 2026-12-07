@@ -23,12 +23,10 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// The longest countdown: 99:59:59, all the digits show.
 pub const MAX_COUNTDOWN_SECS: i64 = 100 * 3600 - 1;
 
-/// A countdown this long or shorter warns from [`SHORT_WARN_SECS`] left; longer ones from
-/// [`LONG_WARN_SECS`].
-pub const SHORT_COUNTDOWN_SECS: i64 = 10 * 60;
-/// Orange from two minutes left, for countdowns of ten minutes or less.
-pub const SHORT_WARN_SECS: i64 = 2 * 60;
-/// Orange from five minutes left, for longer countdowns.
+/// When a countdown turns orange, by its length: (up to this many seconds
+/// long, this many seconds left). Longer ones warn at [`LONG_WARN_SECS`].
+pub const WARN_STEPS: [(i64, i64); 3] = [(60, 30), (2 * 60, 60), (10 * 60, 2 * 60)];
+/// Orange from five minutes left, for countdowns over ten minutes.
 pub const LONG_WARN_SECS: i64 = 5 * 60;
 
 /// What the clock layer counts.
@@ -41,6 +39,25 @@ pub enum ClockMode {
     Minutes { secs: i64 },
     /// Down to this time of day (minutes after midnight, 0–1440; 1440 is 24:00).
     Until { minute_of_day: u32 },
+    /// Up from 0:00: a stopwatch, started, paused and reset as a countdown is.
+    Stopwatch,
+}
+
+impl ClockMode {
+    /// A countdown: it has a zero, a warning, Heads Up and Time's Up.
+    pub fn counts_down(self) -> bool {
+        matches!(self, ClockMode::Minutes { .. } | ClockMode::Until { .. })
+    }
+}
+
+/// A lap's length as shown: `m:ss`, or `h:mm:ss` from an hour.
+pub fn lap_text(secs: i64) -> String {
+    let s = secs.max(0);
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 /// The most digits a typed countdown takes: four make a time of day.
@@ -48,8 +65,9 @@ pub const TYPED_DIGITS: usize = 4;
 
 /// A countdown typed as digits.
 ///
-/// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to (`1830` → until 18:30; `2400` is midnight). `18:30`
-/// works too. `None` for anything else, or nothing to count.
+/// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to
+/// (`1830` → until 18:30; `2400` is midnight); `18:30` works too. `0` counts up from 0:00
+/// (a stopwatch). `None` for anything else.
 pub fn parse_typed(s: &str) -> Option<ClockMode> {
     let s = s.trim();
     // With a colon it's always a time: `9:30`, `18:30`.
@@ -68,6 +86,9 @@ pub fn parse_typed(s: &str) -> Option<ClockMode> {
         return None;
     }
     let n: u32 = digits.parse().ok()?;
+    if n == 0 && digits.len() == 1 {
+        return Some(ClockMode::Stopwatch);
+    }
     match digits.len() {
         1..=3 if n > 0 => Some(ClockMode::Minutes {
             secs: i64::from(n) * 60,
@@ -102,8 +123,9 @@ pub struct Clock {
     pub total_secs: i64,
     /// Paused at this moment (Unix seconds); the countdown resumes from where it was.
     pub paused_at: Option<i64>,
-    /// A line shown under the numbers; empty for none.
-    pub message: String,
+    /// A stopwatch's laps, in order: each one's length, seconds ([`Clock::lap`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laps: Vec<i64>,
 }
 
 /// How the clock layer's digits are coloured.
@@ -114,6 +136,8 @@ pub enum Band {
     Warning,
     /// Past zero: red, counting up.
     Over,
+    /// A started countdown, paused: yellow.
+    Paused,
 }
 
 /// What the clock layer shows now.
@@ -126,6 +150,12 @@ pub struct Face {
     pub band: Band,
     /// The clock's colon blinks with the seconds; a countdown's always shows.
     pub colon: bool,
+    /// A started countdown that's paused (PAUSED shows as its message).
+    pub paused: bool,
+    /// Its warning has come: orange, or past zero.
+    pub warned: bool,
+    /// A stopwatch's laps, newest first (`1:53`), shown above its count.
+    pub laps: Vec<String>,
 }
 
 impl Clock {
@@ -136,7 +166,7 @@ impl Clock {
             ends_at: None,
             total_secs: 0,
             paused_at: None,
-            message: String::new(),
+            laps: Vec::new(),
         }
     }
 
@@ -146,6 +176,12 @@ impl Clock {
         let length = match self.mode {
             ClockMode::Clock => {
                 self.ends_at = None;
+                return;
+            }
+            // A stopwatch keeps when it started where a countdown keeps its end.
+            ClockMode::Stopwatch => {
+                self.total_secs = 0;
+                self.ends_at = Some(now.unix);
                 return;
             }
             ClockMode::Minutes { secs } => secs.clamp(0, MAX_COUNTDOWN_SECS),
@@ -180,7 +216,12 @@ impl Clock {
     /// past zero while counting. The clock doesn't change.
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
-            (ClockMode::Clock, _) => {}
+            (ClockMode::Clock, _) | (ClockMode::Stopwatch, None) => {}
+            // A stopwatch: as if started that much earlier (or later, never past now).
+            (ClockMode::Stopwatch, Some(start)) => {
+                let at = self.paused_at.unwrap_or(now.unix);
+                self.ends_at = Some((start - secs).min(at));
+            }
             (ClockMode::Minutes { secs: len }, None) => {
                 *len = len.saturating_add(secs).clamp(60, MAX_COUNTDOWN_SECS);
             }
@@ -215,6 +256,25 @@ impl Clock {
     pub fn reset(&mut self) {
         self.ends_at = None;
         self.paused_at = None;
+        self.laps.clear();
+    }
+
+    /// A running stopwatch's time since it started, seconds; `None` for anything else.
+    fn elapsed(&self, now: Now) -> Option<i64> {
+        if self.mode != ClockMode::Stopwatch {
+            return None;
+        }
+        let start = self.ends_at?;
+        Some((self.paused_at.unwrap_or(now.unix) - start).max(0))
+    }
+
+    /// A stopwatch's lap: the time since the last one (or since Start) is kept, newest
+    /// last. Nothing for a stopwatch not started, or anything else.
+    pub fn lap(&mut self, now: Now) {
+        if let Some(up) = self.elapsed(now) {
+            let before: i64 = self.laps.iter().sum();
+            self.laps.push((up - before).max(0));
+        }
     }
 
     /// Whether a countdown is counting now (started and not paused).
@@ -227,7 +287,7 @@ impl Clock {
     /// Both are Unix seconds: the moment to ring its bells, seen once.
     pub fn reached_zero(&self, from: i64, to: i64) -> bool {
         self.running()
-            && !matches!(self.mode, ClockMode::Clock)
+            && self.mode.counts_down()
             && self.ends_at.is_some_and(|end| from < end && end <= to)
     }
 
@@ -237,7 +297,7 @@ impl Clock {
     pub fn reached_warning(&self, from: i64, to: i64) -> bool {
         let warn = warn_secs(self.total_secs);
         self.running()
-            && !matches!(self.mode, ClockMode::Clock)
+            && self.mode.counts_down()
             && self.total_secs > warn
             && self
                 .ends_at
@@ -260,6 +320,28 @@ impl Clock {
                     plus: false,
                     band: Band::Normal,
                     colon: s.is_multiple_of(2),
+                    paused: false,
+                    warned: false,
+                    laps: Vec::new(),
+                }
+            }
+            ClockMode::Stopwatch => {
+                let at = self.paused_at.unwrap_or(now.unix);
+                let up = self.ends_at.map_or(0, |start| (at - start).max(0));
+                let paused = self.ends_at.is_some() && self.paused_at.is_some();
+                let digits = if up >= 3600 {
+                    format!("{}:{:02}:{:02}", up / 3600, up / 60 % 60, up % 60)
+                } else {
+                    format!("{:02}:{:02}", up / 60, up % 60)
+                };
+                Face {
+                    digits,
+                    plus: false,
+                    band: if paused { Band::Paused } else { Band::Normal },
+                    colon: true,
+                    paused,
+                    warned: false,
+                    laps: self.laps.iter().rev().map(|l| lap_text(*l)).collect(),
                 }
             }
             ClockMode::Minutes { .. } | ClockMode::Until { .. } => {
@@ -271,9 +353,15 @@ impl Clock {
                 let left = self.left(now).unwrap_or(total);
                 let long = total >= 3600;
                 let warn_from = warn_secs(total);
+                let started = self.ends_at.is_some();
+                // Stopped at 0:00 (Fade Out) isn't paused: it has ended.
+                let paused = started && self.paused_at.is_some() && left > 0;
+                let warned = started && left <= warn_from;
                 let band = if left < 0 {
                     Band::Over
-                } else if left <= warn_from && self.ends_at.is_some() {
+                } else if paused {
+                    Band::Paused
+                } else if warned {
                     Band::Warning
                 } else {
                     Band::Normal
@@ -289,6 +377,9 @@ impl Clock {
                     plus: left < 0,
                     band,
                     colon: true,
+                    paused,
+                    warned,
+                    laps: Vec::new(),
                 }
             }
         }
@@ -405,13 +496,12 @@ pub fn parse_aspect(s: &str) -> Option<(u16, u16)> {
     Some((u16::try_from(w).ok()?, u16::try_from(h).ok()?))
 }
 
-/// How long before zero a countdown of `total` seconds turns orange.
+/// How long before zero a countdown of `total` seconds turns orange ([`WARN_STEPS`]).
 fn warn_secs(total: i64) -> i64 {
-    if total <= SHORT_COUNTDOWN_SECS {
-        SHORT_WARN_SECS
-    } else {
-        LONG_WARN_SECS
-    }
+    WARN_STEPS
+        .iter()
+        .find(|(up_to, _)| total <= *up_to)
+        .map_or(LONG_WARN_SECS, |(_, at)| *at)
 }
 
 /// A picture or video shown full screen (the Media section).
@@ -441,29 +531,192 @@ pub struct Screen {
     pub media: Option<Media>,
     #[serde(default)]
     pub clock: Option<Clock>,
+    /// A line of text, part of the Timer section: under the digits, or alone in the
+    /// middle of the screen when there's no clock. Empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
     #[serde(default)]
     pub mask: Option<Mask>,
+    /// The mask's bars are white instead of black.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask_white: bool,
+    /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
+    #[serde(default, rename = "preview", skip_serializing_if = "Staged::is_none")]
+    pub staged: Staged,
+}
+
+/// A section of a screen's layers, as the Show panel has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    /// The clock or countdown.
+    Timer,
+    /// A picture or video full screen.
+    Media,
+    /// The mask around a shape.
+    Mask,
+    /// A test pattern.
+    Pattern,
+}
+
+impl Section {
+    /// Its name in scripts and `show.json`: `timer`, `media`, `mask`, `pattern`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Section::Timer => "timer",
+            Section::Media => "media",
+            Section::Mask => "mask",
+            Section::Pattern => "pattern",
+        }
+    }
+
+    /// The section with this [`Self::name`].
+    pub fn from_name(name: &str) -> Option<Section> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// Every section, in the panel's order.
+    pub const ALL: [Section; 4] = [
+        Section::Timer,
+        Section::Media,
+        Section::Mask,
+        Section::Pattern,
+    ];
+}
+
+/// Which of a screen's sections are on Stage (true) rather than Live.
+///
+/// A staged section keeps its settings and is edited as usual, but the screen doesn't show it until it's
+/// put Live. New sections are Live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Staged {
+    /// The timer is on Stage.
+    #[serde(default)]
+    pub timer: bool,
+    /// The media is on Stage.
+    #[serde(default)]
+    pub media: bool,
+    /// The mask is on Stage.
+    #[serde(default)]
+    pub mask: bool,
+    /// The pattern is on Stage.
+    #[serde(default)]
+    pub pattern: bool,
+}
+
+impl Staged {
+    /// Nothing on Stage: every section Live.
+    pub fn is_none(&self) -> bool {
+        *self == Staged::default()
+    }
+
+    /// Whether section `s` is on Stage.
+    pub fn get(&self, s: Section) -> bool {
+        match s {
+            Section::Timer => self.timer,
+            Section::Media => self.media,
+            Section::Mask => self.mask,
+            Section::Pattern => self.pattern,
+        }
+    }
+
+    /// Holds section `s` on Stage (true) or puts it Live.
+    pub fn set(&mut self, s: Section, staged: bool) {
+        match s {
+            Section::Timer => self.timer = staged,
+            Section::Media => self.media = staged,
+            Section::Mask => self.mask = staged,
+            Section::Pattern => self.pattern = staged,
+        }
+    }
+
+    /// Every section on Stage, or every one Live.
+    pub fn all(staged: bool) -> Staged {
+        Staged {
+            timer: staged,
+            media: staged,
+            mask: staged,
+            pattern: staged,
+        }
+    }
 }
 
 impl Screen {
-    /// Nothing on it: the desktop shows.
+    /// What the screen shows: its layers without the sections held on Stage.
+    pub fn live(&self) -> Screen {
+        let st = self.staged;
+        Screen {
+            blackout: self.blackout,
+            pattern: self.pattern.filter(|_| !st.pattern),
+            media: self.media.clone().filter(|_| !st.media),
+            clock: self.clock.clone().filter(|_| !st.timer),
+            message: if st.timer {
+                String::new()
+            } else {
+                self.message.clone()
+            },
+            mask: self.mask.filter(|_| !st.mask),
+            mask_white: self.mask_white,
+            staged: Staged::default(),
+        }
+    }
+
+    /// The mask bars' color: black, or white.
+    pub fn mask_rgb(&self) -> [u8; 3] {
+        if self.mask_white { WHITE } else { [0, 0, 0] }
+    }
+
+    /// Whether a section has something set (shown or held on Stage).
+    pub fn has(&self, s: Section) -> bool {
+        match s {
+            Section::Timer => self.clock.is_some() || !self.message.is_empty(),
+            Section::Media => self.media.is_some(),
+            Section::Mask => self.mask.is_some(),
+            Section::Pattern => self.pattern.is_some(),
+        }
+    }
+
+    /// Takes what's set in a section away (as a new screen has it) and puts the section
+    /// in Preview.
+    pub fn clear(&mut self, s: Section) {
+        match s {
+            Section::Timer => {
+                self.clock = None;
+                self.message.clear();
+            }
+            Section::Media => self.media = None,
+            Section::Mask => {
+                self.mask = None;
+                self.mask_white = false;
+            }
+            Section::Pattern => self.pattern = None,
+        }
+        self.staged.set(s, true);
+    }
+
+    /// Nothing on it, and nothing held on Stage: the desktop shows.
     pub fn is_clear(&self) -> bool {
         !self.blackout
             && self.pattern.is_none()
             && self.media.is_none()
             && self.clock.is_none()
+            && self.message.is_empty()
             && self.mask.is_none()
+            && self.staged.is_none()
     }
 
     /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
-    /// media or the clock fill the screen; a blackout or a mask alone let clicks through
-    /// to the desktop, as a blackout always has.
+    /// media, the clock or a message fill the screen; a blackout or a mask alone let
+    /// clicks through to the desktop, as a blackout always has.
     pub fn takes_input(&self) -> bool {
-        self.pattern.is_some() || self.media.is_some() || self.clock.is_some()
+        self.pattern.is_some()
+            || self.media.is_some()
+            || self.clock.is_some()
+            || !self.message.is_empty()
     }
 }
 
-/// Serialises a pattern by its stable name (`colour_bars`), not its position.
+/// Serialises a pattern by its stable name (`color_bars`), not its position.
 mod pattern_name {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -471,7 +724,7 @@ mod pattern_name {
 
     pub fn serialize<S: Serializer>(p: &Option<Pattern>, s: S) -> Result<S::Ok, S::Error> {
         match p {
-            Some(p) => s.serialize_some(p.name()),
+            Some(p) => s.serialize_some(&p.name()),
             None => s.serialize_none(),
         }
     }
@@ -507,11 +760,17 @@ impl Show {
         self.screens.get(id).cloned().unwrap_or_default()
     }
 
-    /// Changes a screen's layers; a screen left clear isn't kept.
+    /// What screen `id` shows: its layers without the sections held on Stage.
+    pub fn live(&self, id: &str) -> Screen {
+        self.screen(id).live()
+    }
+
+    /// Changes a screen's layers; a screen left clear (and with the mask's black) isn't
+    /// kept.
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
-        if s.is_clear() {
+        if s.is_clear() && !s.mask_white {
             self.screens.remove(id);
         } else {
             self.screens.insert(id.to_owned(), s);
@@ -610,12 +869,13 @@ const ORANGE: [u8; 3] = [255, 131, 43];
 const RED: [u8; 3] = [218, 30, 40];
 
 impl Band {
-    /// The digits' colour: white, orange or red.
+    /// The digits' colour: white, orange, red, or yellow while paused.
     pub fn rgb(self) -> [u8; 3] {
         match self {
             Band::Normal => WHITE,
             Band::Warning => ORANGE,
             Band::Over => RED,
+            Band::Paused => YELLOW,
         }
     }
 }
@@ -624,95 +884,299 @@ impl Band {
 /// without competing with them.
 pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
 
-/// The clock's digits as rectangles, large and centred in `area`.
+/// A paused countdown's digits and PAUSED: Carbon yellow 30.
+pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
+
+/// Where the Heads Up and Time's Up marks go above the clock's digits (`digits`, as
+/// [`ClockArt::digits`]) in `area`.
 ///
-/// Seven-segment digits of one width (so nothing shifts as they change), colons as two
-/// squares centred on the digits' height, and overtime's `+` hanging to the left without
-/// moving the digits.
-///
-/// Also returns where the message line goes: under the digits, the same whether there's
-/// a message or not.
-pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
-    let chars: Vec<char> = face.digits.chars().collect();
-    let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as i32;
-    let colons = chars.len() as i32 - digits;
-    // In units of the digit height: a digit is 0.5 wide plus 0.25 gap; a colon 0.3.
-    let units_w = digits as f32 * 0.75 + colons as f32 * 0.3;
-    let by_width = (area.w as f32 * 0.8 / units_w.max(1.0)) as i32;
-    let by_height = area.h * 45 / 100;
-    let h = by_width.min(by_height).max(8);
-    let w = h / 2;
-    let gap = h / 4;
-    let colon_w = h * 3 / 10;
-    let total = digits * (w + gap) - gap + colons * colon_w;
-    let x0 = area.x + (area.w - total) / 2;
-    // A little above the middle, leaving room for the message under it.
-    let y = area.y + (area.h - h) * 42 / 100;
-    let rgb = face.band.rgb();
-    let t = (h / 10).max(2);
-    let mut out = Vec::with_capacity(chars.len() * 7 + 2);
-    let mut x = x0;
-    for c in &chars {
-        if let Some(d) = c.to_digit(10) {
-            out.extend(segments(d as u8, x, y, w, h, t).map(|rect| Fill { rect, rgb }));
-            x += w + gap;
-        } else {
-            if face.colon {
-                let dot = t + t / 2;
-                let cx = x + (colon_w - dot) / 2 - gap / 2;
-                for fy in [y + h / 3 - dot / 2, y + 2 * h / 3 - dot / 2] {
-                    out.push(Fill {
-                        rect: IRect::new(cx, fy, dot, dot),
-                        rgb,
-                    });
-                }
-            }
-            x += colon_w;
+/// Squares [`CUE_MARK_PCT`] of the digits' height, centered on the area as the digits
+/// are, a little above them. `n` marks, each a little right of the one before and over
+/// it (drawn after it), so two take little room; none when there are no digits.
+pub fn cue_marks(digits: IRect, area: IRect, n: usize) -> Vec<IRect> {
+    if n == 0 || digits.h <= 0 {
+        return Vec::new();
+    }
+    let side = (digits.h * CUE_MARK_PCT / 100).max(8);
+    let gap = side / 3;
+    let step = side * CUE_MARK_STEP / 100;
+    let n = n as i32;
+    let row = side + (n - 1) * step;
+    let x0 = area.x + (area.w - row) / 2;
+    let y = (digits.y - gap - side).max(area.y);
+    (0..n)
+        .map(|i| IRect::new(x0 + i * step, y, side, side))
+        .collect()
+}
+
+/// A cue mark's side, percent of the digits' height.
+const CUE_MARK_PCT: i32 = 22;
+
+/// A stopwatch's laps line: its figures' height, and its gap above the count, percent
+/// of the count's height and of its own; in the room the cue marks have otherwise.
+const LAP_PCT: i32 = 13;
+const LAP_GAP_PCT: i32 = 90;
+
+/// How far right each cue mark sits of the one before, percent of its side: they
+/// overlap.
+const CUE_MARK_STEP: i32 = 55;
+
+/// The gap between overtime's `+` and the first digit, as a part of the digits' height.
+const PLUS_GAP_PARTS: f32 = 10.0;
+
+/// The room each side of the colon's dots, as a share of the digits' height.
+const COLON_SPACE: f32 = 0.1;
+
+/// The share of the area's width the digits (with room for the `+` each side) may take.
+const DIGITS_OF_WIDTH: f32 = 0.96;
+
+/// The share of the area's height the digits may take, leaving room for the marks above
+/// and the message under them.
+const DIGITS_OF_HEIGHT: i32 = 50;
+
+/// What a glyph of the clock is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlyphKind {
+    Digit,
+    Colon,
+    Plus,
+    /// A stopwatch's laps, above its count.
+    Lap,
+}
+
+/// One glyph of the clock, filled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockGlyph {
+    pub kind: GlyphKind,
+    pub mask: crate::glyphs::Mask,
+    pub rgb: [u8; 3],
+}
+
+/// The clock drawn in an area ([`clock_art`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockArt {
+    pub glyphs: Vec<ClockGlyph>,
+    /// The digits' row: from the first digit's cell to the last's, a figure tall.
+    pub digits: IRect,
+    /// Where the message line goes, under the digits (the same with or without one).
+    pub message: IRect,
+}
+
+impl ClockArt {
+    /// The glyphs blended onto a top-down BGRA picture `w` × `h`.
+    pub fn paint(&self, buf: &mut [u8], w: u32, h: u32) {
+        for g in &self.glyphs {
+            g.mask.blend(buf, w, h, g.rgb);
         }
     }
-    if face.plus {
-        let s = w * 3 / 4;
-        let px = x0 - gap - s;
-        let py = y + (h - s) / 2;
-        out.push(Fill {
-            rect: IRect::new(px, py + (s - t) / 2, s, t),
-            rgb,
-        });
-        out.push(Fill {
-            rect: IRect::new(px + (s - t) / 2, py, t, s),
-            rgb,
-        });
+
+    /// The glyphs as solid one-pixel rows, for a surface that can't blend.
+    pub fn fills(&self) -> Vec<Fill> {
+        self.glyphs
+            .iter()
+            .flat_map(|g| {
+                g.mask
+                    .runs()
+                    .into_iter()
+                    .map(move |rect| Fill { rect, rgb: g.rgb })
+            })
+            .collect()
+    }
+}
+
+/// The clock, large and centered in `area`, in the timer's font
+/// ([`crate::glyphs::timer_font`]).
+///
+/// Every digit has a cell as wide as the widest, its glyph centered in it (tabular
+/// figures, whatever the font's own), so nothing shifts as they change; the colon and overtime's `+`
+/// are centered on the digits' height, the `+` hanging to the left without moving them.
+pub fn clock_art(face: &Face, area: IRect) -> ClockArt {
+    match crate::glyphs::timer_font() {
+        Some(font) => clock_art_in(font, face, area),
+        None => ClockArt {
+            glyphs: Vec::new(),
+            digits: IRect::default(),
+            message: area,
+        },
+    }
+}
+
+/// [`clock_art`] in another font (for comparing weights).
+pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) -> ClockArt {
+    let glyph = |c: char| {
+        font.glyph(if c.is_ascii_digit() || c == '+' {
+            c
+        } else {
+            ':'
+        })
+    };
+    let cap = font.cap_height();
+    let digit_adv = ('0'..='9')
+        .filter_map(glyph)
+        .map(|g| font.advance(g))
+        .fold(0.0_f32, f32::max)
+        .max(cap * 0.5);
+    // The colon's cell: its ink with room each side (heavy weights' dots are wider than
+    // the font's own colon leaves room for), the ink centered in it.
+    let colon_ink = glyph(':')
+        .and_then(|g| font.bounds(g))
+        .map_or(cap * 0.15, |b| b.x_max - b.x_min);
+    let colon_adv = colon_ink + 2.0 * cap * COLON_SPACE;
+    let plus = glyph('+');
+    let plus_w = plus
+        .and_then(|g| font.bounds(g))
+        .map_or(digit_adv, |b| b.x_max - b.x_min);
+    let chars: Vec<char> = face.digits.chars().collect();
+    let digits = chars.iter().filter(|c| c.is_ascii_digit()).count() as f32;
+    let colons = chars.len() as f32 - digits;
+    // In font units: the row, and room each side for overtime's + and its gap (so it's
+    // never off screen and the digits stay centered).
+    let gap_u = cap / PLUS_GAP_PARTS;
+    let row_u = digits * digit_adv + colons * colon_adv;
+    let units_w = row_u + 2.0 * (plus_w + gap_u);
+    let by_width = area.w as f32 * DIGITS_OF_WIDTH / units_w.max(1.0);
+    let by_height = (area.h * DIGITS_OF_HEIGHT / 100) as f32 / cap;
+    let scale = by_width.min(by_height).max(8.0 / cap);
+    let h = (cap * scale).round() as i32;
+    let total = (row_u * scale).round() as i32;
+    let x0 = area.x + (area.w - total) / 2;
+    // The marks above, the digits, and the message's text under them (its line is two
+    // thirds of the digits' height), centered together. The room is kept whether there's
+    // a message or not, so nothing moves.
+    let marks = h * CUE_MARK_PCT / 100 + h * CUE_MARK_PCT / 300;
+    let block = marks + h + h / 4 + h * 3 / 5;
+    let y = area.y + ((area.h - block) / 2).max(0) + marks;
+    let baseline = (y + h) as f32;
+    let middle = y as f32 + h as f32 / 2.0;
+    let rgb = face.band.rgb();
+    // A glyph centered on the digits' height, with its pen at `x`.
+    let centered = |g, x: f32| {
+        let b = font.bounds(g)?;
+        font.render(g, scale, x, middle + (b.y_min + b.y_max) / 2.0 * scale)
+    };
+    let mut out = Vec::with_capacity(chars.len() + 1);
+    let mut x = x0 as f32;
+    for c in &chars {
+        let Some(g) = glyph(*c) else { continue };
+        if c.is_ascii_digit() {
+            let pen = x + (digit_adv - font.advance(g)) / 2.0 * scale;
+            if let Some(mask) = font.render(g, scale, pen.round(), baseline) {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Digit,
+                    mask,
+                    rgb,
+                });
+            }
+            x += digit_adv * scale;
+        } else {
+            let left_bearing = font.bounds(g).map_or(0.0, |b| b.x_min);
+            let pen = x + (cap * COLON_SPACE - left_bearing) * scale;
+            if face.colon
+                && let Some(mask) = centered(g, pen.round())
+            {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Colon,
+                    mask,
+                    rgb,
+                });
+            }
+            x += colon_adv * scale;
+        }
+    }
+    if face.plus
+        && let Some(g) = plus
+        && let Some(b) = font.bounds(g)
+    {
+        // Its ink ends a gap before the first digit's cell, inside the area.
+        let right = x0 as f32 - gap_u * scale;
+        let pen = (right - b.x_max * scale).max(area.x as f32 - b.x_min * scale);
+        if let Some(mask) = centered(g, pen.round()) {
+            out.push(ClockGlyph {
+                kind: GlyphKind::Plus,
+                mask,
+                rgb,
+            });
+        }
+    }
+    // A stopwatch's laps, newest first, on a line above the count, in the message's
+    // grey; as many as fit the area's width, then `…`.
+    if !face.laps.is_empty() {
+        let lap_h = h * LAP_PCT / 100;
+        let lap_scale = lap_h as f32 / cap;
+        let room = area.w as f32 * DIGITS_OF_WIDTH;
+        let width = |t: &str| {
+            t.chars()
+                .filter_map(|c| font.glyph(c))
+                .map(|g| font.advance(g) * lap_scale)
+                .sum::<f32>()
+        };
+        let mut line = String::new();
+        for (k, lap) in face.laps.iter().enumerate() {
+            let next = if k == 0 {
+                lap.clone()
+            } else {
+                format!("{line} / {lap}")
+            };
+            if k > 0 && width(&format!("{next} / …")) > room {
+                line.push_str(" / …");
+                break;
+            }
+            line = next;
+        }
+        // Above the digits as drawn (a font's figures can stand above its capitals).
+        let ink_top = out
+            .iter()
+            .filter(|g| g.kind == GlyphKind::Digit)
+            .map(|g| g.mask.rect.y)
+            .min()
+            .unwrap_or(y)
+            .min(y);
+        let baseline = (ink_top - lap_h * LAP_GAP_PCT / 100) as f32;
+        let mut pen = area.x as f32 + (area.w as f32 - width(&line)) / 2.0;
+        for c in line.chars() {
+            let Some(g) = font.glyph(c) else { continue };
+            if let Some(mask) = font.render(g, lap_scale, pen.round(), baseline) {
+                out.push(ClockGlyph {
+                    kind: GlyphKind::Lap,
+                    mask,
+                    rgb: MESSAGE_RGB,
+                });
+            }
+            pen += font.advance(g) * lap_scale;
+        }
     }
     // Two thirds of the digits' height, kept inside the area (a long message is shrunk
     // to its width where it's drawn).
     let top = y + h + h / 4;
     let tall = (h * 2 / 3).min(area.bottom() - top).max(12);
-    let message = IRect::new(area.x, top, area.w, tall);
-    (out, message)
+    ClockArt {
+        glyphs: out,
+        digits: IRect::new(x0, y, total, h),
+        message: IRect::new(area.x, top, area.w, tall),
+    }
 }
 
-/// Segments a–g of each digit: a top, b top right, c bottom right, d bottom, e bottom
-/// left, f top left, g middle.
-const SEGMENTS: [u8; 10] = [
-    0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111,
-    0b1111111, 0b1101111,
-];
+/// The clock's glyphs as solid one-pixel rows ([`ClockArt::fills`]), and where the
+/// message line goes.
+pub fn clock_fills(face: &Face, area: IRect) -> (Vec<Fill>, IRect) {
+    let art = clock_art(face, area);
+    (art.fills(), art.message)
+}
 
-fn segments(d: u8, x: i32, y: i32, w: i32, h: i32, t: i32) -> impl Iterator<Item = IRect> {
-    let bits = SEGMENTS[usize::from(d.min(9))];
-    let half = h / 2;
-    let seg = [
-        IRect::new(x, y, w, t),
-        IRect::new(x + w - t, y, t, half),
-        IRect::new(x + w - t, y + half, t, h - half),
-        IRect::new(x, y + h - t, w, t),
-        IRect::new(x, y + half, t, h - half),
-        IRect::new(x, y, t, half),
-        IRect::new(x, y + half - t / 2, w, t),
-    ];
-    (0..7)
-        .filter(move |s| bits & (1 << s) != 0)
-        .map(move |s| seg[s])
+/// Where a message goes with no clock: the line it would have under the digits, centered
+/// on the area's height.
+pub fn message_alone(area: IRect) -> IRect {
+    let face = Face {
+        digits: "00:00".into(),
+        plus: false,
+        band: Band::Normal,
+        colon: true,
+        paused: false,
+        warned: false,
+        laps: Vec::new(),
+    };
+    let line = clock_art(&face, area).message;
+    IRect::new(line.x, area.y + (area.h - line.h) / 2, line.w, line.h)
 }
 
 /// Paints `fills` onto a top-down BGRA picture `w` wide.
@@ -767,8 +1231,7 @@ pub fn compose(
         .mask
         .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
     if let Some(c) = &screen.clock {
-        let (fills, _) = clock_fills(&c.face(now), visible);
-        paint(&mut buf, w, &fills);
+        clock_art(&c.face(now), visible).paint(&mut buf, w, h);
     }
     if let Some(m) = screen.mask {
         let bars: Vec<Fill> = m
@@ -776,7 +1239,7 @@ pub fn compose(
             .into_iter()
             .map(|rect| Fill {
                 rect,
-                rgb: [0, 0, 0],
+                rgb: screen.mask_rgb(),
             })
             .collect();
         paint(&mut buf, w, &bars);
@@ -882,7 +1345,7 @@ mod tests {
             Some(ClockMode::Until { minute_of_day: 570 })
         );
         for bad in [
-            "", "0", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
+            "", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
         ] {
             assert_eq!(parse_typed(bad), None, "{bad:?}");
         }
@@ -1006,11 +1469,17 @@ mod tests {
 
     #[test]
     fn the_message_line_sits_under_the_digits_inside_the_area() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let face = Face {
             digits: "15:00".into(),
             plus: false,
             band: Band::Normal,
             colon: true,
+            paused: false,
+            warned: false,
+            laps: Vec::new(),
         };
         for area in [
             IRect::new(0, 0, 1920, 1080),
@@ -1032,54 +1501,217 @@ mod tests {
     }
 
     #[test]
+    fn a_stopwatch_counts_up_pauses_and_resets() {
+        assert_eq!(parse_typed("0"), Some(ClockMode::Stopwatch));
+        assert_eq!(parse_typed("00"), None);
+        let mut c = Clock::new(ClockMode::Stopwatch);
+        assert_eq!(c.face(at(100, 0)).digits, "00:00", "before Start");
+        c.start(at(100, 0));
+        assert_eq!(c.face(at(165, 0)).digits, "01:05");
+        assert_eq!(c.face(at(100 + 3725, 0)).digits, "1:02:05");
+        // Paused: yellow, held; resumed where it was.
+        c.toggle_pause(at(130, 0));
+        let f = c.face(at(500, 0));
+        assert!(f.paused && f.band == Band::Paused && f.digits == "00:30");
+        c.toggle_pause(at(500, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "00:40");
+        // +1 minute, −5 never below zero.
+        c.adjust(60, at(510, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "01:40");
+        c.adjust(-300, at(510, 0));
+        assert_eq!(c.face(at(510, 0)).digits, "00:00");
+        // No zero, no warning, no bells.
+        assert!(!c.reached_zero(0, 10_000) && !c.reached_warning(0, 10_000));
+        assert!(!c.face(at(9_000, 0)).warned);
+        c.reset();
+        assert_eq!(c.face(at(9_000, 0)).digits, "00:00");
+    }
+
+    #[test]
+    fn a_stopwatch_counts_laps_from_the_last() {
+        let mut c = Clock::new(ClockMode::Stopwatch);
+        c.lap(at(10, 0));
+        assert!(c.laps.is_empty(), "not started: no lap");
+        c.start(at(100, 0));
+        c.lap(at(213, 0));
+        c.lap(at(323, 0));
+        c.lap(at(435, 0));
+        assert_eq!(c.laps, vec![113, 110, 112]);
+        let f = c.face(at(440, 0));
+        assert_eq!(f.laps, vec!["1:52", "1:50", "1:53"], "newest first");
+        assert_eq!(lap_text(3725), "1:02:05");
+        // Drawn above the count, in grey.
+        if crate::glyphs::test_font() {
+            let art = clock_art(&f, IRect::new(0, 0, 1920, 1080));
+            let laps: Vec<&ClockGlyph> = art
+                .glyphs
+                .iter()
+                .filter(|g| g.kind == GlyphKind::Lap)
+                .collect();
+            assert!(!laps.is_empty());
+            assert!(
+                laps.iter()
+                    .all(|g| g.mask.rect.bottom() <= art.digits.y && g.rgb == MESSAGE_RGB)
+            );
+        }
+        // Reset clears them.
+        c.reset();
+        assert!(c.laps.is_empty());
+    }
+
+    #[test]
+    fn a_countdown_stopped_at_zero_is_not_paused() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        c.start(at(0, 0));
+        c.paused_at = c.ends_at;
+        let f = c.face(at(70, 0));
+        assert_eq!(f.digits, "00:00");
+        assert!(!f.paused);
+        assert_eq!(f.band, Band::Warning);
+    }
+
+    #[test]
+    fn a_message_alone_is_centered() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
+        for area in [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(100, 50, 1080, 1920),
+        ] {
+            let line = message_alone(area);
+            let mid = line.y + line.h / 2;
+            assert!(
+                (mid - (area.y + area.h / 2)).abs() <= 1,
+                "{area:?}: {line:?}"
+            );
+            assert!(line.h > 12 && line.bottom() <= area.bottom());
+        }
+    }
+
+    #[test]
+    fn overtimes_plus_stays_on_screen_beside_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
+        let face = Face {
+            digits: "88:88".into(),
+            plus: true,
+            band: Band::Over,
+            colon: true,
+            paused: false,
+            warned: false,
+            laps: Vec::new(),
+        };
+        for area in [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 0, 1080, 1920),
+            IRect::new(0, 0, 640, 480),
+        ] {
+            let art = clock_art(&face, area);
+            let left = art.glyphs.iter().map(|g| g.mask.rect.x).min().unwrap();
+            let right = art
+                .glyphs
+                .iter()
+                .map(|g| g.mask.rect.right())
+                .max()
+                .unwrap();
+            assert!(
+                left >= area.x - 1 && right <= area.right() + 1,
+                "{area:?}: on screen"
+            );
+            // The + is left of the digits, close by.
+            let plus = art
+                .glyphs
+                .iter()
+                .find(|g| g.kind == GlyphKind::Plus)
+                .unwrap()
+                .mask
+                .rect;
+            assert!(
+                plus.right() <= art.digits.x + 1,
+                "{area:?}: left of the digits"
+            );
+            assert!(
+                art.digits.x - plus.right() < art.digits.h / 4,
+                "{area:?}: the + sits right by the digits"
+            );
+        }
+    }
+
+    #[test]
     fn digits_stay_put_as_they_change() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let area = IRect::new(0, 0, 1920, 1080);
         let face = |d: &str, plus| Face {
             digits: d.into(),
             plus,
             band: Band::Normal,
             colon: true,
+            paused: false,
+            warned: false,
+            laps: Vec::new(),
         };
-        // 1 lights a subset of 8's segments: drawn at the same places, every digit is
-        // as wide, and nothing moves as the digits change.
-        let (ones, _) = clock_fills(&face("11:11", false), area);
-        let (eights, _) = clock_fills(&face("88:88", false), area);
-        assert!(ones.iter().all(|f| eights.contains(f)));
-        // The + hangs left; the digits don't move.
-        let (with_plus, msg_a) = clock_fills(&face("00:42", true), area);
-        let (without, msg_b) = clock_fills(&face("00:42", false), area);
-        assert_eq!(with_plus.len(), without.len() + 2);
-        assert_eq!(msg_a, msg_b, "the message line doesn't move either");
-        for f in &without {
-            assert!(with_plus.contains(f));
+        // Tabular figures: every digit in the same cell, so the row and the colon don't
+        // move as the digits change.
+        let ones = clock_art(&face("11:11", false), area);
+        let eights = clock_art(&face("88:88", false), area);
+        assert_eq!(ones.digits, eights.digits);
+        let colon = |a: &ClockArt| {
+            a.glyphs
+                .iter()
+                .find(|g| g.kind == GlyphKind::Colon)
+                .unwrap()
+                .mask
+                .rect
+        };
+        assert_eq!(colon(&ones), colon(&eights));
+        // The + hangs left; the digits and the message line don't move.
+        let with_plus = clock_art(&face("00:42", true), area);
+        let without = clock_art(&face("00:42", false), area);
+        assert_eq!(with_plus.digits, without.digits);
+        assert_eq!(with_plus.message, without.message);
+        assert_eq!(with_plus.glyphs.len(), without.glyphs.len() + 1);
+        for g in &without.glyphs {
+            assert!(with_plus.glyphs.contains(g));
         }
     }
 
     #[test]
-    fn colon_is_centred_on_the_digits() {
+    fn the_colon_and_plus_are_centered_on_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
         let area = IRect::new(0, 0, 1000, 500);
         let face = Face {
             digits: "12:34".into(),
-            plus: false,
-            band: Band::Normal,
+            plus: true,
+            band: Band::Over,
             colon: true,
+            paused: false,
+            warned: false,
+            laps: Vec::new(),
         };
-        let (fills, _) = clock_fills(&face, area);
-        let top = fills.iter().map(|f| f.rect.y).min().unwrap();
-        let bottom = fills.iter().map(|f| f.rect.bottom()).max().unwrap();
-        // The two colon dots: the small squares.
-        let dots: Vec<IRect> = fills
-            .iter()
-            .map(|f| f.rect)
-            .filter(|r| r.w == r.h)
-            .collect();
-        assert_eq!(dots.len(), 2);
-        let mid = (dots[0].y + dots[1].bottom()) / 2;
-        assert!(
-            (mid - (top + bottom) / 2).abs() <= 2,
-            "{mid} vs {}",
-            (top + bottom) / 2
-        );
+        let art = clock_art(&face, area);
+        let mid = art.digits.y * 2 + art.digits.h;
+        // Its ink's middle (the mask has a pixel of room each side).
+        for kind in [GlyphKind::Colon, GlyphKind::Plus] {
+            let r = art
+                .glyphs
+                .iter()
+                .find(|g| g.kind == kind)
+                .unwrap()
+                .mask
+                .rect;
+            let ink_mid = r.y * 2 + r.h;
+            assert!(
+                (ink_mid - mid).abs() <= 3,
+                "{kind:?}: {r:?} vs {:?}",
+                art.digits
+            );
+        }
     }
 
     #[test]
@@ -1122,9 +1754,9 @@ mod tests {
         assert!(s.takes_input());
         let with_clock = compose(&s, 64, 36, None, now).unwrap();
         assert!(with_clock.chunks(4).any(|p| p[0] == 255), "white digits");
-        s.pattern = Some(Pattern::Red);
-        let red = compose(&s, 64, 36, None, now).unwrap();
-        assert!(red.chunks(4).all(|p| p == [0, 0, 255, 255]));
+        s.pattern = Some(Pattern::Gray50);
+        let grey = compose(&s, 64, 36, None, now).unwrap();
+        assert!(grey.chunks(4).all(|p| p == [128, 128, 128, 255]));
         s.blackout = true;
         let black = compose(&s, 64, 36, None, now).unwrap();
         assert!(black.chunks(4).all(|p| p == [0, 0, 0, 255]));
@@ -1144,9 +1776,14 @@ mod tests {
             s.mask = Some(Mask::Aspect { w: 16, h: 9 });
             let mut c = Clock::new(ClockMode::Minutes { secs: 900 });
             c.start(at(100, 0));
-            c.message = "Q&A".into();
             s.clock = Some(c);
+            s.message = "Q&A".into();
+            s.mask_white = true;
         });
+        // White bars chosen before there's a mask are kept, and draw nothing yet.
+        show.update("D", |s| s.mask_white = true);
+        assert!(show.screen("D").is_clear());
+        show.update("C", |s| s.message = "Doors open".into());
         show.update("B", |s| s.blackout = true);
         show.set_audience("B", true);
         show.update("B", |s| s.blackout = false);
@@ -1170,5 +1807,127 @@ mod tests {
                 || dir.join("show.json.bad").exists()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_a_section_leaves_the_others_and_puts_it_in_preview() {
+        let mut s = Screen {
+            message: "Doors open".into(),
+            clock: Some(Clock::new(ClockMode::Minutes { secs: 60 })),
+            pattern: Some(Pattern::Grid),
+            mask_white: true,
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            ..Default::default()
+        };
+        s.clear(Section::Timer);
+        assert!(!s.has(Section::Timer));
+        assert!(s.staged.get(Section::Timer));
+        assert_eq!(s.pattern, Some(Pattern::Grid));
+        s.clear(Section::Mask);
+        assert!(s.mask.is_none() && !s.mask_white);
+        assert!(!s.staged.get(Section::Pattern));
+    }
+
+    #[test]
+    fn a_message_alone_is_the_timer_section() {
+        let s = Screen {
+            message: "Doors open".into(),
+            ..Default::default()
+        };
+        assert!(!s.is_clear());
+        assert!(s.has(Section::Timer));
+        assert!(s.takes_input());
+        let mut held = s.clone();
+        held.staged.set(Section::Timer, true);
+        assert!(
+            held.live().message.is_empty(),
+            "held in Preview with its section"
+        );
+        assert_eq!(s.live().message, "Doors open");
+    }
+
+    #[test]
+    fn staged_sections_stay_off_the_screen() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            ..Default::default()
+        };
+        assert_eq!(s.live(), s, "new sections are Live");
+        s.staged.set(Section::Pattern, true);
+        s.staged.set(Section::Timer, true);
+        let live = s.live();
+        assert_eq!(live.pattern, None);
+        assert_eq!(live.clock, None);
+        assert_eq!(live.mask, Some(Mask::Aspect { w: 16, h: 9 }));
+        assert!(live.staged.is_none());
+        // Kept as set, to put Live later; saved and read back.
+        assert!(s.has(Section::Pattern) && s.staged.get(Section::Pattern));
+        let back: Screen = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        // Nothing in Preview isn't written.
+        let plain = Screen::default();
+        assert!(!serde_json::to_string(&plain).unwrap().contains("preview"));
+        // Saved as `preview`.
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""preview""#), "{json}");
+        assert!(Staged::all(true).get(Section::Media));
+    }
+
+    #[test]
+    fn short_countdowns_warn_later_and_a_paused_one_is_yellow() {
+        let now = |unix| Now {
+            unix,
+            local_secs: 0,
+        };
+        let warn_at = |mins: i64| {
+            let mut c = Clock::new(ClockMode::Minutes { secs: mins * 60 });
+            c.start(now(0));
+            // The first second it shows orange.
+            (0..=mins * 60)
+                .find(|t| c.face(now(*t)).band == Band::Warning)
+                .map(|t| mins * 60 - t)
+        };
+        assert_eq!(warn_at(1), Some(30));
+        assert_eq!(warn_at(2), Some(60));
+        assert_eq!(warn_at(10), Some(120));
+        assert_eq!(warn_at(15), Some(300));
+        let mut c = Clock::new(ClockMode::Minutes { secs: 600 });
+        c.start(now(0));
+        c.toggle_pause(now(10));
+        let f = c.face(now(20));
+        assert!(f.paused && f.band == Band::Paused && f.band.rgb() == YELLOW);
+        assert!(!f.warned);
+        // Not started: not paused, just its length.
+        assert!(
+            !Clock::new(ClockMode::Minutes { secs: 600 })
+                .face(now(0))
+                .paused
+        );
+    }
+
+    #[test]
+    fn cue_marks_sit_centred_above_the_digits() {
+        if !crate::glyphs::test_font() {
+            return;
+        }
+        let face = Clock::new(ClockMode::Minutes { secs: 900 }).face(Now {
+            unix: 0,
+            local_secs: 0,
+        });
+        let area = IRect::new(0, 0, 1920, 1080);
+        let art = clock_art(&face, area);
+        let top = art.glyphs.iter().map(|g| g.mask.rect.y).min().unwrap();
+        let marks = cue_marks(art.digits, area, 2);
+        assert_eq!(marks.len(), 2);
+        assert!(
+            marks
+                .iter()
+                .all(|m| m.bottom() < top && m.y >= 0 && m.w == m.h)
+        );
+        let mid = (marks[0].x + marks[1].right()) / 2;
+        assert!((mid - 960).abs() <= 1, "centred: {mid}");
+        assert!(cue_marks(art.digits, area, 0).is_empty());
     }
 }

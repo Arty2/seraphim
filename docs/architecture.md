@@ -202,12 +202,46 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`mirror_to_partner`); each output window renders the pair's picture
   (`render_whole` at the span's size) and keeps its slice (`join::crop`), the overlap
   shown on both. Mask bars, tile previews and screenshots use the same slices. Maximize
-  spans the pair's work area (`winlist::place`); the seam line is an `overlay::SeamLine`
-  strip on each screen. Video and the Motion pattern stay per screen.
+  spans the pair's work area (`winlist::place`); the seam lines are `overlay::SeamLine`
+  strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). A negative `overlap_px` is a **gap** (bezel compensation): the
+  picture is wider than the pair and the strip behind the frames is left out.
+  Video and the Sync pattern stay per screen.
+  **Overlap Desktop** (`win/overlap.rs`): the following screen of an overlapping pair is
+  covered by a click-through, capture-excluded window showing both screens captured at
+  full size (Windows.Graphics.Capture, `Span::desktop_copies` for the regions). All on
+  the GPU: each frame's part is copied into a canvas texture, the canvas into a
+  DirectComposition swap chain, and presented; nothing is read back. Stacked under
+  Seraphim's own overlays (`Overlay::Desktop`).
 - **What wins on a screen:** blackout, then a test pattern, then mask bars, then the clock,
   timer and media. `show::compose` draws in that order, and `restack` raises the overlay
   windows in the same order (`Overlay`, `overlay_layers`), after any blackout, pattern or
-  mask change.
+  mask change, and again whenever the foreground window changes (the taskbar raises
+  itself then). An output window ignores Windows' own raise when it's clicked or
+  focused (`WM_WINDOWPOSCHANGING`), so only `restack` orders it. Blackouts fading out
+  stay in the order, and keep Seraphim above them, until they close.
+- **Sounds and patterns folders:** `assets\sounds\` and `assets\patterns\` beside the
+  exe (`DataDirs::sounds` / `patterns`), shipped in the release zip. The files are made
+  by `tools/make-assets/make_assets.py` (Python, stdlib only) and committed; `build.rs`
+  copies them beside a local build, CI into the zip, and demo mode into its temp folder.
+  Seraphim never writes them: a missing sound is an empty button, a missing pattern
+  file black. Your own sounds (dropped or chosen) go to `DataDirs::own_sounds`
+  (`%APPDATA%\Seraphim\assets\sounds\`), beside the app only when that can't be
+  written; per button yours comes first (`core::sounds::merged`). Files are numbered:
+  a sound's number is its button (`core::sounds::slot_of`, `slots`), a pattern's its place
+  in ← → order from 00 (`core::pattern_files`). `app::folders` rescans both every 2 s on
+  a worker, reads the playlists there, and keeps the SVGs in memory (`Svgs`, shared with
+  the output windows' render, drawn with resvg stretched to the screen unless the file
+  keeps its shape, `pattern_files::stretches`) and their tile previews (egui temp data).
+- **Sync timing:** one clock for every Sync screen (`win::pattern::sync_epoch`, an
+  `Instant` and the same moment on QPC). Each frame is drawn for when it will be seen
+  (`core::patterns::sync::seen_at`: 2.5 refreshes after its vertical blank, the
+  compositor's two plus half a scan to the middle). The click plays from its own WASAPI
+  stream (`win::sync_audio`), each one placed at the sample `IAudioClock` says is heard
+  on the second (`sync::click_value`); a stream whose device goes is started again.
+- **Output windows and capture:** left out of captures like Seraphim's other windows (the
+  canvas draws their layers itself, `views::layers`), except while a video plays in one:
+  Seraphim can't draw the video, so the window is captured and the tile's preview shows
+  it.
 - **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
   read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
   `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the

@@ -187,8 +187,9 @@ impl<'a> Btn<'a> {
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &response, galley, badge);
         }
-        if let Some(tip) = self.tip {
-            response = response.on_hover_text(tip);
+        // An empty tip shows nothing; a disabled button's tip still shows (it says why).
+        if let Some(tip) = self.tip.filter(|t| !t.is_empty()) {
+            response = response.on_hover_text(tip).on_disabled_hover_text(tip);
         }
         if self.enabled {
             response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -207,7 +208,7 @@ impl<'a> Btn<'a> {
         let hovered = self.enabled && response.hovered();
         let pressed = self.enabled && response.is_pointer_button_down_on();
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
-            (Kind::Primary, _) => (theme::ACCENT, theme::ACCENT, Color32::WHITE),
+            (Kind::Primary, _) => (theme::accent(), theme::accent(), Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
             // A header button that's on: only its icon in the accent, no fill or outline.
             (Kind::Quiet, true) => (
@@ -217,9 +218,9 @@ impl<'a> Btn<'a> {
                     Color32::TRANSPARENT
                 },
                 Color32::TRANSPARENT,
-                theme::ACCENT,
+                theme::accent(),
             ),
-            (_, true) => (theme::ACCENT_FAINT, theme::ACCENT, theme::ACCENT),
+            (_, true) => (theme::accent_faint(), theme::accent(), theme::accent()),
             (Kind::Normal, false) => (
                 if hovered { theme::HOVER } else { theme::BG3 },
                 theme::LINE,
@@ -282,7 +283,7 @@ impl<'a> Btn<'a> {
             p.rect_stroke(
                 rect.expand(2.0),
                 radius,
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0, theme::accent()),
                 StrokeKind::Outside,
             );
         }
@@ -316,7 +317,7 @@ impl<'a> Btn<'a> {
             p.rect_filled(
                 r,
                 CornerRadius::same(9),
-                theme::faded(theme::ACCENT, if self.enabled { 1.0 } else { 0.35 }),
+                theme::faded(theme::accent(), if self.enabled { 1.0 } else { 0.35 }),
             );
             p.galley(
                 Align2::CENTER_CENTER.anchor_size(r.center(), b.size()).min,
@@ -354,8 +355,11 @@ pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
 }
 
 fn badge_width(text_w: f32) -> f32 {
-    (text_w + 10.0).max(18.0)
+    text_w.max(BADGE_TWO_DIGITS) + 10.0
 }
+
+/// Room for two digits in a count badge, so it keeps its width from 1 to 99.
+const BADGE_TWO_DIGITS: f32 = 14.0;
 
 /// A vertical divider between button groups (`.vd`).
 pub fn divider(ui: &mut Ui) {
@@ -369,8 +373,7 @@ pub fn divider(ui: &mut Ui) {
 
 /// A menu row (`.mi`): check mark column, label, highlight on hover.
 pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(ui.available_width().max(120.0), 34.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::LINE);
@@ -380,7 +383,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
             pos2(rect.left() + 19.0, rect.center().y),
             Vec2::splat(theme::ICON_SMALL),
         );
-        Icon::Checkmark.paint(ui, r, theme::ACCENT);
+        Icon::Checkmark.paint(ui, r, theme::accent());
     }
     let g = ui
         .painter()
@@ -388,6 +391,26 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     let at = cap_centred(ui, &g, rect.left() + 38.0, rect.center().y);
     ui.painter().galley(at, g, theme::TEXT);
     resp
+}
+
+/// A choice menu's width: as wide as its widest item needs ([`menu_item`]), and at least
+/// `at_least` (the dropdown it opens from), so it's never far wider than either.
+pub fn choice_menu_width<'a>(
+    ui: &Ui,
+    labels: impl IntoIterator<Item = &'a str>,
+    at_least: f32,
+) -> f32 {
+    let widest = labels
+        .into_iter()
+        .map(|l| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap(l.to_owned(), theme::body(), theme::TEXT)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0, f32::max);
+    (MENU_LABEL_X + widest + MENU_END_PAD + MENU_SLACK).max(at_least)
 }
 
 /// Right-click menus are as wide as their widest row needs, at least this: never a sliver.
@@ -537,22 +560,13 @@ pub fn menu_check_row(
         )
         .on_hover_text(check_tip);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
-    let p = ui.painter();
-    if checked {
-        p.rect_filled(
-            check,
-            CornerRadius::same(3),
-            theme::ACCENT.gamma_multiply(a),
-        );
-        Icon::Checkmark.paint(ui, check.shrink(2.0), Color32::WHITE.gamma_multiply(a));
+    // Carbon's radio buttons (one choice of several): accent when chosen.
+    let (icon, color) = if checked {
+        (Icon::RadioButtonChecked, theme::accent())
     } else {
-        p.rect_stroke(
-            check,
-            CornerRadius::same(3),
-            Stroke::new(1.0, theme::TEXT3.gamma_multiply(a)),
-            egui::StrokeKind::Inside,
-        );
-    }
+        (Icon::RadioButton, theme::TEXT3)
+    };
+    icon.paint(ui, check, color.gamma_multiply(a));
     let boxed = check_resp.clicked();
     (boxed, row.clicked() && !boxed && !check_resp.hovered())
 }
@@ -579,7 +593,9 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(180.0);
+            let w = choice_menu_width(ui, [text_label, markdown_label], 0.0);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             if menu_item(ui, text_label, false).clicked() {
                 picked = Some(false);
                 ui.close();
@@ -592,35 +608,32 @@ pub fn copy_format_menu(button: &Response, text_label: &str, markdown_label: &st
     picked
 }
 
-/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, then in
-/// `color`, so it stays readable over whatever is behind it (a preview) while looking like
-/// plain text on the canvas it matches.
+/// Text with a halo: drawn first in `halo` out to [`HALO_PX`] all round, fading as it
+/// goes out (a soft edge, not a stepped one), then in `color`, so it stays readable over
+/// whatever is behind it (a preview). `None`: plain text (nothing behind it to fight).
 pub fn halo_galley(
     painter: &egui::Painter,
     pos: egui::Pos2,
     galley: Arc<Galley>,
     color: Color32,
-    halo: Color32,
+    halo: Option<Color32>,
 ) {
-    // Two rings, half the halo and all of it, 8 directions each: a letter's stroke is at
-    // least a pixel wide, so the rings overlap and leave no gap, in 16 copies of the text
-    // rather than one per pixel out (tile labels redraw every frame while previews run).
-    let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
-    let diag = std::f32::consts::FRAC_1_SQRT_2;
-    for ring in [HALO_PX as f32 / 2.0, HALO_PX as f32] {
-        let d = ring * px.max(0.5);
-        let e = d * diag;
-        for (dx, dy) in [
-            (-d, 0.0),
-            (d, 0.0),
-            (0.0, -d),
-            (0.0, d),
-            (-e, -e),
-            (e, -e),
-            (-e, e),
-            (e, e),
-        ] {
-            painter.galley_with_override_text_color(pos + vec2(dx, dy), Arc::clone(&galley), halo);
+    if let Some(halo) = halo {
+        // Rings a pixel apart, 12 directions each, the inner ones solid and the outer
+        // ones fainter: copies of the text, overlapping, so no gap shows between them.
+        let px = 1.0 / painter.ctx().pixels_per_point().max(1.0);
+        for ring in (1..=HALO_PX).rev() {
+            let d = ring as f32 * px.max(0.5);
+            let fade = 1.0 - (ring - 1) as f32 / HALO_PX as f32;
+            let c = halo.gamma_multiply(fade);
+            for k in 0..HALO_DIRECTIONS {
+                let a = std::f32::consts::TAU * k as f32 / HALO_DIRECTIONS as f32;
+                painter.galley_with_override_text_color(
+                    pos + vec2(a.cos(), a.sin()) * d,
+                    Arc::clone(&galley),
+                    c,
+                );
+            }
         }
     }
     painter.galley(pos, galley, color);
@@ -629,6 +642,8 @@ pub fn halo_galley(
 /// How far the halo around text over a preview reaches, physical pixels: enough that
 /// nothing behind shows through between the letters.
 const HALO_PX: u32 = 3;
+/// Copies of the text in each ring of the halo: enough for a round edge.
+const HALO_DIRECTIONS: u32 = 12;
 
 /// One line of text cut off with "…" to fit `max_width`.
 pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
@@ -653,7 +668,7 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let t = ui.ctx().animate_bool(resp.id, on);
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let track = if on {
-        theme::ACCENT
+        theme::accent()
     } else {
         Color32::from_rgb(0x45, 0x45, 0x45)
     };
@@ -724,7 +739,9 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(width.max(160.0));
+            let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), width);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             for (value, label) in options {
                 if menu_item(ui, label, *value == current).clicked() {
                     picked = Some(*value);
@@ -754,7 +771,11 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
     } else {
         FontId::proportional(12.5)
     };
-    let color = if changed { theme::ACCENT } else { theme::TEXT };
+    let color = if changed {
+        theme::accent()
+    } else {
+        theme::TEXT
+    };
     let g = ui.painter().layout_no_wrap(label.to_owned(), font, color);
     let size = vec2((g.size().x + 30.0).max(width), 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -783,7 +804,9 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
         .frame(popup_frame())
         .gap(4.0)
         .show(|ui| {
-            ui.set_min_width(rect.width().max(160.0));
+            let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), rect.width());
+            ui.set_min_width(w);
+            ui.set_max_width(w);
             for (value, label) in options {
                 if menu_item(ui, label, *value == current).clicked() {
                     picked = Some(*value);
@@ -792,6 +815,46 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
             }
         });
     picked.filter(|v| *v != current)
+}
+
+/// `resp`'s right-click menu: every screen but `gdi`'s to black, or back. As wide as its
+/// rows need.
+pub fn blackout_others_menu(
+    resp: &Response,
+    app: &crate::app::SeraphimApp,
+    gdi: &str,
+    out: &mut Vec<crate::app::Command>,
+) {
+    egui::Popup::context_menu(resp)
+        .frame(popup_frame())
+        .show(|ui| {
+            let (on_label, off_label) = (
+                app.i18n.t("blackout-others"),
+                app.i18n.t("blackout-others-off"),
+            );
+            let w = choice_menu_width(ui, [on_label.as_str(), off_label.as_str()], MENU_MIN_W);
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            let others = app.others_than(gdi);
+            let any_out = others.iter().any(|g| app.is_blacked_out(g));
+            let all_out = !others.is_empty() && others.iter().all(|g| app.is_blacked_out(g));
+            if menu_row(
+                ui,
+                Some(Icon::ViewOff),
+                &on_label,
+                None,
+                !all_out && !app.task_manager,
+            )
+            .clicked()
+            {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), true));
+                ui.close();
+            }
+            if menu_row(ui, Some(Icon::View), &off_label, None, any_out).clicked() {
+                out.push(crate::app::Command::BlackoutOthers(gdi.to_owned(), false));
+                ui.close();
+            }
+        });
 }
 
 /// The blackout eye (Carbon `view` / `view--off`): accent while the monitor is blacked
@@ -809,18 +872,15 @@ pub fn blackout_eye(
     // Senses drags too: egui hands a press held past its click time to a drag, and the
     // tile under the eye drags, which would end the long press before it's done.
     let resp = ui.interact(rect, id, Sense::click_and_drag());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), theme::HOVER);
-    }
+    // No background on hover: the eye itself lights.
     let (icon, color) = if on {
-        (Icon::ViewOff, theme::ACCENT)
+        (Icon::ViewOff, theme::accent())
     } else if resp.hovered() {
         (Icon::View, theme::TEXT)
     } else {
         (Icon::View, theme::TEXT3)
     };
-    let s = theme::ICON_SMALL.min(rect.width());
+    let s = EYE_ICON.min(rect.width());
     icon.paint(
         ui,
         Rect::from_center_size(rect.center(), Vec2::splat(s)),
@@ -831,22 +891,29 @@ pub fn blackout_eye(
         (true, false) => app.i18n.t("blackout-off-tip"),
         (false, false) => app.i18n.t("blackout-on-tip"),
     };
-    let held = long_press(ui, &resp, rect);
     let resp = resp.on_hover_text(tip);
+    blackout_others_menu(&resp, app, gdi, out);
     if paused && !on {
         return;
     }
-    // A click is (nearly) instant; held for a second, or double-clicked, it fades.
-    match (held, single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => {
-            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
-        }
-        (_, Some(Clicks::Single)) => {
+    // A click fades; a double-click switches at once.
+    match single_or_double(ui, &resp) {
+        Some(Clicks::Double) => {
             out.push(crate::app::Command::ToggleBlackout(gdi.to_owned()));
         }
-        _ => {}
+        Some(Clicks::Single) => {
+            out.push(crate::app::Command::FadeBlackout(gdi.to_owned()));
+        }
+        None => {}
     }
 }
+
+/// The blackout eye's icon: larger than the other small icons, as it's the one to find.
+const EYE_ICON: f32 = 20.0;
+
+/// How long past the double-click time a waiting single click may still act; later, it's
+/// dropped (whatever it was for has moved on).
+const CLICK_STALE_SECS: f64 = 0.5;
 
 /// A click told apart from a double-click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -871,6 +938,11 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
     }
     let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
     match pending {
+        // Not looked at while it was due (the pointer went elsewhere): too late to act on.
+        Some(at) if now - at > wait + CLICK_STALE_SECS => {
+            ui.ctx().data_mut(|d| d.remove::<f64>(id));
+            None
+        }
         Some(at) if now - at >= wait => {
             ui.ctx().data_mut(|d| d.remove::<f64>(id));
             Some(Clicks::Single)
@@ -885,7 +957,7 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
 }
 
 /// How long a press must last to count as a long press (a fade, not a click).
-pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_secs(1);
+pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// True once, when `resp` has been held down for [`LONG_PRESS`]; meanwhile a ring fills
 /// around `rect` to show it's coming.
@@ -928,7 +1000,7 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
                 })
                 .collect();
             ui.painter()
-                .add(egui::Shape::line(points, Stroke::new(2.0, theme::ACCENT)));
+                .add(egui::Shape::line(points, Stroke::new(2.0, theme::accent())));
         }
         ui.ctx().request_repaint();
     }
@@ -958,6 +1030,108 @@ pub fn caps_heading(ui: &mut Ui, text: &str) {
         ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
     ui.painter()
         .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+}
+
+/// Whether something set on a screen shows there (Live) or waits held on Stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveMark {
+    /// Nothing set.
+    None,
+    /// On the screen: marked red, as Live and the audience are.
+    Live,
+    /// Held on Stage, not on the screen: marked with a dashed accent outline.
+    Waiting,
+}
+
+/// Outlines `r` for what's chosen in a section: solid red while Live, dashed accent
+/// while waiting on Stage, plain accent otherwise.
+///
+/// `radius` rounds the solid outlines, to follow a rounded button.
+pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius: u8) {
+    let p = ui.painter();
+    match mark {
+        LiveMark::Live => {
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::LIVE_RED),
+                kind,
+            );
+        }
+        LiveMark::Waiting => {
+            // The dashes are the border itself: a dim line under them hides whatever
+            // border was drawn before, so none shows between the dashes.
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::accent().gamma_multiply(WAITING_GAP_ALPHA)),
+                kind,
+            );
+            let r = if kind == StrokeKind::Outside {
+                r.expand(1.0)
+            } else {
+                r.shrink(1.0)
+            };
+            p.extend(egui::Shape::dashed_line(
+                &rounded_path(r, f32::from(radius)),
+                Stroke::new(2.0, theme::accent()),
+                5.0,
+                3.0,
+            ));
+        }
+        LiveMark::None => {
+            p.rect_stroke(
+                r,
+                CornerRadius::same(radius),
+                Stroke::new(2.0, theme::accent()),
+                kind,
+            );
+        }
+    }
+}
+
+/// How strongly the dim line between a waiting border's dashes shows.
+const WAITING_GAP_ALPHA: f32 = 0.3;
+
+/// The points around `r` (closed), its corners rounded by `radius`.
+fn rounded_path(r: Rect, radius: f32) -> Vec<egui::Pos2> {
+    /// Points on each rounded corner.
+    const STEPS: usize = 4;
+    let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    if radius <= 0.0 {
+        return vec![
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+            r.left_top(),
+        ];
+    }
+    // Each corner's center, and the angle its arc starts at (clockwise from the top left).
+    let corners = [
+        (
+            pos2(r.left() + radius, r.top() + radius),
+            std::f32::consts::PI,
+        ),
+        (
+            pos2(r.right() - radius, r.top() + radius),
+            1.5 * std::f32::consts::PI,
+        ),
+        (pos2(r.right() - radius, r.bottom() - radius), 0.0),
+        (
+            pos2(r.left() + radius, r.bottom() - radius),
+            0.5 * std::f32::consts::PI,
+        ),
+    ];
+    let mut pts = Vec::with_capacity(4 * (STEPS + 1) + 1);
+    for (c, start) in corners {
+        for i in 0..=STEPS {
+            let a = start + std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+            pts.push(pos2(c.x + radius * a.cos(), c.y + radius * a.sin()));
+        }
+    }
+    pts.push(pts[0]);
+    pts
 }
 
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
@@ -1138,6 +1312,101 @@ pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color:
     } else if primary {
         Icon::StarFilled.paint(ui, rect, color);
     } else {
-        Icon::Checkbox.paint(ui, rect, color);
+        // A circle, as the audience mark's ring without its disk.
+        let r = rect.width().min(rect.height()) / 2.0 - MARKER_RING / 2.0;
+        ui.painter()
+            .circle_stroke(rect.center(), r, Stroke::new(MARKER_RING, color));
     }
+}
+
+/// The plain monitor mark's line, as the audience ring's.
+const MARKER_RING: f32 = 1.5;
+
+/// What a [`volume_combo`] was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumePick {
+    /// Dragged or typed: follow at once.
+    Set(u32),
+    /// A preset, or 100 % by a double-click: worth a fade.
+    Preset(u32),
+}
+
+/// The presets in a volume menu, loudest first.
+pub const VOLUME_PRESETS: [u32; 5] = [100, 75, 50, 25, 0];
+
+/// A volume as a combo field, `width` wide: drag the percentage or type it, ▾ for the
+/// presets (0, 25, 50, 75, 100 %), double-click for 100 %.
+pub fn volume_combo(
+    ui: &mut Ui,
+    pct: u32,
+    range: std::ops::RangeInclusive<u32>,
+    width: f32,
+    tip: &str,
+    label: &dyn Fn(u32) -> String,
+) -> Option<VolumePick> {
+    let mut picked = None;
+    let chevron_w = COMBO_CHEVRON_W;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let mut v = pct;
+        let field = ui
+            .add_sized(
+                vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
+                percent_field(&mut v, range.clone(), label),
+            )
+            .on_hover_text(tip);
+        if field.double_clicked() {
+            picked = Some(VolumePick::Preset(100.min(*range.end())));
+        } else if field.changed() {
+            picked = Some(VolumePick::Set(v));
+        }
+        let (r, resp) = ui.allocate_exact_size(vec2(chevron_w, theme::BUTTON_H), Sense::click());
+        let resp = resp.on_hover_text(tip);
+        if resp.hovered() {
+            ui.painter()
+                .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+        }
+        Icon::ChevronDown.paint(
+            ui,
+            Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
+            theme::TEXT3,
+        );
+        egui::Popup::menu(&resp)
+            .frame(popup_frame())
+            .align(egui::RectAlign::TOP_END)
+            .gap(4.0)
+            .show(|ui| {
+                let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| label(*p)).collect();
+                let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
+                ui.set_min_width(w);
+                ui.set_max_width(w);
+                for (p, label) in VOLUME_PRESETS.iter().zip(&labels) {
+                    if menu_item(ui, label, *p == pct).clicked() {
+                        picked = Some(VolumePick::Preset(*p));
+                        ui.close();
+                    }
+                }
+            });
+    });
+    picked
+}
+
+/// A combo field's ▾, at its right end.
+const COMBO_CHEVRON_W: f32 = 22.0;
+
+/// A percentage to drag or type, shown as `label` gives it (`80 %`); typing takes the
+/// first number in what's typed.
+pub fn percent_field<'a>(
+    v: &'a mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    label: &'a dyn Fn(u32) -> String,
+) -> egui::DragValue<'a> {
+    egui::DragValue::new(v)
+        .range(range)
+        .speed(1.0)
+        .custom_formatter(move |n, _| label(n.round().max(0.0) as u32))
+        .custom_parser(|s| {
+            let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<f64>().ok()
+        })
 }

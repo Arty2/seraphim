@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="none" shape-rendering="crispEdges">
+  <!-- SMPTE RP 219 HD color bars, full-range RGB -->
+  <defs><linearGradient id="ramp"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>
+  <rect x="0" y="0" width="240" height="630" fill="#666666"/>
+  <rect x="240" y="0" width="205.714" height="630" fill="#bfbfbf"/>
+  <rect x="445.714" y="0" width="205.714" height="630" fill="#bfbf00"/>
+  <rect x="651.429" y="0" width="205.714" height="630" fill="#00bfbf"/>
+  <rect x="857.143" y="0" width="205.714" height="630" fill="#00bf00"/>
+  <rect x="1062.857" y="0" width="205.714" height="630" fill="#bf00bf"/>
+  <rect x="1268.571" y="0" width="205.714" height="630" fill="#bf0000"/>
+  <rect x="1474.286" y="0" width="205.714" height="630" fill="#0000bf"/>
+  <rect x="1680" y="0" width="240" height="630" fill="#666666"/>
+  <rect x="0" y="630" width="240" height="90" fill="#00ffff"/>
+  <rect x="240" y="630" width="205.714" height="90" fill="#ffffff"/>
+  <rect x="445.714" y="630" width="1234.286" height="90" fill="#bfbfbf"/>
+  <rect x="1680" y="630" width="240" height="90" fill="#0000ff"/>
+  <rect x="0" y="720" width="240" height="90" fill="#ffff00"/>
+  <rect x="240" y="720" width="1440" height="90" fill="url(#ramp)"/>
+  <rect x="1680" y="720" width="240" height="90" fill="#ff0000"/>
+  <rect x="0" y="810" width="240" height="270" fill="#262626"/>
+  <rect x="240" y="810" width="308.571" height="270" fill="#000000"/>
+  <rect x="548.571" y="810" width="411.429" height="270" fill="#ffffff"/>
+  <rect x="960" y="810" width="171.429" height="270" fill="#000000"/>
+  <rect x="1131.429" y="810" width="68.571" height="270" fill="#000000"/>
+  <rect x="1200" y="810" width="68.571" height="270" fill="#000000"/>
+  <rect x="1268.571" y="810" width="68.571" height="270" fill="#050505"/>
+  <rect x="1337.143" y="810" width="68.571" height="270" fill="#000000"/>
+  <rect x="1405.714" y="810" width="68.571" height="270" fill="#0a0a0a"/>
+  <rect x="1474.286" y="810" width="205.714" height="270" fill="#000000"/>
+  <rect x="1680" y="810" width="240" height="270" fill="#262626"/>
+</svg>

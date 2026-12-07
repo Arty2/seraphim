@@ -61,12 +61,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
             panic_eye(ui, app, rect, out);
-            super::usage::readout(
-                ui,
-                app,
-                pos2(rect.right() - 12.0, rect.top() + 10.0),
-                Align2::RIGHT_TOP,
-            );
+            show_button(ui, app, rect, out);
         });
 }
 
@@ -97,13 +92,45 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
             crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
         })
         .inner;
-    // A click is (nearly) instant; held for a second, or double-clicked, they fade.
+    // A click fades; a double-click switches at once.
     use crate::widgets::Clicks;
-    let held = crate::widgets::long_press(ui, &resp, at);
-    match (held, crate::widgets::single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => out.push(Command::FadePanic),
-        (_, Some(Clicks::Single)) => out.push(Command::Panic),
-        _ => {}
+    match crate::widgets::single_or_double(ui, &resp) {
+        Some(Clicks::Double) => out.push(Command::Panic),
+        Some(Clicks::Single) => out.push(Command::FadePanic),
+        None => {}
+    }
+}
+
+/// Show, top right of the canvas: opens the Show panel for the selected monitor (or the
+/// primary when none is selected); lit while the panel is open.
+fn show_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let at = Rect::from_min_size(
+        pos2(rect.right() - 12.0 - theme::BUTTON_H, rect.top() + 10.0),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let open = app.pattern_window.is_some();
+    let tip = app.i18n.t("show-button-tip");
+    let clicked = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            crate::widgets::Btn::icon(Icon::FitToScreen)
+                .on(open)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        let target = if open {
+            None
+        } else {
+            app.selected.clone().or_else(|| {
+                app.monitors()
+                    .iter()
+                    .find(|m| m.primary)
+                    .map(|m| m.key.clone())
+            })
+        };
+        out.push(Command::OpenPatternWindow(target));
     }
 }
 
@@ -155,11 +182,30 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     } else {
         Vec::new()
     };
+    // Joined pairs: the following screen drawn its gap away from the leading one, or
+    // over it by the overlap, to scale (the desktop has them touching).
+    let joined_shift = |m: &Monitor| -> (f64, f64) {
+        app.joins
+            .iter()
+            .filter_map(|j| seraphim_core::join::span(j, all))
+            .find(|s| s.slices[1].0 == m.key)
+            .map_or((0.0, 0.0), |s| {
+                let d = -f64::from(s.overlap_px);
+                match s.axis {
+                    seraphim_core::join::Axis::Across => (d, 0.0),
+                    seraphim_core::join::Axis::Down => (0.0, d),
+                }
+            })
+    };
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
                 .iter()
-                .map(|m| RectF::from(m.rect))
+                .map(|m| {
+                    let (dx, dy) = joined_shift(m);
+                    let r = RectF::from(m.rect);
+                    RectF::new(r.x + dx, r.y + dy, r.w, r.h)
+                })
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
@@ -176,20 +222,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (world, 1.2)
         }
     };
-    let bands = if preview {
-        Bands {
-            header: f64::from(HEADER_H + HEADER_GAP),
-            footer: f64::from(SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0),
-            margin: 28.0,
-            max_scale,
-        }
-    } else {
-        Bands {
-            header: 0.0,
-            footer: 0.0,
-            margin: 28.0,
-            max_scale,
-        }
+    // The same room for labels whether previews are on or not (then they sit inside the
+    // tiles), so switching previews leaves the monitors exactly where they were.
+    let bands = Bands {
+        header: f64::from(HEADER_H + HEADER_GAP),
+        footer: f64::from(SPEC_GAP + 2.0 * SPEC_LINE_H + 6.0),
+        margin: 28.0,
+        max_scale,
     };
     // Keep the bottom strip (Pixels / Physical, audio controls) clear, and room above
     // the tiles for floating mirror headers.
@@ -374,7 +413,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(&(si, di), &left)| {
             (
                 &all[di],
-                self::floating(placed[si].header, left as f32, box_w, rect),
+                self::floating(placed[si].header, left as f32, box_w, rect, &rects),
             )
         })
         .collect();
@@ -408,14 +447,21 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             .iter()
             .any(|f| f.path.as_deref().is_some_and(crate::app::is_media_file))
     });
-    let pointer = ui.ctx().pointer_latest_pos();
+    let pointer = if dragging_file {
+        // No pointer events come during the drag: keep drawing so the highlight follows.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(30));
+        crate::app::file_drag_pos(ui.ctx())
+    } else {
+        ui.ctx().pointer_latest_pos()
+    };
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         if dragging_file {
             let here = pointer.is_some_and(|p| r.contains(p));
             let p = ui.painter();
             if here {
-                p.rect_filled(*r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.25));
+                p.rect_filled(*r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.25));
                 p.text(
                     r.center(),
                     Align2::CENTER_CENTER,
@@ -428,9 +474,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 ui,
                 r.shrink(3.0),
                 if here {
-                    theme::ACCENT
+                    theme::accent()
                 } else {
-                    theme::ACCENT.gamma_multiply(0.5)
+                    theme::accent().gamma_multiply(0.5)
                 },
             );
             ui.ctx().request_repaint();
@@ -462,12 +508,33 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
     // screens only when asked).
+    // With an overlap, its two edges on each tile, as on the screens.
     for j in &app.joins {
-        let at = |k: &seraphim_core::model::MonitorKey| {
-            monitors.iter().position(|m| &m.key == k).map(|i| rects[i])
+        let Some(span) = seraphim_core::join::span(j, all) else {
+            continue;
         };
-        if let (Some(a), Some(b)) = (at(&j.a), at(&j.b)) {
-            seam(ui, a, b);
+        for (key, lines) in span.seam_lines(1) {
+            let Some(i) = monitors.iter().position(|m| m.key == key) else {
+                continue;
+            };
+            let (m, tile) = (monitors[i], rects[i]);
+            let sx = tile.width() / m.rect.w.max(1) as f32;
+            let sy = tile.height() / m.rect.h.max(1) as f32;
+            for l in lines {
+                let line = match span.axis {
+                    seraphim_core::join::Axis::Across => {
+                        let x = (tile.left() + (l.x as f32 + l.w as f32 / 2.0) * sx)
+                            .clamp(tile.left() + 1.0, tile.right() - 1.0);
+                        [pos2(x, tile.top()), pos2(x, tile.bottom())]
+                    }
+                    seraphim_core::join::Axis::Down => {
+                        let y = (tile.top() + (l.y as f32 + l.h as f32 / 2.0) * sy)
+                            .clamp(tile.top() + 1.0, tile.bottom() - 1.0);
+                        [pos2(tile.left(), y), pos2(tile.right(), y)]
+                    }
+                };
+                seam(ui, line);
+            }
         }
     }
     if app.interactive_active() {
@@ -475,7 +542,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Duplicates in Physical units: their real size, outlined over their source.
     for r in &duplicate_rects {
-        dashed_rect(ui, *r, theme::ACCENT.gamma_multiply(0.8));
+        dashed_rect(ui, *r, theme::accent().gamma_multiply(0.8));
     }
     for (m, f) in &floating {
         floating_header(ui, app, m, f, out);
@@ -491,6 +558,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         views::audio::label(ui, app, at.left, row.center().y);
     }
 }
+
+/// How much of a screen's own picture (pattern, clock, media, mask) a translucent tile
+/// shows over the windows behind it.
+pub(crate) const TRANSLUCENT_OVERLAYS: f32 = 0.6;
 
 /// Where the canvas's audio row may start, from the canvas's left: right of the
 /// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
@@ -508,8 +579,10 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
 );
 /// The number badge's side (mockup `.hd .n`).
 const BADGE: f32 = 30.0;
-/// Space between the eye button and the header's right end.
+/// Space between the screen's square and the header's right end.
 const EYE_MARGIN: f32 = 6.0;
+/// Space between the blackout eye and the screen's square.
+const EYE_GAP: f32 = 2.0;
 
 /// Width of labels placed beside a tile (no room above or below), and their gap from it.
 const SIDE_W: f32 = 200.0;
@@ -586,12 +659,12 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(4.0, theme::ACCENT),
+        Stroke::new(4.0, theme::accent()),
         StrokeKind::Inside,
     );
     let side = (r.height() * 0.3).clamp(18.0, 64.0);
     let sq = Rect::from_min_size(r.min + vec2(side * 0.25, side * 0.25), vec2(side, side));
-    p.rect_filled(sq, CornerRadius::ZERO, theme::ACCENT);
+    p.rect_filled(sq, CornerRadius::ZERO, theme::accent());
     p.text(
         sq.center(),
         egui::Align2::CENTER_CENTER,
@@ -601,32 +674,9 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     );
 }
 
-/// The seam between two joined tiles: their shared edge (when they still touch), as a
-/// white dashed line over a dark one, which reads on any preview.
-fn seam(ui: &Ui, a: Rect, b: Rect) {
-    /// How close two tile edges must be to count as touching, points (tiles are rounded
-    /// to pixels).
-    const TOUCH: f32 = 1.5;
-    let line = if (a.right() - b.left()).abs() < TOUCH || (b.right() - a.left()).abs() < TOUCH {
-        let x = if (a.right() - b.left()).abs() < TOUCH {
-            a.right()
-        } else {
-            a.left()
-        };
-        let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
-        (top < bottom).then(|| [pos2(x, top), pos2(x, bottom)])
-    } else if (a.bottom() - b.top()).abs() < TOUCH || (b.bottom() - a.top()).abs() < TOUCH {
-        let y = if (a.bottom() - b.top()).abs() < TOUCH {
-            a.bottom()
-        } else {
-            a.top()
-        };
-        let (left, right) = (a.left().max(b.left()), a.right().min(b.right()));
-        (left < right).then(|| [pos2(left, y), pos2(right, y)])
-    } else {
-        None
-    };
-    let Some(line) = line else { return };
+/// A seam line on a joined tile: white dashes over a dark line, which reads on any
+/// preview.
+fn seam(ui: &Ui, line: [egui::Pos2; 2]) {
     let p = ui.painter();
     p.line_segment(line, Stroke::new(3.0, Color32::from_black_alpha(160)));
     p.extend(egui::Shape::dashed_line(
@@ -671,15 +721,23 @@ struct Floating {
     to: egui::Pos2,
 }
 
-/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), in the
+/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), just
+/// above the header of the monitor it copies; where a tile is in the way there, in the
 /// strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and header.
-fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect) -> Floating {
+fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect, tiles: &[Rect]) -> Floating {
     let source_badge = Rect::from_min_size(
         pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
         vec2(BADGE, BADGE),
     );
     let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    let top = canvas.top() + 8.0;
+    let strip = canvas.top() + 8.0;
+    let near = (source_header.top() - FLOAT_DROP - box_h).max(strip);
+    let near_box = Rect::from_min_size(pos2(left, near), vec2(box_w, box_h));
+    let top = if tiles.iter().any(|t| t.intersects(near_box.expand(2.0))) {
+        strip
+    } else {
+        near
+    };
     let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
     let header = tile.shrink2(MIRROR_PAD);
     let badge = Rect::from_min_size(
@@ -711,10 +769,13 @@ fn cable(ui: &Ui, f: &Floating) {
         ],
         false,
         Color32::TRANSPARENT,
-        Stroke::new(2.5, theme::ACCENT),
+        Stroke::new(2.5, theme::accent()),
     );
     ui.painter().add(curve);
 }
+
+/// How far above its source's header a duplicate's box floats, for the cable between.
+const FLOAT_DROP: f32 = 28.0;
 
 /// The least the cable's handles reach, so a short drop still curves rather than kinks.
 const CABLE_MIN_REACH: f32 = 24.0;
@@ -735,8 +796,12 @@ fn floating_header(
     out: &mut Vec<Command>,
 ) {
     let selected = app.selected.as_ref() == Some(&m.key);
-    let border = if selected {
-        theme::ACCENT
+    // An audience screen's red (tally) border, as on the tiles.
+    let audience = app.is_audience(&m.key);
+    let border = if audience {
+        theme::DANGER
+    } else if selected {
+        theme::accent()
     } else {
         theme::LINE2
     };
@@ -745,14 +810,14 @@ fn floating_header(
     ui.painter().rect_stroke(
         f.tile,
         CornerRadius::ZERO,
-        Stroke::new(2.0, border),
+        Stroke::new(if audience { 3.0 } else { 2.0 }, border),
         StrokeKind::Inside,
     );
     let resp = ui.interact(f.tile, Id::unique(("mirror", &m.key)), Sense::click());
     if resp.clicked() && !app.read_only() {
         out.push(Command::Select(m.key.clone()));
     }
-    header(ui, app, m, f.header, selected, out);
+    header(ui, app, m, f.header, selected, None, out);
 }
 
 fn tile(
@@ -766,12 +831,16 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    // An audience screen's tile has a red (tally) border, selected or not.
+    // An audience screen's tile has a red (tally) border; a blacked-out one a black
+    // border; the selected one the accent over either.
     let audience = app.is_audience(&m.key);
-    let border = if audience {
+    let black = app.is_blacked_out(&m.gdi_name);
+    let border = if selected {
+        theme::accent()
+    } else if black {
+        Color32::BLACK
+    } else if audience {
         theme::DANGER
-    } else if selected {
-        theme::ACCENT
     } else {
         theme::LINE2
     };
@@ -804,7 +873,13 @@ fn tile(
     // What the screen shows over its desktop (clock, mask, pattern), which capture
     // leaves out of the preview.
     if same_shape {
-        super::layers::paint(ui, app, now, inner);
+        // See-through by default (Settings → Preview), so the windows behind show, as a
+        // blackout does.
+        let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        if app.settings.preview.overlays == seraphim_core::settings::PreviewOverlays::Translucent {
+            layers.multiply_opacity(TRANSLUCENT_OVERLAYS);
+        }
+        super::layers::paint(&layers, app, now, inner);
     }
     // Blacked out: the preview still shows what's under the overlay, dimmed.
     if app.is_blacked_out(&m.gdi_name) {
@@ -826,16 +901,19 @@ fn tile(
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
     }
+    // On the tile's edge, half in and half out: where two tiles touch, their borders lie
+    // on the same line, one border between them, not two side by side.
     let p = ui.painter();
     p.rect_stroke(
         r,
         CornerRadius::ZERO,
         Stroke::new(if audience { 3.0 } else { 2.0 }, border),
-        StrokeKind::Inside,
+        StrokeKind::Middle,
     );
 
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
+        super::find_mouse::pointer(ui, app, now, inner);
     }
     if app.identify_demo {
         identify_mark(ui, m, inner);
@@ -881,15 +959,19 @@ fn tile(
     } else {
         resp
     };
-    header(ui, app, m, header_rect, selected, out);
+    let header_halo = (preview && at.header_inside && app.previews.texture(&m.gdi_name).is_some())
+        .then_some(theme::CANVAS);
+    header(ui, app, m, header_rect, selected, header_halo, out);
     // New values in the accent colour (PLAN.md §1 shape preview).
     let spec_color = if reshaped {
-        theme::ACCENT
+        theme::accent()
     } else {
         theme::TEXT2
     };
 
-    // Spec lines, clipped to the box when drawn inside it.
+    // Spec lines, clipped to the box when drawn inside it; a halo only over a picture.
+    let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
+    let specs_halo = (has_picture && at.specs_inside).then_some(theme::CANVAS);
     let inside = !preview || at.specs_inside;
     let clip = if inside {
         r.shrink(2.0)
@@ -901,23 +983,27 @@ fn tile(
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, width);
         let pos = pos2(at.specs.x, at.specs.y + i as f32 * SPEC_LINE_H);
-        crate::widgets::halo_galley(&painter, pos, g, spec_color, theme::CANVAS);
+        crate::widgets::halo_galley(&painter, pos, g, spec_color, specs_halo);
     }
     resp
 }
 
-/// Number badge, primary marker, title and subtitle (mockup `.hd`).
+/// Number badge, primary marker, title and subtitle (mockup `.hd`); the text with a
+/// `halo` when it's over a picture.
 fn header(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     rect: Rect,
     selected: bool,
+    halo: Option<Color32>,
     out: &mut Vec<Command>,
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     let (fill, stroke) = if selected {
-        (theme::ACCENT, theme::ACCENT)
+        (theme::accent(), theme::accent())
+    } else if app.is_blacked_out(&m.gdi_name) {
+        (Color32::BLACK, Color32::BLACK)
     } else {
         (
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
@@ -934,12 +1020,29 @@ fn header(
         stroke,
         link.is_dock_or_adapter(),
     );
+    // Something held on Stage for this screen: a small accent dot on the number's corner.
+    if let Some(what) = super::patterns::waiting_list(app, m) {
+        let dot = Rect::from_center_size(badge.right_top() + vec2(-1.0, 1.0), vec2(9.0, 9.0));
+        ui.painter()
+            .circle_filled(dot.center(), 4.0, theme::accent());
+        ui.painter()
+            .circle_stroke(dot.center(), 4.0, Stroke::new(1.5, theme::CANVAS));
+        let _ = ui
+            .interact(dot, Id::unique(("waiting", &m.key)), Sense::hover())
+            .on_hover_text(what);
+    }
 
-    // Blackout eye at the right, centred on the badge (kept in the compact header too):
-    // as big as the badge, so its hover shows the whole button, and kept in from the
-    // edge so it doesn't touch a neighbour's header.
-    let eye = Rect::from_center_size(
+    // At the right, centered on the badge's line (kept in the compact header too): the
+    // blackout eye, then the square showing what's on the screen (as big as the badge;
+    // a click opens the Show panel), kept in from the edge so it doesn't touch a
+    // neighbor's header.
+    let square = Rect::from_center_size(
         pos2(rect.right() - EYE_MARGIN - BADGE / 2.0, badge.center().y),
+        vec2(BADGE, BADGE),
+    );
+    super::patterns::swatch(ui, app, m, square, out);
+    let eye = Rect::from_center_size(
+        pos2(square.left() - EYE_GAP - BADGE / 2.0, badge.center().y),
         vec2(BADGE, BADGE),
     );
     crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
@@ -950,6 +1053,10 @@ fn header(
     // Right-click the number: the Windows menu for this monitor. Double-click: mark it
     // as a screen the audience sees, or not.
     badge_resp.context_menu(|ui| windows_menu(ui, app, m, out));
+    // A click selects it, as its title does.
+    if badge_resp.clicked() && !app.read_only() {
+        out.push(Command::Select(m.key.clone()));
+    }
     if badge_resp.double_clicked() {
         out.push(Command::ToggleAudience(m.key.clone()));
     }
@@ -974,19 +1081,17 @@ fn header(
 
     let text_left = badge.right() + 9.0;
     let text_w = eye.left() - 6.0 - text_left;
-    // The title's capitals start level with the badge's top; the subtitle ends level with
-    // its bottom.
+    // The ☐ / ★ level with the badge's top, as in the Inspector; the title's capitals
+    // centered on it. The subtitle ends level with the badge's bottom.
+    let marker = Rect::from_min_size(
+        pos2(text_left, badge.top() + MARKER_DROP),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), theme::title(), theme::TEXT);
     let cap = theme::title().size * crate::widgets::CAP_HEIGHT;
-    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
-    // The ☐ / ★ centred on the title's capitals.
-    let title_mid = badge.top() + cap / 2.0;
-    let marker = Rect::from_center_size(
-        pos2(text_left + theme::ICON_SMALL / 2.0, title_mid),
-        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
-    );
+    let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
     let (color, tip) = if m.primary {
         (theme::TEXT, app.i18n.t("primary-tip"))
     } else {
@@ -1000,8 +1105,9 @@ fn header(
             "audience-hold-tip"
         })
     );
-    // ☐ stages this monitor as primary (mirrors can't be); held for a second or
-    // double-clicked, ☐ or ★ marks it as an audience screen, or not.
+    // The mark: a click does nothing; double-clicked, it marks the screen as one the
+    // audience sees, or not; held, it stages this monitor as the primary (mirrors can't
+    // be).
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
     let resp = ui.interact(
         marker,
@@ -1016,15 +1122,11 @@ fn header(
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
     let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
     let resp = resp.on_hover_text(tip);
-    use crate::widgets::Clicks;
-    match (held, crate::widgets::single_or_double(ui, &resp)) {
-        (true, _) | (_, Some(Clicks::Double)) => {
-            out.push(Command::ToggleAudience(m.key.clone()));
-        }
-        (_, Some(Clicks::Single)) if can_stage => {
-            out.push(Command::StagePrimary(m.key.clone()));
-        }
-        _ => {}
+    if held && can_stage {
+        out.push(Command::StagePrimary(m.key.clone()));
+    }
+    if resp.double_clicked() {
+        out.push(Command::ToggleAudience(m.key.clone()));
     }
 
     // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).
@@ -1054,7 +1156,7 @@ fn header(
         ui.painter().layout_no_wrap(
             parts.join(" · "),
             egui::FontId::new(10.5, theme::semibold()),
-            theme::ACCENT,
+            theme::accent(),
         )
     });
     // Room for "· " and the label; the title gives way first.
@@ -1069,7 +1171,7 @@ fn header(
     );
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, title_top), tg.size());
     let t_elided = tg.elided;
-    crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, theme::CANVAS);
+    crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, halo);
     if let Some(g) = mirror_label {
         let p = ui.painter().with_clip_rect(Rect::from_min_max(
             pos2(t_rect.right(), rect.top()),
@@ -1086,7 +1188,7 @@ fn header(
         );
         let at = pos2(dot.right() + 4.0, y - g.size().y / 2.0);
         let label_rect = Rect::from_min_size(at, g.size());
-        p.galley(at, g, theme::ACCENT);
+        p.galley(at, g, theme::accent());
         ui.interact(
             label_rect,
             Id::unique(("mirror_label", &m.key)),
@@ -1110,7 +1212,7 @@ fn header(
     let s_top = badge.bottom() - sg.size().y;
     let s_rect = Rect::from_min_size(pos2(text_left, s_top), sg.size());
     let s_elided = sg.elided;
-    crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, theme::CANVAS);
+    crate::widgets::halo_galley(ui.painter(), s_rect.min, sg, theme::TEXT3, halo);
     // Right-click the title or subtitle: the same Windows menu as the number. A left
     // click still selects the monitor (the tile under it doesn't get it), and a drag
     // still goes to the tile (these sense clicks only).
@@ -1127,8 +1229,9 @@ fn header(
     }
 }
 
-/// How long the Interactive tip shows, and the last part of it spent fading out.
-const HINT_SHOW: f64 = 5.0;
+/// How long the Interactive tip shows (seconds: brief, as it sits mid-canvas), and the
+/// last part of it spent fading out.
+const HINT_SHOW: f64 = 3.0;
 const HINT_FADE: f64 = 1.0;
 
 /// The gestures in one line, top-left of the canvas, for a few seconds after Interactive
@@ -1146,12 +1249,21 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    ui.painter().text(
-        pos2(rect.left() + 14.0, rect.top() + 14.0),
-        Align2::LEFT_TOP,
-        app.i18n.t("hint-interactive"),
-        theme::small(),
-        theme::TEXT3.gamma_multiply(alpha),
+    // In the middle of the canvas, on a dark pill: clear of the panic eye and the
+    // corners' buttons, and readable over any preview.
+    let g = ui
+        .painter()
+        .layout_no_wrap(app.i18n.t("hint-interactive"), theme::body(), theme::TEXT);
+    let pill = Rect::from_center_size(rect.center(), g.size() + vec2(28.0, 14.0));
+    ui.painter().rect_filled(
+        pill,
+        CornerRadius::same(theme::MENU_RADIUS),
+        LABEL_BACKDROP.gamma_multiply(alpha),
+    );
+    ui.painter().galley(
+        pill.center() - g.size() / 2.0,
+        g,
+        theme::TEXT.gamma_multiply(alpha),
     );
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(50));
@@ -1267,6 +1379,33 @@ pub(crate) fn interactive(
         Id::unique(("interactive", &now.key)),
         Sense::click_and_drag(),
     );
+    // A click brings the window under it forward (once it's clearly not a double-click);
+    // a double-click runs that window's double-click action without bringing it forward.
+    let clicked_id = Id::unique(("clicked_window", &now.key));
+    let under = |p: Option<egui::Pos2>| {
+        p.and_then(|p| to_desktop(map, p))
+            .and_then(|at| app.windows.iter().find(|w| contains(&w.rect, at)))
+            .map(|w| w.hwnd)
+    };
+    if resp.clicked()
+        && let Some(h) = under(resp.interact_pointer_pos())
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, h));
+    }
+    match crate::widgets::single_or_double(ui, &resp) {
+        Some(crate::widgets::Clicks::Double) => {
+            ui.ctx().data_mut(|d| d.remove::<isize>(clicked_id));
+            if let Some(h) = under(resp.interact_pointer_pos()) {
+                out.push(Command::RunPreferred(h));
+            }
+        }
+        Some(crate::widgets::Clicks::Single) => {
+            if let Some(h) = ui.ctx().data_mut(|d| d.remove_temp::<isize>(clicked_id)) {
+                out.push(Command::FocusWindow(h));
+            }
+        }
+        None => {}
+    }
     // Right-click a window: its menu, for the window under the pointer at the click (the
     // pointer then moves onto the menu).
     let menu_id = Id::unique(("window_menu", &now.key));
@@ -1325,19 +1464,22 @@ pub(crate) fn interactive(
     let Some(w) = app.windows.iter().find(|w| contains(&w.rect, at)) else {
         return;
     };
-    if let Some(hl) = to_canvas(inner, now.rect, w.rect) {
-        // Purple for a borderless window, as its menu item.
-        let colour = if w.borderless {
-            theme::BORDERLESS
-        } else {
-            theme::ACCENT
-        };
-        ui.painter().with_clip_rect(inner).rect_stroke(
-            hl,
-            CornerRadius::ZERO,
-            Stroke::new(2.0, colour),
-            StrokeKind::Inside,
-        );
+    // Outlined on every preview it's on (a window across two monitors, on both). Purple
+    // for a borderless window, as its menu item.
+    let colour = if w.borderless {
+        theme::BORDERLESS
+    } else {
+        theme::accent()
+    };
+    for (tile, screen) in map {
+        if let Some(hl) = to_canvas(*tile, *screen, w.rect) {
+            ui.painter().with_clip_rect(*tile).rect_stroke(
+                hl,
+                CornerRadius::ZERO,
+                Stroke::new(2.0, colour),
+                StrokeKind::Inside,
+            );
+        }
     }
     let tip = if w.elevated {
         app.i18n
@@ -1346,11 +1488,6 @@ pub(crate) fn interactive(
         w.title.clone()
     };
     let resp = resp.on_hover_text_at_pointer(tip);
-    if resp.double_clicked() {
-        out.push(Command::RunPreferred(w.hwnd));
-    } else if resp.clicked() {
-        out.push(Command::FocusWindow(w.hwnd));
-    }
     if resp.drag_started() {
         let d = WinDrag {
             hwnd: w.hwnd,
@@ -1385,6 +1522,18 @@ fn window_menu(
     }
     if menu_row(ui, Some(Icon::ArrowDown), &t("win-back"), None, true).clicked() {
         act(ui, out, WindowCommand::SendToBack);
+    }
+    // Always on Top: the pin, filled and in the accent while on.
+    let pin = if w.topmost {
+        Icon::PinFilled
+    } else {
+        Icon::Pin
+    };
+    let tint = w.topmost.then(theme::accent);
+    if crate::widgets::menu_row_tinted(ui, Some(pin), &t("win-on-top"), None, !w.elevated, tint)
+        .clicked()
+    {
+        act(ui, out, WindowCommand::OnTop(!w.topmost));
     }
     menu_separator(ui);
     // Keystrokes reach only apps that don't run as administrator.
@@ -1434,7 +1583,7 @@ fn window_menu(
     let tint = w.borderless.then_some(theme::BORDERLESS);
     if crate::widgets::menu_row_tinted(
         ui,
-        Some(Icon::FitToScreen),
+        Some(Icon::OpenPanelTop),
         &t("win-borderless"),
         None,
         !w.elevated,
@@ -1445,27 +1594,15 @@ fn window_menu(
         act(ui, out, WindowCommand::Borderless);
     }
     menu_separator(ui);
-    if menu_row(
-        ui,
-        Some(Icon::ShrinkScreen),
-        &t("win-restore"),
-        None,
-        w.maximized,
-    )
-    .clicked()
-    {
-        act(ui, out, WindowCommand::Restore);
-    }
-    if menu_row(
-        ui,
-        Some(Icon::Maximize),
-        &t("win-maximize"),
-        None,
-        !w.maximized,
-    )
-    .clicked()
-    {
-        act(ui, out, WindowCommand::Maximize);
+    // One item by the window's state: Restore (two squares) while maximized, else
+    // Maximize.
+    let (icon, label, cmd) = if w.maximized {
+        (Icon::Copy, t("win-restore"), WindowCommand::Restore)
+    } else {
+        (Icon::Maximize, t("win-maximize"), WindowCommand::Maximize)
+    };
+    if menu_row(ui, Some(icon), &label, None, true).clicked() {
+        act(ui, out, cmd);
     }
     if menu_row(ui, Some(Icon::Subtract), &t("win-minimize"), None, true).clicked() {
         act(ui, out, WindowCommand::Minimize);
@@ -1547,11 +1684,11 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
     for (t, m) in map {
         if let Some(r) = to_canvas(*t, *m, moved) {
             let p = ui.painter().with_clip_rect(*t);
-            p.rect_filled(r, CornerRadius::ZERO, theme::ACCENT.gamma_multiply(0.18));
+            p.rect_filled(r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.18));
             p.rect_stroke(
                 r,
                 CornerRadius::ZERO,
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
                 StrokeKind::Inside,
             );
         }
@@ -1617,14 +1754,14 @@ fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {
     };
     ui.painter().extend(egui::Shape::dashed_line(
         &[a, b],
-        Stroke::new(1.0, theme::ACCENT),
+        Stroke::new(1.0, theme::accent()),
         4.0,
         3.0,
     ));
 }
 
 /// The preview turned by quarter turns clockwise to fill `r` (a staged rotation).
-fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize) {
+pub(crate) fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize) {
     let uv = [
         pos2(0.0, 0.0),
         pos2(1.0, 0.0),
@@ -1648,6 +1785,69 @@ fn rotated_image(p: &egui::Painter, tex: egui::TextureId, r: Rect, turns: usize)
     mesh.indices = vec![0, 1, 2, 0, 2, 3];
     p.add(egui::Shape::mesh(mesh));
 }
+
+/// A picture `size` big (as it is, not turned) turned `deg` clockwise about `center`.
+pub(crate) fn turned_image(
+    p: &egui::Painter,
+    tex: egui::TextureId,
+    center: egui::Pos2,
+    size: Vec2,
+    deg: u32,
+) {
+    let a = (deg % 360) as f32 * std::f32::consts::PI / 180.0;
+    let rot = egui::emath::Rot2::from_angle(a);
+    let half = size / 2.0;
+    let corners = [
+        vec2(-half.x, -half.y),
+        vec2(half.x, -half.y),
+        vec2(half.x, half.y),
+        vec2(-half.x, half.y),
+    ];
+    let uv = [
+        pos2(0.0, 0.0),
+        pos2(1.0, 0.0),
+        pos2(1.0, 1.0),
+        pos2(0.0, 1.0),
+    ];
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for (c, uv) in corners.iter().zip(uv) {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: center + rot * *c,
+            uv,
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// The size a picture `iw`×`ih` is drawn at on a `w`×`h` screen, as it is (not turned):
+/// turned `deg`, its box is fitted as `fit` says, then scaled by `scale`.
+pub(crate) fn media_size(
+    (iw, ih): (f32, f32),
+    (w, h): (f32, f32),
+    fit: seraphim_core::settings::ImageFit,
+    scale: f32,
+    deg: u32,
+) -> Vec2 {
+    use seraphim_core::settings::ImageFit;
+    let (iw, ih) = (iw.max(1.0), ih.max(1.0));
+    let (bw, bh) = seraphim_core::patterns::rotated_box(f64::from(iw), f64::from(ih), deg);
+    let (fx, fy) = (w / bw.max(1.0) as f32, h / bh.max(1.0) as f32);
+    let (kx, ky) = match fit {
+        // The turned box is stretched to the screen: each of the picture's own sides
+        // takes the scale of the screen axis it ends up along (its sides swap nearer a
+        // quarter turn; exact at quarter turns).
+        ImageFit::Stretch if (45..135).contains(&(deg % 180)) => (fy, fx),
+        ImageFit::Stretch => (fx, fy),
+        ImageFit::Cover => (fx.max(fy), fx.max(fy)),
+        ImageFit::Fit | ImageFit::Tile => (fx.min(fy), fx.min(fy)),
+    };
+    vec2(iw * kx, ih * ky) * scale
+}
+
+/// The ☐ / ★ mark's top below the number badge's, as in the Inspector's header.
+const MARKER_DROP: f32 = 2.0;
 
 /// Side of a canvas grid dot, in points.
 const DOT: f32 = 1.5;
@@ -1724,8 +1924,17 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         ),
         vec2(w.w as f32 * sx, w.h as f32 * sy),
     );
-    // No fill: the outline and ꙮ, black or white to stand out from what's under them.
-    let (fg, shadow) = if app.previews.light_under_self(&m.gdi_name) {
+    // While Seraphim's window can be captured (Hide from Screen Captures off), the
+    // preview would show the window itself, holding this very canvas: its place is
+    // covered with the tile's own fill, the outline and ꙮ on it. While it's hidden from
+    // captures the preview shows what's under it: no fill, the outline and ꙮ black or
+    // white to stand out from that.
+    let covered = !app.is_demo() && !app.settings.window.hide_from_capture;
+    let p = ui.painter().with_clip_rect(r);
+    if covered {
+        p.rect_filled(mapped, CornerRadius::ZERO, BOX_FILL);
+    }
+    let (fg, shadow) = if !covered && app.previews.light_under_self(&m.gdi_name) {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -1736,7 +1945,6 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             Color32::from_black_alpha(110),
         )
     };
-    let p = ui.painter().with_clip_rect(r);
     p.rect_stroke(
         mapped,
         CornerRadius::ZERO,

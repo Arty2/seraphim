@@ -121,8 +121,9 @@ impl Previews {
                 (w as u32, h as u32)
             });
             let update = capture.take(&m.gdi_name, have);
-            // When the preview changed, or Seraphim's window moved: it's left out of
-            // capture, so moving it over a still screen changes nothing there.
+            // When the preview changed, or Seraphim's window moved: left out of capture
+            // (or covered by its marker), moving it over a still screen changes nothing
+            // there.
             let size = update.as_ref().map(|u| (u.width, u.height)).or(have);
             if (update.is_some() || self_moved)
                 && let Some((pw, ph)) = size

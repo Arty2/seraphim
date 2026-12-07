@@ -103,8 +103,10 @@ pub enum Command {
     BringWindowsHere(IRect),
     /// Blacks out a monitor (by GDI name), or shows it again.
     ToggleBlackout(String),
-    /// The same, fading over Settings' fade time (a long press on the eye).
+    /// The same, fading over Settings' fade time (a click on the eye).
     FadeBlackout(String),
+    /// Every screen but this one (by GDI name) fades to black (`true`), or back.
+    BlackoutOthers(String, bool),
     /// Opens Settings at a section (the toolbar's warning sign → Debug).
     OpenSettingsAt(seraphim_core::settings::SettingsSection),
     /// The Settings window edits a copy; this replaces the live settings.
@@ -116,6 +118,8 @@ pub enum Command {
     /// Fades the volume to a level (the volume menu), over Settings' fade time.
     RampVolume(f32),
     SetMute(bool),
+    /// Mute fading out over the Fade Time, or unmute fading back in to the level before.
+    FadeMute(bool),
     /// Makes this audio endpoint the default output.
     SetOutput(String),
     /// Bottom bar Save: overwrite the active profile with the current setup, or ask for a
@@ -163,10 +167,20 @@ pub enum Command {
     PinPatternWindow(bool),
     /// The pattern window docked beside the Inspector, or floating in its own window.
     DockPatternWindow(bool),
-    /// Picks a picture for the Image pattern and copies it into `images\`.
+    /// Picks a picture for the media layer and copies it into `images\`.
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// Shows a camera as the media (by its name), or none.
+    UseCamera(Option<String>),
+    /// Shows a web video (a YouTube link, say) as the media.
+    UseLink(String),
+    /// Downloads a link (streaming it meanwhile) into the recent media.
+    DownloadLink(String),
+    /// The size cameras are asked for (`None`: their own).
+    SetCameraSize(Option<(u32, u32)>),
+    /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
+    ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
     Typed(Option<(String, String)>),
     /// Plays or pauses the video on every screen.
@@ -175,13 +189,26 @@ pub enum Command {
     SetVideoLoop(bool),
     /// A video plays without sound.
     SetVideoMuted(bool),
+    /// A video's own volume, percent (0–200).
+    SetVideoVolume(u32),
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
+    /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
+    /// single sound: stop).
+    SoundBack(usize),
+    /// Ctrl+0: fade out whatever the soundboard plays.
+    StopSounds,
+    /// A soundboard button's Stop: fades it out if it plays.
+    StopSound(usize),
+    /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
+    SetLooping(usize, bool),
+    /// Choose a sound file for an empty soundboard slot (copied in under its number).
+    ChooseSound(usize),
     /// The soundboard's volume, percent.
     SetSoundVolume(u32),
     /// Three Bells when a countdown reaches zero, or not.
     SetBellsAtZero(bool),
-    /// The chime when a countdown turns orange, or not.
+    /// Heads Up: the bell when a countdown turns orange, or not.
     SetChimeAtWarning(bool),
     /// A screen fades to black when its countdown reaches zero, or not.
     SetFadeAtZero(bool),
@@ -192,6 +219,10 @@ pub enum Command {
     SetImageFit(seraphim_core::settings::ImageFit),
     /// The picture's size, percent of its fit.
     SetImageScale(u32),
+    /// Moves the media picture from the centre, screen pixels (right, down).
+    SetMediaOffset(i32, i32),
+    /// Turns the media picture or video clockwise, degrees (0, 90, 180, 270).
+    SetMediaRotation(u32),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -206,10 +237,14 @@ pub enum Command {
     StageMirror(MonitorKey, Option<MonitorKey>),
     /// Joins a monitor with another into one screen, or splits it (`None`).
     Join(MonitorKey, Option<MonitorKey>),
-    /// A joined pair's overlap, pixels (projector edge blending).
-    SetOverlap(MonitorKey, u32),
+    /// A joined pair's overlap (positive, projector edge blending) or gap (negative,
+    /// behind monitors' frames), pixels.
+    SetOverlap(MonitorKey, i32),
     /// A joined pair's seam line on the screens, on or off.
     SetSeam(MonitorKey, bool),
+    /// A joined pair's overlap or gap applied to the desktop too (the shifted copy), on or
+    /// off.
+    SetDesktopOverlap(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
@@ -236,6 +271,8 @@ pub enum Command {
 pub struct Pending {
     snapshot: seraphim_win::apply::Snapshot,
     before: Vec<seraphim_core::staging::MonitorSetup>,
+    /// What was applied: staged again if it's reverted, so nothing staged is lost.
+    applied: Vec<seraphim_core::staging::MonitorSetup>,
     pub deadline: std::time::Instant,
     pub description: String,
 }
@@ -245,6 +282,8 @@ const USAGE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Facts from startup, shown in Settings → Debug.
 pub struct Startup {
+    /// Started by Windows (`--tray`): the window starts hidden, in the tray.
+    pub in_tray: bool,
     pub dirs: DataDirs,
     /// How `seraphim.conf` was read.
     pub settings_load: String,
@@ -297,11 +336,28 @@ pub struct SeraphimApp {
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
     /// Requests from `seraphim-cli`, with where to send each answer.
     control_rx: Option<Receiver<ControlRequest>>,
-    /// The Image pattern's picture, decoded.
+    /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
+    /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
+    /// and cameras play only with mpv.
+    pub mpv: bool,
+    /// Whether yt-dlp is installed (looked for at startup): web links need it.
+    pub ytdlp: bool,
+    /// Where yt-dlp is, to download links with.
+    ytdlp_exe: Option<PathBuf>,
+    /// Links being downloaded into `images\` (each on a worker of its own).
+    pub downloading: Vec<String>,
+    /// Downloads that finished: the link, and its file or why there's none.
+    downloads_tx: std::sync::mpsc::Sender<Downloaded>,
+    downloads_rx: Receiver<Downloaded>,
+    /// The media picture being turned on a worker: its name, the turn, and the turned
+    /// pixels and size.
+    turning: Option<Receiver<TurnedPicture>>,
+    /// The cameras Windows has, once listed (a worker lists them when asked).
+    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// The video is paused (on every screen that shows it).
     pub video_paused: bool,
     /// "This video can't play" has been said for the current video.
@@ -325,19 +381,38 @@ pub struct SeraphimApp {
     quit_after_save: bool,
     /// What the canvas and inspector edit; diffed against the monitors for Apply.
     pub staging: seraphim_core::staging::Staging,
+    /// A reverted Apply's setup, staged again after the next display reading.
+    restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
     /// Windows "maximized" across a joined pair, with where each was before (Restore
     /// puts it back).
     spanned: std::collections::HashMap<isize, IRect>,
-    /// Seam lines on the screens of joined pairs that show one, by display name.
-    seams: std::collections::HashMap<String, seraphim_win::overlay::SeamLine>,
+    /// Seam lines on the screens of joined pairs that show them (one per screen, two
+    /// with an overlap), with each screen's display name.
+    seams: Vec<(String, seraphim_win::overlay::SeamLine)>,
+    /// Overlapped desktops: the shifted copy on the following screen of each joined pair
+    /// with an overlap that asks for one.
+    overlapped: Vec<(
+        seraphim_win::overlap::OverlapSpec,
+        seraphim_win::overlap::OverlapDesktop,
+    )>,
     pub staged_open: bool,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
-    /// Blackouts fading out, closed once their fade is over.
-    fading_out: Vec<(std::time::Instant, seraphim_win::overlay::Blackout)>,
+    /// Blackouts and mask bars fading out (with their monitor's GDI name and the layer
+    /// they stay in while they fade), closed once their fade is over. Until then Seraphim
+    /// stays above them, or it would flash black.
+    fading_out: Vec<(
+        std::time::Instant,
+        String,
+        seraphim_win::overlay::Blackout,
+        Overlay,
+    )>,
+    /// The foreground window last frame. When it changes the taskbar may have raised
+    /// itself over the overlays, so they're put back on top.
+    last_foreground: Option<seraphim_win::Hwnd>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -393,10 +468,22 @@ pub struct SeraphimApp {
     pub identify_demo: bool,
     /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
     sounds: Option<seraphim_win::sound::Sounds>,
-    /// Built-in sounds whose file in the sounds folder was checked (and written) this run.
-    built_in_sounds_ready: std::collections::HashSet<&'static str>,
+    /// Each playlist button's entry, playing or last played, with the file it was in (a
+    /// new file starts again at its first).
+    sound_at: std::collections::HashMap<usize, (String, usize)>,
+    /// What the soundboard plays now, to go on with its playlist when it ends.
+    sound_now: Option<NowPlaying>,
+    /// A problem a button had, shown on it: a playlist that can't be read, a stream that
+    /// stopped, a sound that couldn't play. Cleared when it plays again.
+    pub sound_notes: std::collections::HashMap<usize, String>,
+    /// Why the chosen media can't be shown (its contents aren't what its name says, or it
+    /// can't be read), for the Show panel; `None` when it shows.
+    pub media_note: Option<String>,
+    /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
+    pub folders: crate::folders::Folders,
     /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
-    recent_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Each recent file's preview and its size in pixels (`None`: it can't be read).
+    recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
     typed: Option<(String, String)>,
     /// Previews being made.
@@ -423,6 +510,23 @@ pub struct SeraphimApp {
     last_escape: Option<std::time::Instant>,
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
+    /// The accent the style was last built with.
+    accent_applied: Option<seraphim_core::settings::Accent>,
+    /// Output windows fading out before they close, and when they're done.
+    closing_outputs: Vec<(std::time::Instant, Output)>,
+    /// A mute fading out: when the sound reaches nothing, and the level to keep for
+    /// unmuting (`fade_mute`).
+    mute_after: Option<(std::time::Instant, f32)>,
+    /// The level an unmute fades back to.
+    unmute_to: Option<f32>,
+    /// Set while the mute fade itself changes the sound (so that isn't taken as the user
+    /// changing it, which would cancel the fade).
+    mute_fading_step: bool,
+    /// An unmute fading in: until when, and the level it's going to.
+    unmuting: Option<(std::time::Instant, f32)>,
+    /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
+    /// after the first frame.
+    hide_after_first_frame: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     pub previews: Previews,
@@ -491,7 +595,7 @@ impl SeraphimApp {
         if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
             // Kept out of screen capture only when Settings asks (see `capture_setting`);
-            // its own previews mask its place instead.
+            // otherwise its own previews cover its place (`canvas::self_marker`).
         }
         // Not in demo mode, whose logs are a temporary folder nobody reads.
         let freeze_watch = hwnd
@@ -499,6 +603,7 @@ impl SeraphimApp {
             .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
 
         let demo = startup.demo.is_some();
+        let in_tray = startup.in_tray;
         let plays_sounds = startup
             .demo
             .as_ref()
@@ -530,6 +635,15 @@ impl SeraphimApp {
             // Refresh the Startup shortcut in case the exe moved (PLAN.md §11.3).
             seraphim_win::shell::set_autostart(true);
         }
+
+        // The soundboard and the pattern files, beside the app; sounds the settings kept
+        // by name (before the numbered folder) move in, and the list is let go.
+        let folders = crate::folders::Folders::open(&startup.dirs);
+
+        // Links and cameras play only with mpv (and web video needs yt-dlp too).
+        let mpv_exe = seraphim_win::video::find_mpv();
+        let ytdlp_exe = seraphim_win::video::find_ytdlp(mpv_exe.as_deref());
+        let (downloads_tx, downloads_rx) = channel();
 
         let profile_store = ProfileStore::new(startup.dirs.profiles());
         let (loaded_profiles, profile_errors) = profile_store.load_all();
@@ -613,7 +727,7 @@ impl SeraphimApp {
             settings_open: false,
             live_geometry,
             maximized: false,
-            hidden: false,
+            hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
             // The demo fills this in right after.
@@ -629,6 +743,13 @@ impl SeraphimApp {
             was_focused: false,
             last_escape: None,
             capture_excluded: None,
+            accent_applied: None,
+            closing_outputs: Vec::new(),
+            mute_after: None,
+            unmute_to: None,
+            mute_fading_step: false,
+            unmuting: None,
+            hide_after_first_frame: in_tray,
             self_rect: None,
             previews: if demo {
                 Previews::still()
@@ -683,6 +804,14 @@ impl SeraphimApp {
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
+            mpv: mpv_exe.is_some(),
+            ytdlp: ytdlp_exe.is_some(),
+            ytdlp_exe,
+            downloading: Vec::new(),
+            downloads_tx,
+            downloads_rx,
+            turning: None,
+            cameras: std::sync::Arc::new(std::sync::Mutex::new(None)),
             video_paused: false,
             video_fail_told: false,
             imports_tx,
@@ -703,9 +832,11 @@ impl SeraphimApp {
             quit_confirmed: false,
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
+            restage: None,
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
-            seams: std::collections::HashMap::new(),
+            seams: Vec::new(),
+            overlapped: Vec::new(),
             staged_open: false,
             shots: None,
             update_rx: None,
@@ -716,6 +847,7 @@ impl SeraphimApp {
             demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
+            last_foreground: None,
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -734,6 +866,10 @@ impl SeraphimApp {
             media_workers: crate::media::Workers::default(),
             // The demo plays the soundboard too (a sound touches no settings of Windows'),
             // but not while it walks through the views for screenshots.
+            sound_at: std::collections::HashMap::new(),
+            sound_now: None,
+            media_note: None,
+            sound_notes: std::collections::HashMap::new(),
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
@@ -742,7 +878,7 @@ impl SeraphimApp {
                         .ok()
                 })
                 .flatten(),
-            built_in_sounds_ready: std::collections::HashSet::new(),
+            folders,
             identify: None,
             identify_demo: false,
             above_overlays: false,
@@ -850,7 +986,7 @@ impl SeraphimApp {
                         std::time::Duration::from_secs(24 * 60 * 60),
                         move || repaint.request_repaint(),
                     )
-                    .inspect_err(|e| tracing::warn!("update check thread: {e}"))
+                    .inspect_err(|e| tracing::warn!(error = %e, "update check thread"))
                     .ok();
                 }
             }
@@ -861,6 +997,16 @@ impl SeraphimApp {
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
             Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
             Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
+            Command::BlackoutOthers(keep, on) => {
+                let others: Vec<String> = self
+                    .others_than(&keep)
+                    .into_iter()
+                    .filter(|g| self.is_blacked_out(g) != on)
+                    .collect();
+                for g in others {
+                    self.fade_blackout(ctx, g);
+                }
+            }
             Command::FocusWindow(hwnd) => {
                 if self.is_demo() {
                     // Bring it to the front of the made-up list.
@@ -978,7 +1124,27 @@ impl SeraphimApp {
                         }
                         _ => None,
                     };
-                    seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then);
+                    // Onto the monitor Seraphim is on: behind Seraphim, or, with Seraphim
+                    // maximized there, in front but restored.
+                    let mine = self.self_rect.zip(self.hwnd).filter(|(me, _)| {
+                        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+                        let (mx, my) = (me.x + me.w / 2, me.y + me.h / 2);
+                        self.monitors().iter().any(|m| {
+                            m.mirror_of.is_none()
+                                && m.rect.contains(cx, cy)
+                                && m.rect.contains(mx, my)
+                        })
+                    });
+                    match mine {
+                        Some((_, me)) => seraphim_win::winlist::send_beside(
+                            hwnd,
+                            rect,
+                            me.0,
+                            self.maximized,
+                            then,
+                        ),
+                        None => seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then),
+                    }
                 }
                 self.windows_at = None;
             }
@@ -1053,17 +1219,19 @@ impl SeraphimApp {
                             .position(|e| e.own == m.number)
                             .map(|i| maps.swap_remove(i).screens);
                         let title = m.nickname.clone().unwrap_or_else(|| model.clone());
-                        let subtitle = if map.is_some() {
-                            self.i18n.t("identify-extends")
-                        } else if m.nickname.is_some() {
-                            model
+                        // What its tile says: model, size, port and card; the mode; color.
+                        let (mode, colour) = crate::specs::tile_lines(&self.i18n, m);
+                        let lines = if map.is_some() {
+                            vec![self.i18n.t("identify-extends")]
                         } else {
-                            format!("{} × {}", m.mode.width, m.mode.height)
+                            vec![crate::specs::subtitle(&self.i18n, m), mode, colour]
                         };
                         seraphim_win::overlay::Label {
                             number: m.number,
                             title,
-                            subtitle,
+                            lines,
+                            primary: m.primary,
+                            audience: self.show.is_audience(&m.key.id()),
                             rect,
                             scale_pct: scale,
                             border: before == 0,
@@ -1089,12 +1257,29 @@ impl SeraphimApp {
                 }
                 let history_size = new.safety.history_size as usize;
                 self.settings = *new;
+                seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
                 self.reapply_prefs();
                 let trimmed = history_size < self.history.len();
                 self.history.set_max(history_size);
                 if trimmed {
                     self.save_history();
                 }
+            }
+            // Any other change to the sound while a mute fades out cancels it (the fade's
+            // own steps come through `fade_mute` / `finish_mute`, flagged).
+            // Unmuted another way (the keyboard's Mute key) mid-fade: back to the level
+            // from before, as Seraphim's own unmute.
+            Command::SetMute(false) if self.mute_after.is_some() && !self.mute_fading_step => {
+                self.fade_mute(ctx, false);
+            }
+            c @ (Command::SetVolume(_) | Command::RampVolume(_))
+                if self.mute_after.is_some() && !self.mute_fading_step =>
+            {
+                self.mute_after = None;
+                self.unmute_to = None;
+                self.mute_fading_step = true;
+                self.dispatch(ctx, c);
+                self.mute_fading_step = false;
             }
             Command::SetVolume(v) => {
                 if let Some(a) = &self.audio {
@@ -1120,6 +1305,7 @@ impl SeraphimApp {
                     }
                 }
             }
+            Command::FadeMute(mute) => self.fade_mute(ctx, mute),
             Command::SetMute(m) => {
                 if let Some(a) = &self.audio {
                     a.set_mute(m);
@@ -1151,6 +1337,8 @@ impl SeraphimApp {
                 if self.settings.window.start_with_windows && !self.is_demo() {
                     seraphim_win::shell::set_autostart(false);
                 }
+                // The Sync click's offset lives beside the settings too: back to 0 with them.
+                seraphim_win::sync_audio::set_offset_ms(0);
                 let had_image = !self.settings.test_pattern.image.is_empty();
                 self.settings = Settings {
                     ui: keep_ui,
@@ -1301,23 +1489,101 @@ impl SeraphimApp {
                 }
             }
             Command::OpenPatternWindow(target) => {
+                let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
                 self.pattern_window = target.map(|k| PatternWindowState {
-                    pinned_to: None,
+                    on_top,
                     last: Some(k),
                 });
             }
             Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
             Command::PinPatternWindow(pin) => {
-                let selected = self.selected.clone();
                 if let Some(w) = &mut self.pattern_window {
-                    w.pin(pin, selected.as_ref());
+                    w.on_top = pin;
                 }
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
-            Command::PlaySound(i) => self.play_sound(i),
-            Command::SetBellsAtZero(on) => self.settings.sounds.bells_at_zero = on,
-            Command::SetChimeAtWarning(on) => self.settings.sounds.chime_at_warning = on,
+            Command::UseCamera(Some(device)) => {
+                // Kept as the media's source (it comes back after a restart), not in the
+                // recent list.
+                self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.load_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::UseCamera(None) => {
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.settings.test_pattern.image.clear();
+                    self.load_pattern_image(ctx);
+                    self.reopen_patterns(ctx);
+                }
+            }
+            Command::DownloadLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.download_link(ctx, link);
+                }
+            }
+            Command::SetCameraSize(size) => {
+                self.settings.test_pattern.set_camera_size(size);
+                // A camera showing now opens again at the new size.
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.reopen_patterns(ctx);
+                }
+            }
+            Command::UseLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.use_recent_image(ctx, &link);
+                }
+            }
+            Command::ListCameras => {
+                let list = std::sync::Arc::clone(&self.cameras);
+                let wake = ctx.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("cameras".into())
+                    .spawn(move || {
+                        let found = seraphim_win::media::cameras();
+                        tracing::info!(cameras = found.len(), "cameras listed");
+                        if let Ok(mut l) = list.lock() {
+                            *l = Some(found);
+                        }
+                        wake.request_repaint();
+                    });
+                if let Err(e) = spawned {
+                    tracing::warn!(error = %e, "cameras not listed");
+                }
+            }
+            Command::PlaySound(i) => self.press_sound(i, false),
+            Command::SoundBack(i) => self.press_sound(i, true),
+            Command::StopSounds => self.stop_sounds(),
+            Command::StopSound(i) => {
+                if self.sound_playing() == Some(i) {
+                    self.stop_sounds();
+                }
+            }
+            Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
+            Command::ChooseSound(slot) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        self.i18n.t("filter-sounds"),
+                        &[
+                            seraphim_core::sounds::SOUND_TYPES,
+                            seraphim_core::playlist::PLAYLIST_TYPES,
+                        ]
+                        .concat(),
+                    )
+                    .pick_file()
+                {
+                    self.put_sound(slot, &path);
+                }
+            }
+            Command::SetBellsAtZero(on) => {
+                self.settings.sounds.bells_at_zero = on;
+                // The marks above the digits change.
+                self.reopen_patterns(ctx);
+            }
+            Command::SetChimeAtWarning(on) => {
+                self.settings.sounds.chime_at_warning = on;
+                self.reopen_patterns(ctx);
+            }
             Command::SetFadeAtZero(on) => self.settings.sounds.fade_at_zero = on,
             Command::SetSoundVolume(pct) => {
                 self.settings.sounds.volume_pct = pct.min(100);
@@ -1327,7 +1593,8 @@ impl SeraphimApp {
             }
             Command::RevealMedia => {
                 let name = &self.settings.test_pattern.image;
-                if Self::media_name_ok(name) {
+                // A link or a camera isn't in a folder.
+                if Self::media_name_ok(name) && !seraphim_core::video::is_stream(name) {
                     seraphim_win::shell::reveal(&self.media_path(name));
                 }
             }
@@ -1367,6 +1634,12 @@ impl SeraphimApp {
             Command::SetSeam(key, on) => {
                 if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
                     j.seam = on;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::SetDesktopOverlap(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.desktop = on;
                 }
                 self.joins_changed(ctx, &key);
             }
@@ -1473,6 +1746,11 @@ impl SeraphimApp {
                 self.settings.test_pattern.video_muted = on;
                 self.reopen_patterns(ctx);
             }
+            Command::SetVideoVolume(pct) => {
+                self.settings.test_pattern.video_volume_pct =
+                    pct.min(*seraphim_core::settings::VIDEO_VOLUME.end());
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageScale(pct) => {
                 self.settings.test_pattern.scale_pct = pct.clamp(
                     *seraphim_core::settings::IMAGE_SCALE.start(),
@@ -1480,19 +1758,26 @@ impl SeraphimApp {
                 );
                 self.reopen_patterns(ctx);
             }
+            Command::SetMediaRotation(deg) => {
+                self.settings.test_pattern.rotation_deg = deg % 360;
+                self.turn_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::SetMediaOffset(x, y) => {
+                let r = seraphim_core::settings::MEDIA_OFFSET;
+                self.settings.test_pattern.offset_x = x.clamp(*r.start(), *r.end());
+                self.settings.test_pattern.offset_y = y.clamp(*r.start(), *r.end());
+                self.reopen_patterns(ctx);
+            }
             Command::SetImageFit(fit) => {
                 self.settings.test_pattern.fit = fit;
                 self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
-                // A size out of range is ignored; only `None` goes back to EDID.
-                let in_range = |(w, h): (f64, f64)| {
-                    seraphim_core::settings::SIZE_MM.contains(&w)
-                        && seraphim_core::settings::SIZE_MM.contains(&h)
-                };
-                if size.is_some_and(|s| !in_range(s)) {
-                    return;
-                }
+                // Fitted into the accepted range, keeping its shape (it used to be
+                // dropped, which looked like the field refusing the value); `None` goes
+                // back to EDID.
+                let size = size.map(seraphim_core::settings::fit_size_mm);
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
@@ -1503,7 +1788,7 @@ impl SeraphimApp {
     /// The test pattern showing on a monitor, if any.
     pub fn pattern_on(&self, gdi_name: &str) -> Option<seraphim_core::patterns::Pattern> {
         self.screen_id(gdi_name)
-            .and_then(|id| self.show.screen(&id).pattern)
+            .and_then(|id| self.show.live(&id).pattern)
     }
 
     /// Shows a test pattern on a monitor (or none), over its other layers.
@@ -1516,7 +1801,7 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(&gdi_name) else {
             return;
         };
-        let before = self.show.screen(&id);
+        let before = self.show.live(&id);
         self.show.update(&id, |s| s.pattern = pattern);
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
@@ -1535,10 +1820,11 @@ impl SeraphimApp {
                     .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
             })
         });
-        let image = self
-            .pattern_image
-            .as_ref()
-            .map(|i| (std::sync::Arc::clone(&i.rgba), i.width, i.height));
+        // Turned as asked (made once, in `turn_pattern_image`).
+        let image = self.pattern_image.as_ref().map(|i| match &i.turned {
+            Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
+            None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
+        });
         let animation = self
             .pattern_image
             .as_ref()
@@ -1549,7 +1835,17 @@ impl SeraphimApp {
             animation,
             fit: self.settings.test_pattern.fit,
             scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
+            offset: (
+                self.settings.test_pattern.offset_x,
+                self.settings.test_pattern.offset_y,
+            ),
             span,
+            svgs: std::sync::Arc::clone(&self.folders.svgs),
+            cues: Cues {
+                heads_up: self.settings.sounds.chime_at_warning,
+                ending: self.settings.sounds.bells_at_zero,
+            },
+            paused_label: self.i18n.t("show-paused"),
         }
     }
 
@@ -1558,10 +1854,25 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(gdi_name) else {
             return;
         };
-        let screen = self.show.screen(&id);
+        let screen = self.show.live(&id);
         if !screen.takes_input() || self.is_demo() {
-            // Dropping the handle closes the window.
-            self.outputs.remove(gdi_name);
+            // Dropping the handle closes the window; a pattern or picture taken away
+            // fades out first.
+            if let Some(o) = self.outputs.remove(gdi_name) {
+                let showed = o
+                    .shared
+                    .lock()
+                    .is_ok_and(|s| s.screen.pattern.is_some() || s.screen.media.is_some());
+                let ms = self.settings.test_pattern.fade_ms;
+                if showed && ms > 0 && !self.is_demo() {
+                    o.win.retire();
+                    o.win.fade_window(0, ms);
+                    let until =
+                        std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+                    self.closing_outputs.push((until, o));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms)));
+                }
+            }
             return;
         }
         let Some(key) = self
@@ -1577,14 +1888,16 @@ impl SeraphimApp {
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
         if let Some(o) = self.outputs.get_mut(gdi_name) {
-            // A new pattern or picture crossfades; the clock and masks just change.
+            // A new pattern or picture crossfades, as does the timer or message coming or
+            // going (Preview ↔ Live); a ticking clock just changes.
             let mut fade = false;
             if let Ok(mut s) = o.shared.lock() {
                 // A new picture only fades where it shows.
-                let shows_picture = state.screen.media.is_some()
-                    || state.screen.pattern == Some(seraphim_core::patterns::Pattern::Image);
+                let shows_picture = state.screen.media.is_some();
                 fade = s.screen.pattern != state.screen.pattern
                     || s.screen.media.is_some() != state.screen.media.is_some()
+                    || s.screen.clock.is_some() != state.screen.clock.is_some()
+                    || s.screen.message.is_empty() != state.screen.message.is_empty()
                     || (shows_picture && !same_picture(&s, &state));
                 *s = state;
             }
@@ -1599,11 +1912,13 @@ impl SeraphimApp {
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
             return;
         };
-        let has_image = state.image.is_some() || video.is_some();
         let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
         let reader = std::sync::Arc::clone(&shared);
         let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
-            let Ok(st) = reader.lock() else {
+            // A copy drawn from (its pictures are shared), so the lock isn't held while a
+            // pattern file is drawn and the UI thread can update the state meanwhile.
+            let st = reader.lock().map(|st| st.clone());
+            let Ok(st) = st else {
                 return seraphim_win::pattern::Frame {
                     pixels: seraphim_core::patterns::render(
                         seraphim_core::patterns::Pattern::Grid,
@@ -1622,10 +1937,11 @@ impl SeraphimApp {
             gdi_name.to_owned(),
             m.rect,
             screen.pattern,
-            has_image,
             render,
             self.pattern_tx.clone(),
             std::sync::Arc::new(move || wake.request_repaint()),
+            // Whatever it shows fades in, as a change crossfades.
+            fade_ms,
         ) {
             Ok(win) => {
                 win.set_video(video, as_media);
@@ -1646,9 +1962,23 @@ impl SeraphimApp {
         }
     }
 
-    /// Puts a screen's mask bars up, moves them, or takes them down.
-    fn refresh_masks(&mut self, gdi_name: &str) {
-        self.masks.remove(gdi_name);
+    /// Puts a screen's mask bars up, moves them, or takes them down; with `fade`, the old
+    /// bars fade out as the new ones fade in.
+    fn refresh_masks(&mut self, gdi_name: &str, fade: bool) {
+        let ms = if fade && !self.is_demo() {
+            self.settings.test_pattern.fade_ms
+        } else {
+            0
+        };
+        let old = self.masks.remove(gdi_name).unwrap_or_default();
+        if ms > 0 {
+            let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+            for b in old {
+                b.fade(0, ms);
+                self.fading_out
+                    .push((till, gdi_name.to_owned(), b, Overlay::Mask));
+            }
+        }
         let Some(m) = self
             .monitors()
             .iter()
@@ -1657,7 +1987,8 @@ impl SeraphimApp {
         else {
             return;
         };
-        let Some(mask) = self.show.screen(&m.key.id()).mask else {
+        let live = self.show.live(&m.key.id());
+        let Some(mask) = live.mask else {
             return;
         };
         if self.is_demo() {
@@ -1681,7 +2012,13 @@ impl SeraphimApp {
             .filter_map(|b| b.intersect(&slice))
             .filter_map(|b| {
                 let r = IRect::new(m.rect.x + b.x - slice.x, m.rect.y + b.y - slice.y, b.w, b.h);
-                seraphim_win::overlay::Blackout::open(r)
+                let opacity = if ms > 0 { 0 } else { 255 };
+                seraphim_win::overlay::Blackout::open_colored(r, opacity, live.mask_white)
+                    .inspect(|b| {
+                        if ms > 0 {
+                            b.fade(255, ms);
+                        }
+                    })
                     .inspect_err(
                         |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
                     )
@@ -1695,13 +2032,13 @@ impl SeraphimApp {
     fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
         // A countdown on a connected screen just turned orange or reached zero: the
-        // chime, the bells and the fade to black, each if asked for.
+        // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
             let mut warned = false;
             let mut zero: Vec<String> = Vec::new();
             for m in self.monitors() {
-                if let Some(c) = self.show.screen(&m.key.id()).clock {
+                if let Some(c) = self.show.live(&m.key.id()).clock {
                     warned |= c.reached_warning(from, now.unix);
                     if c.reached_zero(from, now.unix) {
                         zero.push(m.gdi_name.clone());
@@ -1711,13 +2048,24 @@ impl SeraphimApp {
             let s = &self.settings.sounds;
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
-                self.play_sound(seraphim_core::sounds::CHIME);
+                // Heads Up: the single bell.
+                self.press_sound(seraphim_core::sounds::DING, false);
             }
             if !zero.is_empty() && bells {
-                self.play_sound(seraphim_core::sounds::THREE_BELLS);
+                self.press_sound(seraphim_core::sounds::BELLS, false);
             }
             if fade {
                 for g in zero {
+                    // No overtime: the count stops at 0:00 (paused there) as the screen
+                    // fades to black.
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| {
+                            if let Some(c) = &mut s.clock {
+                                c.paused_at = c.ends_at;
+                            }
+                        });
+                        self.refresh_output(ctx, &g);
+                    }
                     if !self.is_blacked_out(&g) {
                         self.fade_blackout(ctx, g);
                     }
@@ -1752,7 +2100,8 @@ impl SeraphimApp {
         let screens: Vec<String> = self
             .monitors()
             .iter()
-            .filter(|m| self.show.screen(&m.key.id()).media.is_some())
+            // Only where the media shows: one held on Stage isn't on the screen.
+            .filter(|m| self.show.live(&m.key.id()).media.is_some())
             .map(|m| m.gdi_name.clone())
             .collect();
         for g in &screens {
@@ -1799,17 +2148,19 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(gdi_name) else {
             return;
         };
-        let before = self.show.screen(&id);
+        let before = self.show.live(&id);
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
-        if self.show.screen(&id).mask != before.mask {
-            self.refresh_masks(gdi_name);
+        let after = self.show.live(&id);
+        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
+            self.refresh_masks(gdi_name, true);
         }
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
     }
 
-    /// A joined screen's partner takes its layers (pattern, media, clock, mask): the pair
+    /// A joined screen's partner takes its layers (pattern, media, clock and message,
+    /// mask): the pair
     /// shows one picture. Blackouts and audience marks stay each screen's own.
     fn mirror_to_partner(&mut self, ctx: &Context, gdi_name: &str) {
         let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
@@ -1828,18 +2179,58 @@ impl SeraphimApp {
         };
         let (pid, pgdi) = partner;
         let from = self.show.screen(&key.id());
-        let before = self.show.screen(&pid);
+        let before = self.show.live(&pid);
         self.show.update(&pid, |p| {
             p.pattern = from.pattern;
             p.media.clone_from(&from.media);
             p.clock.clone_from(&from.clock);
+            p.message.clone_from(&from.message);
             p.mask = from.mask;
+            p.mask_white = from.mask_white;
+            p.staged = from.staged;
         });
         self.refresh_output(ctx, &pgdi);
-        if self.show.screen(&pid).mask != before.mask {
-            self.refresh_masks(&pgdi);
+        let after = self.show.live(&pid);
+        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
+            self.refresh_masks(&pgdi, true);
         }
         self.restack_if_changed(ctx, &before, &pid);
+    }
+
+    /// What the folders' worker found: new sound files, or new pattern files, whose tile
+    /// previews are made again and whose screens are drawn again.
+    fn watch_folders(&mut self, ctx: &Context) {
+        self.folders.watch(ctx);
+        let Some(images) = self.folders.take_scans() else {
+            return;
+        };
+        // ← → on the screens go through your own patterns too (those that can't be drawn
+        // show black, as the built-in file patterns do).
+        seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
+        let previews: std::collections::HashMap<
+            seraphim_core::patterns::Pattern,
+            egui::TextureHandle,
+        > = images
+            .into_iter()
+            .map(|(p, img)| {
+                let tex = ctx.load_texture(
+                    format!("pattern-file-{}", p.name()),
+                    img,
+                    egui::TextureOptions::NEAREST,
+                );
+                (p, tex)
+            })
+            .collect();
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique(crate::views::patterns::FILE_PREVIEWS_KEY),
+                std::sync::Arc::new(previews),
+            );
+        });
+        self.reopen_patterns(ctx);
+        for o in self.outputs.values() {
+            o.win.refresh();
+        }
     }
 
     /// Open output windows pick up a new picture or fit.
@@ -1869,6 +2260,10 @@ impl SeraphimApp {
                     for o in self.outputs.values() {
                         o.win.set_video_paused(paused);
                     }
+                }
+                seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),
+                seraphim_win::pattern::PatternEvent::SyncOffset(ms) => {
+                    self.settings.test_pattern.sync_offset_ms = ms;
                 }
                 seraphim_win::pattern::PatternEvent::VideoEnded(_) => {
                     // Shown as paused, so Play starts it over; screens still playing it
@@ -1908,6 +2303,7 @@ impl SeraphimApp {
     fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
         let before = self.pattern_video.take();
+        self.media_note = None;
         // A full path, or a file inside `images\` (from earlier versions).
         if !Self::media_name_ok(&name) {
             if !name.is_empty() {
@@ -1919,8 +2315,9 @@ impl SeraphimApp {
         let path = self.media_path(&name);
         if seraphim_core::video::is_video(&name) {
             self.pattern_image = None;
-            // Played by mpv or Windows in the output windows; nothing to decode here.
-            if path.is_file() {
+            // Played by mpv or Windows in the output windows; nothing to decode here. A
+            // link or a camera isn't a file: mpv says if it can't open it.
+            if path.is_file() || seraphim_core::video::is_stream(&name) {
                 if before.as_deref() != Some(name.as_str()) {
                     // Another video: it plays, and may say once that it can't.
                     self.video_paused = false;
@@ -1928,6 +2325,12 @@ impl SeraphimApp {
                     for o in self.outputs.values() {
                         o.win.set_video_paused(false);
                     }
+                }
+                if path.is_file() && before.as_deref() != Some(name.as_str()) {
+                    // Its contents, not only its name: a picture renamed .mp4 is taken
+                    // away again when the worker finds it ([`Self::media_done`]).
+                    self.media_workers
+                        .check_video(ctx, name.clone(), path.clone());
                 }
                 self.pattern_video = Some(name);
             }
@@ -1948,6 +2351,7 @@ impl SeraphimApp {
                     }
                     match decoded {
                         Ok(d) => {
+                            self.media_note = None;
                             let (w, h) = d.still.dimensions();
                             // A small copy for previews in the swatch and picker.
                             let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
@@ -1966,6 +2370,25 @@ impl SeraphimApp {
                                 preview,
                                 egui::TextureOptions::LINEAR,
                             );
+                            // A larger copy for the tiles and the Show panel's picture, so
+                            // the picture itself shows there, sharp.
+                            let k = (SHARP_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+                            let big = image::imageops::resize(
+                                &d.still,
+                                ((f64::from(w) * k).round() as u32).max(1),
+                                ((f64::from(h) * k).round() as u32).max(1),
+                                image::imageops::FilterType::Triangle,
+                            );
+                            let mut big_image = egui::ColorImage::from_rgba_unmultiplied(
+                                [big.width() as usize, big.height() as usize],
+                                big.as_raw(),
+                            );
+                            crate::icons::guard_transparent(&mut big_image);
+                            let sharp = ctx.load_texture(
+                                "pattern image sharp",
+                                big_image,
+                                egui::TextureOptions::LINEAR,
+                            );
                             self.pattern_image = Some(PatternImage {
                                 name,
                                 width: w,
@@ -1974,19 +2397,56 @@ impl SeraphimApp {
                                 animation: d.animation,
                                 loaded_at: std::time::Instant::now(),
                                 texture,
+                                sharp,
+                                turned: None,
                             });
+                            self.turn_pattern_image(ctx);
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "test pattern image not read");
                             self.pattern_image = None;
+                            let file = file_name_of(&name);
+                            self.media_note =
+                                Some(match e.downcast_ref::<crate::media::WrongContent>() {
+                                    Some(w) => {
+                                        crate::messages::wrong_media(&self.i18n, &file, false, w.0)
+                                    }
+                                    None => self.i18n.t_args(
+                                        "media-unreadable",
+                                        &[
+                                            ("name", file.into()),
+                                            ("error", e.root_cause().to_string().into()),
+                                        ],
+                                    ),
+                                });
                         }
                     }
                     self.reopen_patterns(ctx);
                 }
+                crate::media::Done::VideoChecked {
+                    name,
+                    mismatch: Some(m),
+                } if self.pattern_video.as_deref() == Some(name.as_str()) => {
+                    tracing::warn!(error = %m, "the chosen video isn't a video inside");
+                    self.media_note = Some(crate::messages::wrong_media(
+                        &self.i18n,
+                        &file_name_of(&name),
+                        true,
+                        m,
+                    ));
+                    self.pattern_video = None;
+                    self.reopen_patterns(ctx);
+                }
+                crate::media::Done::VideoChecked { .. } => {}
                 crate::media::Done::Thumb { name, image } => {
-                    let tex = image.map(|mut i| {
+                    let tex = image.map(|(mut i, size)| {
                         crate::icons::guard_transparent(&mut i);
-                        ctx.load_texture(format!("recent {name}"), i, egui::TextureOptions::LINEAR)
+                        let tex = ctx.load_texture(
+                            format!("recent {name}"),
+                            i,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        (tex, size)
                     });
                     self.recent_thumbs.insert(name, tex);
                 }
@@ -2022,7 +2482,7 @@ impl SeraphimApp {
     /// earlier versions) a file name in `images\`.
     pub fn media_path(&self, name: &str) -> PathBuf {
         let p = std::path::Path::new(name);
-        if p.is_absolute() {
+        if p.is_absolute() || seraphim_core::video::is_stream(name) {
             p.to_path_buf()
         } else {
             self.startup.dirs.images().join(name)
@@ -2034,7 +2494,74 @@ impl SeraphimApp {
     fn media_name_ok(name: &str) -> bool {
         !name.is_empty()
             && (std::path::Path::new(name).is_absolute()
+                || seraphim_core::video::is_stream(name)
                 || !(name.contains(['/', '\\', ':']) || name.starts_with('.')))
+    }
+
+    /// Starts downloading a link with yt-dlp, on a worker; it streams meanwhile.
+    fn download_link(&mut self, ctx: &Context, link: String) {
+        let Some(exe) = self.ytdlp_exe.clone() else {
+            return;
+        };
+        if self.settings.test_pattern.image != link {
+            self.use_recent_image(ctx, &link);
+        }
+        if self.downloading.contains(&link) || self.is_demo() {
+            return;
+        }
+        let dir = self.startup.dirs.images();
+        let tx = self.downloads_tx.clone();
+        let wake = ctx.clone();
+        let job = link.clone();
+        let spawned = std::thread::Builder::new()
+            .name("download".into())
+            .spawn(move || {
+                let result = std::fs::create_dir_all(&dir)
+                    .map_err(|e| seraphim_win::video::DownloadError::Start(e.to_string()))
+                    .and_then(|()| seraphim_win::video::download(&exe, &job, &dir));
+                let _ = tx.send(Downloaded { link: job, result });
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                tracing::info!("link download started");
+                self.downloading.push(link);
+            }
+            Err(e) => tracing::warn!(error = %e, "link download not started"),
+        }
+    }
+
+    /// Downloads that finished: the file joins the recent media (what plays doesn't
+    /// change).
+    fn downloaded(&mut self, ctx: &Context) {
+        for done in self.downloads_rx.try_iter().collect::<Vec<_>>() {
+            self.downloading.retain(|l| *l != done.link);
+            match done.result {
+                Ok(path) => {
+                    tracing::info!("link downloaded");
+                    let images = self.startup.dirs.images();
+                    let name = match path.strip_prefix(&images) {
+                        Ok(rel) => rel.to_string_lossy().into_owned(),
+                        Err(_) => path.to_string_lossy().into_owned(),
+                    };
+                    let current = self.settings.test_pattern.image.clone();
+                    // What plays now stays first, if it was (a camera isn't in the list).
+                    let first = self.settings.test_pattern.recent().first().copied()
+                        == Some(current.as_str());
+                    self.settings.test_pattern.remember(&name);
+                    if first {
+                        self.settings.test_pattern.remember(&current);
+                    }
+                    self.thumbs_asked.remove(&name);
+                    ctx.request_repaint();
+                }
+                Err(e) => {
+                    // yt-dlp's words can name the video: not logged.
+                    tracing::warn!("link not downloaded");
+                    self.media_note = Some(crate::messages::download_error(&self.i18n, &e));
+                }
+            }
+        }
     }
 
     /// Uses media chosen or dropped.
@@ -2061,6 +2588,62 @@ impl SeraphimApp {
         }
     }
 
+    /// Turns the media picture as asked, once (not on every drawing).
+    ///
+    /// The turned copy is made on a worker (a big picture at an odd angle takes a while);
+    /// the screens show it once it's ready ([`Self::turned_image`]).
+    fn turn_pattern_image(&mut self, ctx: &Context) {
+        let deg = self.settings.test_pattern.rotation_deg % 360;
+        let Some(i) = self.pattern_image.as_mut() else {
+            return;
+        };
+        if deg == 0 {
+            i.turned = None;
+            self.turning = None;
+            return;
+        }
+        if i.turned.as_ref().is_some_and(|t| t.0 == deg) {
+            return;
+        }
+        let (rgba, w, h, name) = (
+            std::sync::Arc::clone(&i.rgba),
+            i.width,
+            i.height,
+            i.name.clone(),
+        );
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("turn-picture".into())
+            .spawn(move || {
+                let (px, tw, th) = seraphim_core::patterns::rotate_any(&rgba, w, h, deg);
+                let _ = tx.send((name, deg, std::sync::Arc::new(px), tw, th));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.turning = Some(rx),
+            Err(e) => tracing::warn!(error = %e, "picture not turned"),
+        }
+    }
+
+    /// A turned copy made by [`Self::turn_pattern_image`]: used if it's still for the
+    /// picture and angle chosen, and the screens drawn again.
+    fn turned_image(&mut self, ctx: &Context) {
+        let Some(done) = self.turning.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.turning = None;
+        let (name, deg, px, w, h) = done;
+        let want = self.settings.test_pattern.rotation_deg % 360;
+        if let Some(i) = self.pattern_image.as_mut()
+            && i.name == name
+            && deg == want
+        {
+            i.turned = Some((deg, px, w, h));
+            self.reopen_patterns(ctx);
+        }
+    }
+
     /// What the output windows play when the media is a video.
     fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
         let name = self.pattern_video.as_ref()?;
@@ -2071,6 +2654,11 @@ impl SeraphimApp {
             scale: f64::from(t.scale_pct) / 100.0,
             looping: t.video_loop,
             muted: t.video_muted,
+            volume_pct: t.video_volume_pct,
+            fade_ms: t.fade_ms,
+            offset: (t.offset_x, t.offset_y),
+            rotation_deg: t.rotation_deg % 360,
+            camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
         })
     }
 
@@ -2086,91 +2674,251 @@ impl SeraphimApp {
             .and_then(seraphim_win::sound::Sounds::playing)
     }
 
-    /// Plays soundboard button `i` once (a built-in sound's file is checked, and written,
-    /// the first time it plays in a run).
-    fn play_sound(&mut self, i: usize) {
-        let Some(Some(sound)) = seraphim_core::sounds::slots(&self.settings.sounds.custom)
+    /// A soundboard button pressed: a click or Ctrl+digit (`back` false), Ctrl+Shift+digit
+    /// (`back` true). A sound plays from its start (back: stops); a playlist starts, goes
+    /// on or back ([`seraphim_core::playlist::press`]). A playlist that can't be read is
+    /// noted on its button; nothing else stops.
+    fn press_sound(&mut self, i: usize, back: bool) {
+        use seraphim_core::playlist::{self, Entry, Press};
+        let Some(Some(file)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
             .nth(i)
         else {
             return;
         };
-        let dir = self.startup.dirs.sounds();
-        let path = dir.join(sound.file_name());
-        // A built-in sound is written again whenever it differs (a newer version's): made
-        // and compared once a run, not on every press.
-        let built_in = match &sound {
-            seraphim_core::sounds::Sound::Bell => Some("bell"),
-            seraphim_core::sounds::Sound::Chime => Some("chime"),
-            seraphim_core::sounds::Sound::ThreeBells => Some("three-bells"),
-            seraphim_core::sounds::Sound::File(_) => None,
-        };
-        if let Some(key) = built_in.filter(|k| !self.built_in_sounds_ready.contains(k))
-            && let Some(wav) = sound.built_in_wav()
-        {
-            if std::fs::read(&path).ok().as_deref() != Some(wav.as_slice()) {
-                let written = std::fs::create_dir_all(&dir)
-                    .and_then(|()| seraphim_core::settings::write_atomic(&path, &wav));
-                if let Err(e) = written {
-                    tracing::error!(error = %e, "soundboard: writing a built-in sound");
+        let path = self.folders.sound_path(&file);
+        let is_list = playlist::is_playlist(&file);
+        let name = seraphim_core::sounds::display_name(&file).to_owned();
+        let entries = if is_list {
+            // Read by the folders' worker; not yet (just dropped): nothing for now.
+            let Some(read) = self.folders.playlists.get(&file) else {
+                return;
+            };
+            match read {
+                Ok(e) => e.clone(),
+                Err(problem) => {
+                    use crate::folders::PlaylistProblem;
+                    let why = match problem {
+                        PlaylistProblem::Bad(playlist::PlaylistError::NotText) => self
+                            .i18n
+                            .t_args("sound-playlist-not-text", &[("name", name.into())]),
+                        PlaylistProblem::Bad(playlist::PlaylistError::Empty) => self
+                            .i18n
+                            .t_args("sound-playlist-empty", &[("name", name.into())]),
+                        PlaylistProblem::Unread(e) => self.i18n.t_args(
+                            "sound-playlist-unread",
+                            &[("name", name.into()), ("error", e.clone().into())],
+                        ),
+                    };
+                    tracing::warn!(slot = i, ?problem, "soundboard: a playlist can't be read");
+                    self.sound_notes.insert(i, why);
                     return;
                 }
             }
-            self.built_in_sounds_ready.insert(key);
-        }
-        if let Some(s) = &self.sounds {
-            s.play(
-                i,
-                path,
-                self.settings.sounds.volume_pct as f32 / 100.0,
-                self.settings.test_pattern.fade_ms,
-            );
+        } else {
+            vec![Entry {
+                location: path.to_string_lossy().into_owned(),
+                title: None,
+            }]
+        };
+        let at = self
+            .sound_at
+            .get(&i)
+            .filter(|(f, _)| *f == file)
+            .map_or(0, |(_, a)| *a);
+        let playing = self.sound_playing() == Some(i);
+        match playlist::press(&entries, is_list, at, playing, back) {
+            Press::Play(k) => self.play_entry(i, file, entries, k, is_list),
+            Press::Stop if playing => self.stop_sounds(),
+            Press::Stop => {}
         }
     }
 
-    /// A sound file dropped on the soundboard: copied into the sounds folder, into the
-    /// user slot it was dropped on (or the first free one).
+    /// Plays entry `k` of button `slot`'s `entries` (its file `file`).
+    fn play_entry(
+        &mut self,
+        slot: usize,
+        file: String,
+        entries: Vec<seraphim_core::playlist::Entry>,
+        k: usize,
+        playlist: bool,
+    ) {
+        let Some(entry) = entries.get(k) else {
+            return;
+        };
+        self.sound_notes.remove(&slot);
+        let Some(id) = self.sounds.as_ref().map(|s| {
+            s.play(
+                slot,
+                entry.location.clone(),
+                self.settings.sounds.volume_pct as f32 / 100.0,
+            )
+        }) else {
+            return;
+        };
+        self.sound_at.insert(slot, (file.clone(), k));
+        self.sound_now = Some(NowPlaying {
+            slot,
+            id,
+            file,
+            entries,
+            at: k,
+            playlist,
+        });
+    }
+
+    /// Fades out whatever the soundboard plays, over a second.
+    fn stop_sounds(&mut self) {
+        if let Some(s) = &self.sounds {
+            s.stop();
+        }
+        self.sound_now = None;
+    }
+
+    /// What the soundboard's player reported: a playlist goes on to its next entry when
+    /// one ends; a stream that stopped, or a sound that couldn't play, is noted on its
+    /// button (never a dialog: the show goes on).
+    fn sound_events(&mut self) {
+        let Some(events) = self
+            .sounds
+            .as_ref()
+            .map(seraphim_win::sound::Sounds::events)
+        else {
+            return;
+        };
+        use seraphim_win::sound::{Failure, SoundEvent};
+        for ev in events {
+            let (slot, id, failed) = match ev {
+                SoundEvent::Ended { slot, id } => (slot, id, None),
+                SoundEvent::Failed { slot, id, why } => (slot, id, Some(why)),
+            };
+            // Only news of what plays now: a sound since replaced or restarted is done.
+            let Some(now) = self.sound_now.take_if(|n| n.slot == slot && n.id == id) else {
+                continue;
+            };
+            let entry = &now.entries[now.at];
+            let label = entry.label().to_owned();
+            let next = seraphim_core::playlist::after_end(&now.entries, now.at);
+            match failed {
+                Some(why) => {
+                    tracing::warn!(slot, ?why, "soundboard: a sound couldn't play");
+                    let note = match why {
+                        Failure::NoStart => self
+                            .i18n
+                            .t_args("sound-no-start", &[("name", label.into())]),
+                        Failure::Open(e) | Failure::Broke(e) => self.i18n.t_args(
+                            "sound-failed",
+                            &[("name", label.into()), ("error", e.into())],
+                        ),
+                    };
+                    self.sound_notes.insert(slot, note);
+                    // The next press tries the entry after, so one bad entry doesn't
+                    // block the rest.
+                    if now.playlist {
+                        self.sound_at.insert(slot, (now.file, next.unwrap_or(0)));
+                    }
+                }
+                // An address that played to its end: on to the next entry if there's
+                // one; else a stream that stopped (a live one ends only when cut off).
+                None if entry.is_stream() && !(now.playlist && next.is_some()) => {
+                    tracing::info!(slot, "soundboard: a stream stopped");
+                    let note = self
+                        .i18n
+                        .t_args("sound-stream-stopped", &[("name", label.into())]);
+                    self.sound_notes.insert(slot, note);
+                }
+                None => match next.filter(|_| now.playlist) {
+                    Some(k) => self.play_entry(slot, now.file, now.entries, k, true),
+                    // Looping: from the top again (a playlist from its first entry).
+                    None if slot >= seraphim_core::sounds::BUILT_IN
+                        && self.settings.sounds.looping(slot) =>
+                    {
+                        self.play_entry(slot, now.file, now.entries, 0, now.playlist);
+                    }
+                    // Played to its end: the next press starts it again from the top.
+                    None if now.playlist => {
+                        self.sound_at.insert(slot, (now.file, 0));
+                    }
+                    None => {}
+                },
+            }
+        }
+    }
+
+    /// The label of what button `slot` plays now from its playlist, if it does.
+    pub fn sound_entry(&self, slot: usize) -> Option<&str> {
+        self.sound_now
+            .as_ref()
+            .filter(|n| n.slot == slot && n.playlist)
+            .map(|n| n.entries[n.at].label())
+    }
+
+    /// A sound file dropped on the soundboard: put on the user button it was dropped on
+    /// (or the first free one), numbered for it ([`Self::put_sound`]).
     fn drop_sound(&mut self, ctx: &Context, path: &std::path::Path, at: Option<egui::Pos2>) {
-        use seraphim_core::sounds::{BUILT_IN, CUSTOM_SLOTS, set_slot, slots};
+        use seraphim_core::sounds::{BUILT_IN, slots};
         let rects: Vec<(usize, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::soundboard::SLOT_RECTS_KEY)))
             .unwrap_or_default();
-        let custom = &self.settings.sounds.custom;
         let on = at
             .and_then(|p| rects.iter().find(|(_, r)| r.contains(p)))
             .map(|(i, _)| *i)
-            .filter(|i| *i >= BUILT_IN)
-            .map(|i| i - BUILT_IN);
+            .filter(|i| *i >= BUILT_IN);
         let free = || {
-            slots(custom)
+            slots(&self.folders.sound_files)
                 .iter()
+                .enumerate()
                 .skip(BUILT_IN)
-                .position(Option::is_none)
+                .find(|(_, s)| s.is_none())
+                .map(|(i, _)| i)
         };
-        let Some(slot) = on.or_else(free).filter(|s| *s < CUSTOM_SLOTS) else {
+        let Some(slot) = on.or_else(free) else {
             tracing::info!("soundboard: no free slot for a dropped sound");
             return;
         };
-        let dir = self.startup.dirs.sounds();
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let copied = std::fs::create_dir_all(&dir).and_then(|()| {
-            if path.parent() != Some(dir.as_path()) {
-                std::fs::copy(path, dir.join(&name))?;
+        self.put_sound(slot, path);
+    }
+
+    /// Copies a sound or playlist onto button `slot`, into your own sounds folder
+    /// (`crate::folders::Folders::put_sound`); why not, on the button, when it can't be
+    /// (the file can't be read, or no folder can be written to).
+    fn put_sound(&mut self, slot: usize, path: &std::path::Path) {
+        match self.folders.put_sound(slot, path) {
+            Ok(()) => {
+                self.sound_notes.remove(&slot);
             }
-            Ok(())
-        });
-        if let Err(e) = copied {
-            tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
-            return;
+            Err(err) => {
+                let name = file_name_of(&path.to_string_lossy());
+                let note = match err {
+                    crate::folders::PutError::Unread(e) => {
+                        tracing::warn!(error = %e, file = %crate::redact::path(path), "soundboard: a sound can't be read");
+                        self.i18n.t_args(
+                            "sound-not-read",
+                            &[("name", name.into()), ("error", e.to_string().into())],
+                        )
+                    }
+                    crate::folders::PutError::Unwritable(e, folder) => {
+                        tracing::error!(error = %e, file = %crate::redact::path(path), "soundboard: copying a sound");
+                        self.i18n.t_args(
+                            "sound-not-saved",
+                            &[
+                                ("name", name.into()),
+                                ("folder", folder.display().to_string().into()),
+                                ("error", e.to_string().into()),
+                            ],
+                        )
+                    }
+                };
+                self.sound_notes.insert(slot, note);
+            }
         }
-        self.settings.sounds.custom = set_slot(&self.settings.sounds.custom, slot, &name);
     }
 
     /// Uses a picture or video from the recent list, where it is.
     fn use_recent_image(&mut self, ctx: &Context, name: &str) {
-        if !Self::media_name_ok(name) || !self.media_path(name).is_file() {
+        if !Self::media_name_ok(name)
+            || !(self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
+        {
             return;
         }
         self.settings.test_pattern.remember(name);
@@ -2182,7 +2930,12 @@ impl SeraphimApp {
     /// A small preview of a recent picture or video, made on a worker the first time it's
     /// asked for.
     pub fn recent_thumb(&self, name: &str) -> Option<&egui::TextureHandle> {
-        self.recent_thumbs.get(name).and_then(Option::as_ref)
+        self.recent_thumbs.get(name)?.as_ref().map(|(t, _)| t)
+    }
+
+    /// A recent picture's or video's size in pixels, once its preview is made.
+    pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
     }
 
     fn load_recent_thumbs(&mut self, ctx: &Context) {
@@ -2246,6 +2999,10 @@ impl SeraphimApp {
         for name in missing {
             let path = self.media_path(&name);
             self.thumbs_asked.insert(name.clone());
+            // A link has no frame to read here: its place shows a video icon.
+            if seraphim_core::video::is_stream(&name) {
+                continue;
+            }
             self.media_workers
                 .thumb(ctx, name, path, RECENT_THUMB.0, RECENT_THUMB.1);
         }
@@ -2254,11 +3011,18 @@ impl SeraphimApp {
     /// Pictures and videos dropped from Explorer: used where they are and shown as media
     /// on the monitor whose tile they were dropped on (else the selected one).
     fn dropped_files(&mut self, ctx: &Context) {
-        let (files, at) = ctx.input(|i| (i.raw.dropped_files.clone(), i.pointer.hover_pos()));
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        let at = if files.is_empty() {
+            None
+        } else {
+            file_drag_pos(ctx)
+        };
         // Sound files go to the soundboard.
         if let Some(sound) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
             p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                seraphim_core::sounds::SOUND_TYPES.contains(&e.to_ascii_lowercase().as_str())
+                let e = e.to_ascii_lowercase();
+                seraphim_core::sounds::SOUND_TYPES.contains(&e.as_str())
+                    || seraphim_core::playlist::PLAYLIST_TYPES.contains(&e.as_str())
             })
         }) {
             self.drop_sound(ctx, &sound, at);
@@ -2308,7 +3072,7 @@ impl SeraphimApp {
                     cfg.double_ctrl,
                     cfg.shake,
                     cfg.shake_distance_px,
-                    cfg.on_screen == seraphim_core::settings::FindMouseScreen::WhenHidden,
+                    cfg.on_screen != seraphim_core::settings::FindMouseScreen::Never,
                     move || repaint.request_repaint(),
                 ) {
                     Ok(f) => self.find_mouse = Some(f),
@@ -2321,7 +3085,10 @@ impl SeraphimApp {
             return;
         };
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        f.set_app_hidden(self.hidden || minimized);
+        // Always: the ring on the screens as if Seraphim were hidden.
+        let always =
+            self.settings.find_mouse.on_screen == seraphim_core::settings::FindMouseScreen::Always;
+        f.set_app_hidden(always || self.hidden || minimized);
         let now = std::time::Instant::now();
         match f.take() {
             Some(Output::Show) => match seraphim_win::shell::cursor_pos() {
@@ -2462,7 +3229,19 @@ impl SeraphimApp {
         };
         let a = work(&span.slices[0].0)?;
         let b = work(&span.slices[1].0)?;
-        Some(seraphim_core::join::work_area(span.axis, [a, b]))
+        let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
+        // With the desktop shifted for an overlap, the following screen's far strip isn't
+        // seen: a window spanning the pair stops short of it. (For a gap, what's hidden
+        // lies behind the frames, at the seam, and the desktop reaches the far edge.)
+        let shifted = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        if shifted && span.overlap_px > 0 {
+            let o = span.overlap_px;
+            match span.axis {
+                seraphim_core::join::Axis::Across => area.w = (area.w - o).max(1),
+                seraphim_core::join::Axis::Down => area.h = (area.h - o).max(1),
+            }
+        }
+        Some(area)
     }
 
     /// The area the monitor menu's Bring All Windows Here, Minimize All and Restore All
@@ -2494,14 +3273,55 @@ impl SeraphimApp {
             .collect();
         for g in gdis {
             self.refresh_output(ctx, &g);
-            self.refresh_masks(&g);
+            self.refresh_masks(&g, false);
         }
         self.refresh_seams();
+        self.refresh_overlapped();
         self.restack(ctx);
     }
 
+    /// Starts the overlapped desktops joined pairs ask for (and stops the rest): on each
+    /// pair with an overlap and Overlap Desktop on, a live, shifted copy of the desktop
+    /// over the following screen ([`seraphim_win::overlap`]).
+    fn refresh_overlapped(&mut self) {
+        if self.is_demo() {
+            self.overlapped.clear();
+            return;
+        }
+        let mut specs = Vec::new();
+        for j in self.joins.iter().filter(|j| j.desktop) {
+            let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                continue;
+            };
+            let Some(copies) = span.desktop_copies() else {
+                continue;
+            };
+            let rect =
+                |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k).map(|m| m.rect);
+            if let (Some(lead), Some(follow)) = (rect(&span.slices[0].0), rect(&span.slices[1].0)) {
+                specs.push(seraphim_win::overlap::OverlapSpec {
+                    lead,
+                    follow,
+                    copies,
+                });
+            }
+        }
+        // Those whose place hasn't changed keep running (starting one takes a moment on
+        // this thread, and the projector flickers); the rest stop first, as a new one
+        // mustn't capture while an old one still shows.
+        self.overlapped.retain(|(spec, _)| specs.contains(spec));
+        let running: Vec<_> = self.overlapped.iter().map(|(spec, _)| *spec).collect();
+        for spec in specs.into_iter().filter(|s| !running.contains(s)) {
+            match seraphim_win::overlap::OverlapDesktop::start(spec) {
+                Ok(d) => self.overlapped.push((spec, d)),
+                Err(e) => tracing::error!(error = %e, "overlapped desktop not started"),
+            }
+        }
+    }
+
     /// Puts up the seam lines joined pairs ask for (and takes down the rest): on each
-    /// screen, a strip along the edge it shares with its partner.
+    /// screen, a strip along the edge it shares with its partner, and with an overlap a
+    /// second one at the overlap's far edge ([`seraphim_core::join::Span::seam_lines`]).
     fn refresh_seams(&mut self) {
         /// The strip's thickness, pixels: plain to see, thin enough to hide little.
         const SEAM_PX: i32 = 3;
@@ -2514,31 +3334,23 @@ impl SeraphimApp {
             let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
                 continue;
             };
-            let find = |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k);
-            let (Some(lead), Some(follow)) = (find(&span.slices[0].0), find(&span.slices[1].0))
-            else {
-                continue;
-            };
-            let (l, f) = (lead.rect, follow.rect);
-            let (on_lead, on_follow) = match span.axis {
-                seraphim_core::join::Axis::Across => (
-                    IRect::new(l.right() - SEAM_PX, l.y, SEAM_PX, l.h),
-                    IRect::new(f.x, f.y, SEAM_PX, f.h),
-                ),
-                seraphim_core::join::Axis::Down => (
-                    IRect::new(l.x, l.bottom() - SEAM_PX, l.w, SEAM_PX),
-                    IRect::new(f.x, f.y, f.w, SEAM_PX),
-                ),
-            };
-            want.push((lead.gdi_name.clone(), on_lead));
-            want.push((follow.gdi_name.clone(), on_follow));
+            // One line per screen, or two with an overlap (its two edges, on both).
+            for (key, lines) in span.seam_lines(SEAM_PX) {
+                let Some(m) = self.monitors().iter().find(|m| m.key == key) else {
+                    continue;
+                };
+                for l in lines {
+                    want.push((
+                        m.gdi_name.clone(),
+                        IRect::new(m.rect.x + l.x, m.rect.y + l.y, l.w, l.h),
+                    ));
+                }
+            }
         }
         self.seams.clear();
         for (g, r) in want {
             match seraphim_win::overlay::SeamLine::open(r) {
-                Ok(line) => {
-                    self.seams.insert(g, line);
-                }
+                Ok(line) => self.seams.push((g, line)),
                 Err(e) => tracing::error!(error = %e, screen = g, "seam line not shown"),
             }
         }
@@ -2564,7 +3376,11 @@ impl SeraphimApp {
             },
             |p| p.stored,
         );
-        let mut p = Profile::from_current(name, self.monitors(), stored).with_joins(&self.joins);
+        // Which screens the audience sees goes with the setup.
+        let audience = self.audience_keys();
+        let mut p = Profile::from_current(name, self.monitors(), stored)
+            .with_joins(&self.joins)
+            .with_audience(&audience);
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -2647,7 +3463,10 @@ impl SeraphimApp {
             }
         }
         tracing::info!("demo: staged setup applied to the made-up monitors");
+        // Undo and Redo keep their steps, as after a real Apply.
+        let old = std::mem::take(&mut self.staging);
         self.staging = seraphim_core::staging::Staging::new(&applied);
+        self.staging.keep_steps_from(old);
         self.displays = Displays::Ready(applied);
         crate::demo::redraw(self, ctx);
     }
@@ -2680,6 +3499,7 @@ impl SeraphimApp {
             WindowCommand::Borderless => {
                 self.windows[i].borderless = !self.windows[i].borderless;
             }
+            WindowCommand::OnTop(on) => self.windows[i].topmost = on,
             WindowCommand::Maximize => {
                 let w = &self.windows[i];
                 let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
@@ -2762,6 +3582,15 @@ impl SeraphimApp {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
+    /// The connected screens marked as ones the audience sees.
+    pub(crate) fn audience_keys(&self) -> Vec<MonitorKey> {
+        self.monitors()
+            .iter()
+            .filter(|m| self.show.is_audience(&m.key.id()))
+            .map(|m| m.key.clone())
+            .collect()
+    }
+
     /// What isn't saved, for the exit prompt: the active profile's name and how many of
     /// its settings differ, or `None` when no profile is saved at all. Only asked when
     /// [`needs_save`](Self::needs_save).
@@ -2769,18 +3598,27 @@ impl SeraphimApp {
         let p = self.active_profile()?;
         let by = self.settings.profiles.match_by;
         let n = seraphim_core::profiles::differences(p, self.monitors(), by)
-            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by);
+            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
+            + seraphim_core::profiles::audience_differences(
+                p,
+                &self.audience_keys(),
+                self.monitors(),
+                by,
+            );
         Some((p.name.clone(), n))
     }
 
-    /// Whether quitting should ask to save: nothing is saved yet, or the active profile's
-    /// monitors are all here and something differs. Never in demo mode.
+    /// Whether quitting should ask to save: nothing is saved yet and something would be
+    /// lost (staged changes, joins), or the active profile's monitors are all here and
+    /// something differs. Never in demo mode.
     fn needs_save(&self) -> bool {
         if self.is_demo() || self.monitors().is_empty() {
             return false;
         }
+        // No profile saved yet: only when there's something to lose (changes staged but
+        // not applied, or monitors joined), not every time Seraphim closes.
         if self.profiles.is_empty() {
-            return true;
+            return !self.staging.changes(self.monitors()).is_empty() || !self.joins.is_empty();
         }
         let by = self.settings.profiles.match_by;
         self.active_profile().is_some_and(|p| {
@@ -2789,6 +3627,12 @@ impl SeraphimApp {
                 .is_empty()
                 && seraphim_core::profiles::differences(p, self.monitors(), by)
                     + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
+                    + seraphim_core::profiles::audience_differences(
+                        p,
+                        &self.audience_keys(),
+                        self.monitors(),
+                        by,
+                    )
                     > 0
         })
     }
@@ -2859,6 +3703,7 @@ impl SeraphimApp {
                     before: seraphim_core::staging::Staging::new(&monitors)
                         .targets()
                         .to_vec(),
+                    applied: self.staging.targets().to_vec(),
                     deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
                     description: self.staged_description(&changes),
                 });
@@ -2933,8 +3778,11 @@ impl SeraphimApp {
     #[cfg(feature = "apply")]
     fn revert_applied(&mut self) {
         if let Some(p) = self.pending.take() {
+            // Staged again once Windows reports the old setup back (the display change
+            // that follows the revert would otherwise leave nothing staged).
+            self.restage = Some(p.applied.clone());
             match seraphim_win::apply::restore(&p.snapshot) {
-                Ok(()) => tracing::info!("reverted"),
+                Ok(()) => tracing::info!("reverted; the applied changes stay staged"),
                 Err(e) => {
                     tracing::error!("revert: {e}");
                     self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
@@ -2986,14 +3834,23 @@ impl SeraphimApp {
         };
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
-        // Joins are Seraphim's own: in effect at once, nothing to apply.
+        // Joins and audience marks are Seraphim's own: in effect at once, nothing to
+        // apply.
         let joins = p.joins_for(monitors, by);
+        let marked = p.audience_for(monitors, by);
+        let audience: Vec<(String, bool)> = monitors
+            .iter()
+            .map(|m| (m.key.id(), marked.contains(&m.key)))
+            .collect();
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
+        for (id, on) in audience {
+            self.show.set_audience(&id, on);
+        }
     }
 
     fn import_profiles(&mut self) {
@@ -3056,6 +3913,12 @@ impl SeraphimApp {
         /// As quick as a double-click.
         const WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
         if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        // Esc turns Identify off first.
+        if self.identifying() && !ctx.egui_wants_keyboard_input() {
+            self.last_escape = None;
+            out.push(Command::Identify);
             return;
         }
         // The first Esc closes whatever is open; only Esc with nothing open counts.
@@ -3122,8 +3985,12 @@ impl SeraphimApp {
                     Some((on, d)) if *on == g => d.clone(),
                     _ => String::new(),
                 };
+                // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+                // (`timer_keys`), and a plain-digit match would take them.
                 for (n, key) in DIGIT_KEYS.iter().enumerate() {
-                    if i.consume_key(none, *key) && digits.len() < seraphim_core::show::TYPED_DIGITS
+                    if !i.modifiers.alt
+                        && i.consume_key(none, *key)
+                        && digits.len() < seraphim_core::show::TYPED_DIGITS
                     {
                         digits.push(char::from(b'0' + n as u8));
                     }
@@ -3154,6 +4021,9 @@ impl SeraphimApp {
                         "typed-until",
                         &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
                     ),
+                    Some(seraphim_core::show::ClockMode::Stopwatch) => {
+                        self.i18n.t("typed-stopwatch")
+                    }
                     Some(_) => self
                         .i18n
                         .t_args("typed-minutes", &[("n", typed.clone().into())]),
@@ -3171,6 +4041,10 @@ impl SeraphimApp {
                 if self.typed.as_ref() != Some(&(g.clone(), typed.clone())) {
                     out.push(Command::Typed(Some((g.clone(), typed))));
                 }
+            }
+            // Insert, Page Up, Home, End, Page Down, Delete (the Show panel's keys).
+            if let Some(m) = self.monitors().iter().find(|m| m.gdi_name == g) {
+                crate::views::pattern_window::timer_keys(ctx, self, m, out);
             }
             let has_clock = self
                 .screen_id(&g)
@@ -3439,7 +4313,8 @@ impl SeraphimApp {
         if let Some(b) = self.blackouts.remove(&gdi) {
             if let Some(b) = b {
                 b.fade(0, ms);
-                self.fading_out.push((till, b));
+                self.fading_out
+                    .push((till, gdi.clone(), b, Overlay::Blackout));
             }
             tracing::info!(screen = %gdi, "blackout fading off");
         } else {
@@ -3464,7 +4339,7 @@ impl SeraphimApp {
                         self.blackouts.insert(gdi.clone(), Some(b));
                     }
                     Err(e) => {
-                        tracing::error!("blackout on {gdi}: {e}");
+                        tracing::error!(screen = %gdi, error = %e, "blackout not opened");
                         return;
                     }
                 }
@@ -3529,18 +4404,18 @@ impl SeraphimApp {
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
-            .map(|m| (m.gdi_name.clone(), self.show.screen(&m.key.id())))
+            .map(|m| (m.gdi_name.clone(), self.show.live(&m.key.id())))
             .filter(|(_, s)| !s.is_clear())
             .collect();
         for (gdi, screen) in screens {
             if screen.blackout && !self.blackouts.contains_key(&gdi) {
                 self.toggle_blackout(ctx, gdi.clone());
             }
-            if screen.pattern.is_some() || screen.clock.is_some() || screen.media.is_some() {
+            if screen.takes_input() {
                 self.refresh_output(ctx, &gdi);
             }
             if screen.mask.is_some() {
-                self.refresh_masks(&gdi);
+                self.refresh_masks(&gdi, false);
             }
         }
         tracing::info!("show restored");
@@ -3563,9 +4438,12 @@ impl SeraphimApp {
             // A window over the old area is closed (quietly) and opened again.
             self.outputs.remove(&g);
             self.refresh_output(ctx, &g);
-            self.refresh_masks(&g);
+            self.refresh_masks(&g, false);
         }
         self.refresh_seams();
+        // The captures start over: a display change can end them even where nothing moved.
+        self.overlapped.clear();
+        self.refresh_overlapped();
         self.restack(ctx);
     }
 
@@ -3631,6 +4509,85 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
+    /// Mute fades the sound out over the Fade Time and then mutes, keeping the level for
+    /// later (Windows keeps it too, under the mute); unmute fades in from nothing to it.
+    fn fade_mute(&mut self, ctx: &Context, mute: bool) {
+        let Some(s) = &self.audio_state else {
+            return;
+        };
+        let fade = std::time::Duration::from_millis(u64::from(self.settings.test_pattern.fade_ms));
+        self.mute_fading_step = true;
+        if mute {
+            // Already fading out: the level to come back to stays the one from before.
+            // Fading in from an unmute: the level it was going to.
+            if self.mute_after.is_none() {
+                let now = std::time::Instant::now();
+                let level = self
+                    .unmuting
+                    .take()
+                    .filter(|(until, _)| *until > now)
+                    .map_or(s.volume, |(_, to)| to);
+                self.unmute_to = Some(level);
+                self.mute_after = Some((std::time::Instant::now() + fade, level));
+                if let Some(s) = &mut self.audio_state {
+                    // Shown as 0 % at once.
+                    s.muted = true;
+                }
+                self.dispatch(ctx, Command::RampVolume(0.0));
+            }
+        } else {
+            let to = self
+                .mute_after
+                .take()
+                .map(|(_, level)| level)
+                .or(self.unmute_to.take())
+                .filter(|v| *v > 0.0)
+                .or_else(|| (s.volume > 0.0).then_some(s.volume))
+                .unwrap_or(seraphim_core::audio::UNMUTE_VOLUME);
+            self.unmute_to = None;
+            self.unmuting = Some((std::time::Instant::now() + fade, to));
+            self.dispatch(ctx, Command::SetVolume(0.0));
+            self.dispatch(ctx, Command::SetMute(false));
+            self.dispatch(ctx, Command::RampVolume(to));
+        }
+        self.mute_fading_step = false;
+    }
+
+    /// The end of a mute's fade: muted, and the level put back under the mute.
+    fn finish_mute(&mut self, ctx: &Context) {
+        let Some((at, level)) = self.mute_after else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now < at {
+            ctx.request_repaint_after(at - now);
+            return;
+        }
+        self.mute_after = None;
+        self.mute_fading_step = true;
+        self.dispatch(ctx, Command::SetMute(true));
+        self.dispatch(ctx, Command::SetVolume(level));
+        self.mute_fading_step = false;
+    }
+
+    /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
+    /// or Windows' own (cyan when it can't be read, and in demo mode).
+    fn accent_setting(&mut self, ctx: &Context) {
+        use seraphim_core::settings::Accent;
+        let want = self.settings.window.accent;
+        if self.accent_applied == Some(want) {
+            return;
+        }
+        let windows = (want == Accent::Windows && !self.is_demo())
+            .then(seraphim_win::os::accent_rgb)
+            .flatten();
+        theme::set_accent(
+            windows.map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
+        );
+        theme::apply(ctx);
+        self.accent_applied = Some(want);
+    }
+
     /// Puts Seraphim and its overlays in order.
     ///
     /// Overlays (blackouts, masks, test patterns) are topmost, so they cover the taskbar
@@ -3673,15 +4630,25 @@ impl SeraphimApp {
             .values()
             .flatten()
             .map(|b| (Overlay::Blackout, b.hwnd()));
-        let seams = self.seams.values().map(|s| (Overlay::Seam, s.hwnd()));
+        let fading = self
+            .fading_out
+            .iter()
+            .map(|(_, _, b, layer)| (*layer, b.hwnd()));
+        let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
+        let desktops = self
+            .overlapped
+            .iter()
+            .map(|(_, d)| (Overlay::Desktop, d.hwnd()));
         let overlays = overlay_layers(
-            outputs
-                .into_iter()
+            desktops
+                .chain(outputs)
                 .chain(masks)
                 .chain(seams)
+                .chain(fading)
                 .chain(blackouts),
         );
         // Each goes to the top of the band in turn: the last one ends highest.
+        let any = !overlays.is_empty();
         for h in overlays {
             match me.filter(|_| top) {
                 // Just under Seraphim, in the topmost band with it.
@@ -3689,6 +4656,38 @@ impl SeraphimApp {
                 None => seraphim_win::shell::set_topmost(h, true),
             }
         }
+        // The floating Show panel goes above them all: it's never covered.
+        if any
+            && let Some(title) = views::pattern_window::window_title(self)
+            && let Some(panel) = seraphim_win::shell::own_window(&title)
+        {
+            seraphim_win::shell::set_topmost(panel, true);
+        }
+    }
+
+    /// Puts the overlays back over the taskbar, which raises itself when another window
+    /// comes to the front. Checked about once a second while any overlay is up.
+    fn keep_overlays_up(&mut self, ctx: &Context) {
+        if !self.overlays_up() || self.is_demo() {
+            self.last_foreground = None;
+            return;
+        }
+        let front = seraphim_win::shell::foreground();
+        if front != self.last_foreground {
+            self.last_foreground = front;
+            self.restack(ctx);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
+    /// Whether any overlay window is up on a screen (a blackout, mask, output, seam).
+    pub fn overlays_up(&self) -> bool {
+        !self.blackouts.is_empty()
+            || self.masks.values().any(|v| !v.is_empty())
+            || !self.outputs.is_empty()
+            || !self.seams.is_empty()
+            || !self.overlapped.is_empty()
+            || !self.fading_out.is_empty()
     }
 
     /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
@@ -3698,7 +4697,7 @@ impl SeraphimApp {
         before: &seraphim_core::show::Screen,
         id: &str,
     ) {
-        let after = self.show.screen(id);
+        let after = self.show.live(id);
         if after.pattern != before.pattern || after.mask != before.mask {
             self.restack(ctx);
         }
@@ -3713,6 +4712,7 @@ impl SeraphimApp {
         self.monitors().iter().any(|m| {
             let g = &m.gdi_name;
             (self.blackouts.contains_key(g)
+                || self.fading_out.iter().any(|(_, f, ..)| f == g)
                 || self.masks.get(g).is_some_and(|v| !v.is_empty())
                 || self.outputs.contains_key(g))
                 && (m.rect.x..m.rect.right()).contains(&cx)
@@ -3920,6 +4920,11 @@ impl SeraphimApp {
                     self.set_joins(joins);
                 }
                 self.restore_active_profile(&arrived);
+                // A reverted Apply: what was applied goes back into Staged.
+                if let Some(setup) = self.restage.take() {
+                    let missing = self.staging.edit(|s| s.stage_setup(&setup));
+                    tracing::info!(missing, "reverted changes staged again");
+                }
             }
             Err(e) => {
                 tracing::error!("reading displays: {e}");
@@ -4056,7 +5061,8 @@ impl SeraphimApp {
                     rect: m.rect,
                     width,
                     interval_ms,
-                    cursor: s.preview.show_cursor,
+                    // Larger: drawn over the preview instead (`find_mouse::pointer`).
+                    cursor: s.preview.cursor == seraphim_core::settings::PreviewCursor::Actual,
                 }
             })
             .collect()
@@ -4186,6 +5192,17 @@ impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.capture_setting();
+        self.accent_setting(ctx);
+        self.finish_mute(ctx);
+        // `--tray`: eframe shows the window after its first frame whatever it was told;
+        // hidden again here, into the tray.
+        if self.hide_after_first_frame && ctx.cumulative_frame_nr() >= 1 {
+            self.hide_after_first_frame = false;
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        // Faded-out output windows close (dropping them).
+        let now = std::time::Instant::now();
+        self.closing_outputs.retain(|(until, _)| *until > now);
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }
@@ -4248,13 +5265,22 @@ impl eframe::App for SeraphimApp {
             self.relayer_screens(ctx);
         }
         self.load_recent_thumbs(ctx);
+        self.watch_folders(ctx);
         self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
+        self.downloaded(ctx);
+        self.turned_image(ctx);
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
-        self.fading_out.retain(|(till, _)| *till > now);
+        let fading = self.fading_out.len();
+        self.fading_out.retain(|(till, ..)| *till > now);
+        if self.fading_out.len() != fading {
+            // Seraphim may leave the topmost band now the black is gone.
+            self.restack(ctx);
+        }
+        self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.save_show();
@@ -4352,6 +5378,10 @@ impl eframe::App for SeraphimApp {
             if let Some(report) = &mut s {
                 self.audio_requested
                     .reconcile(report, std::time::Instant::now());
+                // A mute fading out shows as muted, though the sound is still going down.
+                if self.mute_after.is_some() {
+                    report.muted = true;
+                }
             }
             self.audio_state = s;
         }
@@ -4413,28 +5443,39 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
-        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9, Ctrl+0.
+        self.sound_events();
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
+        // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (stop all, fading).
         if !ctx.egui_wants_keyboard_input() {
-            use egui::{Key, KeyboardShortcut, Modifiers};
-            let keys = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-                Key::Num0,
-            ];
-            ctx.input_mut(|i| {
-                for (n, key) in keys.into_iter().enumerate() {
-                    if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)) {
-                        cmds.push(Command::PlaySound(n));
-                    }
-                }
+            // By the physical digit key: with Shift held, most layouts report the shifted
+            // symbol (`!`, `@`, …) as the key, so Ctrl+Shift+1 would never match Num1.
+            let presses: Vec<(egui::Key, egui::Modifiers, usize)> = ctx.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Key {
+                            key,
+                            physical_key,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        } if modifiers.command && !modifiers.alt => {
+                            let at = physical_key.unwrap_or(*key);
+                            let digit = DIGIT_KEYS.iter().position(|d| *d == at)?;
+                            Some((*key, *modifiers, digit))
+                        }
+                        _ => None,
+                    })
+                    .collect()
             });
+            for (key, modifiers, digit) in presses {
+                ctx.input_mut(|i| i.consume_key(modifiers, key));
+                cmds.push(match (digit, modifiers.shift) {
+                    (0, _) => Command::StopSounds,
+                    (d, true) => Command::SoundBack(d - 1),
+                    (d, false) => Command::PlaySound(d - 1),
+                });
+            }
         }
 
         // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
@@ -4454,6 +5495,10 @@ impl eframe::App for SeraphimApp {
 
         if self.widget.is_some() {
             views::widget::show(ui, self, &mut cmds);
+            // A pinned Show panel stays up beside the widget.
+            if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
+                views::pattern_window::floating(ui, self, &mut cmds);
+            }
             chrome::resize_edges(ui, &mut cmds);
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
@@ -4557,6 +5602,26 @@ pub struct WidgetRestore {
 /// exit) fit in one row, with room for previews under them.
 const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
 
+/// A file's name from its full path (or the name itself).
+fn file_name_of(name: &str) -> String {
+    std::path::Path::new(name)
+        .file_name()
+        .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// What the soundboard plays now.
+#[derive(Debug)]
+struct NowPlaying {
+    slot: usize,
+    /// The player's id for it ([`seraphim_win::sound::Sounds::play`]).
+    id: u64,
+    /// The button's file (a playlist, or the sound itself).
+    file: String,
+    entries: Vec<seraphim_core::playlist::Entry>,
+    at: usize,
+    playlist: bool,
+}
+
 /// How often the UI wakes while a clock shows: four times a second, so the second's
 /// change is never more than a quarter of a second late on the tiles.
 const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
@@ -4585,6 +5650,9 @@ const DIGIT_KEYS: [egui::Key; 10] = [
 ];
 /// The chosen picture's preview in the swatch and picker, longest side in pixels.
 const PREVIEW_SIDE: f64 = 136.0;
+/// The media picture's copy for the tiles, px on its longer side: sharp on a large tile
+/// at 200 %.
+pub const SHARP_SIDE: f64 = 1600.0;
 
 /// A request from `seraphim-cli`, and where its answer goes.
 type ControlRequest = (
@@ -4635,6 +5703,22 @@ impl SeraphimApp {
             let reply = self.control(ctx, request);
             let _ = reply_to.send(reply);
         }
+    }
+
+    /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
+    /// every other, but no duplicate, nor any screen where `keep` is (a blackout there
+    /// would cover it too).
+    pub fn others_than(&self, keep: &str) -> Vec<String> {
+        let kept = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == keep)
+            .map(|m| m.rect);
+        self.monitors()
+            .iter()
+            .filter(|m| m.gdi_name != keep && m.mirror_of.is_none() && Some(m.rect) != kept)
+            .map(|m| m.gdi_name.clone())
+            .collect()
     }
 
     /// The screens a request names (display names), or why there are none.
@@ -4699,6 +5783,12 @@ impl SeraphimApp {
                     .map(seraphim_core::patterns::Pattern::from_name)
                 {
                     Some(None) => return Reply::not_found("no such pattern"),
+                    // Your own: only one there's a file for.
+                    Some(Some(p @ seraphim_core::patterns::Pattern::Extra(n)))
+                        if !self.folders.pattern_files.contains_key(&p) =>
+                    {
+                        return Reply::not_found(format!("no pattern file numbered {n:02}"));
+                    }
                     Some(p) => p,
                     None => None,
                 };
@@ -4706,8 +5796,46 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // A script acts on the screen: the section goes Live, after the change
+                // (so a pattern held on Stage never shows on the way).
                 for g in gdis {
-                    self.show_pattern(ctx, g, pattern);
+                    let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
+                    self.show_pattern(ctx, g.clone(), pattern);
+                    self.dispatch(ctx, Command::Screen(g, live));
+                }
+                Reply::ok()
+            }
+            Request::Live {
+                target,
+                section,
+                state,
+            } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    let Some(id) = self.screen_id(&g) else {
+                        continue;
+                    };
+                    let staged = self.show.screen(&id).staged;
+                    let edit = match section {
+                        Some(sec) => ScreenEdit::Stage(
+                            sec,
+                            match state {
+                                Switch::On => false,
+                                Switch::Off => true,
+                                Switch::Toggle => !staged.get(sec),
+                            },
+                        ),
+                        None => ScreenEdit::StageAll(match state {
+                            Switch::On => false,
+                            Switch::Off => true,
+                            // Toggle: all on Stage unless something already is.
+                            Switch::Toggle => staged.is_none(),
+                        }),
+                    };
+                    self.dispatch(ctx, Command::Screen(g, edit));
                 }
                 Reply::ok()
             }
@@ -4733,6 +5861,18 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // Pause and reset act on a clock already there: with none on any of the
+                // screens there's nothing to do, which the caller is told. A message
+                // shows with a clock or alone.
+                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset | Timer::Lap);
+                if needs_clock
+                    && !gdis.iter().any(|g| {
+                        self.screen_id(g)
+                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    })
+                {
+                    return Reply::not_found("no clock or countdown on that screen");
+                }
                 let edits: Vec<ScreenEdit> = match timer {
                     Timer::Start { secs } => vec![
                         ScreenEdit::Clock(Some(ClockMode::Minutes { secs })),
@@ -4743,16 +5883,119 @@ impl SeraphimApp {
                         ScreenEdit::StartPause,
                     ],
                     Timer::Clock => vec![ScreenEdit::Clock(Some(ClockMode::Clock))],
+                    Timer::Stopwatch => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Stopwatch)),
+                        ScreenEdit::StartPause,
+                    ],
                     Timer::Pause => vec![ScreenEdit::StartPause],
                     Timer::Reset => vec![ScreenEdit::Reset],
+                    Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
                     Timer::Off => vec![ScreenEdit::Clock(None)],
                 };
+                // A script acts on the screen: the timer goes Live, after the change (so a
+                // timer held on Stage never shows on the way).
+                let edits: Vec<ScreenEdit> = edits
+                    .into_iter()
+                    .chain(std::iter::once(ScreenEdit::Stage(
+                        seraphim_core::show::Section::Timer,
+                        false,
+                    )))
+                    .collect();
                 for g in gdis {
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
                 }
+                Reply::ok()
+            }
+            Request::Sound { slot, action } => {
+                use seraphim_core::control::SoundAction;
+                if let Some(i) = slot {
+                    let files = seraphim_core::sounds::slots(&self.folders.sound_files);
+                    if files.get(i).is_none_or(Option::is_none) {
+                        return Reply::not_found(format!("no sound on button {}", i + 1));
+                    }
+                }
+                let command = match (slot, action) {
+                    (Some(i), SoundAction::Play) => Command::PlaySound(i),
+                    (Some(i), SoundAction::Back) => Command::SoundBack(i),
+                    (Some(i), SoundAction::Stop) => Command::StopSound(i),
+                    (Some(i), SoundAction::Loop(state)) => {
+                        let on = match state {
+                            Switch::On => true,
+                            Switch::Off => false,
+                            Switch::Toggle => !self.settings.sounds.looping(i),
+                        };
+                        Command::SetLooping(i, on)
+                    }
+                    (None, _) => Command::StopSounds,
+                };
+                self.dispatch(ctx, command);
+                Reply::ok()
+            }
+            Request::BlackoutOthers { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [keep] = gdis.as_slice() else {
+                    return Reply::failed("blackout others: name one screen");
+                };
+                let others = self.others_than(keep);
+                let others_out =
+                    !others.is_empty() && others.iter().all(|g| self.is_blacked_out(g));
+                let on = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !others_out,
+                };
+                self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
+                Reply::ok()
+            }
+            Request::Media { target, recent } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                if let Some(n) = recent {
+                    let list = self.settings.test_pattern.recent();
+                    let Some(name) = n
+                        .checked_sub(1)
+                        .and_then(|k| list.get(k))
+                        .map(|s| (*s).to_owned())
+                    else {
+                        return Reply::not_found(format!("no recent media {n}"));
+                    };
+                    if n > 1 {
+                        self.dispatch(ctx, Command::UseRecentImage(name));
+                    }
+                }
+                // Live, as Alt+1 … Alt+5 do; off takes it off the screen.
+                for g in gdis {
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(g.clone(), ScreenEdit::Media(recent.is_some())),
+                    );
+                    if recent.is_some() {
+                        self.dispatch(
+                            ctx,
+                            Command::Screen(
+                                g,
+                                ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                            ),
+                        );
+                    }
+                }
+                Reply::ok()
+            }
+            Request::SyncOffset { ms } => {
+                let range = seraphim_core::settings::SYNC_OFFSET_MS;
+                if !range.contains(&ms) {
+                    return Reply::failed("sync offset: between -500 and 500 ms");
+                }
+                seraphim_win::sync_audio::set_offset_ms(ms);
+                self.settings.test_pattern.sync_offset_ms = ms;
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
@@ -4778,8 +6021,18 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none())
             .map(|m| {
                 let id = m.key.id();
-                let s = self.show.screen(&id);
+                // What the screen shows: sections held on Stage aren't on it.
+                let s = self.show.live(&id);
+                // Sections in Preview (switched off the screen, empty or not): a script
+                // can tell what waits, and put the switches back.
+                let held = self.show.screen(&id);
+                let preview: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
                 json!({
+                    "preview": preview,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,
@@ -4795,9 +6048,10 @@ impl SeraphimApp {
                             "mode": c.mode,
                             "digits": face.digits,
                             "running": c.running(),
-                            "message": c.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
+                            "laps": face.laps,
                         })
                     }),
+                    "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
                 })
             })
             .collect();
@@ -4817,6 +6071,13 @@ impl SeraphimApp {
         json!({
             "demo": self.is_demo(),
             "screens": screens,
+            "sounds": {
+                "playing": self.sound_playing().map(|i| i + 1),
+                "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
+                    .filter(|n| self.settings.sounds.looping(n - 1))
+                    .collect::<Vec<_>>(),
+            },
+            "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "media": {
                 "kind": kind,
                 "fit": self.settings.test_pattern.fit,
@@ -4859,7 +6120,7 @@ impl SeraphimApp {
             .find(|m| &m.gdi_name == gdi)
             .ok_or_else(|| Reply::not_found("no such screen"))?;
         let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
-        let screen = self.show.screen(&m.key.id());
+        let screen = self.show.live(&m.key.id());
         let bgra = if self.is_blacked_out(gdi) {
             let mut b = vec![0u8; (w * h * 4) as usize];
             b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
@@ -4889,6 +6150,9 @@ impl SeraphimApp {
 /// Seraphim's overlay windows, by what wins on a screen: later ones go above earlier ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Overlay {
+    /// An overlapped desktop's shifted copy: the desktop itself, under all of Seraphim's
+    /// own pictures.
+    Desktop,
     /// An output window drawing the clock, timer or media (no pattern).
     Layers,
     /// Mask bars: over the picture, under a pattern.
@@ -4944,26 +6208,16 @@ impl SeraphimApp {
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternWindowState {
-    /// Pinned: it stays on this monitor whatever is selected.
-    pub pinned_to: Option<MonitorKey>,
-    /// The monitor it was opened for.
+    /// Pinned: the floating panel stays above other windows.
+    pub on_top: bool,
+    /// The monitor it was opened for (shown while none is selected).
     pub last: Option<MonitorKey>,
 }
 
 impl PatternWindowState {
-    /// The monitor it works on: its pinned one, else the selected one, else the one it
-    /// was opened for.
+    /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
-        self.pinned_to.as_ref().or(selected).or(self.last.as_ref())
-    }
-
-    /// Pins it to the monitor it shows now (with `selected` selected), or unpins it.
-    pub fn pin(&mut self, pin: bool, selected: Option<&MonitorKey>) {
-        self.pinned_to = if pin {
-            self.target(selected).cloned()
-        } else {
-            None
-        };
+        selected.or(self.last.as_ref())
     }
 }
 
@@ -4991,10 +6245,12 @@ mod pattern_window_tests {
             (Overlay::Blackout, "black 2"),
             (Overlay::Seam, "seam 1"),
             (Overlay::Layers, "media 3"),
+            (Overlay::Desktop, "desktop 2"),
         ]);
         assert_eq!(
             order,
             [
+                "desktop 2",
                 "clock 1",
                 "media 3",
                 "mask 1",
@@ -5011,25 +6267,16 @@ mod pattern_window_tests {
     }
 
     #[test]
-    fn pin_keeps_the_monitor_shown_when_pinned() {
-        // Opened for 1, then 2 selected: it shows 2, and pinning keeps 2.
-        let mut w = PatternWindowState {
-            pinned_to: None,
+    fn the_panel_follows_the_selection() {
+        // Opened for 1, then 2 selected: it shows 2; with nothing selected, 1. Pinning
+        // only keeps it on top.
+        let w = PatternWindowState {
+            on_top: true,
             last: Some(key(1)),
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));
-        w.pin(true, Some(&two));
-        assert_eq!(w.pinned_to, Some(two.clone()));
-        // Selecting another monitor doesn't move it.
-        let three = key(3);
-        assert_eq!(w.target(Some(&three)), Some(&two));
-        // Unpinned, it follows the selection again.
-        w.pin(false, Some(&three));
-        assert_eq!(w.target(Some(&three)), Some(&three));
-        // Nothing selected: the one it was opened for.
-        w.pin(true, None);
-        assert_eq!(w.pinned_to, Some(key(1)));
+        assert_eq!(w.target(None), Some(&key(1)));
     }
 }
 
@@ -5040,16 +6287,26 @@ pub enum ScreenEdit {
     Clock(Option<seraphim_core::show::ClockMode>),
     /// Start, or pause / resume, the countdown.
     StartPause,
-    /// Back to the full length, stopped.
+    /// Back to the full length, stopped (a stopwatch: to 0:00, its laps gone).
     Reset,
+    /// A running stopwatch's lap: the time since the last one.
+    Lap,
     /// Adds seconds to the countdown (negative: takes them off).
     Adjust(i64),
     /// A typed countdown (minutes, or a time to count to), started at once.
     Go(seraphim_core::show::ClockMode),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
+    /// The mask's bars white (true) or black.
+    MaskWhite(bool),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
+    /// Hold a section on Stage (true) or put it Live.
+    Stage(seraphim_core::show::Section, bool),
+    /// Every section on Stage, or every one Live.
+    StageAll(bool),
+    /// A section back as it started (nothing set), in Preview.
+    Clear(seraphim_core::show::Section),
 }
 
 impl ScreenEdit {
@@ -5058,27 +6315,15 @@ impl ScreenEdit {
         match self {
             ScreenEdit::Clock(None) => s.clock = None,
             ScreenEdit::Clock(Some(mode)) => {
-                let message = s
-                    .clock
-                    .as_ref()
-                    .map(|c| c.message.clone())
-                    .unwrap_or_default();
                 let mut c = Clock::new(*mode);
-                c.message = message;
-                // The clock runs at once; a countdown waits for Start.
+                // The clock runs at once; a countdown or stopwatch waits for Start.
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
                 }
                 s.clock = Some(c);
             }
             ScreenEdit::Go(mode) => {
-                let message = s
-                    .clock
-                    .as_ref()
-                    .map(|c| c.message.clone())
-                    .unwrap_or_default();
                 let mut c = Clock::new(*mode);
-                c.message = message;
                 c.start(now);
                 s.clock = Some(c);
             }
@@ -5092,17 +6337,22 @@ impl ScreenEdit {
                     c.reset();
                 }
             }
+            ScreenEdit::Lap => {
+                if let Some(c) = &mut s.clock {
+                    c.lap(now);
+                }
+            }
             ScreenEdit::Adjust(secs) => {
                 if let Some(c) = &mut s.clock {
                     c.adjust(*secs, now);
                 }
             }
-            ScreenEdit::Message(m) => {
-                if let Some(c) = &mut s.clock {
-                    c.message.clone_from(m);
-                }
-            }
+            ScreenEdit::Message(m) => s.message.clone_from(m),
             ScreenEdit::Mask(m) => s.mask = *m,
+            ScreenEdit::MaskWhite(white) => s.mask_white = *white,
+            ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
+            ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
+            ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),
@@ -5117,6 +6367,38 @@ impl ScreenEdit {
     }
 }
 
+/// Where the pointer is, in this window's points, while a file is dragged in from
+/// Explorer or dropped. The window gets no pointer moves during such a drag (and the
+/// drop's own point isn't passed on), so egui's pointer is stale then: the cursor is
+/// asked for instead.
+pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
+    let fallback = ctx.input(|i| i.pointer.hover_pos());
+    let Some((x, y)) = seraphim_win::shell::cursor_pos() else {
+        return fallback;
+    };
+    // egui gives the window's place in its points (zoom included), as everything else.
+    let Some(inner) = ctx.input(|i| i.viewport().inner_rect) else {
+        return fallback;
+    };
+    let ppp = ctx.pixels_per_point();
+    Some(egui::pos2(
+        x as f32 / ppp - inner.min.x,
+        y as f32 / ppp - inner.min.y,
+    ))
+}
+
+/// A turned copy of the media picture: its name, the turn, its pixels and size.
+type TurnedPicture = (String, u32, std::sync::Arc<Vec<u8>>, u32, u32);
+
+/// A link's download, finished.
+struct Downloaded {
+    link: String,
+    result: Result<PathBuf, seraphim_win::video::DownloadError>,
+}
+
+/// A recent file's preview, and the file's size in pixels.
+type RecentThumb = (egui::TextureHandle, (u32, u32));
+
 /// A screen's output window and what it draws from.
 struct Output {
     win: seraphim_win::pattern::PatternWindow,
@@ -5126,6 +6408,7 @@ struct Output {
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.
+#[derive(Clone)]
 struct OutputState {
     screen: seraphim_core::show::Screen,
     image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
@@ -5137,8 +6420,16 @@ struct OutputState {
     fit: seraphim_core::settings::ImageFit,
     /// The picture's scale, 1.0 as fitted.
     scale: f64,
+    /// The picture moved from the centre, screen pixels.
+    offset: (i32, i32),
     /// For a joined screen: the pair's picture and the part this screen shows.
     span: Option<SpanCut>,
+    /// The patterns drawn from files (`patterns\` beside the app).
+    svgs: crate::folders::Svgs,
+    /// The countdown's cues, marked above its digits.
+    cues: Cues,
+    /// PAUSED, shown under a paused countdown.
+    paused_label: String,
 }
 
 /// A joined screen's share of the pair's picture.
@@ -5157,7 +6448,9 @@ struct SpanCut {
 /// Whether two output states show the same picture (the same decoded pixels).
 fn same_picture(a: &OutputState, b: &OutputState) -> bool {
     match (&a.image, &b.image) {
-        (Some((x, ..)), Some((y, ..))) => std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit,
+        (Some((x, ..)), Some((y, ..))) => {
+            std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit && a.offset == b.offset
+        }
         (None, None) => true,
         _ => false,
     }
@@ -5176,7 +6469,7 @@ fn render_screen(
         return render_whole(st, p, w, h);
     };
     let mut whole = render_whole(st, p, cut.width, cut.height);
-    if p == Some(seraphim_core::patterns::Pattern::BlendCheck)
+    if p == Some(seraphim_core::patterns::Pattern::Checkerboard)
         && let Some((band, across)) = cut.overlap
     {
         seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
@@ -5209,7 +6502,7 @@ fn render_whole(
     w: u32,
     h: u32,
 ) -> seraphim_win::pattern::Frame {
-    use seraphim_core::patterns::{Pattern, compose_image_scaled};
+    use seraphim_core::patterns::{Pattern, compose_image_placed};
     let mut screen = st.screen.clone();
     screen.pattern = p;
     screen.blackout = false;
@@ -5230,40 +6523,93 @@ fn render_whole(
             .as_ref()
             .map(|(rgba, iw, ih)| (rgba.as_slice(), *iw, *ih))
     });
-    // The Image pattern is the picture itself.
-    if p == Some(Pattern::Image) {
-        let pixels = match picture {
-            Some((rgba, iw, ih)) => compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale),
-            None => seraphim_core::patterns::render(Pattern::Image, w, h),
-        };
+    // A pattern from its file covers everything else, as a built-in one does; one kept
+    // as a file with no file (or one that can't be drawn) is black.
+    if let Some(pixels) = p
+        .filter(|p| seraphim_core::pattern_files::is_file_pattern(*p))
+        .map(|p| {
+            st.svgs
+                .get(&p)
+                .and_then(|svg| crate::folders::render_svg(svg, w, h))
+                .map(|mut px| {
+                    // The Grid: a thin white line round the screen's edge, behind it.
+                    if p == Pattern::Grid {
+                        seraphim_core::patterns::edge_behind(
+                            &mut px,
+                            w,
+                            h,
+                            seraphim_core::patterns::GRID_EDGE,
+                        );
+                    }
+                    px
+                })
+                .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h))
+        })
+    {
         return seraphim_win::pattern::Frame {
             pixels,
             text: None,
             clock: Vec::new(),
-            next_in,
+            next_in: None,
         };
     }
     let shows_media = screen.media.is_some() && picture.is_some();
-    let media = screen
-        .media
-        .as_ref()
-        .and(picture)
-        .map(|(rgba, iw, ih)| compose_image_scaled(rgba, iw, ih, w, h, st.fit, st.scale));
+    let media = screen.media.as_ref().and(picture).map(|(rgba, iw, ih)| {
+        compose_image_placed(rgba, iw, ih, w, h, st.fit, st.scale, st.offset)
+    });
     let now = seraphim_win::os::now();
-    let pixels = seraphim_core::show::compose(&screen, w, h, media, now)
-        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Image, w, h));
+    let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
+        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));
     let (text, clock) = match (&screen.clock, p) {
+        (None, None) if !screen.message.is_empty() => {
+            let area = screen
+                .mask
+                .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+            let text = seraphim_win::pattern::Text {
+                text: screen.message.clone(),
+                rect: seraphim_core::show::message_alone(area),
+                rgb: seraphim_core::show::MESSAGE_RGB,
+            };
+            (Some(text), Vec::new())
+        }
         (Some(c), None) => {
             let area = screen
                 .mask
                 .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
-            let (fills, rect) = seraphim_core::show::clock_fills(&c.face(now), area);
-            let text = (!c.message.is_empty()).then(|| seraphim_win::pattern::Text {
-                text: c.message.clone(),
-                rect,
-                rgb: seraphim_core::show::MESSAGE_RGB,
-            });
-            (text, fills)
+            let face = c.face(now);
+            let art = seraphim_core::show::clock_art(&face, area);
+            let rect = art.message;
+            // Paused: PAUSED in yellow where the message goes; else the message.
+            let text = if face.paused {
+                Some(seraphim_win::pattern::Text {
+                    text: st.paused_label.clone(),
+                    rect,
+                    rgb: seraphim_core::show::YELLOW,
+                })
+            } else {
+                (!screen.message.is_empty()).then(|| seraphim_win::pattern::Text {
+                    text: screen.message.clone(),
+                    rect,
+                    rgb: seraphim_core::show::MESSAGE_RGB,
+                })
+            };
+            let countdown = c.mode.counts_down();
+            let marks = cue_icons(&face, countdown, st.cues);
+            let at = seraphim_core::show::cue_marks(art.digits, area, marks.len());
+            for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
+                // A mark over the one before hides it there: its silhouette in black
+                // first, a little larger, then the mark.
+                if i > 0 {
+                    let grow = mark_grow(r.w);
+                    let side = r.w.min(r.h).max(1) as u32;
+                    if let Some(sil) = mark_silhouette(icon, side, grow) {
+                        let g = grow as i32;
+                        paint_alpha(&mut pixels, w, h, &sil, r.x - g, r.y - g, [0, 0, 0]);
+                    }
+                }
+                paint_icon(&mut pixels, w, h, icon, r, rgb);
+            }
+            (text, art.fills())
         }
         _ => (None, Vec::new()),
     };
@@ -5304,7 +6650,213 @@ struct Imported {
     dropped: Option<Option<String>>,
 }
 
-/// The decoded picture for the Image pattern.
+/// Which countdown cues are on: Heads Up (the bell when it turns orange) and Time's Up (the three
+/// bells at zero).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cues {
+    /// The bell at the warning is on.
+    pub heads_up: bool,
+    /// The three bells at zero are on.
+    pub ending: bool,
+}
+
+/// The marks above a countdown's digits: the bell while its warning is still to
+/// come, the bells while its Time's Up is (orange once warned); none for the clock or in
+/// overtime.
+pub fn cue_icons(
+    face: &seraphim_core::show::Face,
+    countdown: bool,
+    cues: Cues,
+) -> Vec<(crate::icons::Icon, [u8; 3])> {
+    if !countdown || face.band == seraphim_core::show::Band::Over {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    // The digits' own colors: white, orange once warned, yellow while paused.
+    let white = if face.paused {
+        seraphim_core::show::YELLOW
+    } else {
+        seraphim_core::show::Band::Normal.rgb()
+    };
+    if cues.heads_up && !face.warned {
+        out.push((crate::icons::Icon::Notification, white));
+    }
+    if cues.ending {
+        let rgb = if face.warned && !face.paused {
+            seraphim_core::show::Band::Warning.rgb()
+        } else {
+            white
+        };
+        out.push((crate::icons::Icon::NotificationNew, rgb));
+    }
+    out
+}
+
+/// A Carbon icon drawn `side` pixels square, made once per icon and size: the countdown's
+/// marks are drawn again every second, on every screen with one.
+fn icon_pixels(icon: crate::icons::Icon, side: u32) -> Option<std::sync::Arc<egui::ColorImage>> {
+    type Cache = std::collections::HashMap<(&'static str, u32), std::sync::Arc<egui::ColorImage>>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side)) {
+        return Some(std::sync::Arc::clone(img));
+    }
+    let img = std::sync::Arc::new(
+        egui_extras::image::load_svg_bytes_with_size(
+            icon.svg().as_bytes(),
+            egui::SizeHint::Size {
+                width: side,
+                height: side,
+                maintain_aspect_ratio: true,
+            },
+            &resvg::usvg::Options::default(),
+        )
+        .ok()?,
+    );
+    let mut cache = cache.lock().ok()?;
+    if cache.len() >= MARK_CACHE_MAX {
+        cache.clear();
+    }
+    cache.insert((icon.name(), side), std::sync::Arc::clone(&img));
+    Some(img)
+}
+
+/// A cue mark's silhouette, `side` square plus `grow` all round: the icon with its
+/// insides filled (everything the outside can't reach through gaps in its lines), grown
+/// by `grow` pixels. Drawn in black before the mark over another, so the one behind
+/// doesn't show through it. Made once per icon and size.
+pub fn mark_silhouette(
+    icon: crate::icons::Icon,
+    side: u32,
+    grow: u32,
+) -> Option<std::sync::Arc<egui::ColorImage>> {
+    type Cache =
+        std::collections::HashMap<(&'static str, u32, u32), std::sync::Arc<egui::ColorImage>>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side, grow)) {
+        return Some(std::sync::Arc::clone(img));
+    }
+    let img = icon_pixels(icon, side)?;
+    let [iw, ih] = img.size;
+    let g = grow as usize;
+    let (w, h) = (iw + 2 * g, ih + 2 * g);
+    // Inked pixels, on a canvas with room to grow.
+    let mut ink = vec![false; w * h];
+    for y in 0..ih {
+        for x in 0..iw {
+            ink[(y + g) * w + x + g] = img.pixels[y * iw + x].a() >= SILHOUETTE_INK;
+        }
+    }
+    // The outside: everything reached from the edges without crossing ink.
+    let mut outside = vec![false; w * h];
+    let mut todo: Vec<usize> = (0..w)
+        .flat_map(|x| [x, (h - 1) * w + x])
+        .chain((0..h).flat_map(|y| [y * w, y * w + w - 1]))
+        .filter(|&i| !ink[i])
+        .collect();
+    while let Some(i) = todo.pop() {
+        if outside[i] || ink[i] {
+            continue;
+        }
+        outside[i] = true;
+        let (x, y) = (i % w, i / w);
+        if x > 0 {
+            todo.push(i - 1);
+        }
+        if x + 1 < w {
+            todo.push(i + 1);
+        }
+        if y > 0 {
+            todo.push(i - w);
+        }
+        if y + 1 < h {
+            todo.push(i + w);
+        }
+    }
+    // Inside, grown by `grow`.
+    let inside = |x: usize, y: usize| !outside[y * w + x];
+    let gi = grow as i64;
+    let mut out = egui::ColorImage::filled([w, h], egui::Color32::TRANSPARENT);
+    for y in 0..h {
+        for x in 0..w {
+            let near = (-gi..=gi).any(|dy| {
+                (-gi..=gi).any(|dx| {
+                    let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                    nx >= 0
+                        && ny >= 0
+                        && (nx as usize) < w
+                        && (ny as usize) < h
+                        && dx * dx + dy * dy <= gi * gi
+                        && inside(nx as usize, ny as usize)
+                })
+            });
+            if near {
+                out.pixels[y * w + x] = egui::Color32::WHITE;
+            }
+        }
+    }
+    let out = std::sync::Arc::new(out);
+    let mut cache = cache.lock().ok()?;
+    // Sizes come and go (a mask dragged changes the clock's): only the latest few kept.
+    if cache.len() >= MARK_CACHE_MAX {
+        cache.clear();
+    }
+    cache.insert((icon.name(), side, grow), std::sync::Arc::clone(&out));
+    Some(out)
+}
+
+/// The most cue-mark pictures (or silhouettes) kept at once, each a size of one icon.
+pub const MARK_CACHE_MAX: usize = 8;
+
+/// Ink in an icon's picture: alpha from here up counts as its lines.
+const SILHOUETTE_INK: u8 = 96;
+
+/// How far a cue mark's silhouette reaches past its lines, pixels: its side's 1/16th.
+pub fn mark_grow(side: i32) -> u32 {
+    u32::try_from((side / 16).max(1)).unwrap_or(1)
+}
+
+/// Draws a Carbon icon in `rgb` into a top-down BGRA picture, inside `r`.
+fn paint_icon(pixels: &mut [u8], w: u32, h: u32, icon: crate::icons::Icon, r: IRect, rgb: [u8; 3]) {
+    let side = r.w.min(r.h).max(1) as u32;
+    if let Some(img) = icon_pixels(icon, side) {
+        paint_alpha(pixels, w, h, &img, r.x, r.y, rgb);
+    }
+}
+
+/// Draws a picture's alpha in `rgb` into a top-down BGRA picture, its corner at `x0`, `y0`.
+fn paint_alpha(
+    pixels: &mut [u8],
+    w: u32,
+    h: u32,
+    img: &egui::ColorImage,
+    x0: i32,
+    y0: i32,
+    rgb: [u8; 3],
+) {
+    let r = IRect::new(x0, y0, 0, 0);
+    let [iw, ih] = img.size;
+    for y in 0..ih {
+        for x in 0..iw {
+            let (px, py) = (r.x + x as i32, r.y + y as i32);
+            if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 {
+                continue;
+            }
+            let a = u32::from(img.pixels[y * iw + x].a());
+            if a == 0 {
+                continue;
+            }
+            let i = (py as usize * w as usize + px as usize) * 4;
+            for (k, c) in [rgb[2], rgb[1], rgb[0]].into_iter().enumerate() {
+                let d = u32::from(pixels[i + k]);
+                pixels[i + k] = ((u32::from(c) * a + d * (255 - a)) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// The decoded picture for the media layer.
 pub struct PatternImage {
     /// Its entry in the recent list: a full path, or a file name in `images\`.
     pub name: String,
@@ -5318,6 +6870,11 @@ pub struct PatternImage {
     pub loaded_at: std::time::Instant,
     /// Small preview for the swatch and picker.
     pub texture: egui::TextureHandle,
+    /// A larger copy (up to [`SHARP_SIDE`] px across) for the tiles and the Show panel.
+    pub sharp: egui::TextureHandle,
+    /// The still picture turned as Settings asks: the turn (degrees), its pixels and
+    /// size. `None` when it isn't turned. A moving picture's frames aren't turned.
+    pub turned: Option<(u32, std::sync::Arc<Vec<u8>>, u32, u32)>,
 }
 
 /// Nicknames and physical sizes from `seraphim.conf`, per monitor.

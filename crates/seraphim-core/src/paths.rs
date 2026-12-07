@@ -17,6 +17,9 @@ pub const SETTINGS_FILE: &str = "seraphim.conf";
 pub struct DataDirs {
     /// Holds `seraphim.conf`, `profiles\` and `images\`.
     pub root: PathBuf,
+    /// The app's own folder (where `seraphim.exe` is): `sounds\` and `patterns\` go
+    /// beside it, to be easy to find and switch.
+    pub app: PathBuf,
     /// Rolling log files.
     pub logs: PathBuf,
     pub portable: bool,
@@ -32,6 +35,7 @@ impl DataDirs {
         if exe_dir.join(PORTABLE_MARKER).is_file() {
             let root = exe_dir.join("data");
             return Some(Self {
+                app: exe_dir.to_path_buf(),
                 logs: root.join("logs"),
                 root,
                 portable: true,
@@ -41,6 +45,7 @@ impl DataDirs {
         let logs = local.map_or_else(|| root.join("logs"), |l| l.join("Seraphim").join("logs"));
         Some(Self {
             root,
+            app: exe_dir.to_path_buf(),
             logs,
             portable: false,
         })
@@ -66,9 +71,23 @@ impl DataDirs {
         self.root.join("history.json")
     }
 
-    /// The soundboard's sounds: the built-in ones (written on first use) and the user's.
+    /// The soundboard's sounds, numbered by button (`seraphim_core::sounds`), in
+    /// `assets\sounds\` beside the app, as the release zip has them.
     pub fn sounds(&self) -> PathBuf {
-        self.root.join("sounds")
+        self.app.join("assets").join("sounds")
+    }
+
+    /// Your own sounds: dropped or chosen on the soundboard, kept with your settings
+    /// (`%APPDATA%\Seraphim\assets\sounds\`, or `data\assets\sounds\` when portable).
+    /// For each button, one here takes the place of the shipped one ([`Self::sounds`]).
+    pub fn own_sounds(&self) -> PathBuf {
+        self.root.join("assets").join("sounds")
+    }
+
+    /// The patterns kept as files (`seraphim_core::pattern_files`), in
+    /// `assets\patterns\` beside the app, as the release zip has them.
+    pub fn patterns(&self) -> PathBuf {
+        self.app.join("assets").join("patterns")
     }
 
     /// What each screen shows (clock, mask, pattern, blackout) and the audience marks.
@@ -95,6 +114,11 @@ mod tests {
             roaming.join("Seraphim").join("seraphim.conf")
         );
         assert_eq!(d.logs, local.join("Seraphim").join("logs"));
+        // Your own sounds with your settings, in %APPDATA%.
+        assert_eq!(
+            d.own_sounds(),
+            roaming.join("Seraphim").join("assets").join("sounds")
+        );
         assert_eq!(DataDirs::resolve(&tmp, None, Some(local)), None);
 
         std::fs::write(tmp.join(PORTABLE_MARKER), "").unwrap();
@@ -102,6 +126,13 @@ mod tests {
         assert!(d.portable);
         assert_eq!(d.profiles(), tmp.join("data").join("profiles"));
         assert_eq!(d.logs, tmp.join("data").join("logs"));
+        // Sounds and patterns in `assets` beside the app, as the zip has them.
+        assert_eq!(d.sounds(), tmp.join("assets").join("sounds"));
+        assert_eq!(d.patterns(), tmp.join("assets").join("patterns"));
+        assert_eq!(
+            d.own_sounds(),
+            tmp.join("data").join("assets").join("sounds")
+        );
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

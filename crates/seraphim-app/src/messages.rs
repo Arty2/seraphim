@@ -25,6 +25,54 @@ pub fn profile_save_error(i18n: &I18n, e: &std::io::Error) -> String {
     }
 }
 
+/// A pattern file whose contents aren't an SVG ([`seraphim_core::filetype::check`]).
+pub fn not_svg(i18n: &I18n, file: &str, why: seraphim_core::filetype::Mismatch) -> String {
+    use seraphim_core::filetype::Mismatch;
+    match why {
+        Mismatch::Other(f) => i18n.t_args(
+            "pattern-file-not-svg",
+            &[("name", file.to_owned().into()), ("found", f.name().into())],
+        ),
+        Mismatch::Unknown => {
+            i18n.t_args("pattern-file-unknown", &[("name", file.to_owned().into())])
+        }
+    }
+}
+
+/// A media file whose contents aren't what its name says: a picture (`video` false) or
+/// a video.
+pub fn wrong_media(
+    i18n: &I18n,
+    file: &str,
+    video: bool,
+    why: seraphim_core::filetype::Mismatch,
+) -> String {
+    use seraphim_core::filetype::Mismatch;
+    let name = ("name", file.to_owned().into());
+    match (why, video) {
+        (Mismatch::Other(f), false) => {
+            i18n.t_args("media-not-picture", &[name, ("found", f.name().into())])
+        }
+        (Mismatch::Other(f), true) => {
+            i18n.t_args("media-not-video", &[name, ("found", f.name().into())])
+        }
+        (Mismatch::Unknown, _) => i18n.t_args("media-unknown-content", &[name]),
+    }
+}
+
+/// Why a link wasn't downloaded, with yt-dlp's or the system's own words as the detail.
+pub fn download_error(i18n: &I18n, e: &seraphim_win::video::DownloadError) -> String {
+    use seraphim_win::video::DownloadError;
+    match e {
+        DownloadError::Start(d) => {
+            i18n.t_args("err-download-start", &[("detail", d.clone().into())])
+        }
+        DownloadError::Failed(d) => {
+            i18n.t_args("err-download-failed", &[("detail", d.clone().into())])
+        }
+    }
+}
+
 /// Why Apply or Revert failed, for the Staged popover.
 #[cfg(feature = "apply")]
 pub fn apply_error(i18n: &I18n, e: &seraphim_win::apply::ApplyError) -> String {
@@ -66,8 +114,21 @@ mod tests {
             let text = i18n.t(id);
             assert!(!text.is_empty() && text != id, "{id} → {text:?}");
         }
-        assert!(profile_error(&i18n, &ProfileError::Newer(9)).contains("newer Seraphim"));
+        assert!(
+            profile_error(&i18n, &ProfileError::Newer(9)).contains("newer version of Seraphim")
+        );
+        use seraphim_core::filetype::{Format, Mismatch};
+        for text in [
+            not_svg(&i18n, "01_black.svg", Mismatch::Other(Format::Png)),
+            not_svg(&i18n, "01_black.svg", Mismatch::Unknown),
+            wrong_media(&i18n, "a.mp4", true, Mismatch::Other(Format::Jpeg)),
+            wrong_media(&i18n, "a.png", false, Mismatch::Other(Format::Matroska)),
+            wrong_media(&i18n, "a.png", false, Mismatch::Unknown),
+        ] {
+            // Every placeable filled: Fluent shows a missing one as `{$name}`.
+            assert!(!text.is_empty() && !text.contains('{'), "{text}");
+        }
         let way = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "x");
-        assert!(profile_save_error(&i18n, &way).contains("pick another name"));
+        assert!(profile_save_error(&i18n, &way).contains("choose another name"));
     }
 }

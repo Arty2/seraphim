@@ -71,7 +71,7 @@ mod tests {
         assert!(resource.is_ok(), "{:?}", resource.err().map(|(_, e)| e));
         let i = I18n::english();
         assert_eq!(i.t("preview"), "Preview");
-        assert_eq!(i.t_args("fps-value", &[("fps", 30.into())]), "30 fps");
+        assert_eq!(i.t_args("fps-value", &[("fps", 30.into())]), "30 FPS");
         assert_eq!(i.t("no-such-id"), "no-such-id");
     }
 }

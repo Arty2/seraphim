@@ -33,22 +33,36 @@ control commands ask the running Seraphim to act.
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
 Commands:
-  monitors [--ddc]   Connected monitors: ids, modes, positions, colour, sizes; with --ddc
+  monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
   profiles           Saved profiles and how many of their monitors are connected
-  stage <profile>    What loading the profile would change (the Staged list)
+  queue <profile>    What loading the profile would change (the Queue)
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
   help               This text
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   blackout <monitor> [on|off|toggle]
-  pattern <monitor> <name|off>        colour_bars, grid, outline, gradient, ...
+  blackout others <monitor> [on|off|toggle]
+                                      Every screen but this one to black, or back
+  pattern <monitor> <name|none>       sync, grid, color_bars, white, black, gray, checkerboard,
+                                      or 07 … 99: your own (assets\\patterns\\07_….svg)
+  media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
+                                      use, 2-5: the ones before it); off takes it off
   audience <monitor> [on|off|toggle]
-  timer <monitor> start 15m | to 18:30 | clock | pause | reset | message <text> | off
+  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
+                  | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
+  sound <n> [back|stop|loop [on|off|toggle]] | sound stop
+                                      Soundboard button n (1-99): play it (a playlist:
+                                      the next entry), back, stop, Loop; or stop every sound
+  sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
+                                      12 hundredths earlier)
+  live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
+                                      on: Live (shown); off: in Preview (not shown)
   profile load <name>
-  state                               What every screen shows (layers, clock, media)
+  state                               What every screen shows (layers, clock, media), what
+                                      the soundboard plays and loops, the Sync offset
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 
@@ -245,11 +259,12 @@ impl Args {
             Some("monitors") if words.len() == 1 => Command::Monitors { ddc },
             Some("watch") if words.len() == 1 => Command::Watch,
             Some("profiles") if words.len() == 1 => Command::Profiles,
-            Some("stage") => Command::Stage(arg(&words, "profile name")?),
+            Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "blackout" | "pattern" | "audience" | "timer" | "profile" | "state" | "screenshot",
+                "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
+                | "screenshot" | "sound" | "media" | "sync",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -695,7 +710,7 @@ fn output_name(o: OutputTech) -> &'static str {
     }
 }
 
-/// One entry of the Staged list.
+/// One entry of the Queue.
 #[derive(Serialize)]
 struct ChangeOut {
     /// position, primary, mode, orientation, scale, hdr, mirror

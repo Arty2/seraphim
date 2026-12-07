@@ -112,7 +112,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             if table {
                 // Tabular │ Preview · ⚙: Interactive, frame rate and the inspector toggle
                 // don't apply here, so they're hidden rather than greyed.
+                ui.add_space(GEAR_SPACE);
                 settings_button(ui, out);
+                crate::views::usage::in_row(ui, app);
                 return ui.min_rect().width();
             }
 
@@ -127,7 +129,13 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::ToggleInteractive);
             }
 
-            let fps_label = fps_label(app, s.fps, s.fps_adaptive);
+            // The rate the previews run at now (adaptive: what it measures), steadied.
+            let shown = if s.preview {
+                measured_fps(ui, app)
+            } else {
+                s.fps
+            };
+            let fps_label = fps_label(app, shown, s.fps_adaptive);
             let fps_tip = t("fps-tip");
             let mut fps_btn = Btn::new(Icon::Video, &fps_label)
                 .enabled(s.preview)
@@ -140,7 +148,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
 
+            ui.add_space(GEAR_SPACE);
             settings_button(ui, out);
+            crate::views::usage::in_row(ui, app);
             ui.min_rect().width()
         },
     );
@@ -241,6 +251,10 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .on_hover_cursor(CursorIcon::PointingHand);
     // Settings → About: the changelog, and the update when there is one.
     if resp.clicked() {
+        // With the changelog unfolded.
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(crate::dialogs::settings::changelog_open_id(), true);
+        });
         out.push(Command::OpenSettingsAt(
             seraphim_core::settings::SettingsSection::About,
         ));
@@ -257,6 +271,32 @@ fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
     app.i18n.t_args(id, &[("fps", fps.into())])
 }
 
+/// More room before the gear than between the other buttons, as it ends the group.
+const GEAR_SPACE: f32 = 6.0;
+
+/// How often the frame-rate button's measured rate may change, so it doesn't flicker.
+const FPS_SHOWN_EVERY: f64 = 1.0;
+
+/// The previews' measured frame rate, as the button shows it: read again once a second
+/// at most.
+fn measured_fps(ui: &Ui, app: &SeraphimApp) -> u32 {
+    let id = Id::unique("fps_shown");
+    let now = ui.input(|i| i.time);
+    let kept: Option<(f64, u32)> = ui.ctx().data(|d| d.get_temp(id));
+    match kept {
+        Some((at, fps)) if now - at < FPS_SHOWN_EVERY => fps,
+        _ => {
+            let fps = u32::try_from(app.previews.fps())
+                .unwrap_or(u32::MAX)
+                .min(999);
+            ui.ctx().data_mut(|d| d.insert_temp(id, (now, fps)));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(FPS_SHOWN_EVERY));
+            fps
+        }
+    }
+}
+
 /// The frame rates: 30 adaptive (the default) first, then each fixed rate.
 fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
     let ui_state = &app.settings.ui;
@@ -270,6 +310,10 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
             let choices = std::iter::once((ADAPTIVE_FPS, true))
                 .chain(PREVIEW_FPS.iter().map(|&f| (f, false)));
             for (fps, adaptive) in choices {
+                // A line between Adaptive and the fixed rates.
+                if !adaptive && fps == PREVIEW_FPS[0] {
+                    ui.separator();
+                }
                 let selected = fps == ui_state.fps && adaptive == ui_state.fps_adaptive;
                 if menu_item(ui, &fps_label(app, fps, adaptive), selected).clicked() {
                     out.push(Command::SetFps(fps, adaptive));
@@ -417,7 +461,7 @@ pub(crate) fn update_notice(
                     .t_args("update-available", &[("tag", u.tag.clone().into())]),
             )
             .font(egui::FontId::new(13.5, theme::semibold()))
-            .color(theme::ACCENT),
+            .color(theme::accent()),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if Btn::new(Icon::Launch, &app.i18n.t("update-download"))
@@ -506,7 +550,8 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> boo
             .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
     }
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    Icon::WarningAlt.paint(ui, icon, theme::WARNING);
+    // The gear with a solid warning triangle in its corner (O13).
+    Icon::SettingsWarning.paint(ui, icon, theme::WARNING);
     let tip = app.i18n.t_args(
         "session-problems-tip",
         &[

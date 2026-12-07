@@ -93,6 +93,20 @@ choice!(
     default WidgetMode
 );
 choice!(
+    /// Settings → Preview → Pointer in Previews: drawn larger (as big as over a window),
+    /// as captured (tiny on a small preview), or not at all.
+    PreviewCursor { Larger = "larger", Actual = "actual", Off = "off" } default Larger
+);
+choice!(
+    /// Settings → Preview → Overlays on Previews: a screen's own picture (pattern, clock,
+    /// media, mask) see-through on its tile, so the windows behind show, or solid.
+    PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
+);
+choice!(
+    /// Settings → Window & Tray → Accent Color: Seraphim's cyan or Windows' own accent.
+    Accent { Cyan = "cyan", Windows = "windows" } default Cyan
+);
+choice!(
     /// Settings → Profiles → Match Monitors By.
     MatchBy { ModelAndSerial = "model_and_serial", ModelOnly = "model_only" } default ModelAndSerial
 );
@@ -138,12 +152,14 @@ choice!(
 choice!(
     /// Settings → Mouse → Find My Mouse → On the Screen.
     FindMouseScreen {
-        /// Also ring the real pointer while Seraphim is hidden (tray) or minimized.
+        /// Ring the real pointer on the screens too, always.
+        Always = "always",
+        /// Ring the real pointer only while Seraphim is hidden (tray) or minimized.
         WhenHidden = "when_hidden",
         /// Only on Seraphim's previews.
         Never = "never",
     }
-    default WhenHidden
+    default Always
 );
 choice!(
     /// Settings → Mouse → Mouse Between Screens.
@@ -227,27 +243,60 @@ pub struct Settings {
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundSettings {
-    /// The user's slots' file names in the sounds folder, joined by `|` (empty: none).
-    pub custom: String,
     /// The buttons' volume, percent of the output's.
     pub volume_pct: u32,
-    /// The Three Bells sound plays when a countdown reaches zero (the pattern window's
-    /// Clock / Timer).
+    /// Time's Up: the Three Bells sound plays when a countdown reaches zero (the Show
+    /// panel's Timer).
     pub bells_at_zero: bool,
-    /// The chime plays when a countdown turns to its warning (orange).
+    /// Heads Up: the bell plays when a countdown turns to its warning (orange). Its old
+    /// name stays, for the files already written.
     pub chime_at_warning: bool,
     /// A screen fades to black when its countdown reaches zero.
     pub fade_at_zero: bool,
+    /// The buttons that loop, by number, comma-separated (`4, 5`): [`Self::looping`].
+    pub looping: String,
+}
+
+impl SoundSettings {
+    /// Whether button `slot` (0-based) loops: plays again from the start when it ends.
+    pub fn looping(&self, slot: usize) -> bool {
+        self.loop_slots().contains(&slot)
+    }
+
+    /// Sets button `slot` (0-based) looping or not.
+    pub fn set_looping(&mut self, slot: usize, on: bool) {
+        let mut slots = self.loop_slots();
+        slots.retain(|s| *s != slot);
+        if on {
+            slots.push(slot);
+        }
+        slots.sort_unstable();
+        self.looping = slots
+            .iter()
+            .map(|s| (s + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+
+    /// The looping buttons (0-based); numbers that aren't buttons are left out.
+    fn loop_slots(&self) -> Vec<usize> {
+        self.looping
+            .split(',')
+            .filter_map(|n| n.trim().parse::<usize>().ok())
+            .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
+            .map(|n| n - 1)
+            .collect()
+    }
 }
 
 impl Default for SoundSettings {
     fn default() -> Self {
         Self {
-            custom: String::new(),
             volume_pct: 80,
             bells_at_zero: false,
             chime_at_warning: false,
             fade_at_zero: false,
+            looping: String::new(),
         }
     }
 }
@@ -271,7 +320,52 @@ pub struct TestPatternSettings {
     pub video_loop: bool,
     /// A video plays without sound.
     pub video_muted: bool,
+    /// A video's own volume, percent ([`VIDEO_VOLUME`]): above 100 boosts a quiet one
+    /// (mpv only; Windows' player stops at 100).
+    pub video_volume_pct: u32,
+    /// The picture's offset right from the centre, screen pixels ([`MEDIA_OFFSET`]).
+    pub offset_x: i32,
+    /// The picture's offset down from the centre, screen pixels ([`MEDIA_OFFSET`]).
+    pub offset_y: i32,
+    /// The picture turned clockwise, degrees, any angle ([`ROTATION_DEG`]).
+    pub rotation_deg: u32,
+    /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
+    pub camera_size: String,
+    /// The Sync pattern's click moved from the second, milliseconds (earlier when
+    /// negative): to cancel a delay already measured ([`SYNC_OFFSET_MS`]).
+    pub sync_offset_ms: i32,
 }
+
+/// How far the Sync pattern's click can be moved, milliseconds either way: half a second.
+pub const SYNC_OFFSET_MS: std::ops::RangeInclusive<i32> = -500..=500;
+
+/// One press of ↑ or ↓ over the Sync pattern moves its click this far, milliseconds.
+pub const SYNC_OFFSET_STEP_MS: i32 = 10;
+
+/// The sizes a camera can be asked for, pixels, largest first.
+pub const CAMERA_SIZES: [(u32, u32); 4] = [(3840, 2160), (1920, 1080), (1280, 720), (640, 480)];
+
+impl TestPatternSettings {
+    /// The size a camera is asked for ([`Self::camera_size`]); `None` for its own.
+    pub fn camera_size(&self) -> Option<(u32, u32)> {
+        let (w, h) = self.camera_size.trim().split_once(['x', 'X', '×'])?;
+        Some((w.trim().parse().ok()?, h.trim().parse().ok()?)).filter(|&(w, h)| w > 0 && h > 0)
+    }
+
+    /// Asks cameras for `size`, or (`None`) for their own.
+    pub fn set_camera_size(&mut self, size: Option<(u32, u32)>) {
+        self.camera_size = size.map_or_else(String::new, |(w, h)| format!("{w}x{h}"));
+    }
+}
+
+/// How far a picture or video can be turned, degrees clockwise.
+pub const ROTATION_DEG: RangeInclusive<u32> = 0..=359;
+
+/// How far the picture can be moved from the centre, pixels either way.
+pub const MEDIA_OFFSET: std::ops::RangeInclusive<i32> = -16_000..=16_000;
+
+/// A video's volume, percent: silent to twice its own level (mpv's `--volume-max`).
+pub const VIDEO_VOLUME: std::ops::RangeInclusive<u32> = 0..=200;
 
 /// The picture's scale, percent: from a tenth to ten times its fitted size.
 pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
@@ -315,6 +409,12 @@ impl Default for TestPatternSettings {
             scale_pct: 100,
             video_loop: true,
             video_muted: true,
+            video_volume_pct: 100,
+            offset_x: 0,
+            offset_y: 0,
+            rotation_deg: 0,
+            camera_size: String::new(),
+            sync_offset_ms: 0,
         }
     }
 }
@@ -357,8 +457,23 @@ impl Settings {
 
 /// Longest nickname kept.
 pub const NICKNAME_MAX: usize = 40;
-/// Accepted physical sizes, mm per side.
-pub const SIZE_MM: RangeInclusive<f64> = 30.0..=3000.0;
+/// Accepted physical sizes, mm per side: from a small display (3 cm) to a large
+/// projection screen (10 m wide, about 450″ across). A smaller top refused real
+/// projection screens.
+pub const SIZE_MM: RangeInclusive<f64> = 30.0..=10_000.0;
+
+/// A physical size (mm) scaled down, keeping its shape, so neither side passes
+/// [`SIZE_MM`]'s top, and up so neither falls under its bottom.
+pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
+    let (lo, hi) = (*SIZE_MM.start(), *SIZE_MM.end());
+    if w <= 0.0 || h <= 0.0 {
+        return (w.clamp(lo, hi), h.clamp(lo, hi));
+    }
+    let down = (hi / w.max(h)).min(1.0);
+    let (w, h) = (w * down, h * down);
+    let up = (lo / w.min(h)).max(1.0);
+    ((w * up).min(hi), (h * up).min(hi))
+}
 
 /// Settings → Preview.
 #[derive(Debug, Clone, PartialEq)]
@@ -366,7 +481,10 @@ pub struct PreviewSettings {
     pub background: BackgroundPreview,
     pub pause_when_hidden: bool,
     pub quality: PreviewQuality,
-    pub show_cursor: bool,
+    /// The pointer on the previews.
+    pub cursor: PreviewCursor,
+    /// A screen's own picture on its tile: see-through or solid.
+    pub overlays: PreviewOverlays,
     pub widget_fps: u32,
 }
 
@@ -399,6 +517,8 @@ pub struct WindowSettings {
     pub check_updates: bool,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
+    /// The accent color: selection, lit buttons, what's chosen.
+    pub accent: Accent,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews.
@@ -493,7 +613,8 @@ impl Default for Settings {
                 background: BackgroundPreview::default(),
                 pause_when_hidden: true,
                 quality: PreviewQuality::default(),
-                show_cursor: false,
+                cursor: PreviewCursor::default(),
+                overlays: PreviewOverlays::default(),
                 widget_fps: 10,
             },
             canvas: CanvasSettings {
@@ -515,12 +636,13 @@ impl Default for Settings {
                 check_updates: true,
                 remember_geometry: true,
                 close_button: CloseButton::default(),
+                accent: Accent::default(),
                 geometry: None,
                 hide_from_capture: false,
             },
             profiles: ProfileSettings {
                 store_ddc: true,
-                store_input: false,
+                store_input: true,
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),
@@ -595,7 +717,8 @@ impl Settings {
         v.choice("preview", "background", &mut p.background);
         v.bool("preview", "pause_when_hidden", &mut p.pause_when_hidden);
         v.choice("preview", "quality", &mut p.quality);
-        v.bool("preview", "show_cursor", &mut p.show_cursor);
+        v.choice("preview", "cursor", &mut p.cursor);
+        v.choice("preview", "overlays", &mut p.overlays);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
 
         let c = &mut self.canvas;
@@ -636,6 +759,7 @@ impl Settings {
         v.bool("window", "check_updates", &mut w.check_updates);
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
+        v.choice("window", "accent", &mut w.accent);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
@@ -688,7 +812,6 @@ impl Settings {
         v.string("test_pattern", "image", &mut self.test_pattern.image);
         v.choice("test_pattern", "fit", &mut self.test_pattern.fit);
         v.string("window_actions", "custom", &mut self.window_actions.custom);
-        v.string("sounds", "custom", &mut self.sounds.custom);
         v.range("sounds", "volume_pct", &mut self.sounds.volume_pct, 0..=100);
         v.bool("sounds", "bells_at_zero", &mut self.sounds.bells_at_zero);
         v.bool(
@@ -697,6 +820,7 @@ impl Settings {
             &mut self.sounds.chime_at_warning,
         );
         v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
+        v.string("sounds", "looping", &mut self.sounds.looping);
         v.bool(
             "window_actions",
             "run_on_send",
@@ -709,6 +833,11 @@ impl Settings {
             FADE_MS,
         );
         v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.string(
+            "test_pattern",
+            "camera_size",
+            &mut self.test_pattern.camera_size,
+        );
         v.range(
             "test_pattern",
             "scale_pct",
@@ -724,6 +853,36 @@ impl Settings {
             "test_pattern",
             "video_muted",
             &mut self.test_pattern.video_muted,
+        );
+        v.range(
+            "test_pattern",
+            "video_volume_pct",
+            &mut self.test_pattern.video_volume_pct,
+            VIDEO_VOLUME,
+        );
+        v.signed(
+            "test_pattern",
+            "offset_x",
+            &mut self.test_pattern.offset_x,
+            MEDIA_OFFSET,
+        );
+        v.signed(
+            "test_pattern",
+            "sync_offset_ms",
+            &mut self.test_pattern.sync_offset_ms,
+            SYNC_OFFSET_MS,
+        );
+        v.signed(
+            "test_pattern",
+            "offset_y",
+            &mut self.test_pattern.offset_y,
+            MEDIA_OFFSET,
+        );
+        v.range(
+            "test_pattern",
+            "rotation_deg",
+            &mut self.test_pattern.rotation_deg,
+            ROTATION_DEG,
         );
     }
 
@@ -758,6 +917,15 @@ impl Settings {
                 ));
             }
         }
+        // One key can't both start and reset the countdown: Reset's is unset.
+        let start = k.clock_start.trim().parse::<Shortcut>().ok();
+        if start.is_some() && start == k.clock_reset.trim().parse::<Shortcut>().ok() {
+            k.clock_reset.clear();
+            fixes.push(Fix::new(
+                "shortcuts",
+                "the countdown's Start / Pause and Reset shortcuts were the same; Reset unset",
+            ));
+        }
         let k = &self.shortcuts;
         let all = [
             k.toggle_widget,
@@ -773,6 +941,29 @@ impl Settings {
                 "two global shortcuts are the same; all reset to defaults",
             ));
             self.shortcuts = ShortcutSettings::default();
+        }
+        // A countdown key that's another global shortcut's would fail to register (one
+        // of the two silently lost): the countdown's is unset.
+        let k = &mut self.shortcuts;
+        let globals = [
+            k.toggle_widget,
+            k.identify,
+            k.find_mouse,
+            k.panic,
+            k.blackout_here,
+        ];
+        for slot in [&mut k.clock_start, &mut k.clock_reset] {
+            if slot
+                .trim()
+                .parse::<Shortcut>()
+                .is_ok_and(|s| globals.contains(&s))
+            {
+                slot.clear();
+                fixes.push(Fix::new(
+                    "shortcuts",
+                    "a countdown shortcut was another global shortcut's; unset",
+                ));
+            }
         }
     }
 
@@ -815,16 +1006,7 @@ impl Settings {
         }
         if let Some(v) = table.get("window_apps") {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
-            // Files from before the presets: add them under the user's own choices.
-            let has_presets = table
-                .get("window_actions")
-                .and_then(|t| t.get(PRESETS_KEY))
-                .is_some();
-            if !has_presets {
-                settings.window_actions.add_presets();
-            }
         }
-        reader.seen.insert(("window_actions", PRESETS_KEY));
         for (section, value) in &table {
             if section == "schema_version" || section == "monitors" || section == "window_apps" {
                 continue;
@@ -865,9 +1047,6 @@ impl Settings {
         writer
             .table
             .insert("window_apps".into(), Value::Table(apps));
-        if let Some(Value::Table(t)) = writer.table.get_mut("window_actions") {
-            t.insert(PRESETS_KEY.into(), Value::Boolean(true));
-        }
         let monitors = write_monitors(&self.monitors);
         if !monitors.is_empty() {
             writer
@@ -972,10 +1151,6 @@ fn read_old_find_mouse(
         _ => (FindMouseCtrl::Left, false),
     };
 }
-
-/// `[window_actions] presets = true`: the file's `[window_apps]` already holds the
-/// presets (or the user's edits of them), so they're not added again.
-const PRESETS_KEY: &str = "presets";
 
 /// `[window_apps]` `"powerpnt.exe" = "Shift+F5"` → each app's preferred window action.
 fn read_window_apps(
@@ -1215,6 +1390,14 @@ trait Visitor {
         v: &mut u32,
         range: RangeInclusive<u32>,
     );
+    /// A whole number that can be negative, within `range`.
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        range: RangeInclusive<i32>,
+    );
     /// One of a fixed list of numbers; other values snap to the nearest.
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]);
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
@@ -1301,13 +1484,34 @@ impl Visitor for Reader<'_> {
         *v = clamped;
     }
 
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        range: RangeInclusive<i32>,
+    ) {
+        let Some(raw) = self.integer(section, key) else {
+            return;
+        };
+        let clamped = raw.clamp(i64::from(*range.start()), i64::from(*range.end())) as i32;
+        if i64::from(clamped) != raw {
+            self.fix(
+                section,
+                key,
+                format!("{raw} is out of range; clamped to {clamped}"),
+            );
+        }
+        *v = clamped;
+    }
+
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]) {
         let Some(raw) = self.integer(section, key) else {
             return;
         };
         let nearest = *allowed
             .iter()
-            .min_by_key(|a| (i64::from(**a) - raw).unsigned_abs())
+            .min_by_key(|a| i64::from(**a).abs_diff(raw))
             .expect("allowed list is never empty");
         if i64::from(nearest) != raw {
             self.fix(
@@ -1461,6 +1665,16 @@ impl Visitor for Writer {
         self.put(section, key, Value::Integer(i64::from(*v)));
     }
 
+    fn signed(
+        &mut self,
+        section: &'static str,
+        key: &'static str,
+        v: &mut i32,
+        _: RangeInclusive<i32>,
+    ) {
+        self.put(section, key, Value::Integer(i64::from(*v)));
+    }
+
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, _: &[u32]) {
         self.put(section, key, Value::Integer(i64::from(*v)));
     }
@@ -1496,10 +1710,40 @@ impl Visitor for Writer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn buttons_loop_by_number() {
+        let mut s = SoundSettings::default();
+        assert!(!s.looping(4));
+        s.set_looping(4, true);
+        s.set_looping(1, true);
+        assert_eq!(s.looping, "2, 5");
+        assert!(s.looping(4) && s.looping(1) && !s.looping(2));
+        s.set_looping(4, false);
+        assert_eq!(s.looping, "2");
+        // Not buttons: left out.
+        s.looping = "0, x, 3, 500".into();
+        assert!(s.looping(2) && !s.looping(0));
+    }
+
     use super::*;
 
     fn read(text: &str) -> (Settings, Vec<Fix>) {
         Settings::from_toml(text).expect("valid TOML")
+    }
+
+    #[test]
+    fn sizes_are_fitted_keeping_their_shape() {
+        // A 150″ 16:9 projection screen is taken as it is.
+        let screen = (3320.0, 1868.0);
+        assert_eq!(fit_size_mm(screen), screen);
+        // Past the top: scaled down, same shape.
+        let (w, h) = fit_size_mm((20_000.0, 10_000.0));
+        assert_eq!(w, 10_000.0);
+        assert!((w / h - 2.0).abs() < 1e-9);
+        // Under the bottom: scaled up.
+        let (w, h) = fit_size_mm((10.0, 20.0));
+        assert_eq!(w, 30.0);
+        assert!((h / w - 2.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1548,6 +1792,25 @@ mod tests {
     }
 
     #[test]
+    fn the_countdowns_two_shortcuts_cant_be_the_same() {
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+S\"\nclock_reset = \"ctrl+alt+s\"\n";
+        let (s, fixes) = Settings::from_toml(text).unwrap();
+        assert_eq!(s.shortcuts.clock_start, "Ctrl+Alt+S");
+        assert_eq!(s.shortcuts.clock_reset, "", "Reset's unset");
+        assert!(!fixes.is_empty());
+    }
+
+    #[test]
+    fn a_countdown_shortcut_on_another_global_one_is_unset() {
+        // Ctrl+Shift+I is Identify's by default.
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Shift+I\"\nclock_reset = \"Ctrl+Alt+R\"\n";
+        let (s, fixes) = Settings::from_toml(text).unwrap();
+        assert_eq!(s.shortcuts.clock_start, "");
+        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
+    }
+
+    #[test]
     fn a_countdown_shortcut_on_an_in_app_key_is_unset() {
         let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Enter\"\nclock_reset = \"Ctrl+Alt+R\"\n";
         let (s, _) = read(text);
@@ -1574,21 +1837,13 @@ mod tests {
     }
 
     #[test]
-    fn window_apps_removed_stay_removed_and_old_files_get_presets() {
+    fn window_apps_removed_stay_removed() {
         let mut s = Settings::default();
         s.window_actions.apps.remove("chrome.exe");
         let (back, fixes) = Settings::from_toml(&s.to_toml()).expect("reads its own file");
         assert!(fixes.is_empty(), "{fixes:?}");
         assert!(!back.window_actions.apps.contains_key("chrome.exe"));
         assert!(back.window_actions.apps.contains_key("vlc.exe"));
-        // A file written before the presets: its own entry kept, the presets added.
-        let old = "schema_version = 1\n[window_apps]\n\"chrome.exe\" = \"F9\"\n";
-        let (back, _) = Settings::from_toml(old).expect("an old file reads");
-        assert_eq!(
-            back.window_actions.preferred("chrome.exe").to_string(),
-            "F9"
-        );
-        assert_eq!(back.window_actions.preferred("vlc.exe").to_string(), "F");
     }
 
     #[test]
@@ -1599,14 +1854,18 @@ mod tests {
         s.ui.fps_adaptive = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
+        s.window.accent = Accent::Windows;
+        s.preview.cursor = PreviewCursor::Off;
+        s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
-        s.sounds.custom = "|applause.mp3".into();
         s.sounds.volume_pct = 40;
         s.sounds.bells_at_zero = true;
         s.sounds.chime_at_warning = true;
         s.sounds.fade_at_zero = true;
+        s.sounds.set_looping(3, true);
+        s.sounds.set_looping(10, true);
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
@@ -1635,6 +1894,12 @@ mod tests {
             scale_pct: 150,
             video_loop: false,
             video_muted: false,
+            video_volume_pct: 160,
+            offset_x: -120,
+            offset_y: 40,
+            rotation_deg: 45,
+            camera_size: "1280x720".into(),
+            sync_offset_ms: -120,
         };
         s.monitors.insert(
             "DEL-A1D2-7F2K3J3".into(),
@@ -1664,6 +1929,14 @@ mod tests {
         let (back, fixes) = read(&text);
         assert_eq!(fixes, vec![]);
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn extreme_numbers_snap_without_overflow() {
+        for n in ["-9223372036854775808", "-1e300"] {
+            let (s, _) = read(&format!("schema_version = 1\n[ui]\nfps = {n}\n"));
+            assert_eq!(s.ui.fps, PREVIEW_FPS[0]);
+        }
     }
 
     #[test]
@@ -1901,5 +2174,18 @@ mod tests {
                 let _ = Settings::from_toml(&text);
             }
         }
+    }
+
+    #[test]
+    fn camera_size_reads_back() {
+        let mut t = TestPatternSettings::default();
+        assert_eq!(t.camera_size(), None);
+        t.set_camera_size(Some((1920, 1080)));
+        assert_eq!(t.camera_size, "1920x1080");
+        assert_eq!(t.camera_size(), Some((1920, 1080)));
+        t.camera_size = "junk".into();
+        assert_eq!(t.camera_size(), None);
+        t.set_camera_size(None);
+        assert!(t.camera_size.is_empty());
     }
 }

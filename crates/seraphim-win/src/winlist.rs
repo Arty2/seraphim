@@ -24,10 +24,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetPropW,
     GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SC_CLOSE,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_SYSCOMMAND,
-    WS_EX_TOOLWINDOW,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed,
+    PostMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
+    WM_SYSCOMMAND, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -46,6 +46,8 @@ pub struct TopWindow {
     pub exe: String,
     /// Made borderless by Seraphim (title bar and frame hidden; see [`WindowCommand::Borderless`]).
     pub borderless: bool,
+    /// Always on top of other windows ([`WindowCommand::OnTop`]).
+    pub topmost: bool,
 }
 
 /// Visible top-level windows, topmost first.
@@ -71,7 +73,8 @@ fn describe(hwnd: HWND) -> Option<TopWindow> {
         if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return None;
         }
-        if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 {
             return None;
         }
         let mut cloaked = 0u32;
@@ -119,6 +122,7 @@ fn describe(hwnd: HWND) -> Option<TopWindow> {
             elevated: elevated(pid),
             exe: exe_name(pid).unwrap_or_default(),
             borderless: !GetPropW(hwnd, BORDERLESS_PROP).is_invalid(),
+            topmost: ex & WS_EX_TOPMOST.0 != 0,
         })
     }
 }
@@ -150,6 +154,7 @@ pub fn minimized_windows() -> Vec<TopWindow> {
                 elevated: elevated(pid),
                 exe: String::new(),
                 borderless: false,
+                topmost: false,
             })
         })
         .collect()
@@ -248,14 +253,35 @@ pub fn toggle_maximize(hwnd: isize) {
 }
 
 fn toggle_maximize_now(hwnd: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow};
+    let w = h(hwnd);
     // SAFETY: as in `focus`.
     unsafe {
-        let cmd = if IsZoomed(h(hwnd)).as_bool() {
+        // Maximizing or restoring brings a window to the front; this one goes back where
+        // it was in the stack, and the window that had the keyboard keeps it (Seraphim,
+        // whose preview was double-clicked).
+        let above = GetWindow(w, GW_HWNDPREV).ok();
+        let foreground = GetForegroundWindow();
+        let cmd = if IsZoomed(w).as_bool() {
             SW_RESTORE
         } else {
             SW_MAXIMIZE
         };
-        let _ = ShowWindow(h(hwnd), cmd);
+        let _ = ShowWindow(w, cmd);
+        if let Some(above) = above {
+            let _ = SetWindowPos(
+                w,
+                Some(above),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        if foreground != w && !foreground.is_invalid() {
+            let _ = SetForegroundWindow(foreground);
+        }
     }
 }
 
@@ -311,6 +337,62 @@ pub fn move_all(moves: Vec<(isize, IRect)>, forward: bool, then: Option<WindowCo
             move_to(hwnd, rect, forward);
             if let Some(cmd) = then {
                 run_now(hwnd, cmd);
+            }
+        }
+    });
+}
+
+/// Sends a window to `rect` on the monitor Seraphim's window `me` is on.
+///
+/// It never hides Seraphim by accident: it goes just behind Seraphim; or, with Seraphim
+/// maximized there (nothing would show behind it), in front but restored, not maximized.
+/// `then` runs once it's there, as in [`move_all`]. On a thread of its own.
+pub fn send_beside(
+    hwnd: isize,
+    rect: IRect,
+    me: isize,
+    me_maximized: bool,
+    then: Option<WindowCommand>,
+) {
+    off_thread("move-window", move || {
+        let topmost = |w: isize| {
+            // SAFETY: a plain query on a window handle.
+            unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+        };
+        let was_topmost = topmost(hwnd);
+        move_to(hwnd, rect, me_maximized);
+        if let Some(cmd) = then {
+            run_now(hwnd, cmd);
+        }
+        // SAFETY: plain calls on window handles; failures are harmless.
+        unsafe {
+            if me_maximized {
+                if IsZoomed(h(hwnd)).as_bool() {
+                    let _ = ShowWindow(h(hwnd), SW_RESTORE);
+                }
+            } else {
+                let _ = SetWindowPos(
+                    h(hwnd),
+                    Some(h(me)),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                // Just below a topmost Seraphim (pinned, or over its overlays), Windows
+                // makes it topmost too: not what it was, so back to the normal band.
+                if !was_topmost && topmost(hwnd) {
+                    let _ = SetWindowPos(
+                        h(hwnd),
+                        Some(HWND_NOTOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
             }
         }
     });
@@ -528,6 +610,8 @@ pub enum WindowCommand {
     Borderless,
     /// Focuses it and sends the keystroke.
     Keys(Shortcut),
+    /// Keeps it above other windows (true), or lets them cover it again.
+    OnTop(bool),
 }
 
 impl From<Preferred> for WindowCommand {
@@ -595,6 +679,18 @@ fn run_now(hwnd: isize, cmd: WindowCommand) {
             }
             WindowCommand::Keys(k) => send_keys(hwnd, k),
             WindowCommand::Borderless => toggle_borderless(w),
+            WindowCommand::OnTop(on) => {
+                let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                let _ = SetWindowPos(
+                    w,
+                    Some(after),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
         }
     }
 }

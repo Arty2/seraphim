@@ -1,258 +1,163 @@
-//! The soundboard: a bell, a three-tone announcement chime, three bells, and slots for
-//! the user's own sounds, played once each from the bar at the window's right (Ctrl+1 …
-//! Ctrl+9, Ctrl+0).
+//! The soundboard: the files in the `assets\sounds\` folder beside the app.
 //!
-//! The three built-in sounds are made here as WAV files (so nothing is bundled), and played
-//! by Windows like any other (`seraphim-win::sound`), which decodes whatever it supports:
-//! WAV, MP3, WMA, AAC/M4A, FLAC. Pure: tested here.
+//! Numbered by button (`01_ding.wav`, `02_bells.wav`, `03_announcement.wav`, then the
+//! user's own; only the number counts, the rest of the name is free), played once each from the bar at the window's right (the first nine with
+//! Ctrl+1 … Ctrl+9). The shipped ones come in the release zip (made by `tools/make-assets`);
+//! replacing a file switches its sound, and a missing one leaves its button empty.
+//! Windows plays them, decoding whatever it supports: WAV, MP3, WMA, AAC/M4A, FLAC.
+//! Pure: tested here.
 
-/// How many buttons: the built-in sounds, then the user's slots, one per Ctrl+digit
-/// (Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth). Seven of the user's, as before the third
-/// built-in sound.
-pub const SLOTS: usize = 10;
-/// The built-in sounds, first on the bar: the bell, the chime, the three bells.
+/// The fewest buttons there are: the built-in sounds and the user's, one per Ctrl+digit
+/// (Ctrl+1 … Ctrl+9). More come as files are added (always one empty to add another),
+/// up to [`MAX_SLOTS`].
+pub const SLOTS: usize = 9;
+/// The buttons with a key: Ctrl+1 … Ctrl+9.
+pub const KEYED_SLOTS: usize = 9;
+/// The most buttons: a file's number has two digits.
+pub const MAX_SLOTS: usize = 99;
+/// The sounds shipped with Seraphim, first on the bar: the ding, the bells, the
+/// announcement. A sound dropped on the bar goes after them (unless dropped on one).
 pub const BUILT_IN: usize = 3;
-/// The chime's button: rung when a countdown turns to its warning, if asked for.
-pub const CHIME: usize = 1;
-/// The Three Bells' button: rung when a countdown reaches zero, if asked for.
-pub const THREE_BELLS: usize = 2;
-/// The user's slots: after the built-in sounds.
-pub const CUSTOM_SLOTS: usize = SLOTS - BUILT_IN;
+/// The ding's button: rung at a countdown's Heads Up, if asked for.
+pub const DING: usize = 0;
+/// The bells' button: rung at a countdown's Time's Up, if asked for.
+pub const BELLS: usize = 1;
+/// The announcement's button.
+pub const ANNOUNCEMENT: usize = 2;
 
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
 
-/// The samples' rate, Hz: plenty for a bell.
-const RATE: u32 = 44_100;
-/// The loudest sample, of full scale (−4.4 dBFS): headroom so the player's resampling and
-/// volume never clip a peak.
+/// The click's loudest sample, of full scale: headroom so nothing clips.
 const PEAK: f32 = 0.6;
-/// The last stretch of every built-in sound fades to silence, seconds, so it never ends on
-/// a click.
-const TAIL_FADE: f32 = 0.08;
 
-/// What a button plays.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Sound {
-    /// A bell, to call attention (a buzz on the speakers).
-    Bell,
-    /// Three rising tones, as before an announcement or a session.
-    Chime,
-    /// Three strikes of the bell, as before a performance starts.
-    ThreeBells,
-    /// A file in the sounds folder, by name.
-    File(String),
-}
-
-impl Sound {
-    /// The file name it's played from in the sounds folder.
-    pub fn file_name(&self) -> &str {
-        match self {
-            Sound::Bell => "seraphim-bell.wav",
-            Sound::Chime => "seraphim-chime.wav",
-            Sound::ThreeBells => "seraphim-three-bells.wav",
-            Sound::File(name) => name,
-        }
-    }
-
-    /// The WAV to write for a built-in sound; `None` for the user's own.
-    pub fn built_in_wav(&self) -> Option<Vec<u8>> {
-        match self {
-            Sound::Bell => Some(wav(&finish(bell()))),
-            Sound::Chime => Some(wav(&finish(chime()))),
-            Sound::ThreeBells => Some(wav(&finish(three_bells()))),
-            Sound::File(_) => None,
-        }
-    }
-}
-
-/// The buttons' sounds, in order: the built-in ones, then each user slot (empty: none).
-/// `custom` is the slots' file names joined by `|`.
-pub fn slots(custom: &str) -> Vec<Option<Sound>> {
-    let mine: Vec<&str> = custom.split('|').collect();
-    let mut out = Vec::with_capacity(SLOTS);
-    out.extend([
-        Some(Sound::Bell),
-        Some(Sound::Chime),
-        Some(Sound::ThreeBells),
-    ]);
-    out.extend((0..CUSTOM_SLOTS).map(|i| {
-        mine.get(i)
-            .filter(|n| !n.is_empty())
-            .map(|n| Sound::File((*n).to_owned()))
-    }));
-    out
-}
-
-/// `custom` with user slot `slot` (0-based among the user's) set to `name`.
-pub fn set_slot(custom: &str, slot: usize, name: &str) -> String {
-    let mut mine: Vec<String> = custom.split('|').map(str::to_owned).collect();
-    mine.resize(CUSTOM_SLOTS, String::new());
-    if let Some(s) = mine.get_mut(slot) {
-        name.clone_into(s);
-    }
-    mine.join("|")
-}
-
-/// A tone that rings and fades: `freq` Hz with a few overtones, `secs` long, decaying.
-fn ring(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
-    let n = (secs * RATE as f32) as usize;
+/// The Sync pattern's click as samples at `rate` Hz (−1 … 1): it starts at full level
+/// on its first sample, so its moment is that sample's.
+pub fn click(rate: u32) -> Vec<f32> {
+    let n = (CLICK_SECS * rate as f32) as usize;
     (0..n)
         .map(|i| {
-            let t = i as f32 / RATE as f32;
-            let env = (-t * decay).exp() * (t * 400.0).min(1.0);
-            let tone = (std::f32::consts::TAU * freq * t).sin()
-                + 0.4 * (std::f32::consts::TAU * freq * 2.76 * t).sin()
-                + 0.2 * (std::f32::consts::TAU * freq * 5.4 * t).sin();
-            env * tone
+            let t = i as f32 / rate as f32;
+            (t * CLICK_HZ * std::f32::consts::TAU).cos() * (-t * CLICK_DECAY).exp() * PEAK
         })
         .collect()
 }
 
-/// A struck bell's partials, as a cast bell's: (ratio to its strike note, level, how much
-/// faster than the note it fades). The hum an octave down rings longest; the tierce (a
-/// minor third), quint and nominal give the bell its colour; the upper ones are the bright
-/// "tink" of the strike, gone in a moment. The ratios are a tuned church bell's.
-const BELL_PARTIALS: [(f32, f32, f32); 9] = [
-    (0.5, 0.35, 0.55),
-    (1.0, 1.0, 1.0),
-    (1.183, 0.55, 1.2),
-    (1.506, 0.3, 1.5),
-    (2.0, 0.45, 1.8),
-    (2.514, 0.22, 2.6),
-    (2.662, 0.18, 3.0),
-    (3.011, 0.14, 3.6),
-    (4.166, 0.1, 5.5),
-];
+/// The click's length, seconds.
+const CLICK_SECS: f32 = 0.012;
+/// The click's pitch, Hz: high and short, so its moment is exact.
+const CLICK_HZ: f32 = 2_000.0;
+/// How fast the click dies, per second.
+const CLICK_DECAY: f32 = 400.0;
 
-/// One bell struck at `freq` Hz, ringing for `secs`, its note fading at `decay` per
-/// second. Each partial is a touch detuned against a twin, so it shimmers (beats) as a
-/// real bell does instead of sounding like a pure tone.
-fn bell_note(freq: f32, secs: f32, decay: f32) -> Vec<f32> {
-    /// The twin's detuning, Hz: a slow shimmer, a few beats a second.
-    const BEAT_HZ: f32 = 1.3;
-    /// The strike's attack, seconds: short enough to sound hard, long enough not to click.
-    const ATTACK_SECS: f32 = 0.002;
-    /// The strike's metallic tick: its level against the note's, how fast it dies (per
-    /// second; gone within ~30 ms) and its pitch as a ratio to the note (inharmonic, so
-    /// it reads as metal).
-    const TICK_LEVEL: f32 = 0.25;
-    const TICK_DECAY: f32 = 120.0;
-    const TICK_RATIO: f32 = 6.79;
-    let n = (secs * RATE as f32) as usize;
-    let tau = std::f32::consts::TAU;
-    (0..n)
-        .map(|i| {
-            let t = i as f32 / RATE as f32;
-            let attack = (t / ATTACK_SECS).min(1.0);
-            let ring: f32 = BELL_PARTIALS
-                .iter()
-                .map(|&(ratio, level, fade)| {
-                    let f = freq * ratio;
-                    let env = (-t * decay * fade).exp();
-                    level * env * 0.5 * ((tau * f * t).sin() + (tau * (f + BEAT_HZ) * t).sin())
-                })
-                .sum();
-            let tick = TICK_LEVEL * (-t * TICK_DECAY).exp() * (tau * freq * TICK_RATIO * t).sin();
-            (ring + tick) * attack
-        })
-        .collect()
+/// The number a file's name starts with: two digits, then anything but a third digit
+/// (`05_applause.mp3`, `05-applause.mp3`, `05 applause.mp3`, `05.mp3`). `None` for 00 or
+/// a name without one.
+pub fn leading_number(file_name: &str) -> Option<usize> {
+    let b = file_name.as_bytes();
+    if b.len() < 2
+        || !b[..2].iter().all(u8::is_ascii_digit)
+        || b.get(2).is_some_and(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let n = usize::from(b[0] - b'0') * 10 + usize::from(b[1] - b'0');
+    (n > 0).then_some(n)
 }
 
-/// Adds `src` into `out` from sample `at`, scaled by `gain`, growing `out` as needed.
-fn add_at(out: &mut Vec<f32>, src: &[f32], at: usize, gain: f32) {
-    if out.len() < at + src.len() {
-        out.resize(at + src.len(), 0.0);
-    }
-    for (o, v) in out[at..].iter_mut().zip(src) {
-        *o += v * gain;
-    }
-}
-
-/// The bell: a deep chord (C3, G3, C4) for its body, with a crystal bell an octave and a
-/// half up (G5) struck with it, so it's both warm and clear.
+/// The button (0-based) a file in the sounds folder is for.
 ///
-/// Short: it calls attention and gets out of the way. [`BELL_SECS`] long, its notes dying
-/// at [`BELL_DECAY`] (the crystal one faster), so even the slowest partial (the hum) is
-/// down to under a tenth by the end, where the last fade takes it to silence. Longer or
-/// slower decays bring back a long ringing tail.
-fn bell() -> Vec<f32> {
-    let mut out = Vec::new();
-    for (f, gain) in [(130.81, 0.8), (196.0, 0.6), (261.63, 0.6)] {
-        add_at(&mut out, &bell_note(f, BELL_SECS, BELL_DECAY), 0, gain);
+/// Its name starts with the button's number, two digits ([`leading_number`]; anything
+/// may follow: `05_applause.mp3` is the fifth button, Ctrl+5). `None` for any other
+/// file, or one that isn't a sound or a playlist ([`crate::playlist`]).
+pub fn slot_of(file_name: &str) -> Option<usize> {
+    let n = leading_number(file_name)?;
+    let ext = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
+    if !SOUND_TYPES.contains(&ext.as_str())
+        && !crate::playlist::PLAYLIST_TYPES.contains(&ext.as_str())
+    {
+        return None;
     }
-    add_at(
-        &mut out,
-        &bell_note(783.99, BELL_SECS, BELL_DECAY * 1.3),
-        0,
-        0.7,
-    );
-    out
+    (n <= MAX_SLOTS).then(|| n - 1)
 }
 
-/// The bell's length, seconds.
-const BELL_SECS: f32 = 1.8;
-/// How fast the bell's notes die, per second.
-const BELL_DECAY: f32 = 2.6;
+/// The separators a number may have after it, taken off for a button's name.
+const SEPARATORS: [char; 3] = ['_', '-', ' '];
 
-/// Three strikes of a clear bell (A5), each left to ring under the next, as a theatre's
-/// bells before the curtain.
-fn three_bells() -> Vec<f32> {
-    let step = (0.75 * RATE as f32) as usize;
-    let strike = bell_note(880.0, 2.8, 1.5);
-    let mut out = Vec::new();
-    for k in 0..3 {
-        add_at(&mut out, &strike, k * step, 1.0);
+/// `name` without the number in front (and the separator after it), if it has one.
+fn bare(name: &str) -> &str {
+    if leading_number(name).is_some() {
+        let rest = &name[2..];
+        rest.strip_prefix(SEPARATORS).unwrap_or(rest)
+    } else {
+        name
     }
-    out
 }
 
-/// Three rising tones (G4, C5, E5), as a theatre's or a station's announcement chime.
-fn chime() -> Vec<f32> {
-    let step = (0.55 * RATE as f32) as usize;
-    let mut out = Vec::new();
-    for (k, f) in [392.0, 523.25, 659.25].into_iter().enumerate() {
-        add_at(&mut out, &ring(f, 1.6, 2.2), k * step, 1.0);
-    }
-    out
+/// `name` as button `slot`'s file: the button's number and an underscore in front
+/// (`05_applause.mp3`), replacing a number it had, its spaces made dashes.
+pub fn numbered(slot: usize, name: &str) -> String {
+    format!("{:02}_{}", slot + 1, bare(name).replace(' ', "-"))
 }
 
-/// Scales `samples` so the loudest is [`PEAK`] and fades out the last [`TAIL_FADE`].
-fn finish(mut samples: Vec<f32>) -> Vec<f32> {
-    let loudest = samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    if loudest > 0.0 {
-        let gain = PEAK / loudest;
-        samples.iter_mut().for_each(|v| *v *= gain);
-    }
-    let tail = ((TAIL_FADE * RATE as f32) as usize).min(samples.len());
-    let from = samples.len() - tail;
-    for (i, v) in samples[from..].iter_mut().enumerate() {
-        *v *= 1.0 - i as f32 / tail as f32;
-    }
-    samples
+/// The name a button shows: its file's name without the number in front.
+pub fn display_name(file_name: &str) -> &str {
+    bare(file_name)
 }
 
-/// 16-bit mono PCM WAV of `samples` (−1.0 … 1.0, clipped).
-fn wav(samples: &[f32]) -> Vec<u8> {
-    let data_len = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        let v = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-        out.extend_from_slice(&v.to_le_bytes());
+/// The buttons' files, in order, from the files in the sounds folder (`files`); `None`
+/// for an empty button.
+///
+/// At least [`SLOTS`] buttons, and one empty after the last file (to add another), up
+/// to [`MAX_SLOTS`]. Each button plays the first file numbered for it ([`slot_of`]).
+pub fn slots(files: &[String]) -> Vec<Option<String>> {
+    let mut sorted: Vec<&String> = files.iter().collect();
+    sorted.sort();
+    let last = sorted.iter().filter_map(|f| slot_of(f)).max();
+    let count = last.map_or(SLOTS, |l| (l + 2).max(SLOTS)).min(MAX_SLOTS);
+    (0..count)
+        .map(|slot| {
+            sorted
+                .iter()
+                .find(|f| slot_of(f) == Some(slot))
+                .map(|f| (*f).clone())
+        })
+        .collect()
+}
+
+/// The soundboard's files from the shipped folder and your own: for each button, your
+/// own file if you have one numbered for it, else the shipped one. `(name, own)`.
+pub fn merged(shipped: &[String], own: &[String]) -> Vec<(String, bool)> {
+    let taken: Vec<usize> = own.iter().filter_map(|f| slot_of(f)).collect();
+    own.iter()
+        .map(|f| (f.clone(), true))
+        .chain(
+            shipped
+                .iter()
+                .filter(|f| slot_of(f).is_none_or(|s| !taken.contains(&s)))
+                .map(|f| (f.clone(), false)),
+        )
+        .collect()
+}
+
+/// How many numbered copies ([`free_name`]) are tried before giving up.
+const MAX_COPIES: u32 = 1000;
+
+/// A name for a file set aside (a replaced sound moved to `replaced\`).
+///
+/// Never replaces another: `name` itself when free, else `name (2).mp3`, `name (3).mp3`, …. `taken` says
+/// whether a name is used. `None` when none is free.
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    if !taken(name) {
+        return Some(name.to_owned());
     }
-    out
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    (2..=MAX_COPIES)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|n| !taken(n))
 }
 
 #[cfg(test)]
@@ -260,59 +165,100 @@ mod tests {
     use super::*;
 
     #[test]
-    fn built_in_sounds_are_wavs_that_fit_and_fade() {
-        for s in [Sound::Bell, Sound::Chime, Sound::ThreeBells] {
-            let w = s.built_in_wav().unwrap();
-            assert_eq!(&w[..4], b"RIFF");
-            assert_eq!(&w[8..16], b"WAVEfmt ");
-            let len = u32::from_le_bytes([w[40], w[41], w[42], w[43]]) as usize;
-            assert_eq!(len, w.len() - 44);
-            let samples: Vec<i16> = w[44..]
-                .chunks_exact(2)
-                .map(|c| i16::from_le_bytes([c[0], c[1]]))
-                .collect();
-            assert!(samples.iter().any(|v| v.unsigned_abs() > 8000), "audible");
-            // Headroom: nothing near full scale, so nothing clips.
-            let peak = samples.iter().map(|v| v.unsigned_abs()).max().unwrap();
-            assert!(peak < 22_000, "{s:?} peaks at {peak}");
-            let tail = &samples[samples.len() - 100..];
-            assert!(tail.iter().all(|v| v.unsigned_abs() < 300), "fades out");
-        }
-        assert!(Sound::File("a.mp3".into()).built_in_wav().is_none());
-    }
-
-    #[test]
-    fn the_bell_has_rung_out_before_its_last_fade() {
-        // Just before the final fade, the bell is already near silence: the fade only
-        // tidies the end, it doesn't cut off a tail you'd hear.
-        let samples = finish(bell());
-        let fade = (TAIL_FADE * RATE as f32) as usize;
-        let window = RATE as usize / 5;
-        let end = samples.len() - fade;
-        let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
-        let loud = rms(&samples[..window]);
-        let last = rms(&samples[end - window..end]);
-        assert!(
-            last < loud * 0.05,
-            "still ringing: {last} against {loud} at the start"
-        );
-        assert!(
-            samples.len() < 2 * RATE as usize,
-            "short: under two seconds"
-        );
-    }
-
-    #[test]
-    fn slots_fill_and_change() {
-        let s = slots("");
+    fn the_folder_numbers_the_buttons() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // An empty folder: empty buttons.
+        let s = slots(&[]);
         assert_eq!(s.len(), SLOTS);
-        assert_eq!(s[0], Some(Sound::Bell));
-        assert_eq!(s[1], Some(Sound::Chime));
-        assert_eq!(s[2], Some(Sound::ThreeBells));
-        assert!(s[BUILT_IN..].iter().all(Option::is_none));
-        let custom = set_slot("", 2, "applause.mp3");
-        let s = slots(&custom);
-        assert_eq!(s[BUILT_IN + 2], Some(Sound::File("applause.mp3".into())));
-        assert_eq!(s.iter().flatten().count(), BUILT_IN + 1);
+        assert!(s.iter().all(Option::is_none));
+        // More files, more buttons: one empty after the last.
+        assert_eq!(slots(&names(&["12-more.wav"])).len(), 13);
+        assert_eq!(slots(&names(&["99-last.wav"])).len(), MAX_SLOTS);
+        // A file numbered 05 is the fifth button; 10 the tenth (no key); unnumbered
+        // files, other types and 00 are left out.
+        let s = slots(&names(&[
+            "01_ding.wav",
+            "05-applause.mp3",
+            "10 last.flac",
+            "notes.txt",
+            "06-readme.txt",
+            "07_walk-in.m3u8",
+            "00-zero.wav",
+            "applause.mp3",
+        ]));
+        assert_eq!(s[DING].as_deref(), Some("01_ding.wav"));
+        assert_eq!(s[4].as_deref(), Some("05-applause.mp3"));
+        assert_eq!(s[9].as_deref(), Some("10 last.flac"));
+        assert_eq!(s.len(), 11, "one empty after the tenth");
+        assert_eq!(s[6].as_deref(), Some("07_walk-in.m3u8"), "a playlist");
+        assert_eq!(s.iter().flatten().count(), 4);
+        // Two for one number: the first by name wins.
+        let s = slots(&names(&["02_gong.mp3", "02-another.wav"]));
+        assert_eq!(s[BELLS].as_deref(), Some("02-another.wav"));
+    }
+
+    #[test]
+    fn numbers_in_names() {
+        // Only the number counts.
+        for name in [
+            "05_Applause.MP3",
+            "05-applause.mp3",
+            "05 applause.mp3",
+            "05.mp3",
+            "05x.wav",
+        ] {
+            assert_eq!(slot_of(name), Some(4), "{name}");
+        }
+        assert_eq!(slot_of("5-applause.mp3"), None);
+        assert_eq!(slot_of("055-applause.mp3"), None);
+        assert_eq!(slot_of("00-zero.wav"), None);
+        assert_eq!(numbered(4, "applause.mp3"), "05_applause.mp3");
+        assert_eq!(numbered(9, "07-applause.mp3"), "10_applause.mp3");
+        assert_eq!(numbered(9, "07_applause.mp3"), "10_applause.mp3");
+        assert_eq!(
+            numbered(5, "big hall applause.mp3"),
+            "06_big-hall-applause.mp3"
+        );
+        assert_eq!(display_name("05_applause.mp3"), "applause.mp3");
+        assert_eq!(display_name("05 applause.mp3"), "applause.mp3");
+        assert_eq!(display_name("applause.mp3"), "applause.mp3");
+    }
+
+    #[test]
+    fn your_own_sound_takes_the_shipped_ones_place() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let shipped = names(&["01_ding.wav", "02_bells.wav", "03_announcement.wav"]);
+        let own = names(&["02_gong.mp3", "05_applause.mp3"]);
+        let m = merged(&shipped, &own);
+        let files: Vec<String> = m.iter().map(|(n, _)| n.clone()).collect();
+        let s = slots(&files);
+        assert_eq!(s[DING].as_deref(), Some("01_ding.wav"));
+        assert_eq!(s[BELLS].as_deref(), Some("02_gong.mp3"), "yours wins");
+        assert_eq!(s[4].as_deref(), Some("05_applause.mp3"));
+        assert!(m.contains(&("02_gong.mp3".to_owned(), true)));
+        assert!(m.contains(&("01_ding.wav".to_owned(), false)));
+        assert!(!files.contains(&"02_bells.wav".to_owned()));
+    }
+
+    #[test]
+    fn a_set_aside_sound_never_replaces_another() {
+        let none = |_: &str| false;
+        assert_eq!(
+            free_name("applause.mp3", none).as_deref(),
+            Some("applause.mp3")
+        );
+        let taken = |n: &str| n == "applause.mp3" || n == "applause (2).mp3";
+        assert_eq!(
+            free_name("applause.mp3", taken).as_deref(),
+            Some("applause (3).mp3")
+        );
+        assert_eq!(free_name("x.wav", |_| true), None);
+    }
+
+    #[test]
+    fn the_click_is_short_and_starts_at_full_level() {
+        // Full level on its first sample: its moment is exact. 12 ms at 48 kHz.
+        let c = click(48_000);
+        assert!((c[0] - PEAK).abs() < 1e-6 && c.len() == 576);
     }
 }

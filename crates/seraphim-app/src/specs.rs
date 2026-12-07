@@ -70,7 +70,7 @@ pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     let mut s = Section::new(i18n, "tab-settings");
     let (w, h) = (m.mode.width, m.mode.height);
     let res = if m.is_native(m.rotation, w, h) {
-        format!("{w} × {h} · {}", i18n.t("native"))
+        format!("{w} × {h} {}", crate::views::edit::NATIVE_MARK)
     } else {
         format!("{w} × {h}")
     };
@@ -303,12 +303,21 @@ pub fn settings_sections(
         ),
     );
     if let Some(span) = join.and_then(|j| seraphim_core::join::span(j, all))
-        && span.overlap_px > 0
+        && span.overlap_px != 0
     {
+        let key = if span.overlap_px > 0 {
+            "k-overlap"
+        } else {
+            "k-gap"
+        };
         mode.row(
             i18n,
-            "k-overlap",
-            format!("{} px · {:.1} %", span.overlap_px, span.overlap_pct()),
+            key,
+            format!(
+                "{} px · {:.1} %",
+                span.overlap_px.abs(),
+                span.overlap_pct().abs()
+            ),
         );
     }
 
@@ -373,13 +382,21 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
     id.row(i18n, "k-manufactured", made.unwrap_or_else(nr));
 
     let mut panel = Section::new(i18n, "sec-panel");
-    let size = match (m.diagonal_in(), m.native_size_mm()) {
+    // What the monitor reports (EDID), not a size set in the Inspector.
+    let reported = m.edid_size_mm();
+    let reported_diag = reported.map(|(w, h)| (w * w + h * h).sqrt() / 25.4);
+    let size = match (reported_diag, reported) {
         (Some(d), Some((w, h))) => format!("{d:.1}″ · {w:.0} × {h:.0} mm"),
         _ => nr(),
     };
     panel.row(i18n, "k-size", size);
     let native = m.native_mode();
-    let density = match (m.ppi(), native) {
+    let reported_ppi = reported_diag.filter(|d| *d > 0.0).map(|d| {
+        let n = native.unwrap_or(m.mode);
+        let (w, h) = (f64::from(n.width), f64::from(n.height));
+        (w * w + h * h).sqrt() / d
+    });
+    let density = match (reported_ppi, native) {
         (Some(ppi), Some(n)) => format!("{ppi:.0} ppi · {}", aspect_label(n.width, n.height)),
         (Some(ppi), None) => format!("{ppi:.0} ppi"),
         (None, Some(n)) => aspect_label(n.width, n.height),

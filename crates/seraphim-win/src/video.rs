@@ -47,12 +47,15 @@ const START_LIMIT: Duration = Duration::from_secs(5);
 const PIPE_WAIT: Duration = Duration::from_secs(5);
 /// Between tries at mpv's control pipe.
 const PIPE_RETRY: Duration = Duration::from_millis(50);
-/// How often the pipe thread asks mpv whether it stands at the end, when idle.
+/// How often the pipe thread asks mpv whether it stands at the end, and where it plays.
 const END_POLL: Duration = Duration::from_millis(500);
 /// How long mpv gets to quit when asked before it's stopped.
 const QUIT_WAIT: Duration = Duration::from_millis(500);
 /// Media Foundation's time unit: 100 ns.
 const TICKS_PER_SEC: f64 = 10_000_000.0;
+/// The loudest Windows' player goes, percent: its volume stops at the video's own level
+/// (boosting needs mpv).
+const MF_VOLUME_MAX: u32 = 100;
 /// No console window for mpv (`CREATE_NO_WINDOW`).
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -69,6 +72,16 @@ pub struct VideoSpec {
     pub looping: bool,
     /// Plays without sound.
     pub muted: bool,
+    /// Its volume, percent of its own level (0–200; Windows' player stops at 100).
+    pub volume_pct: u32,
+    /// How long a volume change fades over, ms (Settings' Fade Time).
+    pub fade_ms: u32,
+    /// Moved from the centre, screen pixels (right, down).
+    pub offset: (i32, i32),
+    /// Turned clockwise, degrees (mpv only; Windows' player doesn't turn video).
+    pub rotation_deg: u32,
+    /// A camera asked for this size, pixels; `None` for its own (mpv only).
+    pub camera_size: Option<(u32, u32)>,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -78,6 +91,8 @@ impl std::fmt::Debug for VideoSpec {
             .field("scale", &self.scale)
             .field("looping", &self.looping)
             .field("muted", &self.muted)
+            .field("volume_pct", &self.volume_pct)
+            .field("offset", &self.offset)
             .finish_non_exhaustive()
     }
 }
@@ -89,6 +104,98 @@ pub enum Engine {
     Mpv,
     /// Windows' own player (`MFPlay`).
     Windows,
+}
+
+/// Whether yt-dlp (which mpv uses for YouTube and other web video) is installed: beside
+/// Seraphim, beside mpv, or on PATH.
+pub fn has_ytdlp(mpv: Option<&Path>) -> bool {
+    find_ytdlp(mpv).is_some()
+}
+
+/// Where `yt-dlp.exe` is, looked for as [`has_ytdlp`] does.
+pub fn find_ytdlp(mpv: Option<&Path>) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(d) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        dirs.push(d);
+    }
+    if let Some(d) = mpv.and_then(Path::parent) {
+        dirs.push(d.to_path_buf());
+    }
+    if let Some(p) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&p));
+    }
+    dirs.into_iter()
+        .map(|d| d.join("yt-dlp.exe"))
+        .find(|p| p.is_file())
+}
+
+/// Why a link wasn't downloaded.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DownloadError {
+    /// yt-dlp couldn't be started (the system's message).
+    #[error("yt-dlp didn't start: {0}")]
+    Start(String),
+    /// yt-dlp stopped without a file (its last words).
+    #[error("yt-dlp couldn't download it: {0}")]
+    Failed(String),
+}
+
+/// Downloads the video at `link` into `dir` with yt-dlp and returns the file it made.
+///
+/// It waits until the download is done, so call it on a worker. It takes the best video
+/// and sound yt-dlp can join (with ffmpeg), else the best single file, named after the
+/// video's title.
+///
+/// # Errors
+///
+/// When yt-dlp can't be started or makes no file.
+pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, DownloadError> {
+    use std::os::windows::process::CommandExt;
+    let out = Command::new(ytdlp)
+        .args([
+            "--no-playlist",
+            "--no-progress",
+            "--quiet",
+            "--no-warnings",
+            "--no-simulate",
+            "--windows-filenames",
+            // The printed path in UTF-8 (read as such below), not the console's code
+            // page, so a title outside it still names the file that was made.
+            "--encoding",
+            "utf-8",
+            "--print",
+            "after_move:filepath",
+            "-o",
+            "%(title).80B.%(ext)s",
+            "-P",
+        ])
+        .arg(dir)
+        .arg("--")
+        .arg(link)
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| DownloadError::Start(e.to_string()))?;
+    let printed = String::from_utf8_lossy(&out.stdout);
+    let file = printed
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
+    match file {
+        Some(p) if out.status.success() => Ok(p),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let last = err.lines().map(str::trim).rfind(|l| !l.is_empty());
+            Err(DownloadError::Failed(
+                last.unwrap_or("no file was made").to_owned(),
+            ))
+        }
+    }
 }
 
 /// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
@@ -132,6 +239,9 @@ pub enum VideoError {
     /// Windows' player never started it: usually a codec extension is missing.
     #[error("Windows can't play it (a codec extension may be missing; mpv plays it)")]
     Unsupported,
+    /// A web link or a camera, which only mpv plays, and mpv isn't installed.
+    #[error("links and cameras play with mpv, which isn't installed")]
+    NeedsMpv,
 }
 
 /// What [`Video::tick`] noticed.
@@ -156,7 +266,27 @@ pub struct Video {
     /// Where it was asked to start, seconds (for the Windows player if mpv gives up).
     start: f64,
     player: Player,
+    /// A volume fade under way: ([`Fade`]), stepped on mpv's own thread or, for
+    /// Windows' player (which must be called from this thread), on [`Video::tick`].
+    fade: Option<Fade>,
+    /// The volume it plays at now, percent (where a new fade starts from).
+    level: Arc<AtomicU32>,
+    /// Bumped by every new fade, so an older one still running for mpv stops.
+    fade_gen: Arc<AtomicU64>,
 }
+
+/// A volume fade from one level to another, percent.
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    from: u32,
+    to: u32,
+    start: Instant,
+    ms: u32,
+}
+
+/// Between steps of a volume fade sent to mpv, ms: smooth to the ear (about 50 a
+/// second); a fade's steps go no faster than mpv takes them.
+const FADE_STEP_MS: u64 = 20;
 
 enum Player {
     Mpv(Mpv),
@@ -189,8 +319,18 @@ impl Video {
     ) -> Result<Self, VideoError> {
         let parent = HWND(parent as *mut std::ffi::c_void);
         let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
+        let stream = core_video::is_stream(&spec.path.to_string_lossy());
         let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
+            // A link or a camera: mpv's, or none.
+            other if stream => {
+                // SAFETY: our own child window, on this thread.
+                let _ = unsafe { DestroyWindow(host) };
+                return Err(match other {
+                    Some(Err(e)) => e,
+                    _ => VideoError::NeedsMpv,
+                });
+            }
             other => {
                 if let Some(Err(e)) = other {
                     tracing::warn!(error = %e, "video: mpv didn't start; trying Windows");
@@ -205,7 +345,12 @@ impl Video {
                 }
             }
         };
+        // mpv draws in the whole host: an offset moves the host.
+        if matches!(player, Player::Mpv(_)) {
+            place_host(host, (w, h), spec.offset);
+        }
         // Each player was started paused or playing already.
+        let level = Arc::new(AtomicU32::new(spec.volume_pct));
         Ok(Self {
             host,
             screen: (w, h),
@@ -213,6 +358,9 @@ impl Video {
             paused,
             start,
             player,
+            fade: None,
+            level,
+            fade_gen: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -253,6 +401,11 @@ impl Video {
         }
     }
 
+    /// The size its camera was asked for, if it's a camera asked for one.
+    pub fn camera_size(&self) -> Option<(u32, u32)> {
+        self.spec.camera_size
+    }
+
     /// Takes a new fit, scale, loop or mute for the same file.
     pub fn update(&mut self, spec: &VideoSpec) {
         if self.spec == *spec {
@@ -271,16 +424,43 @@ impl Video {
                 if old.muted != spec.muted {
                     m.send(core_video::mpv_set("mute", spec.muted.into()));
                 }
+                if old.volume_pct != spec.volume_pct {
+                    let fade = Fade {
+                        from: self.level.load(Ordering::Relaxed),
+                        to: spec.volume_pct.min(core_video::VOLUME_MAX),
+                        start: Instant::now(),
+                        ms: spec.fade_ms,
+                    };
+                    m.fade_volume(fade, &self.level, &self.fade_gen);
+                }
                 if old.fit != spec.fit || old.scale != spec.scale {
                     for (name, value) in core_video::mpv_fit(spec.fit, spec.scale) {
                         m.send(core_video::mpv_set(name, value));
                     }
+                }
+                if old.rotation_deg != spec.rotation_deg {
+                    m.send(core_video::mpv_set(
+                        "video-rotate",
+                        (spec.rotation_deg % 360).into(),
+                    ));
+                }
+                if old.offset != spec.offset {
+                    place_host(self.host, self.screen, spec.offset);
                 }
             }
             Player::Windows(m) => {
                 if old.muted != spec.muted {
                     // SAFETY: plain COM call on this thread's player.
                     let _ = unsafe { m.player.SetMute(spec.muted) };
+                }
+                if old.volume_pct != spec.volume_pct {
+                    // Stepped on each tick (this thread's player).
+                    self.fade = Some(Fade {
+                        from: self.level.load(Ordering::Relaxed),
+                        to: spec.volume_pct.min(MF_VOLUME_MAX),
+                        start: Instant::now(),
+                        ms: spec.fade_ms,
+                    });
                 }
                 m.place(self.host, self.screen, spec);
             }
@@ -310,11 +490,26 @@ impl Video {
     /// known and started over at the end when it loops; a player that never started is
     /// replaced (mpv by Windows) or given up.
     pub fn tick(&mut self) -> Tick {
+        self.step_fade();
         let tick = self.tick_player();
         if tick == Tick::Ended {
             self.paused = true;
         }
         tick
+    }
+
+    /// One step of a volume fade on Windows' player (mpv fades on its own thread).
+    fn step_fade(&mut self) {
+        let (Some(f), Player::Windows(m)) = (self.fade, &self.player) else {
+            return;
+        };
+        let elapsed = u32::try_from(f.start.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let v = core_video::volume_at(f.from, f.to, elapsed, f.ms);
+        m.set_volume(v);
+        self.level.store(v, Ordering::Relaxed);
+        if v == f.to {
+            self.fade = None;
+        }
     }
 
     fn tick_player(&mut self) -> Tick {
@@ -359,6 +554,22 @@ impl Drop for Video {
         // SAFETY: our own child window, on the thread that made it.
         let _ = unsafe { DestroyWindow(host) };
     }
+}
+
+/// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
+/// the video moves with it, and the window it's in cuts it at the screen's edge.
+fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
+    // SAFETY: our own child window.
+    let _ = unsafe {
+        MoveWindow(
+            host,
+            offset.0,
+            offset.1,
+            screen.0 as i32,
+            screen.1 as i32,
+            true,
+        )
+    };
 }
 
 /// The child window a video draws into: black, disabled (clicks never take the focus),
@@ -467,11 +678,16 @@ impl Mpv {
         let args = core_video::mpv_args(
             host.0 as isize,
             &pipe,
-            spec.fit,
-            spec.scale,
-            spec.looping,
-            spec.muted,
-            paused,
+            &core_video::MpvStart {
+                fit: spec.fit,
+                scale: spec.scale,
+                looping: spec.looping,
+                muted: spec.muted,
+                paused,
+                volume_pct: spec.volume_pct,
+                rotation_deg: spec.rotation_deg,
+                camera_size: spec.camera_size,
+            },
         );
         let mut process = Command::new(exe)
             .args(args)
@@ -509,6 +725,42 @@ impl Mpv {
     fn send(&self, line: String) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(line);
+        }
+    }
+
+    /// Fades mpv's volume on a thread of its own, a step every [`FADE_STEP_MS`], keeping
+    /// `level` current; a newer fade (a bumped `generation`) stops this one where it is.
+    fn fade_volume(&self, fade: Fade, level: &Arc<AtomicU32>, generation: &Arc<AtomicU64>) {
+        let Some(tx) = self.tx.clone() else {
+            return;
+        };
+        let mine = generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let (shown, generation) = (Arc::clone(level), Arc::clone(generation));
+        let spawned = std::thread::Builder::new()
+            .name("mpv-volume".into())
+            .spawn(move || {
+                loop {
+                    if generation.load(Ordering::Relaxed) != mine {
+                        return;
+                    }
+                    let elapsed =
+                        u32::try_from(fade.start.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    let v = core_video::volume_at(fade.from, fade.to, elapsed, fade.ms);
+                    if tx.send(core_video::mpv_set("volume", v.into())).is_err() {
+                        return;
+                    }
+                    shown.store(v, Ordering::Relaxed);
+                    if v == fade.to {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(FADE_STEP_MS));
+                }
+            });
+        if let Err(e) = spawned {
+            // No fade: straight to the new level.
+            tracing::warn!(error = %e, "video: volume fade thread");
+            self.send(core_video::mpv_set("volume", fade.to.into()));
+            level.store(fade.to, Ordering::Relaxed);
         }
     }
 
@@ -596,20 +848,26 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
         "disable_event".into(),
         "all".into(),
     ]));
+    // Asked every END_POLL, also while lines keep coming (a volume fade sends one every
+    // FADE_STEP_MS, which would otherwise hold the end and position back until it's over).
+    let mut polled = Instant::now();
     loop {
-        let line = match rx.recv_timeout(END_POLL) {
-            Ok(l) => l,
-            Err(RecvTimeoutError::Timeout) => {
-                let Some(a) = ask(&eof) else { return };
-                at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
-                let Some(a) = ask(&time_pos) else { return };
-                if let Some(p) = core_video::mpv_answer_number(&a) {
-                    shared.position.store(p.to_bits(), Ordering::Relaxed);
-                }
-                continue;
-            }
+        let wait = END_POLL.saturating_sub(polled.elapsed());
+        let line = match rx.recv_timeout(wait) {
+            Ok(l) => Some(l),
+            Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        if polled.elapsed() >= END_POLL {
+            polled = Instant::now();
+            let Some(a) = ask(&eof) else { return };
+            at_end.store(core_video::mpv_answer_is_true(&a), Ordering::Relaxed);
+            let Some(a) = ask(&time_pos) else { return };
+            if let Some(p) = core_video::mpv_answer_number(&a) {
+                shared.position.store(p.to_bits(), Ordering::Relaxed);
+            }
+        }
+        let Some(line) = line else { continue };
         let asked = if line == PLAY {
             match ask(&eof).map(|a| core_video::mpv_answer_is_true(&a)) {
                 Some(true) => ask(&core_video::mpv_command(&[
@@ -703,8 +961,16 @@ impl Mf {
                 .player
                 .SetAspectRatioMode(MFVideoARMode_PreservePicture.0 as u32);
         }
+        mf.set_volume(spec.volume_pct);
         tracing::info!("video: playing with Windows");
         Ok(mf)
+    }
+
+    /// Its volume, percent (above [`MF_VOLUME_MAX`] plays as that: it can't boost).
+    fn set_volume(&self, pct: u32) {
+        let v = pct.min(MF_VOLUME_MAX) as f32 / 100.0;
+        // SAFETY: plain COM call on this thread's player.
+        let _ = unsafe { self.player.SetVolume(v) };
     }
 
     fn release(com: bool, mf: bool) {
@@ -745,7 +1011,15 @@ impl Mf {
         let Some((vw, vh)) = self.size() else {
             return;
         };
-        let r = core_video::video_rect(vw, vh, screen.0, screen.1, spec.fit, spec.scale);
+        let r = core_video::video_rect_at(
+            vw,
+            vh,
+            screen.0,
+            screen.1,
+            spec.fit,
+            spec.scale,
+            spec.offset,
+        );
         // SAFETY: our own child window and this thread's player.
         unsafe {
             let _ = MoveWindow(host, r.x, r.y, r.w, r.h, true);

@@ -457,3 +457,64 @@ fn shrink(p: Picture, max_side: u32) -> Picture {
         rgba,
     }
 }
+
+/// The cameras (video capture devices) Windows has, by their names.
+///
+/// As mpv opens them (`seraphim_core::video::camera_source`). Empty when there are none
+/// or they can't be listed. Takes a moment: call it off the UI thread.
+pub fn cameras() -> Vec<String> {
+    use windows::Win32::Media::MediaFoundation::{
+        IMFActivate, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+        MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID, MFEnumDeviceSources,
+    };
+    use windows::Win32::System::Com::CoTaskMemFree;
+    let _com = Com::start();
+    let _mf = Mf::start();
+    let mut names = Vec::new();
+    // SAFETY: COM and Media Foundation are up for this thread; the device array and each
+    // name are freed with CoTaskMemFree as the API asks, and every device is released.
+    unsafe {
+        let mut attrs = None;
+        if MFCreateAttributes(&mut attrs, 1).is_err() {
+            return names;
+        }
+        let Some(attrs) = attrs else {
+            return names;
+        };
+        if attrs
+            .SetGUID(
+                &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
+            )
+            .is_err()
+        {
+            return names;
+        }
+        let mut devices: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut count = 0u32;
+        if MFEnumDeviceSources(&attrs, &mut devices, &mut count).is_err() || devices.is_null() {
+            return names;
+        }
+        for i in 0..count as usize {
+            // Taken out of the array, so it's released when dropped here.
+            let device = std::ptr::replace(devices.add(i), None);
+            let Some(device) = device else {
+                continue;
+            };
+            let mut name = windows::core::PWSTR::null();
+            let mut len = 0u32;
+            if device
+                .GetAllocatedString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut name, &mut len)
+                .is_ok()
+                && !name.is_null()
+            {
+                if let Ok(n) = name.to_string() {
+                    names.push(n);
+                }
+                CoTaskMemFree(Some(name.0.cast()));
+            }
+        }
+        CoTaskMemFree(Some(devices.cast()));
+    };
+    names
+}

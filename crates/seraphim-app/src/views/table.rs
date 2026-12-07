@@ -43,10 +43,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {
-            // Without an audio bar (no sound output), the usage readout sits bottom left.
-            let usage_at = audio
-                .is_none()
-                .then(|| ui.max_rect().left_bottom() + egui::vec2(12.0, -10.0));
             let message = match &app.displays {
                 Displays::Reading => Some(app.i18n.t("canvas-reading")),
                 Displays::Failed(e) => Some(
@@ -66,10 +62,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 );
                 return;
             }
-            table(ui, app, out);
-            if let Some(at) = usage_at {
-                views::usage::readout(ui, app, at, Align2::LEFT_BOTTOM);
-            }
+            // Sideways scrolling when the columns don't fit.
+            egui::ScrollArea::horizontal()
+                .id_salt("table_sideways")
+                .auto_shrink([false, false])
+                .show(ui, |ui| table(ui, app, out));
         });
 }
 
@@ -95,12 +92,12 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let widths = column_widths(ui, app, &staged, &fields);
 
     let headers = [
-        // Blackout first, then the audience marks (a people icon), then the previews
-        // column (the toolbar's Preview icon).
-        Head::Blank,
+        // The number first, then the mark (primary and audience, as on the canvas), the
+        // preview, the blackout eye and the square of what the screen shows.
+        Head::Text(app.i18n.t("col-id")),
         Head::Icon(Icon::Events, app.i18n.t("col-audience")),
         Head::Icon(Icon::Image, app.i18n.t("preview")),
-        Head::Text(app.i18n.t("col-id")),
+        Head::Blank,
         Head::Blank,
         t("col-name"),
         t("col-mirror"),
@@ -123,11 +120,11 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .striped(false)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(34.0))
-        .column(Column::exact(34.0))
+        .column(Column::exact(40.0))
+        .column(Column::exact(30.0))
         .column(Column::exact(THUMB_COL))
-        .column(Column::exact(32.0))
-        .column(Column::exact(30.0));
+        .column(Column::exact(34.0))
+        .column(Column::exact(38.0));
     for _ in 5..headers.len() - 1 {
         builder = builder.column(Column::auto().at_least(36.0).clip(true));
     }
@@ -286,6 +283,75 @@ fn column_widths(
     out
 }
 
+/// The name cell: the title and, after it, the text--wrap button that edits it in place
+/// (no box, an accent underline; Enter keeps it, Esc cancels, empty goes back to the
+/// model), shared with the Inspector's header.
+fn name_cell(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let edit_id = egui::Id::unique(("nickname_edit", &m.key));
+    let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
+    let font = egui::FontId::new(14.0, theme::semibold());
+    ui.add_space(7.0);
+    if let Some(mut buf) = editing {
+        let w = (ui.available_width() - 14.0).max(60.0);
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut buf)
+                .font(font)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO)
+                .desired_width(w)
+                .hint_text(app.i18n.t("nickname-hint"))
+                .char_limit(seraphim_core::settings::NICKNAME_MAX),
+        );
+        ui.painter().hline(
+            resp.rect.x_range(),
+            resp.rect.bottom(),
+            Stroke::new(1.0, theme::accent()),
+        );
+        if !resp.has_focus() && !resp.lost_focus() {
+            resp.request_focus();
+        }
+        let (enter, esc) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if esc {
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else if enter || resp.lost_focus() {
+            out.push(Command::SetNickname(m.key.clone(), buf));
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, buf));
+        }
+        return;
+    }
+    let room = (ui.available_width() - 30.0).max(40.0);
+    let g = crate::widgets::truncated(ui, &specs::title(m), font, theme::TEXT, room);
+    let (tr, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+    ui.painter().galley(tr.min, g, theme::TEXT);
+    ui.add_space(5.0);
+    let (nb, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+    Icon::TextWrap.paint(
+        ui,
+        nb,
+        if resp.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT3
+        },
+    );
+    if resp
+        .on_hover_text(app.i18n.t("nickname-tip"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        let current = m.nickname.clone().unwrap_or_default();
+        ui.ctx().data_mut(|d| d.insert_temp(edit_id, current));
+    }
+    ui.add_space(7.0);
+}
+
 /// A row's edit fields (when it's staged) and the editable columns' widths.
 struct RowEdit<'a> {
     fields: Option<&'a views::edit::Fields>,
@@ -332,7 +398,74 @@ fn cells(
     let dim = theme::TEXT3;
     let normal = theme::TEXT;
 
-    // Blackout eye (PLAN.md "Blackout in the Tabular view"), first.
+    // The number, in its box, as on the canvas (the accent when selected).
+    row.col(|ui| {
+        let (r, resp) = ui.allocate_exact_size(vec2(40.0, ui.available_height()), Sense::click());
+        let badge = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
+        let (fill, stroke) = if selected {
+            (theme::accent(), theme::accent())
+        } else {
+            (
+                Color32::from_rgb(0x3a, 0x3a, 0x3a),
+                Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            )
+        };
+        crate::widgets::number_badge(
+            ui,
+            badge,
+            m.number,
+            egui::FontId::new(13.0, theme::semibold()),
+            fill,
+            stroke,
+            false,
+        );
+        if resp.clicked() {
+            out.push(Command::Select(m.key.clone()));
+        }
+    });
+    // The mark, centered, as on the canvas: a circle, a disk in a circle for the
+    // audience, the star for the primary. Double-click: audience on or off; hold: make
+    // it the primary.
+    row.col(|ui| {
+        let (r, resp) =
+            ui.allocate_exact_size(vec2(30.0, ui.available_height()), Sense::click_and_drag());
+        let marker = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
+        let audience = app.is_audience(&m.key);
+        let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
+        let changed = m.primary != now.primary;
+        let color = if m.primary && changed {
+            theme::accent()
+        } else if m.primary || (resp.hovered() && can_stage) {
+            normal
+        } else {
+            dim
+        };
+        crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
+        let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
+        let tip = format!(
+            "{}\n{}",
+            i18n.t(if m.primary {
+                "primary-tip"
+            } else {
+                "make-primary-tip"
+            }),
+            i18n.t(if audience {
+                "audience-hold-off-tip"
+            } else {
+                "audience-hold-tip"
+            })
+        );
+        let resp = resp.on_hover_text(tip);
+        if held && can_stage {
+            out.push(Command::StagePrimary(m.key.clone()));
+        }
+        if resp.double_clicked() {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
+    });
+    row.col(|ui| thumbnail(ui, app, m));
+    // The blackout eye, then the square showing what the screen shows (click: the Show
+    // panel), as on the canvas.
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::hover());
         let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
@@ -345,75 +478,13 @@ fn cells(
             out,
         );
     });
-    // The audience mark: red when the audience sees this screen; click to change.
     row.col(|ui| {
-        let (r, resp) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::click());
-        let on = app.is_audience(&m.key);
-        let color = if on {
-            theme::DANGER
-        } else if resp.hovered() {
-            theme::TEXT2
-        } else {
-            theme::LINE2
-        };
-        Icon::Events.paint(
-            ui,
-            Rect::from_center_size(r.center(), vec2(16.0, 16.0)),
-            color,
-        );
-        let tip = if on {
-            app.i18n.t("audience-on-tip")
-        } else {
-            app.i18n.t("audience-tip")
-        };
-        if resp
-            .on_hover_text(tip)
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            out.push(Command::ToggleAudience(m.key.clone()));
-        }
+        let (r, _) = ui.allocate_exact_size(vec2(38.0, ui.available_height()), Sense::hover());
+        let square = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
+        super::patterns::swatch(ui, app, m, square, out);
     });
-    row.col(|ui| thumbnail(ui, app, m));
-    row.col(|ui| {
-        text(
-            ui,
-            &m.number.to_string(),
-            if selected { theme::ACCENT } else { normal },
-        )
-    });
-    row.col(|ui| {
-        // ☐ stages "make primary" (not on a mirroring monitor).
-        let can_stage = !m.primary && m.mirror_of.is_none();
-        let sense = if can_stage {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (r, resp) = ui.allocate_exact_size(vec2(30.0, ui.available_height()), sense);
-        let ir = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
-        let changed = m.primary != now.primary;
-        if m.primary {
-            let c = if changed { theme::ACCENT } else { normal };
-            Icon::StarFilled.paint(ui, ir, c);
-            resp.on_hover_text(i18n.t("primary-tip"));
-        } else {
-            Icon::Checkbox.paint(
-                ui,
-                ir,
-                if resp.hovered() && can_stage {
-                    normal
-                } else {
-                    dim
-                },
-            );
-            if can_stage && resp.on_hover_text(i18n.t("make-primary-tip")).clicked() {
-                out.push(Command::StagePrimary(m.key.clone()));
-            }
-        }
-    });
-    // Name: nickname (M5b), else model.
-    row.col(|ui| text(ui, &specs::title(m), normal));
+    // Name: the nickname, else the model; edited in place as in the Inspector's header.
+    row.col(|ui| name_cell(ui, app, m, out));
     let mirror_text = m.mirror_of.map_or_else(|| dash.into(), |n| n.to_string());
     row.col(|ui| match (&fields, target) {
         (Some(f), Some(_)) => {
@@ -434,7 +505,7 @@ fn cells(
             ui,
             &mirror_text,
             if m.mirror_of.is_some() {
-                theme::ACCENT
+                theme::accent()
             } else {
                 dim
             },
@@ -633,7 +704,21 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
     if let Some(now) = app.monitors().iter().find(|c| {
         c.key == m.key && c.rect.w == m.rect.w && c.rect.h == m.rect.h && c.rotation == m.rotation
     }) {
+        // What the screen shows over its desktop, as on the canvas (see-through or
+        // solid by Settings), and Seraphim's own window covered.
+        let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        if app.settings.preview.overlays == seraphim_core::settings::PreviewOverlays::Translucent {
+            layers.multiply_opacity(super::canvas::TRANSLUCENT_OVERLAYS);
+        }
+        super::layers::paint(&layers, app, now, r);
+        super::canvas::self_marker(ui, app, now, r);
         super::find_mouse::paint(ui, app, now, r);
+        super::find_mouse::pointer(ui, app, now, r);
+    }
+    // Blacked out: dimmed, as the tile is.
+    if app.is_blacked_out(&m.gdi_name) {
+        ui.painter()
+            .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
     }
     ui.painter().rect_stroke(
         r,

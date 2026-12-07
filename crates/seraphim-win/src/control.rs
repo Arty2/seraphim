@@ -22,10 +22,15 @@ use windows::core::HSTRING;
 
 /// The largest request or reply, bytes: far more than any command needs.
 const MAX_MESSAGE: u32 = 64 * 1024;
+/// The largest reply the CLI reads, bytes: a cap, so a confused pipe can't fill memory.
+const MAX_REPLY: usize = 16 * 1024 * 1024;
 /// How long a connected client has to send its request: the CLI writes at once.
 const REQUEST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// How long the CLI waits for the app to take the pipe, ms.
 const CONNECT_WAIT_MS: u32 = 2000;
+/// The pause after the pipe failed to take a client, before listening again: keeps a
+/// pipe that keeps failing from spinning a core and flooding the log.
+const RETRY_AFTER_FAILURE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// This Windows session's pipe name (another user's Seraphim has its own); `demo` mode
 /// has its own too, so a test run never reaches the real Seraphim, nor the other way.
@@ -71,23 +76,27 @@ pub fn serve(demo: bool, handle: impl Fn(&str) -> String + Send + 'static) -> st
                 return;
             }
             loop {
-                answer(pipe, &handle);
+                let connected = answer(pipe, &handle);
                 // SAFETY: our pipe; ready for the next client.
                 let _ = unsafe { DisconnectNamedPipe(pipe) };
+                if !connected {
+                    std::thread::sleep(RETRY_AFTER_FAILURE);
+                }
             }
         })?;
     Ok(())
 }
 
-/// Waits for a client, reads its request, writes the answer.
-fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
+/// Waits for a client, reads its request, writes the answer. False when no client could
+/// be taken (the pipe failed).
+fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) -> bool {
     // SAFETY: plain calls on our pipe; the buffers outlive them.
     unsafe {
         if let Err(e) = ConnectNamedPipe(pipe, None)
             && GetLastError() != ERROR_PIPE_CONNECTED
         {
             tracing::warn!(error = %e, "control pipe: connect");
-            return;
+            return false;
         }
         // A client that connects and says nothing mustn't hold the only instance: wait
         // for its request a short while, then let the next one in.
@@ -95,27 +104,28 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) {
         loop {
             let mut ready = 0u32;
             if PeekNamedPipe(pipe, None, 0, None, Some(&mut ready), None).is_err() {
-                return;
+                return true;
             }
             if ready > 0 {
                 break;
             }
             if std::time::Instant::now() >= until {
                 tracing::warn!("control pipe: a client sent nothing; let go");
-                return;
+                return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let mut buf = vec![0u8; MAX_MESSAGE as usize];
         let mut read = 0u32;
         if ReadFile(pipe, Some(&mut buf), Some(&mut read), None).is_err() {
-            return;
+            return true;
         }
         let line = String::from_utf8_lossy(&buf[..read as usize]);
         let reply = handle(line.trim());
         let _ = WriteFile(pipe, Some(reply.as_bytes()), None, None);
         let _ = FlushFileBuffers(pipe);
     }
+    true
 }
 
 /// Sends one request line to the running app and returns its reply line; `None` when
@@ -150,10 +160,18 @@ pub fn send(demo: bool, line: &str) -> Option<String> {
             }
         };
         let ok = WriteFile(pipe, Some(line.as_bytes()), None, None).is_ok();
+        // The reply may come in more than one read (a long `state`): read until the app
+        // lets the pipe go after writing it.
+        let mut reply = Vec::new();
         let mut buf = vec![0u8; MAX_MESSAGE as usize];
-        let mut read = 0u32;
-        let got = ok && ReadFile(pipe, Some(&mut buf), Some(&mut read), None).is_ok();
+        while ok && reply.len() < MAX_REPLY {
+            let mut read = 0u32;
+            if ReadFile(pipe, Some(&mut buf), Some(&mut read), None).is_err() || read == 0 {
+                break;
+            }
+            reply.extend_from_slice(&buf[..read as usize]);
+        }
         let _ = CloseHandle(pipe);
-        got.then(|| String::from_utf8_lossy(&buf[..read as usize]).into_owned())
+        (!reply.is_empty()).then(|| String::from_utf8_lossy(&reply).into_owned())
     }
 }

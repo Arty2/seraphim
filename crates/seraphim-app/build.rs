@@ -2,6 +2,9 @@
 //!    `assets/icons/carbon/` plus the ꙮ glyph, each recoloured to white so it can be tinted
 //!    at draw time.
 //! 2. On Windows, embeds the app icon, manifest (per-monitor-v2 DPI) and version info.
+//! 3. Copies the shipped sounds and patterns (`assets/sounds`, `assets/patterns`) beside
+//!    the built exe, where missing, so a local build plays and draws them as a release
+//!    does.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -12,6 +15,36 @@ fn main() {
     let assets = manifest_dir.join("../../assets");
     generate_icons(&assets);
     embed_windows_resources(&manifest_dir, &assets);
+    copy_shipped_assets(&assets);
+}
+
+/// How far the exe's folder is above OUT_DIR (`<profile>/build/<crate>-<hash>/out`).
+const OUT_DIR_DEPTH: usize = 3;
+
+/// Copies `assets/sounds` and `assets/patterns` into `assets/` beside the exe, leaving
+/// files already there (a changed one is kept for trying out).
+fn copy_shipped_assets(assets: &Path) {
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let Some(exe_dir) = out.ancestors().nth(OUT_DIR_DEPTH) else {
+        return;
+    };
+    for folder in ["sounds", "patterns"] {
+        let from = assets.join(folder);
+        println!("cargo:rerun-if-changed={}", from.display());
+        let to = exe_dir.join("assets").join(folder);
+        let Ok(entries) = fs::read_dir(&from) else {
+            continue;
+        };
+        if fs::create_dir_all(&to).is_err() {
+            continue;
+        }
+        for e in entries.flatten() {
+            let dest = to.join(e.file_name());
+            if e.path().is_file() && !dest.exists() {
+                let _ = fs::copy(e.path(), dest);
+            }
+        }
+    }
 }
 
 fn generate_icons(assets: &Path) {

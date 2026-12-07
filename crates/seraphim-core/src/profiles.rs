@@ -105,6 +105,10 @@ pub struct Profile {
     /// profile sets them at once: joins are Seraphim's own, nothing to apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joins: Vec<Join>,
+    /// The screens the audience sees, by their keys: loading the profile marks them (and
+    /// only them), as joins are set.
+    #[serde(default)]
+    pub audience: Vec<MonitorKey>,
 }
 
 /// Why a profile file couldn't be read.
@@ -154,7 +158,28 @@ impl Profile {
             stored,
             displays,
             joins: Vec::new(),
+            audience: Vec::new(),
         }
+    }
+
+    /// The same profile, storing which screens the audience sees.
+    pub fn with_audience(mut self, audience: &[MonitorKey]) -> Self {
+        self.audience = audience.to_vec();
+        self
+    }
+
+    /// The profile's audience screens among the connected monitors (those matched to
+    /// one of its displays).
+    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
+        let m = match_monitors(self, monitors, by);
+        self.audience
+            .iter()
+            .filter_map(|k| {
+                let pi = self.displays.iter().position(|d| &d.key == k)?;
+                let &(_, mi) = m.pairs.iter().find(|&&(p, _)| p == pi)?;
+                Some(monitors[mi].key.clone())
+            })
+            .collect()
     }
 
     /// The same profile, storing `joins`.
@@ -345,6 +370,21 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
     per_monitor + m.extra.len()
 }
 
+/// How many connected screens' audience marks differ from the profile's (`audience`:
+/// the screens marked now).
+pub fn audience_differences(
+    profile: &Profile,
+    audience: &[MonitorKey],
+    monitors: &[Monitor],
+    by: MatchBy,
+) -> usize {
+    let saved = profile.audience_for(monitors, by);
+    monitors
+        .iter()
+        .filter(|m| saved.contains(&m.key) != audience.contains(&m.key))
+        .count()
+}
+
 /// How many joins differ between the profile (for the connected monitors) and `joins`:
 /// one for each pair only one side has, or that both have with another overlap or seam
 /// setting.
@@ -357,9 +397,12 @@ pub fn join_differences(
     let saved = profile.joins_for(monitors, by);
     let same_pair = |x: &Join, y: &Join| (x.a == y.a && x.b == y.b) || (x.a == y.b && x.b == y.a);
     let differs = |x: &Join, from: &[Join]| {
-        !from
-            .iter()
-            .any(|y| same_pair(x, y) && x.overlap_px == y.overlap_px && x.seam == y.seam)
+        !from.iter().any(|y| {
+            same_pair(x, y)
+                && x.overlap_px == y.overlap_px
+                && x.seam == y.seam
+                && x.desktop == y.desktop
+        })
     };
     let changed_or_new = joins.iter().filter(|j| differs(j, &saved)).count();
     let gone = saved
@@ -608,6 +651,7 @@ mod tests {
         let mut join = Join::new(ms[0].key.clone(), ms[1].key.clone());
         join.overlap_px = 384;
         join.seam = true;
+        join.desktop = true;
         let p = Profile::from_current("Wall", &ms, Stored::default())
             .with_joins(std::slice::from_ref(&join));
         let back = Profile::from_json(&p.to_json()).unwrap();
@@ -642,10 +686,39 @@ mod tests {
             ..join.clone()
         };
         assert_eq!(join_differences(&p, &[wider], &ms, by), 1);
+        let flat = Join {
+            desktop: false,
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[flat], &ms, by), 1);
         assert_eq!(join_differences(&plain, &[join], &ms, by), 1);
         // A monitor of the pair missing: the profile's join isn't counted.
         assert!(p.joins_for(&ms[..1], by).is_empty());
         assert_eq!(join_differences(&p, &[], &ms[..1], by), 0);
+    }
+
+    #[test]
+    fn audience_round_trips_and_maps_to_connected_monitors() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let by = MatchBy::ModelAndSerial;
+        let p = Profile::from_current("Show", &ms, Stored::default())
+            .with_audience(std::slice::from_ref(&ms[1].key));
+        let back = Profile::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p, "audience written and read back");
+        assert_eq!(p.audience_for(&ms, by), vec![ms[1].key.clone()]);
+        // The audience screen missing: nothing to mark.
+        assert!(p.audience_for(&ms[..1], by).is_empty());
+        // None marked: loading it unmarks every screen.
+        let none = Profile::from_current("Desk", &ms, Stored::default());
+        let back = Profile::from_json(&none.to_json()).unwrap();
+        assert!(back.audience_for(&ms, by).is_empty());
+        // Marks changed since: one difference per screen.
+        assert_eq!(
+            audience_differences(&p, std::slice::from_ref(&ms[1].key), &ms, by),
+            0
+        );
+        assert_eq!(audience_differences(&p, &[], &ms, by), 1);
+        assert_eq!(audience_differences(&p, &[ms[0].key.clone()], &ms, by), 2);
     }
 
     #[test]

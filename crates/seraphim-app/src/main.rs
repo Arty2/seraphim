@@ -10,6 +10,7 @@ mod debug;
 mod demo;
 mod dialogs;
 mod errors;
+mod folders;
 mod fonts;
 mod freeze;
 mod hotkeys;
@@ -61,6 +62,8 @@ fn main() {
     };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+    // Before any screen draws a timer.
+    fonts::install_timer();
     if let Some(d) = &dirs {
         seraphim_win::crash::install(d.logs.clone(), seraphim_core::VERSION);
     }
@@ -203,7 +206,12 @@ fn run(
     let settings_path = dirs.settings_file();
     let (settings, settings_load, settings_fixes, settings_writable) =
         load_settings(&settings_path);
+    // The Sync pattern's click, moved as last set.
+    seraphim_win::sync_audio::set_offset_ms(settings.test_pattern.sync_offset_ms);
+    // `--tray` (Start with Windows): the window starts hidden, Seraphim in the tray.
+    let in_tray = demo.is_none() && std::env::args().any(|a| a == "--tray");
     let startup = app::Startup {
+        in_tray,
         dirs,
         settings_load,
         settings_fixes,
@@ -219,7 +227,8 @@ fn run(
         .with_min_inner_size(MIN_SIZE)
         .with_inner_size(DEFAULT_SIZE)
         // The full window is never on top; only the pinned widget is.
-        .with_window_level(app::window_level(false));
+        .with_window_level(app::window_level(false))
+        .with_visible(!in_tray);
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),
@@ -281,13 +290,45 @@ fn gpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
 
 /// A fresh folder under %TEMP% for a demo run, so the user's own settings, profiles and
 /// history are neither read nor touched.
+///
+/// The shipped sounds and patterns are copied in from beside the app, so the demo has
+/// them and a sound dropped on its soundboard stays in the copy.
 fn demo_dirs() -> Option<DataDirs> {
     let root = std::env::temp_dir().join(format!("seraphim-demo-{}", std::process::id()));
-    Some(DataDirs {
+    let dirs = DataDirs {
         logs: root.join("logs"),
+        app: root.clone(),
         root,
         portable: false,
-    })
+    };
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.to_path_buf()))
+    {
+        let shipped = DataDirs {
+            app: exe_dir,
+            ..dirs.clone()
+        };
+        copy_files(&shipped.sounds(), &dirs.sounds());
+        copy_files(&shipped.patterns(), &dirs.patterns());
+    }
+    Some(dirs)
+}
+
+/// Copies the files (not folders) in `from` into `to`, made if missing. Best effort: a
+/// file that can't be copied is left out (its button or pattern shows empty).
+fn copy_files(from: &std::path::Path, to: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    if std::fs::create_dir_all(to).is_err() {
+        return;
+    }
+    for e in entries.flatten() {
+        if e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::copy(e.path(), to.join(e.file_name()));
+        }
+    }
 }
 
 fn data_dirs() -> Option<DataDirs> {

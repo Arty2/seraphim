@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1200 -750 2400 1500" preserveAspectRatio="xMidYMid meet">
+  <!-- A framing chart: square grid, frame, aspect boxes, axes, diagonals, circles -->
+  <defs>
+    <pattern id="square-grid" x="0" y="0" width="100" height="100" patternUnits="userSpaceOnUse">
+      <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#7a7a7a" stroke-width="2.5"/>
+    </pattern>
+  </defs>
+  <rect x="-5000" y="-5000" width="10000" height="10000" fill="#000000"/>
+  <rect x="-5000" y="-5000" width="10000" height="10000" fill="url(#square-grid)"/>
+  <rect x="-1200" y="-750" width="2400" height="1500" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="24 16"/>
+  <line x1="-5000" y1="0" x2="5000" y2="0" stroke="#9e9e9e" stroke-width="3"/>
+  <line x1="0" y1="-5000" x2="0" y2="5000" stroke="#9e9e9e" stroke-width="3"/>
+  <g fill="#b0b0b0">
+    <rect x="167" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="184.8" y="-16" width="3.2" height="16"/>
+    <rect x="184.8" y="0" width="3.2" height="16"/>
+    <rect x="-13" y="-201" width="26" height="42" fill="#000"/>
+    <rect x="4.8" y="-196" width="3.2" height="16"/>
+    <rect x="4.8" y="-180" width="3.2" height="16"/>
+    <rect x="-205" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-200" y="-1.6" width="16" height="3.2"/>
+    <rect x="-163.2" y="-16" width="3.2" height="16"/>
+    <rect x="-163.2" y="0" width="3.2" height="16"/>
+    <rect x="-25" y="159" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="178.4" width="16" height="3.2"/>
+    <rect x="16.8" y="164" width="3.2" height="16"/>
+    <rect x="16.8" y="180" width="3.2" height="16"/>
+    <rect x="347" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="352" y="-16" width="16" height="3.2"/>
+    <rect x="364.8" y="-16" width="3.2" height="16"/>
+    <rect x="352" y="12.8" width="16" height="3.2"/>
+    <rect x="352" y="0" width="3.2" height="16"/>
+    <rect x="352" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-381" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-376" width="16" height="3.2"/>
+    <rect x="4.8" y="-376" width="3.2" height="16"/>
+    <rect x="-8" y="-347.2" width="16" height="3.2"/>
+    <rect x="-8" y="-360" width="3.2" height="16"/>
+    <rect x="-8" y="-361.6" width="16" height="3.2"/>
+    <rect x="-385" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-380" y="-1.6" width="16" height="3.2"/>
+    <rect x="-356" y="-16" width="16" height="3.2"/>
+    <rect x="-343.2" y="-16" width="3.2" height="16"/>
+    <rect x="-356" y="12.8" width="16" height="3.2"/>
+    <rect x="-356" y="0" width="3.2" height="16"/>
+    <rect x="-356" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="339" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="358.4" width="16" height="3.2"/>
+    <rect x="4" y="344" width="16" height="3.2"/>
+    <rect x="16.8" y="344" width="3.2" height="16"/>
+    <rect x="4" y="372.8" width="16" height="3.2"/>
+    <rect x="4" y="360" width="3.2" height="16"/>
+    <rect x="4" y="358.4" width="16" height="3.2"/>
+    <rect x="527" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="532" y="-16" width="16" height="3.2"/>
+    <rect x="544.8" y="-16" width="3.2" height="16"/>
+    <rect x="544.8" y="0" width="3.2" height="16"/>
+    <rect x="532" y="12.8" width="16" height="3.2"/>
+    <rect x="532" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-561" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-556" width="16" height="3.2"/>
+    <rect x="4.8" y="-556" width="3.2" height="16"/>
+    <rect x="4.8" y="-540" width="3.2" height="16"/>
+    <rect x="-8" y="-527.2" width="16" height="3.2"/>
+    <rect x="-8" y="-541.6" width="16" height="3.2"/>
+    <rect x="-565" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-560" y="-1.6" width="16" height="3.2"/>
+    <rect x="-536" y="-16" width="16" height="3.2"/>
+    <rect x="-523.2" y="-16" width="3.2" height="16"/>
+    <rect x="-523.2" y="0" width="3.2" height="16"/>
+    <rect x="-536" y="12.8" width="16" height="3.2"/>
+    <rect x="-536" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="519" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="538.4" width="16" height="3.2"/>
+    <rect x="4" y="524" width="16" height="3.2"/>
+    <rect x="16.8" y="524" width="3.2" height="16"/>
+    <rect x="16.8" y="540" width="3.2" height="16"/>
+    <rect x="4" y="552.8" width="16" height="3.2"/>
+    <rect x="4" y="538.4" width="16" height="3.2"/>
+    <rect x="707" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="724.8" y="-16" width="3.2" height="16"/>
+    <rect x="724.8" y="0" width="3.2" height="16"/>
+    <rect x="712" y="-16" width="3.2" height="16"/>
+    <rect x="712" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-741" width="26" height="42" fill="#000"/>
+    <rect x="4.8" y="-736" width="3.2" height="16"/>
+    <rect x="4.8" y="-720" width="3.2" height="16"/>
+    <rect x="-8" y="-736" width="3.2" height="16"/>
+    <rect x="-8" y="-721.6" width="16" height="3.2"/>
+    <rect x="-745" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-740" y="-1.6" width="16" height="3.2"/>
+    <rect x="-703.2" y="-16" width="3.2" height="16"/>
+    <rect x="-703.2" y="0" width="3.2" height="16"/>
+    <rect x="-716" y="-16" width="3.2" height="16"/>
+    <rect x="-716" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="699" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="718.4" width="16" height="3.2"/>
+    <rect x="16.8" y="704" width="3.2" height="16"/>
+    <rect x="16.8" y="720" width="3.2" height="16"/>
+    <rect x="4" y="704" width="3.2" height="16"/>
+    <rect x="4" y="718.4" width="16" height="3.2"/>
+    <rect x="887" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="892" y="-16" width="16" height="3.2"/>
+    <rect x="904.8" y="0" width="3.2" height="16"/>
+    <rect x="892" y="12.8" width="16" height="3.2"/>
+    <rect x="892" y="-16" width="3.2" height="16"/>
+    <rect x="892" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-921" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-916" width="16" height="3.2"/>
+    <rect x="4.8" y="-900" width="3.2" height="16"/>
+    <rect x="-8" y="-887.2" width="16" height="3.2"/>
+    <rect x="-8" y="-916" width="3.2" height="16"/>
+    <rect x="-8" y="-901.6" width="16" height="3.2"/>
+    <rect x="-925" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-920" y="-1.6" width="16" height="3.2"/>
+    <rect x="-896" y="-16" width="16" height="3.2"/>
+    <rect x="-883.2" y="0" width="3.2" height="16"/>
+    <rect x="-896" y="12.8" width="16" height="3.2"/>
+    <rect x="-896" y="-16" width="3.2" height="16"/>
+    <rect x="-896" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="879" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="898.4" width="16" height="3.2"/>
+    <rect x="4" y="884" width="16" height="3.2"/>
+    <rect x="16.8" y="900" width="3.2" height="16"/>
+    <rect x="4" y="912.8" width="16" height="3.2"/>
+    <rect x="4" y="884" width="3.2" height="16"/>
+    <rect x="4" y="898.4" width="16" height="3.2"/>
+    <rect x="1067" y="-21" width="26" height="42" fill="#000"/>
+    <rect x="1072" y="-16" width="16" height="3.2"/>
+    <rect x="1084.8" y="0" width="3.2" height="16"/>
+    <rect x="1072" y="12.8" width="16" height="3.2"/>
+    <rect x="1072" y="0" width="3.2" height="16"/>
+    <rect x="1072" y="-16" width="3.2" height="16"/>
+    <rect x="1072" y="-1.6" width="16" height="3.2"/>
+    <rect x="-13" y="-1101" width="26" height="42" fill="#000"/>
+    <rect x="-8" y="-1096" width="16" height="3.2"/>
+    <rect x="4.8" y="-1080" width="3.2" height="16"/>
+    <rect x="-8" y="-1067.2" width="16" height="3.2"/>
+    <rect x="-8" y="-1080" width="3.2" height="16"/>
+    <rect x="-8" y="-1096" width="3.2" height="16"/>
+    <rect x="-8" y="-1081.6" width="16" height="3.2"/>
+    <rect x="-1105" y="-21" width="50" height="42" fill="#000"/>
+    <rect x="-1100" y="-1.6" width="16" height="3.2"/>
+    <rect x="-1076" y="-16" width="16" height="3.2"/>
+    <rect x="-1063.2" y="0" width="3.2" height="16"/>
+    <rect x="-1076" y="12.8" width="16" height="3.2"/>
+    <rect x="-1076" y="0" width="3.2" height="16"/>
+    <rect x="-1076" y="-16" width="3.2" height="16"/>
+    <rect x="-1076" y="-1.6" width="16" height="3.2"/>
+    <rect x="-25" y="1059" width="50" height="42" fill="#000"/>
+    <rect x="-20" y="1078.4" width="16" height="3.2"/>
+    <rect x="4" y="1064" width="16" height="3.2"/>
+    <rect x="16.8" y="1080" width="3.2" height="16"/>
+    <rect x="4" y="1092.8" width="16" height="3.2"/>
+    <rect x="4" y="1080" width="3.2" height="16"/>
+    <rect x="4" y="1064" width="3.2" height="16"/>
+    <rect x="4" y="1078.4" width="16" height="3.2"/>
+  </g>
+  <rect x="-900" y="-750" width="1800" height="1500" fill="none" stroke="#00ffff" stroke-width="7"/>
+  <rect x="-1200" y="-675" width="2400" height="1350" fill="none" stroke="#d400d4" stroke-width="7"/>
+  <rect x="-1200" y="-502.5" width="2400" height="1005" fill="none" stroke="#00e600" stroke-width="7"/>
+  <line x1="-1200" y1="-750" x2="1200" y2="750" stroke="#c81e1e" stroke-width="4"/>
+  <line x1="-1200" y1="750" x2="1200" y2="-750" stroke="#c81e1e" stroke-width="4"/>
+  <circle cx="0" cy="0" r="750" fill="none" stroke="#c81e1e" stroke-width="4.5"/>
+  <circle cx="400" cy="-250" r="100" fill="none" stroke="#c81e1e" stroke-width="4"/>
+</svg>

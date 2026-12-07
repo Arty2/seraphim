@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring, motion};
+use seraphim_core::patterns::{Pattern, find_mouse_ring, sync};
 use seraphim_core::show::Fill;
 
 use crate::video::{Tick, Video, VideoError, VideoSpec};
@@ -33,16 +33,17 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE,
+    GetKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, KillTimer, MSG, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE,
-    SetCursor, SetForegroundWindow, SetTimer, SetWindowDisplayAffinity, ShowWindow,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
+    KillTimer, LWA_ALPHA, LWA_COLORKEY, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongW, ShowWindow,
     TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW,
-    WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
+    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -131,17 +132,38 @@ pub enum PatternEvent {
     VideoEnded(String),
     /// Neither player could play the video on monitor `gdi_name`.
     VideoFailed(String, crate::video::VideoError),
+    /// ↑ or ↓ over the Sync pattern moved its click: the new offset, milliseconds.
+    SyncOffset(i32),
+    /// A window of its own opened above an output window (the clock over a video): what
+    /// covers the screen goes back above it.
+    Restack,
 }
 
 /// What the app tells a window about its video.
 enum VideoMsg {
-    /// The video to play, if any, and whether the screen's media layer shows it (else
-    /// only the Image pattern does).
+    /// The video to play, if any, and whether the screen's media layer shows it.
     Spec(Option<VideoSpec>, bool),
     Paused(bool),
 }
 
-/// Posted with the new pattern's index in `wparam` (past the end: no pattern).
+/// No pattern, in [`WM_SET_PATTERN`]'s `wparam` (a pattern's is its number, 0–99).
+const NO_PATTERN: usize = 1000;
+
+/// Your own patterns' numbers (07–99) that have files: ← → go through them after Outline.
+static EXTRA_PATTERNS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets which of your own patterns ← → go through ([`EXTRA_PATTERNS`]).
+pub fn set_extra_patterns(numbers: Vec<u8>) {
+    if let Ok(mut e) = EXTRA_PATTERNS.lock() {
+        *e = numbers;
+    }
+}
+
+fn extra_patterns() -> Vec<u8> {
+    EXTRA_PATTERNS.lock().map(|e| e.clone()).unwrap_or_default()
+}
+
+/// Posted with the new pattern's number in `wparam` ([`NO_PATTERN`]: none).
 const WM_SET_PATTERN: u32 = WM_APP + 2;
 /// Posted to draw the layers again (the clock's next second, a new mask).
 const WM_REFRESH: u32 = WM_APP + 4;
@@ -153,6 +175,14 @@ const VIDEO_TIMER: usize = 1;
 const VIDEO_TICK_MS: u32 = 100;
 /// Posted when a video's still has been decoded.
 const WM_STILL: u32 = WM_APP + 6;
+/// Posted to fade the whole window: `wparam` the opacity to reach (0–255), `lparam` over
+/// how many ms.
+const WM_WINDOW_FADE: u32 = WM_APP + 7;
+/// Posted when the window is retired ([`PatternWindow::retire`]): it ignores keys from
+/// then on and gives up the keyboard.
+const WM_RETIRE: u32 = WM_APP + 8;
+/// The whole window's fade, stepping about once a frame.
+const WINDOW_FADE_TIMER: usize = 6;
 /// The timer for a moving picture's next frame.
 const ANIM_TIMER: usize = 2;
 /// The timer that steps a crossfade.
@@ -175,7 +205,6 @@ pub struct PatternWindow {
 struct State {
     gdi_name: String,
     pattern: Option<Pattern>,
-    has_image: bool,
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -187,8 +216,11 @@ struct State {
     blend: Vec<u8>,
     /// The clock and text over a playing video ([`sync_overlay`]).
     overlay: Option<isize>,
-    /// Set by each paint: the Motion pattern then redraws in full.
+    /// Set by each paint: the Sync pattern then redraws in full.
     repainted: bool,
+    /// When Space was last pressed over the Sync pattern: its hand leaves a red ghost
+    /// where it was then.
+    sync_ghost: Option<Instant>,
     render: Render,
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -212,21 +244,31 @@ struct State {
     still_rx: Receiver<StillDone>,
 }
 
+/// A fade of the whole window: from, to, when it started, over how many ms.
+type WindowFade = (u8, u8, Instant, u32);
+
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// The whole window's opacity now, and its fade (from, to, start, ms), if one is
+    /// under way. Only while it isn't 255 is the window layered.
+    static WINDOW_ALPHA: std::cell::Cell<(u8, Option<WindowFade>)> =
+        const { std::cell::Cell::new((255, None)) };
+    /// Retired ([`PatternWindow::retire`]): keys do nothing.
+    static RETIRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl PatternWindow {
     /// Opens a pattern on the monitor at `rect` (desktop pixels). `wake` runs after each
-    /// event so the UI notices.
+    /// event so the UI notices. `fade_in_ms`: it fades in from nothing over that long
+    /// (0: at once).
     pub fn open(
         gdi_name: String,
         rect: IRect,
         pattern: Option<Pattern>,
-        has_image: bool,
         render: Render,
         events: Sender<PatternEvent>,
         wake: Arc<dyn Fn() + Send + Sync>,
+        fade_in_ms: u32,
     ) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let (video, video_rx) = std::sync::mpsc::channel();
@@ -242,7 +284,6 @@ impl PatternWindow {
                     *s.borrow_mut() = Some(State {
                         gdi_name,
                         pattern,
-                        has_image,
                         width: w,
                         height: h,
                         pixels: frame.pixels,
@@ -252,6 +293,7 @@ impl PatternWindow {
                         blend: Vec::new(),
                         overlay: None,
                         repainted: false,
+                        sync_ghost: None,
                         render,
                         events,
                         wake,
@@ -269,7 +311,10 @@ impl PatternWindow {
                         still_rx,
                     });
                 });
-                let hwnd = create_pattern_window(rect);
+                let hwnd = create_pattern_window(rect, fade_in_ms > 0);
+                if let Some(h) = hwnd.filter(|_| fade_in_ms > 0) {
+                    start_window_fade(h, 255, fade_in_ms);
+                }
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 if let Some(hwnd) = hwnd {
                     pump(hwnd);
@@ -302,7 +347,7 @@ impl PatternWindow {
     /// Shows another pattern (or none), crossfading from what shows now over `fade_ms`
     /// (0: at once): for a new pattern or picture, not for the clock's every second.
     pub fn set_faded(&self, p: Option<Pattern>, fade_ms: u32) {
-        let index = p.map_or(Pattern::ALL.len(), Pattern::index);
+        let index = p.map_or(NO_PATTERN, |p| usize::from(p.number()));
         // SAFETY: posting to a window of ours; harmless if it has closed.
         let _ = unsafe {
             PostMessageW(
@@ -327,8 +372,7 @@ impl PatternWindow {
         };
     }
 
-    /// Plays `spec` (`None`: no video) where the Image pattern shows, and in the media
-    /// layer when `as_media`.
+    /// Plays `spec` (`None`: no video) in the media layer when `as_media`.
     pub fn set_video(&self, spec: Option<VideoSpec>, as_media: bool) {
         self.post_video(VideoMsg::Spec(spec, as_media));
     }
@@ -350,6 +394,35 @@ impl PatternWindow {
                 )
             };
         }
+    }
+
+    /// Takes it out of use before it closes (fading out): its keys do nothing, it says
+    /// nothing more, and it lets go of the keyboard.
+    pub fn retire(&self) {
+        self.quiet.store(true, Ordering::SeqCst);
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_RETIRE,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+    }
+
+    /// Fades the whole window to `opacity` (0: nothing of it shows; 255: all of it) over
+    /// `ms`, smoothly, on its own thread: to take it away gently before closing it.
+    pub fn fade_window(&self, opacity: u8, ms: u32) {
+        // SAFETY: as in `set`.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_WINDOW_FADE,
+                WPARAM(usize::from(opacity)),
+                LPARAM(ms as isize),
+            )
+        };
     }
 
     pub fn close(&self) {
@@ -376,7 +449,7 @@ impl Drop for PatternWindow {
     }
 }
 
-fn create_pattern_window(rect: IRect) -> Option<HWND> {
+fn create_pattern_window(rect: IRect, faded_in: bool) -> Option<HWND> {
     // SAFETY: class registration and window creation on this thread.
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
@@ -388,9 +461,15 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassExW(&class);
+        // Fading in: layered, and clear, until the fade brings it up.
+        let ex = if faded_in {
+            WS_EX_TOOLWINDOW | WS_EX_LAYERED
+        } else {
+            WS_EX_TOOLWINDOW
+        };
         let hwnd = CreateWindowExW(
             // Not topmost: Seraphim keeps it just below itself.
-            WS_EX_TOOLWINDOW,
+            ex,
             w!("SeraphimTestPattern"),
             w!("Seraphim test pattern"),
             WS_POPUP | WS_CLIPCHILDREN,
@@ -405,6 +484,10 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
         )
         .inspect_err(|e| tracing::error!("test pattern window: {e}"))
         .ok()?;
+        if faded_in {
+            WINDOW_ALPHA.with(|a| a.set((0, None)));
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+        }
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let _ = ShowWindow(hwnd, SW_SHOW);
         // Focused, so ← → and Esc reach it.
@@ -413,11 +496,11 @@ fn create_pattern_window(rect: IRect) -> Option<HWND> {
     }
 }
 
-/// The window's message loop. While the Motion pattern shows it also animates, once per
-/// refresh of its monitor ([`Motion`]); otherwise it sleeps until a message comes.
+/// The window's message loop. While the Sync pattern shows it also animates, once per
+/// refresh of its monitor ([`SyncLoop`]); otherwise it sleeps until a message comes.
 fn pump(hwnd: HWND) {
     let mut msg = MSG::default();
-    let mut motion: Option<MotionLoop> = None;
+    let mut sync_loop: Option<SyncLoop> = None;
     loop {
         // SAFETY: standard message handling for this thread's window.
         unsafe {
@@ -438,20 +521,29 @@ fn pump(hwnd: HWND) {
                     st.height,
                     st.gdi_name.clone(),
                     repainted,
+                    st.sync_ghost.take(),
                 )
             })
         });
         match shown {
-            Some((Some(Pattern::Motion), w, h, gdi, repainted)) => {
-                let m = motion.get_or_insert_with(|| MotionLoop::new(&gdi));
+            Some((Some(Pattern::Sync), w, h, gdi, repainted, ghost)) => {
+                let m = sync_loop.get_or_insert_with(|| SyncLoop::new(&gdi));
                 if repainted {
                     // The paint put the still picture back: draw everything again.
                     m.prev = None;
                 }
+                if let Some(at) = ghost {
+                    // Where the hand was seen when Space went down.
+                    m.ghost = Some(
+                        at.saturating_duration_since(sync_epoch().0)
+                            .as_secs_f64()
+                            .fract(),
+                    );
+                }
                 m.frame(hwnd, w, h);
             }
             Some(_) => {
-                motion = None;
+                sync_loop = None;
                 // SAFETY: plain call; returns when a message arrives.
                 let _ = unsafe { WaitMessage() };
             }
@@ -460,13 +552,25 @@ fn pump(hwnd: HWND) {
     }
 }
 
-/// The Motion pattern's animation: waits for each refresh of its monitor, measures it, and
-/// draws what changed (`seraphim_core::patterns::motion`).
-struct MotionLoop {
+/// The Sync pattern's clock: when it started, as an `Instant` and on the audio clock
+/// ([`seraphim_win::sync_audio::now_100ns`]). One for every screen, so all of them turn
+/// and flash together, and the click is on their seconds.
+fn sync_epoch() -> (Instant, u64) {
+    static EPOCH: std::sync::OnceLock<(Instant, u64)> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(|| (Instant::now(), crate::sync_audio::now_100ns()))
+}
+
+/// The Sync pattern's animation: waits for each refresh of its monitor, measures it, and
+/// draws what changed (`seraphim_core::patterns::sync`).
+///
+/// Each frame is drawn for the moment it will be seen
+/// (`seraphim_core::patterns::sync::seen_at`), and the click is placed in its own audio
+/// stream on the seconds of the same clock ([`crate::sync_audio`]): the flash is seen as
+/// the click is heard, as far as Seraphim's side goes.
+struct SyncLoop {
     /// The monitor's DXGI output, to wait for its own vertical blank; without one, DWM's
     /// composition clock stands in.
     output: Option<windows::Win32::Graphics::Dxgi::IDXGIOutput>,
-    start: Instant,
     frame: u64,
     last: Option<Instant>,
     /// Smoothed frame interval, seconds.
@@ -476,14 +580,23 @@ struct MotionLoop {
     /// slower refresh rate, not missed frames.
     long_run: u64,
     long_missed: u64,
-    prev: Option<motion::Motion>,
+    prev: Option<sync::SyncFrame>,
+    /// Where the hand's red ghost is (a turn), since Space was pressed.
+    ghost: Option<f64>,
+    /// The click stream; `None` when another screen's Sync has it ([`CLICKING`]).
+    clicker: Option<crate::sync_audio::SyncClick>,
+    /// When a stream that ended may be started again (not every frame).
+    retry_at: Option<Instant>,
 }
 
-impl MotionLoop {
+/// Whether a Sync loop plays the clicks: one stream for all the screens, which share one
+/// clock.
+static CLICKING: AtomicBool = AtomicBool::new(false);
+
+impl SyncLoop {
     fn new(gdi_name: &str) -> Self {
-        Self {
+        let mut s = Self {
             output: dxgi_output(gdi_name),
-            start: Instant::now(),
             frame: 0,
             last: None,
             period: 0.0,
@@ -491,6 +604,37 @@ impl MotionLoop {
             long_run: 0,
             long_missed: 0,
             prev: None,
+            ghost: None,
+            clicker: None,
+            retry_at: None,
+        };
+        s.take_click();
+        s
+    }
+
+    /// Starts the click stream if no other screen's Sync has it (the first, or the one
+    /// that had it closed); one that ended (its device went) starts again on the current
+    /// default device, at most once every [`CLICK_RETRY`].
+    fn take_click(&mut self) {
+        if self.clicker.as_ref().is_some_and(|c| !c.is_alive())
+            && self.retry_at.is_none_or(|at| Instant::now() >= at)
+        {
+            self.retry_at = Some(Instant::now() + CLICK_RETRY);
+            self.clicker = crate::sync_audio::SyncClick::start(sync_epoch().1);
+            if self.clicker.is_none() {
+                CLICKING.store(false, Ordering::SeqCst);
+            }
+            return;
+        }
+        if self.clicker.is_none()
+            && CLICKING
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            self.clicker = crate::sync_audio::SyncClick::start(sync_epoch().1);
+            if self.clicker.is_none() {
+                CLICKING.store(false, Ordering::SeqCst);
+            }
         }
     }
 
@@ -502,7 +646,7 @@ impl MotionLoop {
             // SAFETY: a plain wait for the next DWM composition.
         } || unsafe { DwmFlush() }.is_ok();
         if !waited {
-            std::thread::sleep(Duration::from_millis(MOTION_FALLBACK_MS));
+            std::thread::sleep(Duration::from_millis(SYNC_FALLBACK_MS));
         }
         let now = Instant::now();
         if let Some(last) = self.last {
@@ -512,10 +656,10 @@ impl MotionLoop {
             } else {
                 // A wait that took about two periods or more means frames went by unseen.
                 let lost = (dt / self.period).round() as u64;
-                if lost >= 2 && self.frame > MOTION_WARMUP {
+                if lost >= 2 && self.frame > SYNC_WARMUP {
                     self.long_run += 1;
                     self.long_missed += lost - 1;
-                    if self.long_run >= MOTION_RESYNC {
+                    if self.long_run >= SYNC_RESYNC {
                         // The refresh rate dropped: measure it again, nothing missed.
                         self.period = dt;
                         (self.long_run, self.long_missed) = (0, 0);
@@ -523,20 +667,29 @@ impl MotionLoop {
                 } else {
                     self.missed += std::mem::take(&mut self.long_missed);
                     self.long_run = 0;
-                    self.period += (dt - self.period) * MOTION_SMOOTHING;
+                    self.period += (dt - self.period) * SYNC_SMOOTHING;
                 }
             }
         }
         self.last = Some(now);
         self.frame += 1;
+        self.take_click();
         let hz = if self.period > 0.0 {
             (1.0 / self.period).round() as u32
         } else {
             0
         };
-        let t = (now - self.start).as_secs_f64();
-        let m = motion::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
-        let fills = motion::fills(self.prev.as_ref(), &m, w, h);
+        // Drawn for the moment it's seen, on the clock the click keeps.
+        let period = if self.period > 0.0 {
+            self.period
+        } else {
+            1.0 / f64::from(SYNC_ASSUMED_HZ)
+        };
+        let t = sync::seen_at((now - sync_epoch().0).as_secs_f64(), period);
+        let mut m = sync::layout(self.frame, t, hz, self.missed.min(9999) as u32, w, h);
+        m.ghost = self.ghost;
+        m.offset = f64::from(crate::sync_audio::offset_ms()) / 1000.0;
+        let fills = sync::fills(self.prev.as_ref(), &m, w, h);
         self.prev = Some(m);
         // SAFETY: our own window's DC, released before returning; brushes deleted.
         unsafe {
@@ -560,15 +713,29 @@ impl MotionLoop {
     }
 }
 
+impl Drop for SyncLoop {
+    fn drop(&mut self) {
+        // Stops the stream, and lets the next Sync click.
+        if self.clicker.take().is_some() {
+            CLICKING.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// How long after a click stream ended a new one is tried.
+const CLICK_RETRY: Duration = Duration::from_secs(1);
+
+/// Before the refresh is measured (the first frame), this rate is assumed.
+const SYNC_ASSUMED_HZ: u32 = 60;
 /// The first frames only settle the measured interval; misses aren't counted yet.
-const MOTION_WARMUP: u64 = 30;
+const SYNC_WARMUP: u64 = 30;
 /// Long waits in a row taken as a lower refresh rate rather than missed frames: far
 /// more than a stutter lasts, about half a second at 60 Hz.
-const MOTION_RESYNC: u64 = 30;
+const SYNC_RESYNC: u64 = 30;
 /// How fast the measured interval follows changes (exponential smoothing factor).
-const MOTION_SMOOTHING: f64 = 0.05;
+const SYNC_SMOOTHING: f64 = 0.05;
 /// Without any refresh signal, about 60 Hz.
-const MOTION_FALLBACK_MS: u64 = 16;
+const SYNC_FALLBACK_MS: u64 = 16;
 
 /// The DXGI output showing `gdi_name` (`\\.\DISPLAY1`), to wait for its vertical blank.
 fn dxgi_output(gdi_name: &str) -> Option<windows::Win32::Graphics::Dxgi::IDXGIOutput> {
@@ -653,7 +820,20 @@ fn sync_overlay(hwnd: HWND) {
             let _ = unsafe { InvalidateRect(Some(HWND(o as *mut std::ffi::c_void)), None, false) };
             Some(o)
         }
-        (true, None) => create_overlay(hwnd).map(|h| h.0 as isize),
+        (true, None) => {
+            let made = create_overlay(hwnd).map(|h| h.0 as isize);
+            // A new window above the output window: the app puts blackouts and masks
+            // back over it.
+            if made.is_some() {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        let _ = st.events.send(PatternEvent::Restack);
+                        (st.wake)();
+                    }
+                });
+            }
+            made
+        }
         (false, Some(o)) => {
             // SAFETY: our own window, on this thread.
             let _ = unsafe { DestroyWindow(HWND(o as *mut std::ffi::c_void)) };
@@ -669,9 +849,7 @@ fn sync_overlay(hwnd: HWND) {
 }
 
 fn create_overlay(owner: HWND) -> Option<HWND> {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowRect, LWA_COLORKEY, SetLayeredWindowAttributes,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     // SAFETY: class registration and window creation on this thread; plain calls after.
     unsafe {
         let mut r = RECT::default();
@@ -732,20 +910,35 @@ extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                         fill(&all, OVERLAY_KEY);
                         STATE.with(|s| {
                             if let Some(st) = s.borrow().as_ref() {
+                                // The digits are many thin rectangles (their slanted
+                                // ends): one brush per color, made once.
+                                let mut brush: Option<(
+                                    [u8; 3],
+                                    windows::Win32::Graphics::Gdi::HBRUSH,
+                                )> = None;
                                 for f in &st.clock {
                                     let [r, g, b] = f.rgb;
+                                    if brush.is_none_or(|(c, _)| c != f.rgb) {
+                                        if let Some((_, old)) = brush.take() {
+                                            let _ = DeleteObject(old.into());
+                                        }
+                                        let c = COLORREF(
+                                            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
+                                        );
+                                        brush = Some((f.rgb, CreateSolidBrush(c)));
+                                    }
                                     let rect = RECT {
                                         left: f.rect.x,
                                         top: f.rect.y,
                                         right: f.rect.right(),
                                         bottom: f.rect.bottom(),
                                     };
-                                    fill(
-                                        &rect,
-                                        COLORREF(
-                                            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16,
-                                        ),
-                                    );
+                                    if let Some((_, b)) = brush {
+                                        FillRect(hdc, &rect, b);
+                                    }
+                                }
+                                if let Some((_, old)) = brush {
+                                    let _ = DeleteObject(old.into());
                                 }
                                 if let Some(t) = &st.text {
                                     draw_text(hdc, t);
@@ -782,18 +975,19 @@ struct Still {
     bgra: Vec<u8>,
 }
 
-/// A still decoded on a worker: which file, where Play goes on from, and the frame (or
-/// why not).
+/// A still decoded on a worker: which file, where Play goes on from, the pause it was
+/// asked for (since when), and the frame (or why not).
 type StillDone = (
     std::path::PathBuf,
     f64,
+    Option<Instant>,
     Result<crate::media::Picture, crate::media::MediaError>,
 );
 
 /// Asks a worker for a long-paused video's frame (Windows decodes it, which can take a
 /// moment); [`WM_STILL`] brings it back to [`take_still`]. Tried once a pause.
 fn release_video(hwnd: HWND) {
-    let Some((path, at, side, tx)) = STATE.with(|s| {
+    let Some((path, at, side, since, tx)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
         st.release_tried = true;
@@ -806,6 +1000,7 @@ fn release_video(hwnd: HWND) {
             v.path().to_path_buf(),
             (shown, resume),
             st.width.max(st.height),
+            st.paused_since,
             st.still_tx.clone(),
         ))
     }) else {
@@ -815,7 +1010,7 @@ fn release_video(hwnd: HWND) {
     let target = hwnd.0 as isize;
     let job = move || {
         let frame = crate::media::video_frame(&path, Some(shown), side);
-        if tx.send((path, resume, frame)).is_ok() {
+        if tx.send((path, resume, since, frame)).is_ok() {
             // SAFETY: posting to our window; harmless if it has closed.
             let _ = unsafe {
                 PostMessageW(
@@ -835,8 +1030,10 @@ fn release_video(hwnd: HWND) {
     }
 }
 
-/// Takes a finished still: if the same video is still there and paused, its player goes
-/// and the frame shows in its place; otherwise it's dropped.
+/// Takes a finished still: if the same video is still there, paused since the still was
+/// asked for (not played and paused again meanwhile, which would leave the frame and the
+/// place to go on from out of date), its player goes and the frame shows in its place;
+/// otherwise it's dropped.
 fn take_still(hwnd: HWND) {
     let done: Vec<StillDone> = STATE.with(|s| {
         s.borrow()
@@ -844,7 +1041,7 @@ fn take_still(hwnd: HWND) {
             .map(|st| st.still_rx.try_iter().collect())
             .unwrap_or_default()
     });
-    for (path, at, frame) in done {
+    for (path, at, since, frame) in done {
         let p = match frame {
             Ok(p) => p,
             Err(e) => {
@@ -855,19 +1052,22 @@ fn take_still(hwnd: HWND) {
         let old = STATE.with(|s| {
             let mut s = s.borrow_mut();
             let st = s.as_mut()?;
-            let same = st
-                .video
-                .as_ref()
-                .is_some_and(|v| v.paused() && v.path() == path);
+            let same = st.paused_since == since
+                && st
+                    .video
+                    .as_ref()
+                    .is_some_and(|v| v.paused() && v.path() == path);
             if !same {
                 return None;
             }
-            let (fit, scale) = st
+            let (fit, scale, offset) = st
                 .video_spec
                 .as_ref()
-                .map_or((Default::default(), 1.0), |v| (v.fit, v.scale));
-            let rect = seraphim_core::video::video_rect(
-                p.width, p.height, st.width, st.height, fit, scale,
+                .map_or((Default::default(), 1.0, (0, 0)), |v| {
+                    (v.fit, v.scale, v.offset)
+                });
+            let rect = seraphim_core::video::video_rect_at(
+                p.width, p.height, st.width, st.height, fit, scale, offset,
             );
             let mut bgra = p.rgba;
             for px in bgra.chunks_exact_mut(4) {
@@ -902,8 +1102,7 @@ fn sync_video(hwnd: HWND) {
     let Some((wants, current, paused, w, h, start)) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.as_mut()?;
-        let shown =
-            st.pattern == Some(Pattern::Image) || (st.pattern.is_none() && st.video_as_media);
+        let shown = st.pattern.is_none() && st.video_as_media;
         let wants = st
             .video_spec
             .clone()
@@ -915,8 +1114,14 @@ fn sync_video(hwnd: HWND) {
         if keep_still {
             // Placed again for the fit and size asked for now.
             if let (Some(k), Some(spec)) = (st.still.as_mut(), wants.as_ref()) {
-                k.rect = seraphim_core::video::video_rect(
-                    k.width, k.height, st.width, st.height, spec.fit, spec.scale,
+                k.rect = seraphim_core::video::video_rect_at(
+                    k.width,
+                    k.height,
+                    st.width,
+                    st.height,
+                    spec.fit,
+                    spec.scale,
+                    spec.offset,
                 );
             }
             return Some((None, None, true, st.width, st.height, None));
@@ -948,7 +1153,10 @@ fn sync_video(hwnd: HWND) {
     let mut failed = None;
     let video = match (wants, current) {
         (None, _) => None,
-        (Some(spec), Some(mut v)) if v.path() == spec.path => {
+        // The same file (a camera at the same size): changed where it plays.
+        (Some(spec), Some(mut v))
+            if v.path() == spec.path && v.camera_size() == spec.camera_size =>
+        {
             v.update(&spec);
             Some(v)
         }
@@ -970,6 +1178,8 @@ fn sync_video(hwnd: HWND) {
         }
     }
     put_video(video, failed);
+    // Started or stopped here too (← → onto a pattern or back off it, Space on a still).
+    sync_capture(hwnd);
 }
 
 /// Puts the video back in the state; a failure is remembered and told to the app.
@@ -1040,6 +1250,24 @@ fn video_messages(hwnd: HWND) {
     if resync {
         sync_video(hwnd);
         sync_overlay(hwnd);
+        sync_capture(hwnd);
+    }
+}
+
+/// While a video plays, the window can be captured, so Seraphim's own previews (and the
+/// tile on its canvas) show the video, which it can't draw itself. Otherwise it's left
+/// out of captures like Seraphim's other windows (it draws those layers itself).
+fn sync_capture(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::WDA_NONE;
+    let playing = STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.video.is_some()));
+    let affinity = if playing {
+        WDA_NONE
+    } else {
+        WDA_EXCLUDEFROMCAPTURE
+    };
+    // SAFETY: plain Win32 call on this thread's own window.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, affinity) } {
+        tracing::warn!(error = %e, "output window capture affinity");
     }
 }
 
@@ -1111,6 +1339,23 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             unsafe { SetCursor(None) };
             LRESULT(1)
         }
+        WM_WINDOWPOSCHANGING => {
+            use windows::Win32::UI::WindowsAndMessaging::{SWP_NOZORDER, WINDOWPOS};
+            // Clicked or focused, Windows would raise the window to the top of the
+            // topmost band, over the blackouts. Seraphim alone orders it (below a window
+            // or to HWND_TOPMOST), so a raise to plain HWND_TOP is ignored.
+            // SAFETY: lparam points to the WINDOWPOS for this message.
+            if let Some(pos) = unsafe { (lparam.0 as *mut WINDOWPOS).as_mut() }
+                && pos.flags & SWP_NOZORDER == Default::default()
+                && pos.hwndInsertAfter.0.is_null()
+            {
+                pos.flags |= SWP_NOZORDER;
+            }
+            // SAFETY: default handling for everything else.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        // Retired: keys do nothing.
+        WM_KEYDOWN if RETIRED.with(std::cell::Cell::get) => LRESULT(0),
         WM_KEYDOWN => {
             let key = wparam.0 as u16;
             let (has_video, as_media) = STATE.with(|s| {
@@ -1121,9 +1366,40 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     )
                 })
             });
+            let sync = STATE.with(|s| {
+                s.borrow()
+                    .as_ref()
+                    .is_some_and(|st| st.pattern == Some(Pattern::Sync))
+            });
             if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
+            } else if sync && (key == VK_UP.0 || key == VK_DOWN.0) {
+                // ↑ ↓ move the click by a hundredth: later, earlier.
+                let step = if key == VK_UP.0 {
+                    seraphim_core::settings::SYNC_OFFSET_STEP_MS
+                } else {
+                    -seraphim_core::settings::SYNC_OFFSET_STEP_MS
+                };
+                let range = seraphim_core::settings::SYNC_OFFSET_MS;
+                let ms = crate::sync_audio::offset_ms()
+                    .saturating_add(step)
+                    .clamp(*range.start(), *range.end());
+                crate::sync_audio::set_offset_ms(ms);
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        let _ = st.events.send(PatternEvent::SyncOffset(ms));
+                        (st.wake)();
+                    }
+                });
+            } else if sync && key == VK_SPACE.0 {
+                // Over the Sync pattern, Space marks where the hand is seen: a red ghost
+                // of it stays there, one at a time.
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.sync_ghost = Some(Instant::now());
+                    }
+                });
             } else if has_video && key == VK_SPACE.0 {
                 // Space plays and pauses the video (a long-paused one's still: plays).
                 let paused = with_video(|v| {
@@ -1159,9 +1435,10 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 // ← → cycle the patterns while one shows.
                 let next = STATE.with(|s| {
-                    s.borrow()
-                        .as_ref()
-                        .and_then(|st| st.pattern.map(|p| p.step(key == VK_RIGHT.0, st.has_image)))
+                    s.borrow().as_ref().and_then(|st| {
+                        st.pattern
+                            .map(|p| p.step(key == VK_RIGHT.0, &extra_patterns()))
+                    })
                 });
                 if let Some(p) = next {
                     show_pattern(hwnd, Some(p), true);
@@ -1169,16 +1446,38 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             }
             LRESULT(0)
         }
+        WM_RETIRE => {
+            RETIRED.with(|r| r.set(true));
+            // SAFETY: our own window: no longer the one with the keyboard.
+            unsafe {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_NOACTIVATE.0) as i32);
+                if windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == hwnd {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(None);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_WINDOW_FADE => {
+            let to = wparam.0.min(255) as u8;
+            let ms = u32::try_from(lparam.0.max(0)).unwrap_or(0);
+            start_window_fade(hwnd, to, ms);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == WINDOW_FADE_TIMER => {
+            step_window_fade(hwnd);
+            LRESULT(0)
+        }
         WM_SET_PATTERN => {
-            let p = Pattern::ALL.get(wparam.0).copied();
+            let p = u8::try_from(wparam.0).ok().and_then(Pattern::from_number);
             let fade_ms = u32::try_from(lparam.0).unwrap_or(0);
-            // What shows now (mid-fade: the blend), to fade from. The Motion pattern
+            // What shows now (mid-fade: the blend), to fade from. The Sync pattern
             // draws itself, so it never fades.
             let from = STATE.with(|s| {
                 let s = s.borrow();
                 let st = s.as_ref()?;
-                let motion = st.pattern == Some(Pattern::Motion) || p == Some(Pattern::Motion);
-                (fade_ms > 0 && !motion).then(|| {
+                let sync = st.pattern == Some(Pattern::Sync) || p == Some(Pattern::Sync);
+                (fade_ms > 0 && !sync).then(|| {
                     if st.fade.is_some() && st.blend.len() == st.pixels.len() {
                         st.blend.clone()
                     } else {
@@ -1274,6 +1573,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     let _ = unsafe { KillTimer(Some(hwnd), VIDEO_TIMER) };
                     put_video(None, path.map(|p| (p, why)));
                     sync_overlay(hwnd);
+                    sync_capture(hwnd);
                 }
                 Some(Tick::Ended) => {
                     // It ended without looping: paused, so Play starts it over.
@@ -1632,5 +1932,69 @@ impl std::fmt::Debug for PatternWindow {
 impl std::fmt::Debug for ScreenRing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScreenRing").finish_non_exhaustive()
+    }
+}
+
+/// Starts fading the whole window to `to` over `ms` from where it is now: layered while
+/// it fades (a layered window takes one opacity for all of it).
+fn start_window_fade(hwnd: HWND, to: u8, ms: u32) {
+    let (now, _) = WINDOW_ALPHA.with(std::cell::Cell::get);
+    // SAFETY: our own window, on its own thread.
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_LAYERED.0 == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED.0) as i32);
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), now, LWA_ALPHA);
+        }
+    }
+    WINDOW_ALPHA.with(|a| a.set((now, Some((now, to, Instant::now(), ms.max(1))))));
+    // SAFETY: a timer on our own window, killed when the fade ends.
+    unsafe { SetTimer(Some(hwnd), WINDOW_FADE_TIMER, FADE_STEP_MS, None) };
+}
+
+/// One step of the whole window's fade; at full opacity it stops being layered, so a
+/// video in it draws as before.
+fn step_window_fade(hwnd: HWND) {
+    let (_, fade) = WINDOW_ALPHA.with(std::cell::Cell::get);
+    let Some((from, to, start, ms)) = fade else {
+        // SAFETY: our own window's timer.
+        let _ = unsafe { KillTimer(Some(hwnd), WINDOW_FADE_TIMER) };
+        return;
+    };
+    let t = (start.elapsed().as_millis() as f32 / ms as f32).min(1.0);
+    // Smoothstep, as the blackout's fade: gentle at both ends.
+    let e = t * t * (3.0 - 2.0 * t);
+    let alpha = (f32::from(from) + (f32::from(to) - f32::from(from)) * e).round() as u8;
+    let done = t >= 1.0;
+    WINDOW_ALPHA.with(|a| a.set((alpha, (!done).then_some((from, to, start, ms)))));
+    // The clock over a video is a window of its own: it fades with this one.
+    let overlay = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.overlay));
+    // SAFETY: our own windows, on their own thread.
+    unsafe {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        if let Some(ov) = overlay {
+            let ov = HWND(ov as *mut std::ffi::c_void);
+            let flags = if alpha == 255 {
+                LWA_COLORKEY
+            } else {
+                LWA_COLORKEY | LWA_ALPHA
+            };
+            let _ = SetLayeredWindowAttributes(ov, OVERLAY_KEY, alpha, flags);
+        }
+        if done {
+            let _ = KillTimer(Some(hwnd), WINDOW_FADE_TIMER);
+            if alpha == 255 {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex & !WS_EX_LAYERED.0) as i32);
+                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                    Some(hwnd),
+                    None,
+                    None,
+                    windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN
+                        | windows::Win32::Graphics::Gdi::RDW_FRAME,
+                );
+            }
+        }
     }
 }
