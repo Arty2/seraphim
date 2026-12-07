@@ -1789,6 +1789,20 @@ impl eframe::App for SeraphimApp {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+
+    /// The screenshot walk keeps the pointer off the window: wherever the test machine's
+    /// mouse rests, no control is hovered and no tooltip opens in the pictures.
+    fn raw_input_hook(&mut self, _ctx: &Context, raw_input: &mut egui::RawInput) {
+        if self.shots.is_some() {
+            raw_input.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. }
+                )
+            });
+            raw_input.events.push(egui::Event::PointerGone);
+        }
+    }
 }
 
 /// Where the full window was before widget mode.

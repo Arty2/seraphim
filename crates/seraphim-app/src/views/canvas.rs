@@ -556,7 +556,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         // less room for the AUDIO label.
         let row = Rect::from_min_max(pos2(rect.left() + AUDIO_ROW_LEFT, mute.top()), mute.max);
         let at = views::audio::controls(ui, app, s, row, out);
-        views::audio::label(ui, app, at.left, row.center().y);
+        views::audio::label(ui, app, at.left, rect.left() + UNITS_ROOM, row.center().y);
     }
 }
 
@@ -567,6 +567,9 @@ pub(crate) const TRANSLUCENT_OVERLAYS: f32 = 0.6;
 /// Where the canvas's audio row may start, from the canvas's left: right of the
 /// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
 const AUDIO_ROW_LEFT: f32 = 200.0;
+/// What the Pixels / Physical button takes from the canvas's left (its 12 px margin, its
+/// width at the longer label, and a gap): the AUDIO label stays right of it.
+const UNITS_ROOM: f32 = 136.0;
 /// The dark band behind labels drawn over a preview: dark enough for TEXT2 on any picture.
 const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
 /// The tile's own fill laid over the preview of a duplicate staged to extend: the picture

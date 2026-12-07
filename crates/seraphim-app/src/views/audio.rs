@@ -53,12 +53,17 @@ pub fn controls(
             if mute_button(ui, app, state, warn).clicked() {
                 out.push(Command::FadeMute(!state.is_silenced()));
             }
-            // Narrow canvas: the volume goes first, so the row never runs into the
-            // Pixels / Physical button.
-            if rect.width() >= 330.0 {
+            // Narrow canvas: the volume goes first, then the output, so the row never
+            // runs past its rectangle (into the Pixels / Physical button).
+            let gap = theme::BUTTON_GAP;
+            let with_output = theme::BUTTON_H + gap + OUTPUT_MAX_W;
+            let with_volume = with_output + gap + VOLUME_W;
+            if rect.width() >= with_volume {
                 volume_combo(ui, app, state, out);
             }
-            output_dropdown(ui, app, state, out);
+            if rect.width() >= with_output {
+                output_dropdown(ui, app, state, out);
+            }
         },
     );
     Placed {
@@ -496,14 +501,18 @@ pub fn equalizer(p: &egui::Painter, center: Pos2, color: Color32, playing: bool,
     }
 }
 
-/// "AUDIO" in caps, ending 12 px left of `right`, centred on `center_y`.
-pub fn label(ui: &Ui, app: &SeraphimApp, right: f32, center_y: f32) {
+/// "AUDIO" in caps, ending 12 px left of `right`, centred on `center_y`; left out when it
+/// would start left of `min_left`.
+pub fn label(ui: &Ui, app: &SeraphimApp, right: f32, min_left: f32, center_y: f32) {
     let g = ui.painter().layout_no_wrap(
         app.i18n.t("audio").to_uppercase(),
         theme::label_caps(),
         theme::TEXT3,
     );
     let x = right - 12.0 - g.size().x;
+    if x < min_left {
+        return;
+    }
     ui.painter()
         .galley(pos2(x, center_y - g.size().y / 2.0), g, theme::TEXT3);
 }
@@ -530,7 +539,7 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let placed = controls(ui, app, state, rect, out);
-            label(ui, app, placed.left, rect.center().y);
+            label(ui, app, placed.left, rect.left(), rect.center().y);
         });
 }
 
