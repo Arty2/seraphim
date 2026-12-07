@@ -1,0 +1,1958 @@
+//! Top-level state and command dispatch (docs/architecture.md, "Threads and state").
+//!
+//! Views never change state directly: they return [`Command`]s, which [`SeraphimApp`]
+//! applies after the frame is laid out. Settings are written to disk whenever they change.
+//! Display information arrives from the watcher thread over a channel.
+//!
+//! The state and the frame loop are here; [`SeraphimApp`]'s methods for each topic are in
+//! its own file below (`commands` applies a [`Command`]).
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+
+use egui::{Context, Ui, ViewportCommand, WindowLevel};
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
+use seraphim_core::paths::DataDirs;
+use seraphim_core::profiles::{Profile, ProfileStore, Stored};
+use seraphim_core::settings::{
+    BackgroundPreview, CloseButton, InspectorTab, MouseEdges, PreviewQuality, Settings, View,
+    WindowGeometry,
+};
+use seraphim_win::Hwnd;
+use seraphim_win::capture::Target;
+use seraphim_win::watcher::{Report, Watcher};
+
+use crate::i18n::I18n;
+use crate::previews::{self, Previews};
+use crate::tray::{Tray, TrayAction};
+use crate::{chrome, dialogs, theme, views};
+
+mod apply;
+mod audio;
+mod commands;
+mod control;
+mod downloads;
+mod joins;
+mod keys;
+pub mod marks;
+mod masks;
+pub mod media;
+mod mouse;
+mod outputs;
+mod profile;
+mod restack;
+mod show;
+mod windows;
+
+use audio::NowPlaying;
+use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT};
+use downloads::Downloaded;
+use keys::DIGIT_KEYS;
+use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
+use outputs::Output;
+use restack::Overlay;
+
+/// The answers to "Save before quitting?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitChoice {
+    /// Save (the active profile, or a new one), then quit.
+    Save,
+    /// Quit without saving.
+    Discard,
+    /// Stay.
+    Cancel,
+}
+
+/// Everything the UI can ask for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// The answer to "Save before quitting?".
+    Exit(ExitChoice),
+    ToggleView,
+    TogglePreview,
+    ToggleInteractive,
+    /// The widget's frame rate.
+    SetWidgetFps(u32),
+    /// The toolbar's frame rate, and whether it adapts (still screens slow down).
+    SetFps(u32, bool),
+    ToggleInspector,
+    SetInspectorTab(InspectorTab),
+    ToggleUnits,
+    TogglePin,
+    /// Settings → About's Check for Updates: ask now (with the update check on).
+    CheckUpdates,
+    StartWindowDrag,
+    BeginResize(egui::ResizeDirection),
+    Minimize,
+    ToggleMaximize,
+    /// The widget button, its global shortcut, and the widget's own exit button: into
+    /// widget mode, or back to the full window.
+    WidgetMode,
+    ShowWindow,
+    Quit,
+    Select(MonitorKey),
+    Identify,
+    /// The panic eye held: its screens fade out (or back in).
+    FadePanic,
+    /// Opens a URL or folder with the shell.
+    Open(String),
+    CopyText(String),
+    OpenSettings(bool),
+    /// Interactive mode: bring a window to the front.
+    FocusWindow(isize),
+    /// Interactive mode, double-click: the window's app's preferred action (Maximize /
+    /// Restore unless chosen otherwise in its menu).
+    RunPreferred(isize),
+    /// The window menu: something to do to a window.
+    Window(isize, seraphim_win::winlist::WindowCommand),
+    /// The window menu's check boxes: what a double-click does for this app (by its
+    /// program's file name).
+    SetPreferred(String, seraphim_core::winactions::Preferred),
+    /// The monitor number's Windows menu: minimize, or restore, every window on the
+    /// monitor with this desktop rectangle.
+    MinimizeAll(IRect),
+    RestoreAll(IRect),
+    /// Interactive mode: move a window by (dx, dy) desktop pixels.
+    MoveWindow {
+        hwnd: isize,
+        dx: i32,
+        dy: i32,
+    },
+    /// Interactive mode: a window dropped on another monitor goes to `rect` there (its
+    /// visible bounds, sized for that monitor). `unasked`: no question before an audience
+    /// screen (dropped with Shift held, or the question already answered).
+    SendWindow {
+        hwnd: isize,
+        rect: IRect,
+        unasked: bool,
+    },
+    /// Brings every other monitor's windows to the monitor with this desktop rectangle,
+    /// each at its relative place, its size kept (shrunk to fit if need be).
+    BringWindowsHere(IRect),
+    /// Blacks out a monitor (by GDI name), or shows it again.
+    ToggleBlackout(String),
+    /// The same, fading over Settings' fade time (a click on the eye).
+    FadeBlackout(String),
+    /// Every screen but this one (by GDI name) fades to black (`true`), or back.
+    BlackoutOthers(String, bool),
+    /// Opens Settings at a section (the toolbar's warning sign → Debug).
+    OpenSettingsAt(seraphim_core::settings::SettingsSection),
+    /// The Settings window edits a copy; this replaces the live settings.
+    UpdateSettings(Box<Settings>),
+    /// Settings → Reset Defaults: everything except remembered toolbar and window state.
+    ResetSettings,
+    /// Master volume of the default output, 0.0–1.0 (live).
+    SetVolume(f32),
+    /// Fades the volume to a level (the volume menu), over Settings' fade time.
+    RampVolume(f32),
+    SetMute(bool),
+    /// Mute fading out over the Fade Time, or unmute fading back in to the level before.
+    FadeMute(bool),
+    /// Makes this audio endpoint the default output.
+    SetOutput(String),
+    /// Bottom bar Save: overwrite the active profile with the current setup, or ask for a
+    /// name when there's none.
+    SaveProfile,
+    /// Opens or closes the "Save Profile As" prompt.
+    OpenSaveAs(bool),
+    SaveProfileAs(String),
+    /// Picks a profile in the bottom bar and loads it.
+    SelectProfile(String),
+    OpenProfiles(bool),
+    RenameProfile {
+        from: String,
+        to: String,
+    },
+    DuplicateProfile(String),
+    DeleteProfile(String),
+    UpdateProfileFromCurrent(String),
+    SetProfileStored(String, Stored),
+    ImportProfiles,
+    ExportProfiles,
+    /// Empty clears the nickname.
+    SetNickname(MonitorKey, String),
+    /// Physical size override in mm (native orientation); `None` goes back to EDID.
+    SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
+    /// Shows a test pattern on a monitor, or closes it with `None`.
+    ShowPattern {
+        gdi_name: String,
+        pattern: Option<seraphim_core::patterns::Pattern>,
+    },
+    /// A change to one screen's layers (clock, mask, media), by display name.
+    Screen(String, ScreenEdit),
+    /// Marks a monitor as one the audience sees, or not.
+    ToggleAudience(MonitorKey),
+    /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), percent, over DDC/CI.
+    #[cfg(feature = "apply")]
+    SetDdc(MonitorKey, u8, u8),
+    /// The answer to the audience confirmation (go ahead, or not).
+    Confirmed(bool),
+    /// The panic eye: black out the audience screens (or all), or bring them back.
+    Panic,
+    /// The pattern window: open (for a monitor), or closed.
+    OpenPatternWindow(Option<MonitorKey>),
+    /// The pattern window's pin: keep its monitor, or follow the selection.
+    PinPatternWindow(bool),
+    /// The pattern window docked beside the Inspector, or floating in its own window.
+    DockPatternWindow(bool),
+    /// Picks a picture for the media layer and copies it into `images\`.
+    ChoosePatternImage,
+    /// Uses a picture from the recent list.
+    UseRecentImage(String),
+    /// Shows a camera as the media (by its name), or none.
+    UseCamera(Option<String>),
+    /// Shows a web video (a YouTube link, say) as the media.
+    UseLink(String),
+    /// Downloads a link (streaming it meanwhile) into the recent media.
+    DownloadLink(String),
+    /// The size cameras are asked for (`None`: their own).
+    SetCameraSize(Option<(u32, u32)>),
+    /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
+    ListCameras,
+    /// Digits typed over a tile for a countdown (screen, digits), or none.
+    Typed(Option<(String, String)>),
+    /// Plays or pauses the video on every screen.
+    ToggleVideoPause,
+    /// A video starts over at its end.
+    SetVideoLoop(bool),
+    /// A video plays without sound.
+    SetVideoMuted(bool),
+    /// A video's own volume, percent (0–200).
+    SetVideoVolume(u32),
+    /// Plays soundboard button n (0-based), once.
+    PlaySound(usize),
+    /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
+    /// single sound: stop).
+    SoundBack(usize),
+    /// Ctrl+0: fade out whatever the soundboard plays.
+    StopSounds,
+    /// A soundboard button's Stop: fades it out if it plays.
+    StopSound(usize),
+    /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
+    SetLooping(usize, bool),
+    /// Choose a sound file for an empty soundboard slot (copied in under its number).
+    ChooseSound(usize),
+    /// The soundboard's volume, percent.
+    SetSoundVolume(u32),
+    /// Three Bells when a countdown reaches zero, or not.
+    SetBellsAtZero(bool),
+    /// Heads Up: the bell when a countdown turns orange, or not.
+    SetChimeAtWarning(bool),
+    /// A screen fades to black when its countdown reaches zero, or not.
+    SetFadeAtZero(bool),
+    /// Shows the chosen picture or video in Explorer, selected in its folder.
+    RevealMedia,
+    /// Stops the video: its screens fade to black, then it's taken off them.
+    StopVideo,
+    SetImageFit(seraphim_core::settings::ImageFit),
+    /// The picture's size, percent of its fit.
+    SetImageScale(u32),
+    /// Moves the media picture from the centre, screen pixels (right, down).
+    SetMediaOffset(i32, i32),
+    /// Turns the media picture or video clockwise, degrees (0, 90, 180, 270).
+    SetMediaRotation(u32),
+    /// Canvas drop: a monitor's new desktop position (already snapped).
+    StageMove(MonitorKey, i32, i32),
+    /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
+    Nudge(i32, i32),
+    StagePrimary(MonitorKey),
+    StageMode(MonitorKey, seraphim_core::model::Mode),
+    StageRotation(MonitorKey, seraphim_core::model::Rotation),
+    StageHdr(MonitorKey, bool),
+    /// Display scale, percent (one of the monitor's `scale_options`).
+    StageScale(MonitorKey, u16),
+    /// Mirror onto another monitor, or extend again with `None`.
+    StageMirror(MonitorKey, Option<MonitorKey>),
+    /// Joins a monitor with another into one screen, or splits it (`None`).
+    Join(MonitorKey, Option<MonitorKey>),
+    /// A joined pair's overlap (positive, projector edge blending) or gap (negative,
+    /// behind monitors' frames), pixels.
+    SetOverlap(MonitorKey, i32),
+    /// A joined pair's seam line on the screens, on or off.
+    SetSeam(MonitorKey, bool),
+    /// A joined pair's overlap or gap applied to the desktop too (the shifted copy), on or
+    /// off.
+    SetDesktopOverlap(MonitorKey, bool),
+    /// Removes one staged change (× in the Staged list).
+    Unstage(seraphim_core::staging::Change),
+    DiscardStaged,
+    OpenStaged(bool),
+    /// Apply / Confirm. Only does anything with the `apply` feature.
+    Apply,
+    OpenHistory(bool),
+    /// Undo the last staged edit, or past them the newest applied change (Ctrl+Z).
+    Undo,
+    /// Redo what Undo undid (Ctrl+Y).
+    Redo,
+    /// History → Undo: stages the setup from before entry `n` (0 = newest).
+    UndoHistory(usize),
+    /// Keep the applied setup (countdown dialog).
+    #[cfg(feature = "apply")]
+    KeepApplied,
+    /// Put the previous setup back (countdown dialog, or when it runs out).
+    #[cfg(feature = "apply")]
+    RevertApplied,
+}
+
+/// An applied setup waiting for Keep or Revert.
+#[cfg(feature = "apply")]
+pub struct Pending {
+    snapshot: seraphim_win::apply::Snapshot,
+    before: Vec<seraphim_core::staging::MonitorSetup>,
+    /// What was applied: staged again if it's reverted, so nothing staged is lost.
+    applied: Vec<seraphim_core::staging::MonitorSetup>,
+    pub deadline: std::time::Instant,
+    pub description: String,
+}
+
+/// How often Seraphim samples its own CPU and memory use.
+const USAGE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Facts from startup, shown in Settings → Debug.
+pub struct Startup {
+    /// Started by Windows (`--tray`): the window starts hidden, in the tray.
+    pub in_tray: bool,
+    pub dirs: DataDirs,
+    /// How `seraphim.conf` was read.
+    pub settings_load: String,
+    /// Values fixed while reading it.
+    pub settings_fixes: Vec<String>,
+    /// False when saving would destroy a file Seraphim couldn't read or keep a copy of
+    /// (`LoadOutcome::may_overwrite`): settings then last for this session only.
+    pub settings_writable: bool,
+    /// `--demo`: made-up monitors, nothing read from or done to the system.
+    pub demo: Option<crate::demo::DemoRun>,
+    /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
+    pub instance: Option<seraphim_win::instance::SingleInstance>,
+}
+
+/// What the display watcher last said.
+pub enum Displays {
+    /// Before the first report.
+    Reading,
+    Ready(Vec<Monitor>),
+    Failed(String),
+}
+
+pub struct SeraphimApp {
+    pub settings: Settings,
+    /// What's on disk, to notice changes.
+    saved: Settings,
+    settings_path: PathBuf,
+    pub startup: Startup,
+    pub i18n: I18n,
+    tray: Option<Tray>,
+    pub settings_open: bool,
+    /// Last known window placement, written to settings on exit only (not while dragging).
+    live_geometry: Option<WindowGeometry>,
+    pub maximized: bool,
+    hidden: bool,
+    /// In widget mode: the full window's place to go back to.
+    pub widget: Option<WidgetRestore>,
+    /// The widget's last size (points), for next time in this session.
+    widget_size: egui::Vec2,
+    pub profiles: Vec<Profile>,
+    profile_store: ProfileStore,
+    /// When `seraphim.conf` was last written.
+    last_save: Option<std::time::Instant>,
+    /// Each screen's output window (pattern, or clock over media), by display name; open
+    /// while the screen's layers take the screen (see `Screen::takes_input`).
+    outputs: std::collections::HashMap<String, Output>,
+    /// Each screen's mask bars (click-through black windows), by display name.
+    masks: std::collections::HashMap<String, Vec<seraphim_win::overlay::Blackout>>,
+    pattern_tx: std::sync::mpsc::Sender<seraphim_win::pattern::PatternEvent>,
+    pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
+    /// Requests from `seraphim-cli`, with where to send each answer.
+    control_rx: Option<Receiver<ControlRequest>>,
+    /// The media's picture, decoded.
+    pub pattern_image: Option<PatternImage>,
+    pattern_image_tried: bool,
+    /// The media when it's a video: its file name in `images\`.
+    pub pattern_video: Option<String>,
+    /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
+    /// and cameras play only with mpv.
+    pub mpv: bool,
+    /// Whether yt-dlp is installed (looked for at startup): web links need it.
+    pub ytdlp: bool,
+    /// Where yt-dlp is, to download links with.
+    ytdlp_exe: Option<PathBuf>,
+    /// Links being downloaded into `images\` (each on a worker of its own).
+    pub downloading: Vec<String>,
+    /// Downloads that finished: the link, and its file or why there's none.
+    downloads_tx: std::sync::mpsc::Sender<Downloaded>,
+    downloads_rx: Receiver<Downloaded>,
+    /// The media picture being turned on a worker: its name, the turn, and the turned
+    /// pixels and size.
+    turning: Option<Receiver<TurnedPicture>>,
+    /// The cameras Windows has, once listed (a worker lists them when asked).
+    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
+    /// The video is paused (on every screen that shows it).
+    pub video_paused: bool,
+    /// "This video can't play" has been said for the current video.
+    video_fail_told: bool,
+    /// Pictures and videos chosen or dropped, to use on the next frame.
+    imports_tx: std::sync::mpsc::Sender<Imported>,
+    imports_rx: Receiver<Imported>,
+    hotkeys: Option<crate::hotkeys::Hotkeys>,
+    /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
+    find_mouse: Option<seraphim_win::findmouse::FindMouse>,
+    find_mouse_cfg: Option<seraphim_core::settings::FindMouseSettings>,
+    /// The Find My Mouse ring on the tile previews, while it's up.
+    pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
+    pub profiles_open: bool,
+    pub save_as_open: bool,
+    /// "Save before quitting?" is showing.
+    pub exit_prompt: bool,
+    /// Quitting was confirmed (or nothing needed saving): the next close goes through.
+    quit_confirmed: bool,
+    /// Quit once the Save As dialog saves (Save in the exit prompt with no profile).
+    quit_after_save: bool,
+    /// What the canvas and inspector edit; diffed against the monitors for Apply.
+    pub staging: seraphim_core::staging::Staging,
+    /// A reverted Apply's setup, staged again after the next display reading.
+    restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
+    /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
+    /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
+    pub joins: Vec<seraphim_core::join::Join>,
+    /// Windows "maximized" across a joined pair, with where each was before (Restore
+    /// puts it back).
+    spanned: std::collections::HashMap<isize, IRect>,
+    /// Seam lines on the screens of joined pairs that show them (one per screen, two
+    /// with an overlap), with each screen's display name.
+    seams: Vec<(String, seraphim_win::overlay::SeamLine)>,
+    /// Overlapped desktops: the shifted copy on the following screen of each joined pair
+    /// with an overlap that asks for one.
+    overlapped: Vec<(
+        seraphim_win::overlap::OverlapSpec,
+        seraphim_win::overlap::OverlapDesktop,
+    )>,
+    pub staged_open: bool,
+    /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
+    pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
+    /// Blackouts and mask bars fading out (with their monitor's GDI name and the layer
+    /// they stay in while they fade), closed once their fade is over. Until then Seraphim
+    /// stays above them, or it would flash black.
+    fading_out: Vec<(
+        std::time::Instant,
+        String,
+        seraphim_win::overlay::Blackout,
+        Overlay,
+    )>,
+    /// The foreground window last frame. When it changes the taskbar may have raised
+    /// itself over the overlays, so they're put back on top.
+    last_foreground: Option<seraphim_win::Hwnd>,
+    /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
+    pub task_manager: bool,
+    task_manager_checked: Option<std::time::Instant>,
+    /// Update check answers (`None` while it's off).
+    update_rx: Option<seraphim_win::update::UpdateCheck>,
+    /// A newer release than this build, if one was found.
+    pub update: Option<seraphim_core::update::Release>,
+    /// How the last check went, for Settings → Debug.
+    pub update_status: String,
+    /// Other apps' windows, topmost first, for Interactive mode (refreshed while it's on).
+    pub windows: Vec<seraphim_win::winlist::TopWindow>,
+    /// Demo mode: a made-up window moved, so the drawn desktops need drawing again.
+    demo_redraw: bool,
+    windows_at: Option<std::time::Instant>,
+    /// `--demo --screenshots`: the walk through the views.
+    pub shots: Option<crate::demo::Shots>,
+    /// The screenshot walk: what the Show panel opens or scrolls to for its picture.
+    pub demo_focus: Option<crate::demo::Focus>,
+    #[cfg(feature = "apply")]
+    pub pending: Option<Pending>,
+    /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
+    pub history: seraphim_core::history::History,
+    /// What each screen shows and which ones the audience sees (`show.json`).
+    pub show: seraphim_core::show::Show,
+    /// What's on disk, to save when `show` changes.
+    show_saved: seraphim_core::show::Show,
+    /// The saved show has been put back on the screens (once, after the first reading).
+    show_restored: bool,
+    /// `show.json` may be written (false when one is there that couldn't be read).
+    show_writable: bool,
+    /// Displays changed: each screen's output window and mask bars are put back over
+    /// its new area.
+    relayer: bool,
+    /// How many applied changes Ctrl+Z has stepped back through past the staged edits
+    /// (each further Undo goes one older); any other edit starts over.
+    undo_into_history: usize,
+    /// The pattern window, while it's open.
+    pub pattern_window: Option<PatternWindowState>,
+    /// Demo mode: each maximized made-up window's place before, to restore it to.
+    demo_restore: std::collections::HashMap<isize, IRect>,
+    /// The recent pictures were checked for files gone since the pattern window opened.
+    recent_checked: bool,
+    /// The recent pictures' files found gone, from the worker that looked.
+    recent_gone: Option<Receiver<Vec<String>>>,
+    /// The second the countdowns were last checked for their warning and zero.
+    bells_checked: Option<i64>,
+    /// A Stop under way: when its fade to black ends, and the screens to take the media
+    /// off.
+    video_stopping: Option<(std::time::Instant, Vec<String>)>,
+    /// Seraphim was last put above its overlays (its window on a covered screen).
+    above_overlays: bool,
+    /// Identify's numbers on the screens, while on (dropping it takes them down).
+    identify: Option<seraphim_win::overlay::Identify>,
+    /// Identify on in demo mode: the canvas tiles show it.
+    pub identify_demo: bool,
+    /// The soundboard's player (none in demo mode, which leaves the real speakers alone).
+    sounds: Option<seraphim_win::sound::Sounds>,
+    /// Each playlist button's entry, playing or last played, with the file it was in (a
+    /// new file starts again at its first).
+    sound_at: std::collections::HashMap<usize, (String, usize)>,
+    /// What the soundboard plays now, to go on with its playlist when it ends.
+    sound_now: Option<NowPlaying>,
+    /// A problem a button had, shown on it: a playlist that can't be read, a stream that
+    /// stopped, a sound that couldn't play. Cleared when it plays again.
+    pub sound_notes: std::collections::HashMap<usize, String>,
+    /// Why the chosen media can't be shown (its contents aren't what its name says, or it
+    /// can't be read), for the Show panel; `None` when it shows.
+    pub media_note: Option<String>,
+    /// The `sounds\` and `patterns\` folders beside the app, and what's in them.
+    pub folders: crate::folders::Folders,
+    /// Small previews of the recent pictures, by file name (`None`: couldn't be read).
+    /// Each recent file's preview and its size in pixels (`None`: it can't be read).
+    recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
+    /// Digits typed over a tile for a countdown: which screen, and the digits so far.
+    typed: Option<(String, String)>,
+    /// Previews being made.
+    thumbs_asked: std::collections::HashSet<String>,
+    /// Decoding off the UI thread.
+    media_workers: crate::media::Workers,
+    /// A question about an audience screen waiting for its answer.
+    pub confirm: Option<Confirm>,
+    pub history_open: bool,
+    /// The profile whose settings are staged, for the History description.
+    staged_profile: Option<String>,
+    /// Why the last Apply failed, shown in the Staged list.
+    #[cfg(feature = "apply")]
+    pub apply_error: Option<String>,
+    pub displays: Displays,
+    pub selected: Option<MonitorKey>,
+    /// Kept alive for its thread; dropped on exit.
+    _watcher: Option<Watcher>,
+    reports: Receiver<Report>,
+    hwnd: Option<Hwnd>,
+    /// Whether the window had focus last frame, to restack the overlays when it gains it.
+    was_focused: bool,
+    /// When Esc was last pressed, for Esc twice (widget ↔ full window).
+    last_escape: Option<std::time::Instant>,
+    /// The capture exclusion last set on the window (Settings → Window & Tray).
+    capture_excluded: Option<bool>,
+    /// The accent the style was last built with.
+    accent_applied: Option<seraphim_core::settings::Accent>,
+    /// Output windows fading out before they close, and when they're done.
+    closing_outputs: Vec<(std::time::Instant, Output)>,
+    /// A mute fading out: when the sound reaches nothing, and the level to keep for
+    /// unmuting (`fade_mute`).
+    mute_after: Option<(std::time::Instant, f32)>,
+    /// The level an unmute fades back to.
+    unmute_to: Option<f32>,
+    /// Set while the mute fade itself changes the sound (so that isn't taken as the user
+    /// changing it, which would cancel the fade).
+    mute_fading_step: bool,
+    /// An unmute fading in: until when, and the level it's going to.
+    unmuting: Option<(std::time::Instant, f32)>,
+    /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
+    /// after the first frame.
+    hide_after_first_frame: bool,
+    /// Seraphim's main window in desktop pixels, for the marker in previews.
+    pub self_rect: Option<IRect>,
+    pub previews: Previews,
+    audio: Option<seraphim_win::audio::Audio>,
+    /// DDC/CI reader (read-only until M4).
+    ddc: Option<seraphim_win::ddc::Ddc>,
+    /// Latest DDC/CI values, by `MonitorKey::id()`.
+    pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
+    /// Latest audio state from Windows; `None` when there's no output or no audio thread.
+    pub audio_state: Option<seraphim_core::audio::AudioState>,
+    /// Seraphim's own CPU and memory use, sampled every few seconds.
+    usage: Option<seraphim_win::usage::UsageMonitor>,
+    /// Set when a second launch asked this one to come forward.
+    show_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The audio thread's last report taken into `audio_state`.
+    audio_seen: seraphim_core::published::Revision,
+    /// Volume and mute asked for but not yet reported back; reports that predate them
+    /// don't undo them (a dragged slider, a held volume key).
+    audio_requested: seraphim_core::audio::Requested,
+    /// The DDC/CI thread's last report taken into `ddc_state`.
+    ddc_seen: seraphim_core::published::Revision,
+    /// Whether the audio thread was last told to check for playback.
+    activity_watched: bool,
+    /// The volume-key hook, while the window has focus.
+    volume_keys: Option<seraphim_win::volume_keys::VolumeKeys>,
+    /// The hook couldn't start; not retried this session.
+    volume_keys_failed: bool,
+    /// Reports a frozen window (kept for its lifetime; dropping it stops the pings).
+    _freeze_watch: Option<seraphim_win::freeze::FreezeWatch>,
+    /// Mouse between screens, while the setting is on.
+    mouse_edges: Option<seraphim_win::edges::MouseEdges>,
+    /// What the hook was last given: the setting and the monitors' rectangles.
+    mouse_edges_for: (MouseEdges, Vec<IRect>),
+    /// The hook couldn't start; not retried this session.
+    mouse_edges_failed: bool,
+}
+
+impl SeraphimApp {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        settings: Settings,
+        settings_path: PathBuf,
+        mut startup: Startup,
+        i18n: I18n,
+    ) -> Self {
+        let ctx = &cc.egui_ctx;
+        let show_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(instance) = &mut startup.instance {
+            let flag = std::sync::Arc::clone(&show_requested);
+            let repaint = ctx.clone();
+            let listening = instance.listen(move || {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                repaint.request_repaint();
+            });
+            if let Err(e) = listening {
+                // Without a way to be asked forward, don't make later launches quit.
+                tracing::warn!("single instance off: can't listen for later launches: {e}");
+                startup.instance = None;
+            }
+        }
+        egui_extras::install_image_loaders(ctx);
+        crate::fonts::install(ctx);
+        theme::apply(ctx);
+
+        let hwnd = hwnd_of(cc);
+        if let Some(hwnd) = hwnd {
+            seraphim_win::shell::round_corners(hwnd);
+            // Kept out of screen capture only when Settings asks (see `capture_setting`);
+            // otherwise its own previews cover its place (`canvas::self_marker`).
+        }
+        // Not in demo mode, whose logs are a temporary folder nobody reads.
+        let freeze_watch = hwnd
+            .filter(|_| startup.demo.is_none())
+            .and_then(|h| crate::freeze::watch(h, startup.dirs.logs.clone()));
+
+        let demo = startup.demo.is_some();
+        let in_tray = startup.in_tray;
+        let plays_sounds = startup
+            .demo
+            .as_ref()
+            .is_none_or(|d| d.screenshots.is_none());
+        // In demo mode nothing talks to Windows' display, audio or DDC/CI APIs (the
+        // soundboard only plays sounds), and there's no tray icon or global shortcuts.
+        let tray = (!demo)
+            .then(|| {
+                Tray::new(ctx, &i18n)
+                    .inspect_err(|e| tracing::warn!("no tray icon: {e:#}"))
+                    .ok()
+            })
+            .flatten();
+
+        let (tx, reports) = channel();
+        let repaint = ctx.clone();
+        let watcher = (!demo)
+            .then(|| {
+                Watcher::start(move |report| {
+                    let _ = tx.send(report);
+                    repaint.request_repaint();
+                })
+                .inspect_err(|e| tracing::error!("display watcher: {e}"))
+                .ok()
+            })
+            .flatten();
+
+        if settings.window.start_with_windows && !demo {
+            // Refresh the Startup shortcut in case the exe moved (PLAN.md §11.3).
+            seraphim_win::shell::set_autostart(true);
+        }
+
+        // The soundboard and the pattern files, beside the app; sounds the settings kept
+        // by name (before the numbered folder) move in, and the list is let go.
+        let folders = crate::folders::Folders::open(&startup.dirs);
+
+        // Links and cameras play only with mpv (and web video needs yt-dlp too).
+        let mpv_exe = seraphim_win::video::find_mpv();
+        let ytdlp_exe = seraphim_win::video::find_ytdlp(mpv_exe.as_deref());
+        let (downloads_tx, downloads_rx) = channel();
+
+        let profile_store = ProfileStore::new(startup.dirs.profiles());
+        let (loaded_profiles, profile_errors) = profile_store.load_all();
+        for e in &profile_errors {
+            tracing::warn!("profile not loaded: {}", crate::redact::text(e));
+        }
+        tracing::info!("{} profile(s)", loaded_profiles.len());
+
+        let (pattern_tx, pattern_rx) = channel();
+        let (imports_tx, imports_rx) = channel();
+        // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
+        // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
+        let control_rx = Some({
+            let (tx, rx) = channel::<ControlRequest>();
+            let wake = ctx.clone();
+            let served = seraphim_win::control::serve(demo, move |line| {
+                use seraphim_core::control::{Envelope, Reply};
+                let reply = match serde_json::from_str::<Envelope>(line) {
+                    Ok(e) if e.version == seraphim_core::control::VERSION => {
+                        // A screenshot is drawn and saved before its answer: more time.
+                        let wait = if matches!(
+                            e.request,
+                            seraphim_core::control::Request::Screenshot { .. }
+                        ) {
+                            SCREENSHOT_REPLY_WAIT
+                        } else {
+                            CONTROL_REPLY_WAIT
+                        };
+                        let (reply_tx, reply_rx) = channel();
+                        if tx.send((e.request, reply_tx)).is_err() {
+                            Reply::failed("Seraphim is closing")
+                        } else {
+                            wake.request_repaint();
+                            reply_rx
+                                .recv_timeout(wait)
+                                .unwrap_or_else(|_| Reply::failed("Seraphim didn't answer"))
+                        }
+                    }
+                    Ok(_) => Reply::failed("another version of the request format"),
+                    Err(e) => Reply::failed(format!("not a request: {e}")),
+                };
+                serde_json::to_string(&reply).unwrap_or_default()
+            });
+            if let Err(e) = served {
+                tracing::warn!(error = %e, "control pipe: not started");
+            }
+            rx
+        });
+
+        let live_geometry = settings.window.geometry;
+        // `saved` is what was read, so a first run or an update writes the file at once.
+        let saved = settings.clone();
+        let mut settings = settings;
+        let show_loaded = seraphim_core::show::Show::load(&startup.dirs.show_file());
+        if !show_loaded.writable {
+            tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
+        }
+        let show_writable = show_loaded.writable;
+        let show = show_loaded.show;
+        let history = {
+            let path = startup.dirs.history_file();
+            let loaded =
+                seraphim_core::history::History::load(&path, settings.safety.history_size as usize);
+            if let Some(problem) = &loaded.problem {
+                tracing::warn!(
+                    "history {}: {}",
+                    crate::redact::path(&path),
+                    crate::redact::text(problem)
+                );
+            }
+            loaded.history
+        };
+        settings.last_seen_version = seraphim_core::VERSION.to_owned();
+        let mut app = Self {
+            saved,
+            settings,
+            settings_path,
+            startup,
+            i18n,
+            tray,
+            settings_open: false,
+            live_geometry,
+            maximized: false,
+            hidden: in_tray,
+            widget: None,
+            widget_size: egui::vec2(420.0, 200.0),
+            // The demo fills this in right after.
+            displays: if demo || watcher.is_some() {
+                Displays::Reading
+            } else {
+                Displays::Failed("display watcher didn't start".into())
+            },
+            selected: None,
+            _watcher: watcher,
+            reports,
+            hwnd,
+            was_focused: false,
+            last_escape: None,
+            capture_excluded: None,
+            accent_applied: None,
+            closing_outputs: Vec::new(),
+            mute_after: None,
+            unmute_to: None,
+            mute_fading_step: false,
+            unmuting: None,
+            hide_after_first_frame: in_tray,
+            self_rect: None,
+            previews: if demo {
+                Previews::still()
+            } else {
+                Previews::new(ctx)
+            },
+            audio: (!demo)
+                .then(|| {
+                    let repaint = ctx.clone();
+                    seraphim_win::audio::Audio::start(move || repaint.request_repaint())
+                        .inspect_err(|e| tracing::error!("audio thread: {e}"))
+                        .ok()
+                })
+                .flatten(),
+            audio_state: None,
+            show_requested,
+            usage: {
+                let repaint = ctx.clone();
+                seraphim_win::usage::UsageMonitor::start(USAGE_INTERVAL, move || {
+                    repaint.request_repaint();
+                })
+                .inspect_err(|e| tracing::warn!("no usage readout: {e}"))
+                .ok()
+            },
+            audio_seen: seraphim_core::published::Revision::default(),
+            ddc_seen: seraphim_core::published::Revision::default(),
+            activity_watched: false,
+            audio_requested: seraphim_core::audio::Requested::default(),
+            volume_keys: None,
+            volume_keys_failed: false,
+            _freeze_watch: freeze_watch,
+            mouse_edges: None,
+            mouse_edges_for: (MouseEdges::Off, Vec::new()),
+            mouse_edges_failed: false,
+            ddc: (!demo)
+                .then(|| {
+                    let repaint = ctx.clone();
+                    seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
+                        .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
+                        .ok()
+                })
+                .flatten(),
+            ddc_state: std::collections::HashMap::new(),
+            profiles: loaded_profiles,
+            profile_store,
+            last_save: None,
+            outputs: std::collections::HashMap::new(),
+            masks: std::collections::HashMap::new(),
+            pattern_tx,
+            pattern_rx,
+            control_rx,
+            pattern_image: None,
+            pattern_image_tried: false,
+            pattern_video: None,
+            mpv: mpv_exe.is_some(),
+            ytdlp: ytdlp_exe.is_some(),
+            ytdlp_exe,
+            downloading: Vec::new(),
+            downloads_tx,
+            downloads_rx,
+            turning: None,
+            cameras: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            video_paused: false,
+            video_fail_told: false,
+            imports_tx,
+            imports_rx,
+            hotkeys: (!demo)
+                .then(|| {
+                    crate::hotkeys::Hotkeys::new(ctx)
+                        .inspect_err(|e| tracing::warn!("no global shortcuts: {e}"))
+                        .ok()
+                })
+                .flatten(),
+            find_mouse: None,
+            find_mouse_cfg: None,
+            mouse_ring: None,
+            profiles_open: false,
+            save_as_open: false,
+            exit_prompt: false,
+            quit_confirmed: false,
+            quit_after_save: false,
+            staging: seraphim_core::staging::Staging::default(),
+            restage: None,
+            joins: Vec::new(),
+            spanned: std::collections::HashMap::new(),
+            seams: Vec::new(),
+            overlapped: Vec::new(),
+            staged_open: false,
+            shots: None,
+            demo_focus: None,
+            update_rx: None,
+            update: None,
+            update_status: "not checked".to_owned(),
+            windows: Vec::new(),
+            windows_at: None,
+            demo_redraw: false,
+            blackouts: std::collections::HashMap::new(),
+            fading_out: Vec::new(),
+            last_foreground: None,
+            task_manager: false,
+            task_manager_checked: None,
+            #[cfg(feature = "apply")]
+            pending: None,
+            history,
+            show_saved: show.clone(),
+            show,
+            show_restored: false,
+            show_writable,
+            relayer: false,
+            undo_into_history: 0,
+            pattern_window: None,
+            recent_thumbs: std::collections::HashMap::new(),
+            thumbs_asked: std::collections::HashSet::new(),
+            typed: None,
+            media_workers: crate::media::Workers::default(),
+            // The demo plays the soundboard too (a sound touches no settings of Windows'),
+            // but not while it walks through the views for screenshots.
+            sound_at: std::collections::HashMap::new(),
+            sound_now: None,
+            media_note: None,
+            sound_notes: std::collections::HashMap::new(),
+            sounds: plays_sounds
+                .then(|| {
+                    let wake = ctx.clone();
+                    seraphim_win::sound::Sounds::start(move || wake.request_repaint())
+                        .inspect_err(|e| tracing::warn!(error = %e, "soundboard: no player"))
+                        .ok()
+                })
+                .flatten(),
+            folders,
+            identify: None,
+            identify_demo: false,
+            above_overlays: false,
+            video_stopping: None,
+            bells_checked: None,
+            recent_checked: false,
+            recent_gone: None,
+            demo_restore: std::collections::HashMap::new(),
+            confirm: None,
+            history_open: false,
+            staged_profile: None,
+            #[cfg(feature = "apply")]
+            apply_error: None,
+        };
+        if demo {
+            crate::demo::load(&mut app, ctx);
+        } else {
+            app.sync_update_check(ctx);
+        }
+        app
+    }
+
+    /// Seraphim's own CPU and memory use, latest reading.
+    pub fn usage(&self) -> Option<seraphim_core::usage::Usage> {
+        self.usage.as_ref()?.latest()
+    }
+
+    /// Running with `--demo`.
+    pub fn is_demo(&self) -> bool {
+        self.startup.demo.is_some()
+    }
+
+    /// Demo mode: puts made-up monitors, audio and DDC/CI values in place.
+    pub fn set_demo_state(
+        &mut self,
+        monitors: Vec<Monitor>,
+        audio: seraphim_core::audio::AudioState,
+        ddc: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
+    ) {
+        self.staging = seraphim_core::staging::Staging::new(&monitors);
+        self.selected = monitors.iter().find(|m| m.primary).map(|m| m.key.clone());
+        self.displays = Displays::Ready(monitors);
+        self.reapply_prefs();
+        self.audio_state = Some(audio);
+        self.ddc_state = ddc;
+    }
+
+    pub fn monitors(&self) -> &[Monitor] {
+        match &self.displays {
+            Displays::Ready(m) => m,
+            _ => &[],
+        }
+    }
+
+    pub fn selected_monitor(&self) -> Option<&Monitor> {
+        let key = self.selected.as_ref()?;
+        self.monitors().iter().find(|m| &m.key == key)
+    }
+
+    /// Whether Identify is on (its numbers on the screens, or on the demo's tiles).
+    pub fn identifying(&self) -> bool {
+        self.identify.is_some() || self.identify_demo
+    }
+
+    /// Starts or stops the update check to match Settings → Window & Tray.
+    fn sync_update_check(&mut self, ctx: &Context) {
+        let wanted = self.settings.window.check_updates && !self.is_demo();
+        if wanted == self.update_rx.is_some() {
+            return;
+        }
+        if !wanted {
+            // Dropping the check ends its thread at once, before any further request.
+            self.update_rx = None;
+            self.update = None;
+            self.update_status = "off".to_owned();
+            return;
+        }
+        let repaint = ctx.clone();
+        self.update_rx = seraphim_win::update::start(
+            seraphim_core::update::REPO,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(24 * 60 * 60),
+            move || repaint.request_repaint(),
+        )
+        .inspect_err(|e| tracing::warn!("update check thread: {e}"))
+        .ok();
+    }
+
+    /// Takes the update check's answers.
+    fn poll_update(&mut self) {
+        let Some(rx) = &self.update_rx else { return };
+        for answer in rx.try_iter().collect::<Vec<_>>() {
+            use seraphim_win::update::Checked;
+            match answer {
+                Checked::Latest(r) => {
+                    let newer = seraphim_core::update::is_newer(&r.tag, seraphim_core::VERSION);
+                    self.update_status = format!(
+                        "latest {} ({})",
+                        r.tag,
+                        if newer { "newer" } else { "up to date" }
+                    );
+                    tracing::info!("update check: {}", self.update_status);
+                    self.update = newer.then_some(r);
+                }
+                Checked::None => {
+                    self.update_status = "no published release".to_owned();
+                    self.update = None;
+                }
+                Checked::Failed(e) => {
+                    // Not a warning: being offline is normal.
+                    tracing::info!("update check failed: {e}");
+                    self.update_status = format!("failed: {e}");
+                }
+            }
+        }
+    }
+
+    /// Applies Settings → Window & Tray → Hide from screen captures when it changed.
+    fn capture_setting(&mut self) {
+        let want = self.settings.window.hide_from_capture;
+        if self.capture_excluded == Some(want) {
+            return;
+        }
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_capture_excluded(h, want);
+        }
+        self.capture_excluded = Some(want);
+    }
+
+    /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
+    /// or Windows' own (cyan when it can't be read, and in demo mode).
+    fn accent_setting(&mut self, ctx: &Context) {
+        use seraphim_core::settings::Accent;
+        let want = self.settings.window.accent;
+        if self.accent_applied == Some(want) {
+            return;
+        }
+        let windows = (want == Accent::Windows && !self.is_demo())
+            .then(seraphim_win::os::accent_rgb)
+            .flatten();
+        theme::set_accent(
+            windows.map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
+        );
+        theme::apply(ctx);
+        self.accent_applied = Some(want);
+    }
+
+    /// Tells the DDC/CI reader which monitors to read.
+    fn watch_ddc(&self, monitors: &[Monitor]) {
+        let Some(ddc) = &self.ddc else {
+            return;
+        };
+        ddc.watch(seraphim_win::ddc::targets_for(monitors));
+    }
+
+    /// The monitor's DDC/CI values, if it answered.
+    pub fn ddc_of(&self, m: &Monitor) -> Option<&seraphim_core::ddc::DdcState> {
+        self.ddc_state.get(&m.key.id()).filter(|s| s.responds())
+    }
+
+    /// Takes the newest display report and keeps the selection valid.
+    fn poll_displays(&mut self, ctx: &Context) {
+        let Some(report) = self.reports.try_iter().last() else {
+            return;
+        };
+        match report {
+            Ok(mut monitors) => {
+                // Monitors that once shared a serial keep their port in the key.
+                let mut shared = self.settings.shared_serials();
+                seraphim_core::model::remember_shared_serials(&mut monitors, &mut shared);
+                self.settings.mark_shared_serials(shared);
+                apply_prefs(&self.settings, &mut monitors);
+                // Settings broadcasts arrive often and usually change nothing.
+                if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
+                    return;
+                }
+                self.previews.displays_changed();
+                tracing::info!(
+                    "{} display(s): {}",
+                    monitors.len(),
+                    monitors
+                        .iter()
+                        .map(|m| format!("{} {}", m.gdi_name, m.full_model()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                let still_there = self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|k| monitors.iter().any(|m| &m.key == k));
+                if !still_there {
+                    self.selected = monitors
+                        .iter()
+                        .find(|m| m.primary)
+                        .or(monitors.first())
+                        .map(|m| m.key.clone());
+                }
+                // A test pattern covers its monitor's old area: close it when that moved,
+                // changed size or went away, or when Windows gave its display name to
+                // another monitor.
+                if let Displays::Ready(prev) = &self.displays {
+                    let at = |list: &[Monitor], g: &str| {
+                        list.iter()
+                            .find(|m| m.gdi_name == g)
+                            .map(|m| (m.key.clone(), m.rect))
+                    };
+                    self.outputs.retain(|g, _| {
+                        let keep = at(prev, g).is_some() && at(prev, g) == at(&monitors, g);
+                        if !keep {
+                            tracing::info!("test pattern on {g} closed: its display changed");
+                        }
+                        keep
+                    });
+                }
+                // A blackout follows its monitor, found by key since Windows may renumber
+                // displays when one comes or goes: kept under its new display name,
+                // reopened at a new place or size, removed when the monitor goes.
+                // (old display name, the monitor's new name and area if it's still here,
+                // whether its area stayed the same)
+                let moved = self
+                    .blackouts
+                    .keys()
+                    .filter_map(|g| {
+                        let before = self.monitors().iter().find(|m| &m.gdi_name == g);
+                        let now = before
+                            .and_then(|b| monitors.iter().find(|m| m.key == b.key))
+                            .map(|n| (n.gdi_name.clone(), n.rect));
+                        let same_place = now
+                            .as_ref()
+                            .is_some_and(|n| Some(n.1) == before.map(|b| b.rect));
+                        let renamed = now.as_ref().is_some_and(|n| &n.0 != g);
+                        (!same_place || renamed).then(|| (g.clone(), now, same_place))
+                    })
+                    .collect::<Vec<_>>();
+                let any_moved = !moved.is_empty();
+                // All out first: two monitors can swap display names.
+                let taken: Vec<_> = moved
+                    .into_iter()
+                    .map(|(g, now, same_place)| (self.blackouts.remove(&g), now, same_place))
+                    .collect();
+                for (old, now, same_place) in taken {
+                    let Some((g, r)) = now else {
+                        continue;
+                    };
+                    if let Some(b) = old.filter(|_| same_place || self.is_demo()) {
+                        // Same area (only renumbered), or demo mode's stand-in.
+                        self.blackouts.insert(g, b);
+                    } else if !self.is_demo() {
+                        match seraphim_win::overlay::Blackout::open(r) {
+                            Ok(b) => {
+                                // Still out of the way while Task Manager is open.
+                                if self.task_manager {
+                                    b.set_visible(false);
+                                }
+                                self.blackouts.insert(g, Some(b));
+                            }
+                            Err(e) => tracing::error!("blackout on {g}: {e}"),
+                        }
+                    }
+                }
+                if any_moved {
+                    // A reopened overlay went above Seraphim; or the last one went away.
+                    self.restack(ctx);
+                }
+                // Output windows and mask bars follow their screens (after the new list
+                // is in place).
+                self.relayer = true;
+                // Monitors that just connected (none on the first reading, at startup).
+                let arrived: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| !prev.iter().any(|p| p.key == m.key))
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                match &self.displays {
+                    Displays::Ready(prev) => {
+                        for k in self.staging.reconcile(prev, &monitors) {
+                            tracing::info!(
+                                monitor = %seraphim_core::settings::redacted_id(&k.id()),
+                                "staged changes dropped: monitor disconnected"
+                            );
+                        }
+                    }
+                    _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
+                }
+                let first = !matches!(self.displays, Displays::Ready(_));
+                self.watch_ddc(&monitors);
+                self.displays = Displays::Ready(monitors);
+                if first {
+                    // The active profile's joins, as it was saved.
+                    let by = self.settings.profiles.match_by;
+                    let joins = self
+                        .active_profile()
+                        .map(|p| p.joins_for(self.monitors(), by))
+                        .unwrap_or_default();
+                    self.set_joins(joins);
+                }
+                self.restore_active_profile(&arrived);
+                // A reverted Apply: what was applied goes back into Staged.
+                if let Some(setup) = self.restage.take() {
+                    let missing = self.staging.edit(|s| s.stage_setup(&setup));
+                    tracing::info!(missing, "reverted changes staged again");
+                }
+            }
+            Err(e) => {
+                tracing::error!("reading displays: {e}");
+                self.displays = Displays::Failed(e);
+            }
+        }
+    }
+
+    fn track_window(&mut self, ctx: &Context) {
+        let (outer, maximized, minimized) = ctx.input(|i| {
+            (
+                i.viewport().outer_rect,
+                i.viewport().maximized,
+                i.viewport().minimized,
+            )
+        });
+        self.maximized = maximized.unwrap_or(false);
+        // The widget's size and place aren't the window's to remember.
+        if self.hidden || minimized == Some(true) || self.widget.is_some() {
+            return;
+        }
+        if let Some(r) = outer {
+            let keep_size = self.maximized.then_some(self.live_geometry).flatten();
+            self.live_geometry = Some(match keep_size {
+                // While maximized, remember the restored size and only flag `maximized`.
+                Some(g) => WindowGeometry {
+                    maximized: true,
+                    ..g
+                },
+                None => WindowGeometry {
+                    x: r.min.x.round() as i32,
+                    y: r.min.y.round() as i32,
+                    width: r.width().round().max(1.0) as u32,
+                    height: r.height().round().max(1.0) as u32,
+                    maximized: self.maximized,
+                },
+            });
+        }
+    }
+
+    /// Writes `seraphim.conf` if anything changed, at most every 0.5 s (dragging a value
+    /// changes it every frame). Without a context (on exit) it writes at once.
+    fn persist(&mut self, ctx: Option<&Context>) {
+        const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+        if self.settings == self.saved || !self.startup.settings_writable {
+            return;
+        }
+        if let Some(ctx) = ctx
+            && self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP)
+        {
+            ctx.request_repaint_after(MIN_GAP);
+            return;
+        }
+        self.last_save = Some(std::time::Instant::now());
+        match self.settings.save(&self.settings_path) {
+            Ok(()) => tracing::debug!("saved {}", crate::redact::path(&self.settings_path)),
+            Err(e) => tracing::error!(
+                "couldn't save {}: {e}",
+                crate::redact::path(&self.settings_path)
+            ),
+        }
+        // Don't retry every frame on failure; the next change tries again.
+        self.saved = self.settings.clone();
+    }
+
+    /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
+    /// or paused; 1 fps thumbnails in the Tabular view; otherwise the toolbar's rate at
+    /// the tiles' size, slowed down in the background as Settings → Preview says.
+    fn preview_targets(&self, ctx: &Context) -> Vec<Target> {
+        let s = &self.settings;
+        // The widget is nothing but previews: they run even with Preview off.
+        if !s.ui.preview && self.widget.is_none() {
+            return Vec::new();
+        }
+        let (minimized, focused, occluded) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.minimized.unwrap_or(false),
+                v.focused.unwrap_or(true),
+                v.occluded.unwrap_or(false),
+            )
+        });
+        if (self.hidden || minimized) && s.preview.pause_when_hidden {
+            return Vec::new();
+        }
+        let background = !focused || occluded || self.hidden || minimized;
+        let mut interval_ms = match s.ui.view {
+            _ if self.widget.is_some() => 1000 / s.preview.widget_fps.max(1),
+            View::Tabular => 1000,
+            View::Graphical => 1000 / s.ui.fps.max(1),
+        };
+        if background {
+            match s.preview.background {
+                BackgroundPreview::KeepRate => {}
+                BackgroundPreview::DropTo1Fps => interval_ms = interval_ms.max(1000),
+                BackgroundPreview::Pause => return Vec::new(),
+            }
+        }
+        let tile_px: std::collections::HashMap<String, u32> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(previews::TILE_PX_KEY)))
+            .unwrap_or_default();
+        let quality = match s.preview.quality {
+            PreviewQuality::Low => 0.5,
+            PreviewQuality::Balanced => 1.0,
+            PreviewQuality::High => 1.5,
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.monitors()
+            .iter()
+            // Mirrors share their source's screen (and GDI name): capture it once.
+            .filter(|m| seen.insert(m.gdi_name.clone()))
+            .map(|m| {
+                let width = match s.ui.view {
+                    View::Tabular if self.widget.is_none() => previews::THUMB_PX,
+                    // Rounded so resizing the window doesn't resend targets every frame.
+                    _ => {
+                        let px = tile_px.get(&m.gdi_name).copied().unwrap_or(640) as f32 * quality;
+                        ((px / 64.0).ceil() as u32).max(1) * 64
+                    }
+                };
+                // Adaptive: a still screen slows down (the Tabular view is 1 fps anyway).
+                let adapts =
+                    s.ui.fps_adaptive && (self.widget.is_some() || s.ui.view == View::Graphical);
+                let interval_ms = if adapts {
+                    seraphim_core::rate::adaptive_interval(
+                        interval_ms,
+                        self.previews.still_for(&m.gdi_name),
+                    )
+                } else {
+                    interval_ms
+                };
+                Target {
+                    gdi_name: m.gdi_name.clone(),
+                    rect: m.rect,
+                    width,
+                    interval_ms,
+                    // Larger: drawn over the preview instead (`find_mouse::pointer`).
+                    cursor: s.preview.cursor == seraphim_core::settings::PreviewCursor::Actual,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether the activity equalizer could be on screen: the mute button shows it while
+    /// sound plays and it isn't muted (and the Tabular Sound cell too). The widget has
+    /// neither. Only then does the audio thread check for playback.
+    fn equalizer_shown(&self, ctx: &Context) -> bool {
+        let Some(s) = &self.audio_state else {
+            return false;
+        };
+        if s.default_output().is_none() || s.is_silenced() {
+            return false;
+        }
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        !(self.hidden || minimized || self.widget.is_some())
+    }
+
+    /// Whether the audio thread is checking for playback (`AudioState::playing` is current).
+    pub fn activity_watched(&self) -> bool {
+        self.activity_watched
+    }
+
+    pub fn settings_path(&self) -> &std::path::Path {
+        &self.settings_path
+    }
+
+    /// Whether the far-right button is a real × (Close Button = Quit).
+    pub fn close_quits(&self) -> bool {
+        self.settings.window.close_button == CloseButton::Quit
+    }
+}
+
+impl eframe::App for SeraphimApp {
+    /// Runs every frame, and also while the window is hidden in the tray.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.capture_setting();
+        self.accent_setting(ctx);
+        self.finish_mute(ctx);
+        // `--tray`: eframe shows the window after its first frame whatever it was told;
+        // hidden again here, into the tray.
+        if self.hide_after_first_frame && ctx.cumulative_frame_nr() >= 1 {
+            self.hide_after_first_frame = false;
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        // Faded-out output windows close (dropping them).
+        let now = std::time::Instant::now();
+        self.closing_outputs.retain(|(until, _)| *until > now);
+        if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
+            crate::demo::redraw(self, ctx);
+        }
+        // Coming forward: overlays go back just below Seraphim (another app may have been
+        // above them).
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
+        if focused && !self.was_focused {
+            self.restack(ctx);
+        }
+        self.was_focused = focused;
+        // Closing with unsaved changes asks first (from the window, the tray or Windows).
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quit_confirmed
+            && self.needs_save()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.hidden {
+                self.dispatch(ctx, Command::ShowWindow);
+            }
+            // The widget has no room for the prompt: back to the full window.
+            if self.widget.is_some() {
+                self.dispatch(ctx, Command::WidgetMode);
+            }
+            self.exit_prompt = true;
+        }
+        if self
+            .show_requested
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.dispatch(ctx, Command::ShowWindow);
+        }
+        let actions = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
+        for action in actions {
+            match action {
+                TrayAction::Open => self.dispatch(ctx, Command::ShowWindow),
+                TrayAction::Widget => {
+                    // From the tray, show it first: the widget is a window too.
+                    if self.hidden {
+                        self.hidden = false;
+                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    }
+                    self.dispatch(ctx, Command::WidgetMode);
+                }
+                TrayAction::Minimize => {
+                    if !self.hidden {
+                        self.dispatch(ctx, Command::Minimize);
+                    }
+                }
+                TrayAction::Settings => {
+                    self.dispatch(ctx, Command::ShowWindow);
+                    self.dispatch(ctx, Command::OpenSettings(true));
+                }
+                TrayAction::Exit => self.dispatch(ctx, Command::Quit),
+            }
+        }
+        seraphim_win::freeze::doing("reading displays");
+        self.poll_displays(ctx);
+        self.restore_show(ctx);
+        if std::mem::take(&mut self.relayer) && self.show_restored {
+            self.relayer_screens(ctx);
+        }
+        self.load_recent_thumbs(ctx);
+        self.watch_folders(ctx);
+        self.media_done(ctx);
+        self.dropped_files(ctx);
+        self.imported_media(ctx);
+        self.downloaded(ctx);
+        self.turned_image(ctx);
+        self.control_requests(ctx);
+        // Blackouts that faded out close now.
+        let now = std::time::Instant::now();
+        let fading = self.fading_out.len();
+        self.fading_out.retain(|(till, ..)| *till > now);
+        if self.fading_out.len() != fading {
+            // Seraphim may leave the topmost band now the black is gone.
+            self.restack(ctx);
+        }
+        self.keep_overlays_up(ctx);
+        self.tick_clocks(ctx);
+        self.finish_video_stop(ctx);
+        self.save_show();
+        self.sync_update_check(ctx);
+        self.poll_update();
+        self.watch_task_manager();
+        seraphim_win::freeze::doing("listing windows");
+        self.refresh_windows();
+        #[cfg(feature = "apply")]
+        if let Some(p) = &self.pending {
+            if std::time::Instant::now() >= p.deadline {
+                self.revert_applied();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
+        self.track_window(ctx);
+        if let Some(u) = &self.usage {
+            u.set_notify(self.settings.show_usage);
+        }
+        seraphim_win::freeze::doing("mouse hooks");
+        self.find_mouse(ctx);
+        self.mouse_edges();
+        self.pattern_events(ctx);
+        if let Some(h) = &mut self.hotkeys {
+            h.sync(&self.settings.shortcuts);
+            for action in h.poll() {
+                match action {
+                    crate::hotkeys::HotkeyAction::FindMouse => {
+                        // Another Find My Mouse trigger: off with the feature.
+                        if let Some(f) = &self.find_mouse {
+                            f.show();
+                        }
+                    }
+                    crate::hotkeys::HotkeyAction::Identify => self.dispatch(ctx, Command::Identify),
+                    crate::hotkeys::HotkeyAction::ToggleWidget => {
+                        // From the tray or hidden, the shortcut brings the widget up.
+                        if self.hidden {
+                            self.dispatch(ctx, Command::ShowWindow);
+                        }
+                        self.dispatch(ctx, Command::WidgetMode);
+                    }
+                    crate::hotkeys::HotkeyAction::Panic => self.dispatch(ctx, Command::Panic),
+                    crate::hotkeys::HotkeyAction::BlackoutHere => {
+                        let pointer = seraphim_win::os::cursor_pos();
+                        let here = pointer.and_then(|(x, y)| {
+                            self.monitors()
+                                .iter()
+                                .find(|m| m.mirror_of.is_none() && m.rect.contains(x, y))
+                                .map(|m| m.gdi_name.clone())
+                        });
+                        if let Some(g) = here {
+                            self.dispatch(ctx, Command::ToggleBlackout(g));
+                        }
+                    }
+                    crate::hotkeys::HotkeyAction::ClockStart
+                    | crate::hotkeys::HotkeyAction::ClockReset => {
+                        let edit = if action == crate::hotkeys::HotkeyAction::ClockStart {
+                            ScreenEdit::StartPause
+                        } else {
+                            ScreenEdit::Reset
+                        };
+                        // The pattern window's monitor, else the selected one.
+                        let target = self
+                            .pattern_target()
+                            .or_else(|| {
+                                let k = self.selected.as_ref()?;
+                                self.monitors().iter().find(|m| &m.key == k)
+                            })
+                            .map(|m| m.gdi_name.clone());
+                        if let Some(g) = target {
+                            self.dispatch(ctx, Command::Screen(g, edit));
+                        }
+                    }
+                }
+            }
+        }
+        if self.pattern_image.is_none()
+            && !self.settings.test_pattern.image.is_empty()
+            && !self.pattern_image_tried
+        {
+            self.pattern_image_tried = true;
+            self.load_pattern_image(ctx);
+        }
+        // Copied only when the workers publish something new.
+        if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
+            self.ddc_state = s;
+        }
+        if let Some(s) = self
+            .audio
+            .as_ref()
+            .and_then(|a| a.newer(&mut self.audio_seen))
+        {
+            let mut s = s;
+            if let Some(report) = &mut s {
+                self.audio_requested
+                    .reconcile(report, std::time::Instant::now());
+                // A mute fading out shows as muted, though the sound is still going down.
+                if self.mute_after.is_some() {
+                    report.muted = true;
+                }
+            }
+            self.audio_state = s;
+        }
+        seraphim_win::freeze::doing("audio");
+        self.volume_keys(ctx);
+        let equalizer = self.equalizer_shown(ctx);
+        if let Some(a) = &self.audio
+            && equalizer != self.activity_watched
+        {
+            a.watch_activity(equalizer);
+            self.activity_watched = equalizer;
+        }
+        if equalizer && self.audio_state.as_ref().is_some_and(|s| s.playing) {
+            // The activity equalizer animates.
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        if self.is_demo() {
+            // Still pictures, no capture; Seraphim's own window stands in the middle of
+            // the made-up primary monitor (set by `demo::redraw`, when they change).
+            if let Some(mut shots) = self.shots.take()
+                && !shots.step(self, ctx)
+            {
+                self.shots = Some(shots);
+            }
+            return;
+        }
+        self.self_rect = if self.hidden {
+            None
+        } else {
+            self.hwnd.and_then(seraphim_win::shell::frame_bounds)
+        };
+        // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
+        // above its overlays there and an ordinary window elsewhere.
+        if self.on_covered_screen() != self.above_overlays {
+            self.restack(ctx);
+        }
+        let targets = self.preview_targets(ctx);
+        // Adaptive: a still screen's rate steps down once a second, which only happens on
+        // a frame, so wake up for the next step while any is above the slowest.
+        if targets
+            .iter()
+            .any(|t| t.interval_ms < seraphim_core::rate::STILL_INTERVAL_MS)
+            && self.settings.ui.fps_adaptive
+        {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        self.previews.sync(targets);
+        // Field borrows (not `self.monitors()`), so `previews` can be borrowed mutably.
+        let monitors = match &self.displays {
+            Displays::Ready(m) => m.as_slice(),
+            _ => &[],
+        };
+        self.previews.upload(ctx, monitors, self.self_rect);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        seraphim_win::freeze::doing("drawing or showing a frame");
+        let ctx = ui.ctx().clone();
+        let mut cmds = Vec::new();
+        self.shortcuts(&ctx, &mut cmds);
+        self.escape_twice(&ctx, &mut cmds);
+        self.sound_events();
+        // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
+        // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (stop all, fading).
+        if !ctx.egui_wants_keyboard_input() {
+            // By the physical digit key: with Shift held, most layouts report the shifted
+            // symbol (`!`, `@`, …) as the key, so Ctrl+Shift+1 would never match Num1.
+            let presses: Vec<(egui::Key, egui::Modifiers, usize)> = ctx.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Key {
+                            key,
+                            physical_key,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        } if modifiers.command && !modifiers.alt => {
+                            let at = physical_key.unwrap_or(*key);
+                            let digit = DIGIT_KEYS.iter().position(|d| *d == at)?;
+                            Some((*key, *modifiers, digit))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            });
+            for (key, modifiers, digit) in presses {
+                ctx.input_mut(|i| i.consume_key(modifiers, key));
+                cmds.push(match (digit, modifiers.shift) {
+                    (0, _) => Command::StopSounds,
+                    (d, true) => Command::SoundBack(d - 1),
+                    (d, false) => Command::PlaySound(d - 1),
+                });
+            }
+        }
+
+        // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
+        // does, when there's something unsaved). Both in the full window and the widget,
+        // unless a dialog has the keyboard.
+        if !(self.settings_open || self.profiles_open || self.save_as_open || self.exit_prompt) {
+            use egui::{Key, KeyboardShortcut, Modifiers};
+            ctx.input_mut(|i| {
+                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::W)) {
+                    cmds.push(Command::Quit);
+                } else if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::W)) {
+                    cmds.push(Command::WidgetMode);
+                }
+            });
+        }
+
+        if self.widget.is_some() {
+            views::widget::show(ui, self, &mut cmds);
+            // A pinned Show panel stays up beside the widget.
+            if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
+                views::pattern_window::floating(ui, self, &mut cmds);
+            }
+            chrome::resize_edges(ui, &mut cmds);
+            for cmd in cmds {
+                self.dispatch(&ctx, cmd);
+            }
+            seraphim_win::freeze::doing("saving settings");
+            self.persist(Some(&ctx));
+            seraphim_win::freeze::doing("drawing or showing a frame");
+            return;
+        }
+        chrome::toolbar(ui, self, &mut cmds);
+        views::bottom_bar::show(ui, self, &mut cmds);
+        views::soundboard::show(ui, self, &mut cmds);
+        match self.settings.ui.view {
+            View::Graphical => {
+                if self.settings.ui.inspector {
+                    views::inspector::show(ui, self, &mut cmds);
+                }
+                views::pattern_window::docked(ui, self, &mut cmds);
+                views::canvas::show(ui, self, &mut cmds);
+            }
+            View::Tabular => {
+                views::pattern_window::docked(ui, self, &mut cmds);
+                views::table::show(ui, self, &mut cmds);
+            }
+        }
+        if self.confirm.is_some() {
+            dialogs::confirm::show(ui, self, &mut cmds);
+        }
+        views::pattern_window::floating(ui, self, &mut cmds);
+        if self.settings_open {
+            dialogs::settings::show(ui, self, &mut cmds);
+        }
+        if self.profiles_open {
+            dialogs::profiles::show(ui, self, &mut cmds);
+        }
+        if self.save_as_open {
+            dialogs::profiles::save_as(ui, self, &mut cmds);
+        }
+        if self.exit_prompt {
+            dialogs::exit::show(ui, self, &mut cmds);
+        }
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            dialogs::keep::show(ui, self, &mut cmds);
+        }
+        if !self.maximized {
+            chrome::resize_edges(ui, &mut cmds);
+        }
+
+        for cmd in cmds {
+            self.dispatch(&ctx, cmd);
+        }
+        seraphim_win::freeze::doing("saving settings");
+        self.persist(Some(&ctx));
+        // What follows this call: egui lays out the shapes and the frame is presented.
+        seraphim_win::freeze::doing("drawing or showing a frame");
+    }
+
+    fn on_exit(&mut self) {
+        self.settings.window.geometry = if self.settings.window.remember_geometry {
+            self.live_geometry
+        } else {
+            None
+        };
+        // Overlays never outlive Seraphim.
+        self.blackouts.clear();
+        // Quitting during the keep-or-revert countdown is not a Keep: put the old setup
+        // back, as when the countdown runs out.
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            tracing::info!("exit during the countdown: reverting");
+            self.revert_applied();
+        }
+        self.persist(None);
+        // A Start with Windows change made just before quitting still lands. Long enough
+        // for a slow roaming-profile Startup folder; short enough not to hang exit.
+        seraphim_win::shell::finish_autostart(std::time::Duration::from_secs(3));
+        if self.settings.safety.clear_history_on_exit {
+            self.history.clear();
+            self.save_history();
+        }
+        tracing::info!("exit");
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::BG.to_normalized_gamma_f32()
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+}
+
+/// Where the full window was before widget mode.
+pub struct WidgetRestore {
+    rect: egui::Rect,
+    maximized: bool,
+}
+
+/// What's waiting for a second confirmation because an audience screen would see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirm {
+    /// A window dropped on an audience screen's preview.
+    Send { hwnd: isize, rect: IRect },
+    /// Apply, with a staged change that would flash or move an audience screen.
+    #[cfg(feature = "apply")]
+    Apply,
+}
+
+/// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatternWindowState {
+    /// Pinned: the floating panel stays above other windows.
+    pub on_top: bool,
+    /// The monitor it was opened for (shown while none is selected).
+    pub last: Option<MonitorKey>,
+}
+
+impl PatternWindowState {
+    /// The monitor it works on: the selected one, else the one it was opened for.
+    pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
+        selected.or(self.last.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod pattern_window_tests {
+    use super::*;
+
+    fn key(n: u32) -> MonitorKey {
+        MonitorKey::new("DEL", 1, Some(n), None, "")
+    }
+
+    #[test]
+    fn the_panel_follows_the_selection() {
+        // Opened for 1, then 2 selected: it shows 2; with nothing selected, 1. Pinning
+        // only keeps it on top.
+        let w = PatternWindowState {
+            on_top: true,
+            last: Some(key(1)),
+        };
+        let two = key(2);
+        assert_eq!(w.target(Some(&two)), Some(&two));
+        assert_eq!(w.target(None), Some(&key(1)));
+    }
+}
+
+/// A change to one screen's layers, from the pattern window or a shortcut.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScreenEdit {
+    /// Show a clock or countdown (stopped), or take it away.
+    Clock(Option<seraphim_core::show::ClockMode>),
+    /// Start, or pause / resume, the countdown.
+    StartPause,
+    /// Back to the full length, stopped (a stopwatch: to 0:00, its laps gone).
+    Reset,
+    /// A running stopwatch's lap: the time since the last one.
+    Lap,
+    /// Adds seconds to the countdown (negative: takes them off).
+    Adjust(i64),
+    /// A typed countdown (minutes, or a time to count to), started at once.
+    Go(seraphim_core::show::ClockMode),
+    Message(String),
+    Mask(Option<seraphim_core::show::Mask>),
+    /// The mask's bars white (true) or black.
+    MaskWhite(bool),
+    /// Show the chosen picture as media, or take it away.
+    Media(bool),
+    /// Hold a section on Stage (true) or put it Live.
+    Stage(seraphim_core::show::Section, bool),
+    /// Every section on Stage, or every one Live.
+    StageAll(bool),
+    /// A section back as it started (nothing set), in Preview.
+    Clear(seraphim_core::show::Section),
+}
+
+impl ScreenEdit {
+    fn apply(&self, s: &mut seraphim_core::show::Screen, now: seraphim_core::show::Now) {
+        use seraphim_core::show::Clock;
+        match self {
+            ScreenEdit::Clock(None) => s.clock = None,
+            ScreenEdit::Clock(Some(mode)) => {
+                let mut c = Clock::new(*mode);
+                // The clock runs at once; a countdown or stopwatch waits for Start.
+                if *mode == seraphim_core::show::ClockMode::Clock {
+                    c.start(now);
+                }
+                s.clock = Some(c);
+            }
+            ScreenEdit::Go(mode) => {
+                let mut c = Clock::new(*mode);
+                c.start(now);
+                s.clock = Some(c);
+            }
+            ScreenEdit::StartPause => {
+                if let Some(c) = &mut s.clock {
+                    c.toggle_pause(now);
+                }
+            }
+            ScreenEdit::Reset => {
+                if let Some(c) = &mut s.clock {
+                    c.reset();
+                }
+            }
+            ScreenEdit::Lap => {
+                if let Some(c) = &mut s.clock {
+                    c.lap(now);
+                }
+            }
+            ScreenEdit::Adjust(secs) => {
+                if let Some(c) = &mut s.clock {
+                    c.adjust(*secs, now);
+                }
+            }
+            ScreenEdit::Message(m) => s.message.clone_from(m),
+            ScreenEdit::Mask(m) => s.mask = *m,
+            ScreenEdit::MaskWhite(white) => s.mask_white = *white,
+            ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
+            ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
+            ScreenEdit::Clear(section) => s.clear(*section),
+            ScreenEdit::Media(on) => {
+                s.media = on.then(|| seraphim_core::show::Media {
+                    path: String::new(),
+                    fit: seraphim_core::settings::ImageFit::default(),
+                    looping: true,
+                    muted: true,
+                    position_secs: 0.0,
+                    paused: false,
+                });
+            }
+        }
+    }
+}
+
+/// Nicknames and physical sizes from `seraphim.conf`, per monitor.
+fn apply_prefs(settings: &Settings, monitors: &mut [Monitor]) {
+    for m in monitors {
+        let p = settings.monitors.get(&m.key.id());
+        m.nickname = p.and_then(|p| p.nickname.clone());
+        m.size_override_mm = p.and_then(|p| p.size_mm);
+    }
+}
+
+pub fn window_level(pinned: bool) -> WindowLevel {
+    if pinned {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
+    }
+}
+
+fn hwnd_of(cc: &eframe::CreationContext<'_>) -> Option<Hwnd> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(Hwnd(h.hwnd.get())),
+        _ => None,
+    }
+}

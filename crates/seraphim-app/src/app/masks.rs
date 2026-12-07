@@ -1,0 +1,215 @@
+//! Masks, blackouts and the panic eye: the strips and black covers over screens.
+
+use egui::Context;
+use seraphim_core::model::{IRect, Monitor};
+
+use super::SeraphimApp;
+use super::restack::Overlay;
+
+impl SeraphimApp {
+    /// Puts a screen's mask bars up, moves them, or takes them down; with `fade`, the old
+    /// bars fade out as the new ones fade in.
+    pub(super) fn refresh_masks(&mut self, gdi_name: &str, fade: bool) {
+        let ms = if fade && !self.is_demo() {
+            self.settings.test_pattern.fade_ms
+        } else {
+            0
+        };
+        let old = self.masks.remove(gdi_name).unwrap_or_default();
+        if ms > 0 {
+            let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+            for b in old {
+                b.fade(0, ms);
+                self.fading_out
+                    .push((till, gdi_name.to_owned(), b, Overlay::Mask));
+            }
+        }
+        let Some(m) = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == gdi_name)
+            .cloned()
+        else {
+            return;
+        };
+        let live = self.show.live(&m.key.id());
+        let Some(mask) = live.mask else {
+            return;
+        };
+        if self.is_demo() {
+            return;
+        }
+        // Bars for the screen's picture: a joined pair's, cut to this screen's slice.
+        let (size, slice) = match self.span_of(&m.key) {
+            Some(span) => (
+                (span.width, span.height),
+                span.slice(&m.key)
+                    .unwrap_or(IRect::new(0, 0, m.rect.w, m.rect.h)),
+            ),
+            None => (
+                (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32),
+                IRect::new(0, 0, m.rect.w, m.rect.h),
+            ),
+        };
+        let bars: Vec<seraphim_win::overlay::Blackout> = mask
+            .bars(size.0, size.1)
+            .into_iter()
+            .filter_map(|b| b.intersect(&slice))
+            .filter_map(|b| {
+                let r = IRect::new(m.rect.x + b.x - slice.x, m.rect.y + b.y - slice.y, b.w, b.h);
+                let opacity = if ms > 0 { 0 } else { 255 };
+                seraphim_win::overlay::Blackout::open_colored(r, opacity, live.mask_white)
+                    .inspect(|b| {
+                        if ms > 0 {
+                            b.fade(255, ms);
+                        }
+                    })
+                    .inspect_err(
+                        |e| tracing::error!(error = %e, screen = gdi_name, "mask bars not opened"),
+                    )
+                    .ok()
+            })
+            .collect();
+        self.masks.insert(gdi_name.to_owned(), bars);
+    }
+
+    /// Blackout on or off for one monitor (mirrors share their source's screen).
+    pub(super) fn toggle_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.blackouts.remove(&gdi).is_some() {
+            tracing::info!("blackout off: {gdi}");
+        } else if self.task_manager {
+            tracing::info!("blackout refused while Task Manager is open");
+            return;
+        } else {
+            let Some(rect) = self
+                .monitors()
+                .iter()
+                .find(|m| m.gdi_name == gdi)
+                .map(|m| m.rect)
+            else {
+                return;
+            };
+            if self.is_demo() {
+                tracing::info!(screen = %gdi, demo = true, "blackout on");
+                self.blackouts.insert(gdi.clone(), None);
+            } else {
+                match seraphim_win::overlay::Blackout::open(rect) {
+                    Ok(b) => {
+                        tracing::info!("blackout on: {gdi}");
+                        self.blackouts.insert(gdi.clone(), Some(b));
+                    }
+                    Err(e) => {
+                        tracing::error!("blackout on {gdi}: {e}");
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(id) = self.screen_id(&gdi) {
+            let on = self.blackouts.contains_key(&gdi);
+            self.show.update(&id, |s| s.blackout = on);
+        }
+        self.restack(ctx);
+    }
+
+    /// Fades a monitor to black, or back (a long press on its eye).
+    pub(super) fn fade_blackout(&mut self, ctx: &Context, gdi: String) {
+        let ms = self.settings.test_pattern.fade_ms;
+        let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+        if let Some(b) = self.blackouts.remove(&gdi) {
+            if let Some(b) = b {
+                b.fade(0, ms);
+                self.fading_out
+                    .push((till, gdi.clone(), b, Overlay::Blackout));
+            }
+            tracing::info!(screen = %gdi, "blackout fading off");
+        } else {
+            if self.task_manager {
+                return;
+            }
+            let Some(rect) = self
+                .monitors()
+                .iter()
+                .find(|m| m.gdi_name == gdi)
+                .map(|m| m.rect)
+            else {
+                return;
+            };
+            if self.is_demo() {
+                self.blackouts.insert(gdi.clone(), None);
+            } else {
+                match seraphim_win::overlay::Blackout::open_at(rect, 0) {
+                    Ok(b) => {
+                        b.fade(255, ms);
+                        tracing::info!(screen = %gdi, "blackout fading on");
+                        self.blackouts.insert(gdi.clone(), Some(b));
+                    }
+                    Err(e) => {
+                        tracing::error!(screen = %gdi, error = %e, "blackout not opened");
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(id) = self.screen_id(&gdi) {
+            let on = self.blackouts.contains_key(&gdi);
+            self.show.update(&id, |s| s.blackout = on);
+        }
+        self.restack(ctx);
+        ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms) + 50));
+    }
+
+    /// Blacks out the audience screens, or every screen when none is marked; all back if
+    /// they're all out already (the panic eye, top left of the canvas). `fade`: they fade
+    /// out or in instead of at once.
+    pub(super) fn panic(&mut self, ctx: &Context, fade: bool) {
+        let audience: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none() && self.show.is_audience(&m.key.id()))
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        let targets = if audience.is_empty() {
+            self.monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| m.gdi_name.clone())
+                .collect()
+        } else {
+            audience
+        };
+        let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
+        for g in targets {
+            if all_out == self.blackouts.contains_key(&g) {
+                if fade {
+                    self.fade_blackout(ctx, g);
+                } else {
+                    self.toggle_blackout(ctx, g);
+                }
+            }
+        }
+    }
+
+    /// Whether the panic eye's screens (the audience's, or all) are all blacked out.
+    pub fn panic_on(&self) -> bool {
+        let screens: Vec<&Monitor> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .collect();
+        let audience: Vec<&&Monitor> = screens
+            .iter()
+            .filter(|m| self.show.is_audience(&m.key.id()))
+            .collect();
+        let targets: Vec<&str> = if audience.is_empty() {
+            screens.iter().map(|m| m.gdi_name.as_str()).collect()
+        } else {
+            audience.iter().map(|m| m.gdi_name.as_str()).collect()
+        };
+        !targets.is_empty() && targets.iter().all(|g| self.blackouts.contains_key(*g))
+    }
+
+    pub fn is_blacked_out(&self, gdi: &str) -> bool {
+        self.blackouts.contains_key(gdi)
+    }
+}

@@ -442,16 +442,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // A picture or video dragged in from Explorer: every tile is a place to drop it, the one under
     // the pointer most of all.
     let dragging_file = ui.ctx().input(|i| {
-        i.raw
-            .hovered_files
-            .iter()
-            .any(|f| f.path.as_deref().is_some_and(crate::app::is_media_file))
+        i.raw.hovered_files.iter().any(|f| {
+            f.path
+                .as_deref()
+                .is_some_and(crate::app::media::is_media_file)
+        })
     });
     let pointer = if dragging_file {
         // No pointer events come during the drag: keep drawing so the highlight follows.
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(30));
-        crate::app::file_drag_pos(ui.ctx())
+        crate::app::media::file_drag_pos(ui.ctx())
     } else {
         ui.ctx().pointer_latest_pos()
     };

@@ -1,0 +1,164 @@
+//! Applying the staged setup, keep-or-revert, and the history of applied changes.
+
+use egui::Context;
+
+#[cfg(feature = "apply")]
+use super::Pending;
+use super::{Displays, SeraphimApp};
+
+impl SeraphimApp {
+    /// Demo mode's Apply: the staged setup becomes the made-up monitors' own, each one's
+    /// windows moved and sized along with it.
+    pub(super) fn demo_apply(&mut self, ctx: &Context) {
+        let current = self.monitors().to_vec();
+        let applied = self.staging.overlay(&current);
+        for w in &mut self.windows {
+            let centre = (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2);
+            let Some((from, to)) = current
+                .iter()
+                .zip(&applied)
+                .find(|(c, _)| c.mirror_of.is_none() && c.rect.contains(centre.0, centre.1))
+                .map(|(c, a)| (c.rect, a.rect))
+            else {
+                continue;
+            };
+            if from != to {
+                w.rect = if w.maximized {
+                    // Its place before maximizing goes along, so Restore still finds it.
+                    if let Some(r) = self.demo_restore.get_mut(&w.hwnd) {
+                        *r = seraphim_core::layout::bring_window(*r, from, to);
+                    }
+                    crate::demo::work_area(to)
+                } else {
+                    seraphim_core::layout::bring_window(w.rect, from, to)
+                };
+            }
+        }
+        tracing::info!("demo: staged setup applied to the made-up monitors");
+        // Undo and Redo keep their steps, as after a real Apply.
+        let old = std::mem::take(&mut self.staging);
+        self.staging = seraphim_core::staging::Staging::new(&applied);
+        self.staging.keep_steps_from(old);
+        self.displays = Displays::Ready(applied);
+        crate::demo::redraw(self, ctx);
+    }
+
+    /// Applies the staged setup and starts the keep-or-revert countdown.
+    #[cfg(feature = "apply")]
+    /// Applies the staged changes. With `countdown`, the keep-or-revert dialog follows;
+    /// without (a profile restored when its monitor connects), the change is kept and
+    /// goes into History at once, so Undo can still take it back.
+    pub(super) fn apply_staged(&mut self, countdown: bool) {
+        if self.is_demo() {
+            tracing::info!("demo: Apply skipped (the monitors are made up)");
+            return;
+        }
+        let monitors = self.monitors().to_vec();
+        let changes = self.staging.changes(&monitors);
+        if changes.is_empty() || self.pending.is_some() {
+            return;
+        }
+        let targets: Vec<_> = self
+            .staging
+            .normalized()
+            .into_iter()
+            .filter_map(|t| {
+                monitors
+                    .iter()
+                    .find(|m| m.key == t.key)
+                    .map(|m| (m.target, t))
+            })
+            .collect();
+        let result = seraphim_win::apply::snapshot()
+            .and_then(|snapshot| seraphim_win::apply::apply(&targets).map(|()| snapshot));
+        match result {
+            Ok(snapshot) => {
+                tracing::info!(changes = changes.len(), countdown, "applied");
+                let secs = u64::from(self.settings.safety.revert_seconds.max(5));
+                self.pending = Some(Pending {
+                    snapshot,
+                    before: seraphim_core::staging::Staging::new(&monitors)
+                        .targets()
+                        .to_vec(),
+                    applied: self.staging.targets().to_vec(),
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
+                    description: self.staged_description(&changes),
+                });
+                self.apply_error = None;
+                self.staged_open = false;
+                if !countdown {
+                    self.keep_applied();
+                }
+            }
+            Err(e) => {
+                tracing::error!("apply: {e}");
+                self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
+            }
+        }
+    }
+
+    /// Keeps the applied change: it goes into History.
+    #[cfg(feature = "apply")]
+    pub(super) fn keep_applied(&mut self) {
+        if let Some(p) = self.pending.take() {
+            self.history
+                .set_max(self.settings.safety.history_size as usize);
+            self.history.push(seraphim_core::history::Entry {
+                when: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                description: p.description,
+                before: p.before,
+            });
+            self.save_history();
+            self.staged_profile = None;
+        }
+    }
+
+    #[cfg(feature = "apply")]
+    pub(super) fn revert_applied(&mut self) {
+        if let Some(p) = self.pending.take() {
+            // Staged again once Windows reports the old setup back (the display change
+            // that follows the revert would otherwise leave nothing staged).
+            self.restage = Some(p.applied.clone());
+            match seraphim_win::apply::restore(&p.snapshot) {
+                Ok(()) => tracing::info!("reverted; the applied changes stay staged"),
+                Err(e) => {
+                    tracing::error!("revert: {e}");
+                    self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
+                }
+            }
+        }
+    }
+
+    pub(super) fn save_history(&self) {
+        if let Err(e) = self.history.save(&self.startup.dirs.history_file()) {
+            tracing::error!("saving history: {e}");
+        }
+    }
+
+    /// "Display 2 → Portrait", "Display 2 → Portrait · +2 more" or "Loaded profile “Desk”".
+    #[cfg(feature = "apply")]
+    pub(super) fn staged_description(&self, changes: &[seraphim_core::staging::Change]) -> String {
+        if let Some(name) = &self.staged_profile {
+            return self
+                .i18n
+                .t_args("history-profile", &[("name", name.clone().into())]);
+        }
+        let first = changes
+            .first()
+            .map(|c| crate::views::bottom_bar::change_label(self, c))
+            .unwrap_or_default();
+        if changes.len() > 1 {
+            self.i18n.t_args(
+                "history-more",
+                &[
+                    ("first", first.into()),
+                    ("count", (changes.len() - 1).to_string().into()),
+                ],
+            )
+        } else {
+            first
+        }
+    }
+}

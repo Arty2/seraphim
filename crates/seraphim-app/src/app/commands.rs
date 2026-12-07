@@ -1,0 +1,856 @@
+//! [`Command`] dispatch: what each command does to the app's state.
+
+use egui::{Context, ViewportCommand};
+use seraphim_core::profiles;
+use seraphim_core::settings::{CanvasUnits, Settings, View};
+
+use super::{Command, Confirm, Displays, ExitChoice, PatternWindowState, SeraphimApp};
+
+impl SeraphimApp {
+    pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
+        seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
+        let ui = &mut self.settings.ui;
+        match cmd {
+            Command::ToggleView => {
+                ui.view = match ui.view {
+                    View::Graphical => View::Tabular,
+                    View::Tabular => View::Graphical,
+                }
+            }
+            Command::TogglePreview => ui.preview = !ui.preview,
+            Command::ToggleInteractive => {
+                // The widget is all previews, whatever the full window's view and Preview.
+                if self.widget.is_some() || (ui.preview && ui.view == View::Graphical) {
+                    ui.interactive = !ui.interactive;
+                }
+            }
+            Command::SetWidgetFps(fps) => self.settings.preview.widget_fps = fps,
+            Command::SetFps(fps, adaptive) => {
+                ui.fps = fps;
+                ui.fps_adaptive = adaptive;
+            }
+            Command::ToggleInspector => {
+                if ui.view == View::Graphical {
+                    ui.inspector = !ui.inspector;
+                }
+            }
+            Command::SetInspectorTab(tab) => ui.inspector_tab = tab,
+            Command::ToggleUnits => {
+                ui.canvas_units = match ui.canvas_units {
+                    CanvasUnits::Pixels => CanvasUnits::Physical,
+                    CanvasUnits::Physical => CanvasUnits::Pixels,
+                }
+            }
+            Command::TogglePin => {
+                ui.pinned = !ui.pinned;
+                self.restack(ctx);
+            }
+            Command::CheckUpdates => {
+                if self.settings.window.check_updates && !self.is_demo() {
+                    let repaint = ctx.clone();
+                    self.update_status = "checking".to_owned();
+                    self.update_rx = seraphim_win::update::start(
+                        seraphim_core::update::REPO,
+                        std::time::Duration::ZERO,
+                        std::time::Duration::from_secs(24 * 60 * 60),
+                        move || repaint.request_repaint(),
+                    )
+                    .inspect_err(|e| tracing::warn!(error = %e, "update check thread"))
+                    .ok();
+                }
+            }
+            Command::StartWindowDrag => ctx.send_viewport_cmd(ViewportCommand::StartDrag),
+            Command::BeginResize(dir) => ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir)),
+            // Always a way out: no minimizing onto a blacked-out screen.
+            Command::Minimize if self.minimize_blocked() => {}
+            Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
+            Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
+            Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
+            Command::BlackoutOthers(keep, on) => {
+                let others: Vec<String> = self
+                    .others_than(&keep)
+                    .into_iter()
+                    .filter(|g| self.is_blacked_out(g) != on)
+                    .collect();
+                for g in others {
+                    self.fade_blackout(ctx, g);
+                }
+            }
+            Command::FocusWindow(hwnd) => {
+                if self.is_demo() {
+                    // Bring it to the front of the made-up list.
+                    if let Some(i) = self.windows.iter().position(|w| w.hwnd == hwnd) {
+                        let w = self.windows.remove(i);
+                        self.windows.insert(0, w);
+                    }
+                    self.demo_redraw = true;
+                } else {
+                    seraphim_win::winlist::focus(hwnd);
+                }
+                self.windows_at = None;
+            }
+            Command::RunPreferred(hwnd)
+                if self
+                    .settings
+                    .window_actions
+                    .preferred(&self.window_exe(hwnd))
+                    == seraphim_core::winactions::Preferred::MaximizeRestore
+                    && self.span_window(hwnd, seraphim_win::winlist::WindowCommand::Maximize) =>
+            {
+                self.windows_at = None;
+            }
+            Command::RunPreferred(hwnd) => {
+                let exe = self.window_exe(hwnd);
+                let preferred = self.settings.window_actions.preferred(&exe);
+                if self.is_demo() {
+                    self.demo_window(hwnd, preferred.into());
+                } else {
+                    seraphim_win::winlist::run_preferred(hwnd, preferred);
+                }
+                self.windows_at = None;
+            }
+            Command::Window(hwnd, cmd) if self.span_window(hwnd, cmd) => {
+                self.windows_at = None;
+            }
+            Command::Window(hwnd, cmd) => {
+                if self.is_demo() {
+                    self.demo_window(hwnd, cmd);
+                } else {
+                    seraphim_win::winlist::run(hwnd, cmd);
+                }
+                self.windows_at = None;
+            }
+            Command::SetPreferred(exe, preferred) => {
+                self.settings.window_actions.set_preferred(&exe, preferred);
+            }
+            Command::MinimizeAll(on) => {
+                self.all_windows_on(on, seraphim_win::winlist::WindowCommand::Minimize);
+            }
+            Command::RestoreAll(on) => {
+                self.all_windows_on(on, seraphim_win::winlist::WindowCommand::Restore);
+            }
+            Command::MoveWindow { hwnd, dx, dy } => {
+                if self.is_demo() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                        w.rect.x += dx;
+                        w.rect.y += dy;
+                    }
+                    self.demo_redraw = true;
+                } else {
+                    seraphim_win::winlist::move_by(hwnd, dx, dy);
+                }
+                self.windows_at = None;
+            }
+            // A question is waiting: nothing else that would need one goes ahead meanwhile.
+            Command::SendWindow { .. } if self.confirm.is_some() => {}
+            Command::SendWindow {
+                hwnd,
+                rect,
+                unasked: false,
+            } if self.settings.safety.warn_audience_drop
+                && self.confirm.is_none()
+                && self.lands_on_audience(rect) =>
+            {
+                self.confirm = Some(Confirm::Send { hwnd, rect });
+            }
+            Command::Confirmed(go) => {
+                let asked = self.confirm.take();
+                match asked {
+                    Some(Confirm::Send { hwnd, rect }) if go => {
+                        // Through the normal path, with the question answered.
+                        self.dispatch(
+                            ctx,
+                            Command::SendWindow {
+                                hwnd,
+                                rect,
+                                unasked: true,
+                            },
+                        );
+                    }
+                    #[cfg(feature = "apply")]
+                    Some(Confirm::Apply) if go => self.apply_staged(true),
+                    _ => {}
+                }
+            }
+            Command::SendWindow { hwnd, rect, .. } => {
+                if self.is_demo() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                        w.rect = rect;
+                    }
+                    self.demo_redraw = true;
+                } else {
+                    // Sent to another monitor: brought forward there, and, if asked, its
+                    // app's preferred action run (PowerPoint presents where it lands).
+                    let preferred = self
+                        .settings
+                        .window_actions
+                        .preferred(&self.window_exe(hwnd));
+                    let then = match preferred {
+                        seraphim_core::winactions::Preferred::Keys(k)
+                            if self.settings.window_actions.run_on_send =>
+                        {
+                            Some(seraphim_win::winlist::WindowCommand::Keys(k))
+                        }
+                        _ => None,
+                    };
+                    // Onto the monitor Seraphim is on: behind Seraphim, or, with Seraphim
+                    // maximized there, in front but restored.
+                    let mine = self.self_rect.zip(self.hwnd).filter(|(me, _)| {
+                        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+                        let (mx, my) = (me.x + me.w / 2, me.y + me.h / 2);
+                        self.monitors().iter().any(|m| {
+                            m.mirror_of.is_none()
+                                && m.rect.contains(cx, cy)
+                                && m.rect.contains(mx, my)
+                        })
+                    });
+                    match mine {
+                        Some((_, me)) => seraphim_win::winlist::send_beside(
+                            hwnd,
+                            rect,
+                            me.0,
+                            self.maximized,
+                            then,
+                        ),
+                        None => seraphim_win::winlist::move_all(vec![(hwnd, rect)], true, then),
+                    }
+                }
+                self.windows_at = None;
+            }
+            Command::BringWindowsHere(to) => self.bring_windows_here(to),
+            Command::ToggleMaximize => {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(!self.maximized))
+            }
+            Command::WidgetMode => {
+                if self.widget.is_some() {
+                    self.exit_widget(ctx);
+                } else {
+                    self.enter_widget(ctx);
+                }
+            }
+            Command::ShowWindow => {
+                // The tray icon restores the full window (mockup 11).
+                if self.widget.is_some() {
+                    self.exit_widget(ctx);
+                }
+                self.hidden = false;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+            Command::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Command::Exit(choice) => {
+                self.exit_prompt = false;
+                match choice {
+                    ExitChoice::Save => match self.active_profile().map(|p| p.name.clone()) {
+                        Some(name) => {
+                            if self.save_profile(&name) {
+                                self.quit_now(ctx);
+                            }
+                        }
+                        None => {
+                            self.quit_after_save = true;
+                            self.save_as_open = true;
+                        }
+                    },
+                    ExitChoice::Discard => self.quit_now(ctx),
+                    ExitChoice::Cancel => {}
+                }
+            }
+            Command::Select(key) => self.selected = Some(key),
+            // A toggle: on until clicked again. The demo marks its tiles instead.
+            Command::Identify if self.identifying() => {
+                self.identify = None;
+                self.identify_demo = false;
+            }
+            Command::Identify if self.is_demo() => self.identify_demo = true,
+            Command::Identify => {
+                let monitors = self.monitors();
+                // Screens staged to stop duplicating still show the desktop they copy:
+                // their label carries a map of where they'll go instead.
+                let mut maps = self.staging.extend_maps(monitors);
+                let labels = monitors
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| {
+                        let scale = m.scale_pct.unwrap_or(100);
+                        // Mirrored screens show the same desktop: put their boxes side
+                        // by side instead of on top of each other.
+                        let before =
+                            monitors[..i].iter().filter(|o| o.rect == m.rect).count() as i32;
+                        let step = 220 * i32::from(scale) / 100;
+                        let mut rect = m.rect;
+                        rect.x += before * step * seraphim_win::overlay::LABEL_WIDTH;
+                        // The nickname over the model, or the model over the resolution.
+                        let model = m.model();
+                        let map = maps
+                            .iter()
+                            .position(|e| e.own == m.number)
+                            .map(|i| maps.swap_remove(i).screens);
+                        let title = m.nickname.clone().unwrap_or_else(|| model.clone());
+                        // What its tile says: model, size, port and card; the mode; color.
+                        let (mode, colour) = crate::specs::tile_lines(&self.i18n, m);
+                        let lines = if map.is_some() {
+                            vec![self.i18n.t("identify-extends")]
+                        } else {
+                            vec![crate::specs::subtitle(&self.i18n, m), mode, colour]
+                        };
+                        seraphim_win::overlay::Label {
+                            number: m.number,
+                            title,
+                            lines,
+                            primary: m.primary,
+                            audience: self.show.is_audience(&m.key.id()),
+                            rect,
+                            scale_pct: scale,
+                            border: before == 0,
+                            map,
+                        }
+                    })
+                    .collect();
+                self.identify = seraphim_win::overlay::identify(labels);
+            }
+            Command::Open(target) => seraphim_win::shell::open(&target),
+            Command::CopyText(text) => ctx.copy_text(text),
+            Command::OpenSettings(open) => self.settings_open = open,
+            Command::OpenSettingsAt(section) => {
+                // Settings opens at the remembered section.
+                self.settings.ui.settings_section = section;
+                self.settings_open = true;
+            }
+            Command::UpdateSettings(new) => {
+                if new.window.start_with_windows != self.settings.window.start_with_windows
+                    && !self.is_demo()
+                {
+                    seraphim_win::shell::set_autostart(new.window.start_with_windows);
+                }
+                let history_size = new.safety.history_size as usize;
+                self.settings = *new;
+                seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
+                self.reapply_prefs();
+                let trimmed = history_size < self.history.len();
+                self.history.set_max(history_size);
+                if trimmed {
+                    self.save_history();
+                }
+            }
+            // Any other change to the sound while a mute fades out cancels it (the fade's
+            // own steps come through `fade_mute` / `finish_mute`, flagged).
+            // Unmuted another way (the keyboard's Mute key) mid-fade: back to the level
+            // from before, as Seraphim's own unmute.
+            Command::SetMute(false) if self.mute_after.is_some() && !self.mute_fading_step => {
+                self.fade_mute(ctx, false);
+            }
+            c @ (Command::SetVolume(_) | Command::RampVolume(_))
+                if self.mute_after.is_some() && !self.mute_fading_step =>
+            {
+                self.mute_after = None;
+                self.unmute_to = None;
+                self.mute_fading_step = true;
+                self.dispatch(ctx, c);
+                self.mute_fading_step = false;
+            }
+            Command::SetVolume(v) => {
+                if let Some(a) = &self.audio {
+                    a.set_volume(v);
+                }
+                // Show it at once, and keep it over reports that predate it.
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .volume(v, output.as_deref(), std::time::Instant::now());
+                if let Some(s) = &mut self.audio_state {
+                    s.volume = v;
+                }
+            }
+            Command::RampVolume(v) => {
+                // Reports during the fade are the fade itself: let them through.
+                self.audio_requested.clear();
+                match &self.audio {
+                    Some(a) => a.ramp_volume(v, self.settings.test_pattern.fade_ms),
+                    None => {
+                        if let Some(s) = &mut self.audio_state {
+                            s.volume = v;
+                        }
+                    }
+                }
+            }
+            Command::FadeMute(mute) => self.fade_mute(ctx, mute),
+            Command::SetMute(m) => {
+                if let Some(a) = &self.audio {
+                    a.set_mute(m);
+                }
+                let output = self.audio_state.as_ref().and_then(|s| s.default_id.clone());
+                self.audio_requested
+                    .muted(m, output.as_deref(), std::time::Instant::now());
+                if let Some(s) = &mut self.audio_state {
+                    s.muted = m;
+                }
+            }
+            Command::SetOutput(id) => {
+                // The new output has its own volume.
+                self.audio_requested.clear();
+                if self.is_demo()
+                    && let Some(s) = &mut self.audio_state
+                {
+                    s.default_id = Some(id.clone());
+                }
+                if let Some(a) = &self.audio {
+                    a.set_default(&id);
+                }
+            }
+            Command::ResetSettings => {
+                let keep_ui = self.settings.ui.clone();
+                let keep_version = self.settings.last_seen_version.clone();
+                // Nicknames and sizes belong to the monitors, not to the settings.
+                let keep_monitors = self.settings.monitors.clone();
+                if self.settings.window.start_with_windows && !self.is_demo() {
+                    seraphim_win::shell::set_autostart(false);
+                }
+                // The Sync click's offset lives beside the settings too: back to 0 with them.
+                seraphim_win::sync_audio::set_offset_ms(0);
+                let had_image = !self.settings.test_pattern.image.is_empty();
+                self.settings = Settings {
+                    ui: keep_ui,
+                    last_seen_version: keep_version,
+                    monitors: keep_monitors,
+                    ..Settings::default()
+                };
+                tracing::info!("settings reset to defaults");
+                self.reapply_prefs();
+                // No picture is chosen any more: open patterns stop showing the old one.
+                if had_image {
+                    self.pattern_image = None;
+                    self.pattern_image_tried = false;
+                    self.pattern_video = None;
+                    self.video_paused = false;
+                    self.video_fail_told = false;
+                    self.reopen_patterns(ctx);
+                }
+                let history_size = self.settings.safety.history_size as usize;
+                let trimmed = history_size < self.history.len();
+                self.history.set_max(history_size);
+                if trimmed {
+                    self.save_history();
+                }
+            }
+            Command::SaveProfile => match self.active_profile().map(|p| p.name.clone()) {
+                Some(name) => {
+                    self.save_profile(&name);
+                }
+                None => self.save_as_open = true,
+            },
+            Command::OpenSaveAs(open) => {
+                self.save_as_open = open;
+                if !open {
+                    // Save As cancelled: so is quitting after it.
+                    self.quit_after_save = false;
+                }
+            }
+            Command::SaveProfileAs(name) => {
+                let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+                let name = profiles::unique_name(&name, &existing);
+                // Quitting after it is for this Save As only, saved or not.
+                let then_quit = std::mem::take(&mut self.quit_after_save);
+                if self.save_profile(&name) && then_quit {
+                    self.quit_now(ctx);
+                }
+                self.save_as_open = false;
+            }
+            Command::SelectProfile(name) => {
+                self.undo_into_history = 0;
+                self.settings.ui.profile.clone_from(&name);
+                self.load_profile(&name);
+            }
+            Command::OpenProfiles(open) => self.profiles_open = open,
+            Command::RenameProfile { from, to } => {
+                let to = to.trim().to_owned();
+                let taken = self
+                    .profiles
+                    .iter()
+                    .any(|p| p.name != from && p.name.eq_ignore_ascii_case(&to));
+                if to.is_empty() || taken || to == from {
+                    return;
+                }
+                if let Some(i) = self.profiles.iter().position(|p| p.name == from) {
+                    let mut p = self.profiles[i].clone();
+                    p.name.clone_from(&to);
+                    // Only what's on disk changes the list.
+                    if let Err(e) = self.profile_store.rename(&from, &p) {
+                        self.profile_error("profile-save-failed", &from, &e);
+                        return;
+                    }
+                    self.profiles[i] = p;
+                    if self.settings.ui.profile == from {
+                        self.settings.ui.profile = to;
+                    }
+                    self.sort_profiles();
+                }
+            }
+            Command::DuplicateProfile(name) => {
+                let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+                    let mut copy = p.clone();
+                    copy.name = profiles::unique_name(&name, &existing);
+                    self.store_profile(copy);
+                }
+            }
+            Command::DeleteProfile(name) => {
+                // Only what's gone from disk leaves the list.
+                if let Err(e) = self.profile_store.delete(&name) {
+                    self.profile_error("profile-delete-failed", &name, &e);
+                    return;
+                }
+                self.profiles.retain(|p| p.name != name);
+                if self.settings.ui.profile == name {
+                    self.settings.ui.profile.clear();
+                }
+            }
+            Command::UpdateProfileFromCurrent(name) => {
+                self.save_profile(&name);
+            }
+            Command::SetProfileStored(name, stored) => {
+                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
+                    let mut p = p.clone();
+                    p.stored = stored;
+                    self.store_profile(p);
+                }
+            }
+            Command::ImportProfiles => self.import_profiles(),
+            Command::ExportProfiles => self.export_profiles(),
+            Command::SetNickname(key, name) => {
+                let name: String = name
+                    .trim()
+                    .chars()
+                    .take(seraphim_core::settings::NICKNAME_MAX)
+                    .collect();
+                let prefs = self.settings.monitors.entry(key.id()).or_default();
+                prefs.nickname = Some(name).filter(|n| !n.is_empty());
+                self.settings.monitors.retain(|_, p| !p.is_empty());
+                self.reapply_prefs();
+            }
+            Command::ShowPattern { gdi_name, pattern } => self.show_pattern(ctx, gdi_name, pattern),
+            Command::Screen(gdi, edit) => {
+                let now = seraphim_win::os::now();
+                self.edit_screen(ctx, &gdi, |s| edit.apply(s, now));
+            }
+            Command::ToggleAudience(key) => {
+                let id = key.id();
+                let on = !self.show.is_audience(&id);
+                self.show.set_audience(&id, on);
+            }
+            Command::Panic => self.panic(ctx, false),
+            Command::FadePanic => self.panic(ctx, true),
+            #[cfg(feature = "apply")]
+            Command::SetDdc(key, code, pct) => {
+                let id = key.id();
+                if let Some(state) = self.ddc_state.get_mut(&id) {
+                    let vcp = match code {
+                        0x10 => state.brightness.as_mut(),
+                        _ => state.contrast.as_mut(),
+                    };
+                    if let Some(v) = vcp {
+                        // Shown at once; the next reading confirms it.
+                        v.current = u32::from(pct) * v.max / 100;
+                        if let Some(d) = &self.ddc {
+                            d.set(&id, code, v.current);
+                        }
+                    }
+                }
+            }
+            Command::OpenPatternWindow(target) => {
+                let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
+                self.pattern_window = target.map(|k| PatternWindowState {
+                    on_top,
+                    last: Some(k),
+                });
+            }
+            Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
+            Command::PinPatternWindow(pin) => {
+                if let Some(w) = &mut self.pattern_window {
+                    w.on_top = pin;
+                }
+            }
+            Command::ChoosePatternImage => self.choose_pattern_image(ctx),
+            Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
+            Command::UseCamera(Some(device)) => {
+                // Kept as the media's source (it comes back after a restart), not in the
+                // recent list.
+                self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.load_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::UseCamera(None) => {
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.settings.test_pattern.image.clear();
+                    self.load_pattern_image(ctx);
+                    self.reopen_patterns(ctx);
+                }
+            }
+            Command::DownloadLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.download_link(ctx, link);
+                }
+            }
+            Command::SetCameraSize(size) => {
+                self.settings.test_pattern.set_camera_size(size);
+                // A camera showing now opens again at the new size.
+                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                    self.reopen_patterns(ctx);
+                }
+            }
+            Command::UseLink(link) => {
+                if let Some(link) = seraphim_core::video::parse_link(&link) {
+                    self.use_recent_image(ctx, &link);
+                }
+            }
+            Command::ListCameras => {
+                let list = std::sync::Arc::clone(&self.cameras);
+                let wake = ctx.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("cameras".into())
+                    .spawn(move || {
+                        let found = seraphim_win::media::cameras();
+                        tracing::info!(cameras = found.len(), "cameras listed");
+                        if let Ok(mut l) = list.lock() {
+                            *l = Some(found);
+                        }
+                        wake.request_repaint();
+                    });
+                if let Err(e) = spawned {
+                    tracing::warn!(error = %e, "cameras not listed");
+                }
+            }
+            Command::PlaySound(i) => self.press_sound(i, false),
+            Command::SoundBack(i) => self.press_sound(i, true),
+            Command::StopSounds => self.stop_sounds(),
+            Command::StopSound(i) => {
+                if self.sound_playing() == Some(i) {
+                    self.stop_sounds();
+                }
+            }
+            Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
+            Command::ChooseSound(slot) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        self.i18n.t("filter-sounds"),
+                        &[
+                            seraphim_core::sounds::SOUND_TYPES,
+                            seraphim_core::playlist::PLAYLIST_TYPES,
+                        ]
+                        .concat(),
+                    )
+                    .pick_file()
+                {
+                    self.put_sound(slot, &path);
+                }
+            }
+            Command::SetBellsAtZero(on) => {
+                self.settings.sounds.bells_at_zero = on;
+                // The marks above the digits change.
+                self.reopen_patterns(ctx);
+            }
+            Command::SetChimeAtWarning(on) => {
+                self.settings.sounds.chime_at_warning = on;
+                self.reopen_patterns(ctx);
+            }
+            Command::SetFadeAtZero(on) => self.settings.sounds.fade_at_zero = on,
+            Command::SetSoundVolume(pct) => {
+                self.settings.sounds.volume_pct = pct.min(100);
+                if let Some(s) = &self.sounds {
+                    s.set_volume(pct.min(100) as f32 / 100.0);
+                }
+            }
+            Command::RevealMedia => {
+                let name = &self.settings.test_pattern.image;
+                // A link or a camera isn't in a folder.
+                if Self::media_name_ok(name) && !seraphim_core::video::is_stream(name) {
+                    seraphim_win::shell::reveal(&self.media_path(name));
+                }
+            }
+            // Each staged edit is one step for Undo (and Ctrl+Z starts over from it).
+            Command::StageMove(..)
+            | Command::Nudge(..)
+            | Command::StagePrimary(..)
+            | Command::StageMode(..)
+            | Command::StageRotation(..)
+            | Command::StageScale(..)
+            | Command::StageHdr(..)
+            | Command::StageMirror(..)
+            | Command::Unstage(..)
+            | Command::DiscardStaged
+                if std::mem::take(&mut self.undo_into_history) > 0 =>
+            {
+                self.dispatch(ctx, cmd);
+            }
+            Command::StageMove(key, x, y) => self.staging.edit(|s| s.set_position(&key, x, y)),
+            Command::Nudge(dx, dy) => {
+                if let Some(key) = self.selected.clone() {
+                    self.staging.edit(|s| s.nudge(&key, dx, dy));
+                }
+            }
+            Command::StagePrimary(key) => self.staging.edit(|s| s.set_primary(&key)),
+            Command::StageMode(key, mode) => self.staging.edit(|s| s.set_mode(&key, mode)),
+            Command::StageRotation(key, r) => self.staging.edit(|s| s.set_rotation(&key, r)),
+            Command::StageScale(key, pct) => self.staging.edit(|s| s.set_scale(&key, pct)),
+            Command::StageHdr(key, on) => self.staging.edit(|s| s.set_hdr(&key, on)),
+            Command::Join(key, with) => self.set_join(ctx, &key, with),
+            Command::SetOverlap(key, px) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.overlap_px = px;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::SetSeam(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.seam = on;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::SetDesktopOverlap(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.desktop = on;
+                }
+                self.joins_changed(ctx, &key);
+            }
+            Command::StageMirror(key, of) => {
+                self.staging.edit(|s| s.stage_mirror(&key, of));
+            }
+            Command::Unstage(change) => {
+                let monitors = match &self.displays {
+                    Displays::Ready(m) => m.as_slice(),
+                    _ => &[],
+                };
+                self.staging.edit(|s| s.revert(&change, monitors));
+            }
+            Command::DiscardStaged => {
+                let monitors = match &self.displays {
+                    Displays::Ready(m) => m.as_slice(),
+                    _ => &[],
+                };
+                self.staging.discard(monitors);
+                self.staged_open = false;
+                self.staged_profile = None;
+            }
+            Command::Undo => {
+                // Staged steps first; past them, the applied changes, one older each time.
+                let into_history = self.undo_into_history > 0 || !self.staging.can_undo();
+                if !into_history {
+                    self.staging.undo();
+                } else if self.undo_into_history < self.history.len() {
+                    let n = self.undo_into_history;
+                    self.dispatch(ctx, Command::UndoHistory(n));
+                    self.undo_into_history = n + 1;
+                }
+            }
+            Command::Redo => {
+                self.undo_into_history = 0;
+                self.staging.redo();
+            }
+            Command::OpenStaged(open) => {
+                self.staged_open = open;
+                if open {
+                    self.history_open = false;
+                }
+            }
+            Command::OpenHistory(open) => {
+                self.history_open = open;
+                if open {
+                    self.staged_open = false;
+                }
+            }
+            Command::UndoHistory(n) => {
+                // From the History list: Ctrl+Z starts over (the Undo key sets it after).
+                self.undo_into_history = 0;
+                if let Some(e) = self.history.iter().nth(n) {
+                    let before = e.before.clone();
+                    let missing = self.staging.edit(|s| s.stage_setup(&before));
+                    tracing::info!(
+                        "undo staged: {} ({missing} display(s) missing)",
+                        e.description
+                    );
+                    self.staged_profile = None;
+                    self.history_open = false;
+                    self.staged_open = true;
+                }
+            }
+            // The demo's monitors are made up: Apply puts the staged setup in place at
+            // once, and their windows (and the primary's icons) go along.
+            Command::Apply if self.is_demo() => self.demo_apply(ctx),
+            #[cfg(feature = "apply")]
+            Command::Apply if self.confirm.is_some() => {}
+            #[cfg(feature = "apply")]
+            Command::Apply if self.apply_touches_audience() => {
+                self.confirm = Some(Confirm::Apply);
+            }
+            #[cfg(feature = "apply")]
+            Command::Apply => {
+                self.undo_into_history = 0;
+                self.apply_staged(true);
+            }
+            #[cfg(not(feature = "apply"))]
+            Command::Apply => {
+                // Without the `apply` feature nothing here changes the displays.
+                tracing::info!(
+                    "Apply is switched off in this build; {} staged change(s) kept",
+                    self.staging.changes(self.monitors()).len()
+                );
+            }
+            #[cfg(feature = "apply")]
+            Command::KeepApplied => self.keep_applied(),
+            #[cfg(feature = "apply")]
+            Command::RevertApplied => self.revert_applied(),
+            Command::Typed(t) => self.typed = t,
+            Command::StopVideo => self.stop_video(ctx),
+            Command::ToggleVideoPause => {
+                self.video_paused = !self.video_paused;
+                for o in self.outputs.values() {
+                    o.win.set_video_paused(self.video_paused);
+                }
+            }
+            Command::SetVideoLoop(on) => {
+                self.settings.test_pattern.video_loop = on;
+                self.reopen_patterns(ctx);
+            }
+            Command::SetVideoMuted(on) => {
+                self.settings.test_pattern.video_muted = on;
+                self.reopen_patterns(ctx);
+            }
+            Command::SetVideoVolume(pct) => {
+                self.settings.test_pattern.video_volume_pct =
+                    pct.min(*seraphim_core::settings::VIDEO_VOLUME.end());
+                self.reopen_patterns(ctx);
+            }
+            Command::SetImageScale(pct) => {
+                self.settings.test_pattern.scale_pct = pct.clamp(
+                    *seraphim_core::settings::IMAGE_SCALE.start(),
+                    *seraphim_core::settings::IMAGE_SCALE.end(),
+                );
+                self.reopen_patterns(ctx);
+            }
+            Command::SetMediaRotation(deg) => {
+                self.settings.test_pattern.rotation_deg = deg % 360;
+                self.turn_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::SetMediaOffset(x, y) => {
+                let r = seraphim_core::settings::MEDIA_OFFSET;
+                self.settings.test_pattern.offset_x = x.clamp(*r.start(), *r.end());
+                self.settings.test_pattern.offset_y = y.clamp(*r.start(), *r.end());
+                self.reopen_patterns(ctx);
+            }
+            Command::SetImageFit(fit) => {
+                self.settings.test_pattern.fit = fit;
+                self.reopen_patterns(ctx);
+            }
+            Command::SetPhysicalSize(key, size) => {
+                // Fitted into the accepted range, keeping its shape (it used to be
+                // dropped, which looked like the field refusing the value); `None` goes
+                // back to EDID.
+                let size = size.map(seraphim_core::settings::fit_size_mm);
+                self.settings.monitors.entry(key.id()).or_default().size_mm = size;
+                self.settings.monitors.retain(|_, p| !p.is_empty());
+                self.reapply_prefs();
+            }
+        }
+    }
+}

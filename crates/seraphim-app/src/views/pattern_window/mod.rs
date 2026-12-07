@@ -1,0 +1,327 @@
+//! The Show panel: what a screen shows, in four sections (Timer, Media, Masks,
+//! Patterns), each in Preview or Live, under a header that stays put. Floating, it's a
+//! window of its own beside Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
+//! works on the selected monitor (its title bar picks another); pinned, it stays on top.
+//! It closes with × or Esc, and stays open while you work elsewhere.
+
+use egui::{Rect, Ui, vec2};
+use seraphim_core::model::Monitor;
+use seraphim_core::show::{Screen, Section};
+
+use crate::app::{Command, ScreenEdit, SeraphimApp};
+use crate::theme;
+use crate::widgets::LiveMark;
+
+mod header;
+mod masks;
+mod media;
+mod patterns;
+pub mod timer;
+
+use header::{composite, title_bar, top_row};
+use masks::mask_section;
+use media::media_section;
+use patterns::pattern_section;
+use timer::{clock_section, timer_keys};
+
+/// The content's width: four pattern tiles across. The panel is always this wide.
+const WIDTH: f32 = 4.0 * 84.0;
+
+/// The panel's width, with its padding and the scroll bar's gutter.
+const PANEL_W: f32 = WIDTH + 2.0 * PAD + SCROLL_GUTTER;
+
+/// Whether a section's content is on the screen, waiting on Stage, or not set.
+fn mark_of(s: &Screen, section: Section) -> LiveMark {
+    if !s.has(section) {
+        LiveMark::None
+    } else if s.staged.get(section) {
+        LiveMark::Waiting
+    } else {
+        LiveMark::Live
+    }
+}
+
+/// Draws one of the panel's sections.
+type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>);
+
+/// Padding around it.
+const PAD: f32 = 14.0;
+
+/// Room for the scroll bar beside the content, so it never covers or clips it.
+const SCROLL_GUTTER: f32 = 12.0;
+
+/// The monitor it works on, and its title: the number in brackets and the nickname (or
+/// model), as `[ 2 ] Left Dell`.
+fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
+    let m = app.pattern_target().cloned()?;
+    let title = app.i18n.t_args(
+        "pattern-window-title",
+        &[
+            ("n", m.number.into()),
+            ("name", crate::specs::title(&m).into()),
+        ],
+    );
+    Some((m, title))
+}
+
+/// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
+pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    if app.pattern_window.is_none() || !app.settings.ui.patterns_docked {
+        return;
+    }
+    let Some((m, _)) = target(app) else {
+        out.push(Command::OpenPatternWindow(None));
+        return;
+    };
+    egui::Panel::right("patterns_dock")
+        .exact_size(PANEL_W)
+        .resizable(false)
+        .frame(panel_frame())
+        .show(ui, |ui| panel(ui, app, &m, "patterns_dock_scroll", out));
+    escape_closes(ui, out);
+}
+
+/// Floating: a window of its own (where the system allows; otherwise egui draws it in
+/// Seraphim's window, where it can't be dragged about).
+pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+        return;
+    }
+    let Some((m, title)) = target(app) else {
+        out.push(Command::OpenPatternWindow(None));
+        return;
+    };
+    let builder = egui::ViewportBuilder::default()
+        .with_title(&title)
+        .with_inner_size([PANEL_W, 640.0])
+        // Only the height changes.
+        .with_min_inner_size([PANEL_W, 240.0])
+        .with_max_inner_size([PANEL_W, f32::INFINITY])
+        .with_resizable(true)
+        // Only close: the pane's own header has Dock (and Pin).
+        .with_minimize_button(false)
+        .with_maximize_button(false)
+        // Pinned, or while an overlay covers a screen: never under the overlays.
+        .with_window_level(
+            if app.pattern_window.as_ref().is_some_and(|w| w.on_top) || app.overlays_up() {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            },
+        );
+    ui.ctx().show_viewport_immediate(
+        egui::ViewportId::from_hash_of("patterns"),
+        builder,
+        |ui, _| {
+            egui::CentralPanel::default()
+                .frame(panel_frame())
+                .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
+            if ui.input(|i| i.viewport().close_requested()) {
+                out.push(Command::OpenPatternWindow(None));
+            }
+            escape_closes(ui, out);
+        },
+    );
+}
+
+/// The floating panel's window title, while it's open and floating.
+pub fn window_title(app: &SeraphimApp) -> Option<String> {
+    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+        return None;
+    }
+    target(app).map(|(_, title)| title)
+}
+
+/// The panel's frame: padded, except at the bottom, where the sections scroll to the
+/// edge.
+fn panel_frame() -> egui::Frame {
+    let pad = PAD as i8;
+    egui::Frame::new()
+        .fill(theme::BG2)
+        .inner_margin(egui::Margin {
+            left: pad,
+            right: pad,
+            top: pad,
+            bottom: 0,
+        })
+}
+
+fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
+    let esc =
+        ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input();
+    if esc {
+        out.push(Command::OpenPatternWindow(None));
+    }
+}
+
+/// The panel: its header, which stays put (the title bar, Preview and Live side by side,
+/// the Preview | Live switch and Black) and a line, over the four sections, which scroll
+/// just under the line. With the pointer over it (and no field typed in), the timer keys
+/// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
+/// the section under the pointer between Preview and Live (over the header: all of them).
+fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
+    if !ui.ctx().egui_wants_keyboard_input() && ui.ui_contains_pointer() {
+        timer_keys(ui.ctx(), app, m, out);
+        let has_clock = app.show.screen(&m.key.id()).clock.is_some();
+        if has_clock && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+            edit(out, m, ScreenEdit::StartPause);
+        }
+    }
+    let screen = app.show.screen(&m.key.id());
+    let head = ui
+        .scope(|ui| {
+            ui.set_max_width(WIDTH);
+            title_bar(ui, app, m, out);
+            ui.add_space(8.0);
+            composite(ui, app, m, &screen);
+            ui.add_space(8.0);
+            top_row(ui, app, m, &screen, out);
+            ui.add_space(8.0);
+        })
+        .response
+        .rect;
+    let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
+    if !ui.ctx().egui_wants_keyboard_input()
+        && ui
+            .ctx()
+            .pointer_hover_pos()
+            .is_some_and(|p| head.contains(p))
+        && ui.input_mut(|i| i.consume_shortcut(&shift_space))
+    {
+        edit(out, m, ScreenEdit::StageAll(any_live(&screen)));
+    }
+    // The line under the header; the sections scroll right below it.
+    // It runs edge to edge.
+    let y = ui.cursor().top();
+    ui.painter().hline(
+        ui.max_rect().expand2(vec2(PAD, 0.0)).x_range(),
+        y,
+        egui::Stroke::new(1.0, theme::LINE),
+    );
+    ui.add_space(1.0);
+    let gap = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    egui::ScrollArea::vertical()
+        .id_salt(scroll_id)
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = gap;
+            ui.add_space(PAD);
+            body(ui, app, m, &screen, out);
+        });
+}
+
+/// Whether anything set on the screen is Live.
+fn any_live(s: &Screen) -> bool {
+    Section::ALL.iter().any(|x| s.has(*x) && !s.staged.get(*x))
+}
+
+/// The four sections, one under another.
+fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut Vec<Command>) {
+    ui.set_width(WIDTH);
+    let sections: [(SectionFn, Section); 4] = [
+        (clock_section, Section::Timer),
+        (media_section, Section::Media),
+        (mask_section, Section::Mask),
+        (pattern_section, Section::Pattern),
+    ];
+    // Each section's area, for Shift+Space (Preview ↔ Live for the one under the pointer).
+    let mut areas: Vec<(Rect, Section)> = Vec::new();
+    for (section, which) in sections {
+        let r = ui
+            .scope(|ui| section(ui, app, m, screen, out))
+            .response
+            .rect;
+        if app.demo_focus == Some(crate::demo::Focus::Section(which)) {
+            ui.scroll_to_rect(r, Some(egui::Align::TOP));
+        }
+        areas.push((r, which));
+    }
+    let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
+    if !ui.ctx().egui_wants_keyboard_input()
+        && let Some(p) = ui.ctx().pointer_hover_pos()
+        && let Some((_, which)) = areas.iter().find(|(r, _)| r.contains(p))
+        && ui.input_mut(|i| i.consume_shortcut(&shift_space))
+    {
+        edit(
+            out,
+            m,
+            ScreenEdit::Stage(*which, !screen.staged.get(*which)),
+        );
+    }
+    // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
+    // (or the selected tile's outline, drawn outside it).
+    ui.add_space(PAD);
+}
+
+fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {
+    out.push(Command::Screen(m.gdi_name.clone(), e));
+}
+
+/// `tex` fitted inside `r`, centred, keeping its shape.
+fn fit_image(ui: &Ui, r: Rect, tex: &egui::TextureHandle) {
+    let [w, h] = tex.size();
+    let k = (r.width() / w.max(1) as f32).min(r.height() / h.max(1) as f32);
+    let at = Rect::from_center_size(r.center(), vec2(w as f32 * k, h as f32 * k));
+    ui.painter().image(
+        tex.id(),
+        at,
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
+}
+
+/// `tex` as screen `size` will show it, with its fit and scale: the screen's shape
+/// fitted in `r` (black around), the picture laid on it and cut to it. Tile shows one
+/// copy, fitted.
+fn screen_image(
+    ui: &Ui,
+    r: Rect,
+    size: (i32, i32),
+    tex: &egui::TextureHandle,
+    tp: &seraphim_core::settings::TestPatternSettings,
+) {
+    let offset = (tp.offset_x, tp.offset_y);
+    let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
+    let k = (r.width() / sw).min(r.height() / sh);
+    let screen = Rect::from_center_size(r.center(), vec2(sw * k, sh * k));
+    ui.painter()
+        .rect_filled(screen, egui::CornerRadius::ZERO, egui::Color32::BLACK);
+    let [w, h] = tex.size();
+    let drawn = super::canvas::media_size(
+        (w as f32, h as f32),
+        (screen.width(), screen.height()),
+        tp.fit,
+        tp.scale_pct as f32 / 100.0,
+        tp.rotation_deg,
+    );
+    super::canvas::turned_image(
+        &ui.painter().with_clip_rect(screen),
+        tex.id(),
+        screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
+        drawn,
+        tp.rotation_deg,
+    );
+}
+
+/// An empty place: the crossed "nothing" square's look.
+fn placeholder(ui: &Ui, r: Rect) {
+    super::patterns::paint_preview(ui, r, None);
+}
+
+/// A picture's outline: accent while it's on the screen, lighter while hovered.
+fn frame(ui: &Ui, r: Rect, on: bool, hovered: bool) {
+    let (width, color) = if on {
+        (2.0, theme::accent())
+    } else if hovered {
+        (1.0, theme::TEXT2)
+    } else {
+        (1.0, theme::LINE2)
+    };
+    ui.painter().rect_stroke(
+        r,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(width, color),
+        egui::StrokeKind::Inside,
+    );
+}
