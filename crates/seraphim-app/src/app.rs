@@ -429,6 +429,8 @@ pub struct SeraphimApp {
     windows_at: Option<std::time::Instant>,
     /// `--demo --screenshots`: the walk through the views.
     pub shots: Option<crate::demo::Shots>,
+    /// The screenshot walk: what the Show panel opens or scrolls to for its picture.
+    pub demo_focus: Option<crate::demo::Focus>,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
     /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
@@ -839,6 +841,7 @@ impl SeraphimApp {
             overlapped: Vec::new(),
             staged_open: false,
             shots: None,
+            demo_focus: None,
             update_rx: None,
             update: None,
             update_status: "not checked".to_owned(),

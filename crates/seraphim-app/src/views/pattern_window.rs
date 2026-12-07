@@ -234,6 +234,9 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             .scope(|ui| section(ui, app, m, screen, out))
             .response
             .rect;
+        if app.demo_focus == Some(crate::demo::Focus::Section(which)) {
+            ui.scroll_to_rect(r, Some(egui::Align::TOP));
+        }
         areas.push((r, which));
     }
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
@@ -393,7 +396,8 @@ fn top_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Ve
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
         }
         // Right-click: every other screen to black, as the eye's.
-        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, out);
+        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
+        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
     });
 }
 
