@@ -10,7 +10,7 @@ use egui::{
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::model::format_hz;
-use seraphim_core::profiles::{Profile, match_monitors, matches_current};
+use seraphim_core::profiles::{Profile, match_monitors};
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
@@ -277,7 +277,7 @@ fn description(
             app.i18n
                 .t_args("profile-desc-missing", &[("count", missing.into())])
         ));
-    } else if matches_current(p, monitors, by) {
+    } else if app.profile_differences(p) == 0 {
         s.push_str(&format!(" · {}", app.i18n.t("profile-desc-current")));
     }
     s

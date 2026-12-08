@@ -213,15 +213,10 @@ impl Clock {
 
     /// Adds `secs` (or takes them off, when negative) to a countdown: to its length
     /// before Start, to what's left once started. Never below a minute before Start, nor
-    /// past zero while counting. The clock doesn't change.
+    /// past zero while counting. The clock and a stopwatch don't change.
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
-            (ClockMode::Clock, _) | (ClockMode::Stopwatch, None) => {}
-            // A stopwatch: as if started that much earlier (or later, never past now).
-            (ClockMode::Stopwatch, Some(start)) => {
-                let at = self.paused_at.unwrap_or(now.unix);
-                self.ends_at = Some((start - secs).min(at));
-            }
+            (ClockMode::Clock | ClockMode::Stopwatch, _) => {}
             (ClockMode::Minutes { secs: len }, None) => {
                 *len = len.saturating_add(secs).clamp(60, MAX_COUNTDOWN_SECS);
             }
@@ -1515,11 +1510,12 @@ mod tests {
         assert!(f.paused && f.band == Band::Paused && f.digits == "00:30");
         c.toggle_pause(at(500, 0));
         assert_eq!(c.face(at(510, 0)).digits, "00:40");
-        // +1 minute, −5 never below zero.
+        // −1 +1 −5 +10 don't move it (its laps would no longer add up).
+        c.lap(at(505, 0));
         c.adjust(60, at(510, 0));
-        assert_eq!(c.face(at(510, 0)).digits, "01:40");
         c.adjust(-300, at(510, 0));
-        assert_eq!(c.face(at(510, 0)).digits, "00:00");
+        assert_eq!(c.face(at(510, 0)).digits, "00:40");
+        assert_eq!(c.laps, vec![35]);
         // No zero, no warning, no bells.
         assert!(!c.reached_zero(0, 10_000) && !c.reached_warning(0, 10_000));
         assert!(!c.face(at(9_000, 0)).warned);

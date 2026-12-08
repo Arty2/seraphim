@@ -175,14 +175,8 @@ impl SeraphimApp {
                 if self.video_paused {
                     win.set_video_paused(true);
                 }
-                self.outputs.insert(
-                    gdi_name.to_owned(),
-                    Output {
-                        win,
-                        shared,
-                        drawn_at: 0,
-                    },
-                );
+                self.outputs
+                    .insert(gdi_name.to_owned(), Output { win, shared });
                 self.restack(ctx);
             }
             Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
@@ -196,11 +190,17 @@ impl SeraphimApp {
         // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
+            // A bell that comes this late (the UI thread waited on a file dialog) would
+            // only confuse: it's left out. The fade still happens.
+            const BELL_LATE_SECS: i64 = 3;
+            let ring_from = from.max(now.unix - BELL_LATE_SECS);
             let mut warned = false;
+            let mut ring_zero = false;
             let mut zero: Vec<String> = Vec::new();
             for m in self.monitors() {
                 if let Some(c) = self.show.live(&m.key.id()).clock {
-                    warned |= c.reached_warning(from, now.unix);
+                    warned |= c.reached_warning(ring_from, now.unix);
+                    ring_zero |= c.reached_zero(ring_from, now.unix);
                     if c.reached_zero(from, now.unix) {
                         zero.push(m.gdi_name.clone());
                     }
@@ -212,7 +212,7 @@ impl SeraphimApp {
                 // Heads Up: the single bell.
                 self.press_sound(seraphim_core::sounds::DING, false);
             }
-            if !zero.is_empty() && bells {
+            if ring_zero && bells {
                 self.press_sound(seraphim_core::sounds::BELLS, false);
             }
             if fade {
@@ -233,17 +233,11 @@ impl SeraphimApp {
                 }
             }
         }
-        let mut any = false;
-        for o in self.outputs.values_mut() {
-            let has_clock = o.shared.lock().is_ok_and(|s| s.screen.clock.is_some());
-            if has_clock {
-                any = true;
-                if o.drawn_at != now.unix {
-                    o.drawn_at = now.unix;
-                    o.win.refresh();
-                }
-            }
-        }
+        // The output windows tick their clocks themselves (`render_whole`'s next_in).
+        let any = self
+            .outputs
+            .values()
+            .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
         // Only clocks on connected screens have tiles to tick on.
         let on_tiles = self
             .monitors()
@@ -436,8 +430,6 @@ pub(super) const CLOCK_TICK: std::time::Duration = std::time::Duration::from_mil
 pub(super) struct Output {
     pub(super) win: seraphim_win::pattern::PatternWindow,
     shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
-    /// The second it was last drawn for, so a clock is drawn once a second.
-    drawn_at: i64,
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.
@@ -646,10 +638,27 @@ pub(super) fn render_whole(
         }
         _ => (None, Vec::new()),
     };
+    // A clock draws its next second itself, on the window's own thread: it keeps
+    // counting while the UI thread waits (a file dialog, a window being dragged).
+    let tick = (screen.clock.is_some() && p.is_none()).then(until_next_second);
+    let next_in = next_in.filter(|_| shows_media && p.is_none());
     seraphim_win::pattern::Frame {
         pixels,
         text,
         clock,
-        next_in: next_in.filter(|_| shows_media && p.is_none()),
+        next_in: match (next_in, tick) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        },
     }
+}
+
+/// How long until the system clock's next whole second, and a little after it, so the
+/// clock drawn then shows the new second.
+fn until_next_second() -> std::time::Duration {
+    const AFTER_MS: u64 = 15;
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::from(d.subsec_millis()));
+    std::time::Duration::from_millis(1000 - ms + AFTER_MS)
 }

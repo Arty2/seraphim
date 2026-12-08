@@ -61,11 +61,27 @@ impl SeraphimApp {
         self.show.is_audience(&key.id())
     }
 
-    /// Saves `show.json` when the show changed.
-    pub(super) fn save_show(&mut self) {
+    /// Saves `show.json` when the show changed: once a drag ends (an offset or volume
+    /// changes every frame while it's dragged), and at most every 0.5 s. Without a
+    /// context (on exit) it writes at once.
+    pub(super) fn save_show(&mut self, ctx: Option<&Context>) {
+        const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
         if self.show == self.show_saved || self.is_demo() || !self.show_writable {
             return;
         }
+        if let Some(ctx) = ctx {
+            if ctx.input(|i| i.pointer.any_down()) {
+                // Asked again on the frame the button comes up.
+                return;
+            }
+            if let Some(t) = self.show_last_save
+                && t.elapsed() < MIN_GAP
+            {
+                ctx.request_repaint_after(MIN_GAP.saturating_sub(t.elapsed()));
+                return;
+            }
+        }
+        self.show_last_save = Some(std::time::Instant::now());
         match self.show.save(&self.startup.dirs.show_file()) {
             Ok(()) => self.show_saved = self.show.clone(),
             Err(e) => {

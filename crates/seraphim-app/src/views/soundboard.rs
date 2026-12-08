@@ -167,6 +167,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .t_args("sound-now", &[("entry", entry.to_owned().into())]),
             );
         }
+        if app.sounds_copying.contains(&i) {
+            tip.push('\n');
+            tip.push_str(&app.i18n.t("sound-copying"));
+        }
         // A problem it had: an orange outline, and why in its tip.
         if let Some(note) = app.sound_notes.get(&i) {
             ui.painter().rect_stroke(

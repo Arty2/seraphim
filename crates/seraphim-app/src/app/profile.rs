@@ -15,6 +15,17 @@ impl SeraphimApp {
             .find(|p| p.name == self.settings.ui.profile)
     }
 
+    /// How the connected setup differs from `p`: its displays, joins and audience marks.
+    /// The one count the bottom bar's status and Manage Profiles' "current" both use.
+    pub fn profile_differences(&self, p: &Profile) -> usize {
+        use seraphim_core::profiles::{audience_differences, differences, join_differences};
+        let by = self.settings.profiles.match_by;
+        let monitors = self.monitors();
+        differences(p, monitors, by)
+            + join_differences(p, &self.joins, monitors, by)
+            + audience_differences(p, &self.audience_keys(), monitors, by)
+    }
+
     /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
     /// and makes it the active profile.
     /// Returns whether it saved.

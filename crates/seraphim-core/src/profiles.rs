@@ -349,6 +349,9 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
             [
                 s.layout && (d.x, d.y) != (mon.rect.x, mon.rect.y),
                 s.layout && d.primary != mon.primary,
+                // Duplicate: the screen it mirrors, as loading would stage it (a mirror
+                // whose source isn't connected extends).
+                s.layout && mirror_source(profile, &m, monitors, d) != mon.mirror_of,
                 s.mode
                     && (d.mode.width != mon.mode.width
                         || d.mode.height != mon.mode.height
@@ -368,6 +371,20 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
         })
         .sum();
     per_monitor + m.extra.len()
+}
+
+/// The display number a profile display mirrors on the connected setup: its source's
+/// connected monitor, `None` when it extends or its source isn't connected.
+fn mirror_source(
+    profile: &Profile,
+    m: &Match,
+    monitors: &[Monitor],
+    d: &ProfileDisplay,
+) -> Option<u32> {
+    let k = d.mirror_of.as_ref()?;
+    let pi = profile.displays.iter().position(|x| &x.key == k)?;
+    let &(_, mi) = m.pairs.iter().find(|p| p.0 == pi)?;
+    Some(monitors[mi].number)
 }
 
 /// How many connected screens' audience marks differ from the profile's (`audience`:
@@ -852,6 +869,27 @@ mod tests {
         now.push(mon(3, 30, -3840, false)); // a monitor the profile doesn't know
         assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 3);
         assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+    }
+
+    #[test]
+    fn duplicate_counts_as_a_difference() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let extended = Profile::from_current("Extended", &ms, Stored::default());
+        let mut mirrored = ms.clone();
+        mirrored[1].mirror_of = Some(1);
+        mirrored[1].rect.x = 0;
+        let duplicate = Profile::from_current("Duplicate", &mirrored, Stored::default());
+        let by = MatchBy::ModelAndSerial;
+        assert_eq!(differences(&duplicate, &mirrored, by), 0);
+        // Only Duplicate differs: 2 mirrors 1 in the profile, extends now (same place).
+        let mut beside = mirrored.clone();
+        beside[1].mirror_of = None;
+        assert_eq!(differences(&duplicate, &beside, by), 1);
+        assert!(!matches_current(&duplicate, &beside, by));
+        assert_eq!(differences(&extended, &mirrored, by), 2); // and it moved
+        // A source that isn't connected: loading extends, so extending matches.
+        let alone = vec![beside[1].clone()];
+        assert_eq!(differences(&duplicate, &alone, by), 0);
     }
 
     #[test]

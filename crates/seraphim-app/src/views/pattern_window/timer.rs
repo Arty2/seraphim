@@ -168,21 +168,27 @@ pub(super) fn clock_section(
     });
 
     // −1 +1 −5 +10 minutes. With no timer yet, +1 and +10 make a countdown that long: a
-    // quick way to one.
+    // quick way to one. A stopwatch can't be moved.
+    let stopwatch = mode == Some(ClockMode::Stopwatch);
     ui.horizontal(|ui| {
         for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
             let starts_one = clock.is_none() && secs > 0;
-            if Btn::text(label)
-                .min_width(quarter)
-                .enabled(timed || starts_one)
-                .tip(&app.i18n.t_args(
+            let tip = if stopwatch {
+                app.i18n.t("pw-adjust-stopwatch-tip")
+            } else {
+                app.i18n.t_args(
                     if secs > 0 {
                         "pw-more-tip"
                     } else {
                         "pw-less-tip"
                     },
                     &[("min", (secs.abs() / 60).into())],
-                ))
+                )
+            };
+            if Btn::text(label)
+                .min_width(quarter)
+                .enabled((timed && !stopwatch) || starts_one)
+                .tip(&tip)
                 .show(ui)
                 .clicked()
             {

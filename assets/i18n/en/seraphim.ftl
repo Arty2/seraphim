@@ -561,6 +561,7 @@ sound-playlist-unread = { $name } couldn't be read: { $error }
 sound-stream-stopped = The stream stopped: { $name }
 sound-failed = { $name } can't be played: { $error }
 sound-no-start = { $name } didn't start playing.
+sound-copying = Copying it in…
 sound-not-read = { $name } couldn't be read: { $error }
 sound-not-saved = { $name } couldn't be added, because Seraphim can't write to { $folder } ({ $error }). Check that the disk isn't full, and that you are allowed to write to that folder.
 sound-looping = Loops: plays again from the start when it ends.
@@ -636,6 +637,7 @@ pw-less-tip = { $min ->
     [one] One minute less
    *[other] { $min } minutes less
 }
+pw-adjust-stopwatch-tip = A stopwatch counts what happened: it can't be moved
 pw-message-send = Send
 pw-message-send-tip = Show this message under the numbers (Enter)
 pw-message-hide = Hide

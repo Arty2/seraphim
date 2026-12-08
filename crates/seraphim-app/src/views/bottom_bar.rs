@@ -236,9 +236,7 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
 /// Muted status: how the current setup relates to the active profile. Unsaved changes
 /// (or nothing saved at all) show as a warning.
 fn status(ui: &mut Ui, app: &SeraphimApp) {
-    use seraphim_core::profiles::{
-        audience_differences, differences, join_differences, match_monitors,
-    };
+    use seraphim_core::profiles::match_monitors;
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
     let (icon, text) = match app.active_profile() {
@@ -253,10 +251,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         ),
         Some(p) => {
             let missing = match_monitors(p, monitors, by).missing.len();
-            // The displays, the joins and the audience marks.
-            let changed = differences(p, monitors, by)
-                + join_differences(p, &app.joins, monitors, by)
-                + audience_differences(p, &app.audience_keys(), monitors, by);
+            let changed = app.profile_differences(p);
             if missing == 0 && changed == 0 {
                 (Icon::Checkmark, app.i18n.t("status-matches-profile"))
             } else if missing > 0 {

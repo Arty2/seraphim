@@ -641,7 +641,7 @@ impl SeraphimApp {
                     )
                     .pick_file()
                 {
-                    self.put_sound(slot, &path);
+                    self.put_sound(ctx, slot, &path);
                 }
             }
             Command::SetBellsAtZero(on) => {

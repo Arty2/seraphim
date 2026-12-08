@@ -10,6 +10,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
+use audio::SoundPut;
+
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
@@ -467,6 +469,8 @@ pub struct SeraphimApp {
     pub show: seraphim_core::show::Show,
     /// What's on disk, to save when `show` changes.
     show_saved: seraphim_core::show::Show,
+    /// When `show.json` was last written.
+    show_last_save: Option<std::time::Instant>,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
     /// `show.json` may be written (false when one is there that couldn't be read).
@@ -506,6 +510,10 @@ pub struct SeraphimApp {
     /// A problem a button had, shown on it: a playlist that can't be read, a stream that
     /// stopped, a sound that couldn't play. Cleared when it plays again.
     pub sound_notes: std::collections::HashMap<usize, String>,
+    /// Soundboard buttons whose sound is being copied in ([`Self::put_sound`]).
+    pub sounds_copying: std::collections::HashSet<usize>,
+    sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
+    sound_puts_rx: Receiver<SoundPut>,
     /// Why the chosen media can't be shown (its contents aren't what its name says, or it
     /// can't be read), for the Show panel; `None` when it shows.
     pub media_note: Option<String>,
@@ -684,6 +692,7 @@ impl SeraphimApp {
 
         let (pattern_tx, pattern_rx) = channel();
         let (imports_tx, imports_rx) = channel();
+        let (sound_puts_tx, sound_puts_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
         let control_rx = Some({
@@ -885,6 +894,7 @@ impl SeraphimApp {
             pending: None,
             history,
             show_saved: show.clone(),
+            show_last_save: None,
             show,
             show_restored: false,
             show_writable,
@@ -901,6 +911,9 @@ impl SeraphimApp {
             sound_now: None,
             media_note: None,
             sound_notes: std::collections::HashMap::new(),
+            sounds_copying: std::collections::HashSet::new(),
+            sound_puts_tx,
+            sound_puts_rx,
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
@@ -1468,6 +1481,7 @@ impl eframe::App for SeraphimApp {
         self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
+        self.sounds_put();
         self.downloaded(ctx);
         self.turned_image(ctx);
         self.control_requests(ctx);
@@ -1482,7 +1496,7 @@ impl eframe::App for SeraphimApp {
         self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
-        self.save_show();
+        self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
@@ -1772,6 +1786,7 @@ impl eframe::App for SeraphimApp {
             self.revert_applied();
         }
         self.persist(None);
+        self.save_show(None);
         // A Start with Windows change made just before quitting still lands. Long enough
         // for a slow roaming-profile Startup folder; short enough not to hang exit.
         seraphim_win::shell::finish_autostart(std::time::Duration::from_secs(3));

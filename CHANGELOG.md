@@ -3,6 +3,12 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A countdown or clock on a screen keeps counting while a file dialog is open (it stopped until the dialog closed); a bell that would come more than 3 s late is left out, the fade at zero still happens
+- A profile that differs from the setup only in Duplicate no longer shows as matching it ("current", "Matches profile")
+- Manage Profiles' "current" and the bottom bar's status agree: both count joins and audience screens
+- A large sound put on a soundboard button no longer holds the window up while it's copied (its tip says Copying it in…)
+- Dragging a media offset or volume no longer writes `show.json` on every frame: once the drag ends, at most every 0.5 s, and on exit
+- Stopwatch: −1 +1 −5 +10 are off (moving it made its laps add up wrong)
 - On a narrow canvas (Show panel docked beside the Inspector), the audio row ran under the Pixels / Physical button: the output menu now drops out too when there's no room for it, after the volume, and the AUDIO label when it would touch the button
 - A blackout covers the timer over a video too (the timer's own window opened above the black)
 - The Show panel's large picture shows a video's frame (it showed only an icon), with the play mark over it
