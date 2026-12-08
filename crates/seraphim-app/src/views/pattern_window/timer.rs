@@ -62,19 +62,7 @@ pub(super) fn clock_section(
             );
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
-            // A running stopwatch: Lap (the time since the last, shown above its count);
-            // otherwise Clear.
-            let lapping = c.mode == ClockMode::Stopwatch && c.running();
-            if lapping {
-                if Btn::text(&t("pw-lap"))
-                    .min_width(set_w)
-                    .tip(&t("pw-lap-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    edit(out, m, ScreenEdit::Lap);
-                }
-            } else if Btn::text(&t("pw-clear"))
+            if Btn::text(&t("pw-clear"))
                 .min_width(set_w)
                 .tip(&t("pw-clear-tip"))
                 .show(ui)
@@ -152,18 +140,31 @@ pub(super) fn clock_section(
             edit(out, m, ScreenEdit::Clock(Some(next_mode(mode, last))));
         }
         let running = clock.is_some_and(seraphim_core::show::Clock::running);
-        let (icon, label) = if running {
-            (Icon::Pause, t("pw-pause"))
+        if running && mode == Some(ClockMode::Stopwatch) {
+            // A running stopwatch: Lap (the time since the last, shown above its count).
+            // Space pauses it.
+            if Btn::new(Icon::Flag, &t("pw-lap"))
+                .min_width(third)
+                .tip(&t("pw-lap-tip"))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::Lap);
+            }
         } else {
-            (Icon::Play, t("pw-start"))
-        };
-        if Btn::new(icon, &label)
-            .min_width(third)
-            .enabled(timed)
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::StartPause);
+            let (icon, label) = if running {
+                (Icon::Pause, t("pw-pause"))
+            } else {
+                (Icon::Play, t("pw-start"))
+            };
+            if Btn::new(icon, &label)
+                .min_width(third)
+                .enabled(timed)
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::StartPause);
+            }
         }
     });
 
@@ -281,7 +282,8 @@ pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 }
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
-/// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
+/// cursor in the Timer's field (opening the panel), Page Up or Space starts or pauses
+/// (a running stopwatch's button is Lap, so this is how it pauses), Home
 /// switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -302,7 +304,9 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
                 out.push(Command::OpenPatternWindow(Some(m.key.clone())));
             }
         }
-        if i.consume_key(none, Key::PageUp) && clock.is_some() {
+        // Exactly Space: Shift+Space switches Preview and Live (and egui ignores Shift here).
+        let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
+        if (i.consume_key(none, Key::PageUp) || space) && clock.is_some() {
             edit(out, m, ScreenEdit::StartPause);
         }
         if i.consume_key(none, Key::Home) {
