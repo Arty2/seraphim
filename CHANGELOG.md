@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- On a narrow canvas (Show panel docked beside the Inspector), the audio row ran under the Pixels / Physical button: the output menu now drops out too when there's no room for it, after the volume, and the AUDIO label when it would touch the button
 - A blackout covers the timer over a video too (the timer's own window opened above the black)
 - The Show panel's large picture shows a video's frame (it showed only an icon), with the play mark over it
 - The X label sits level with its field

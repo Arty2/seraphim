@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use egui::{Color32, ColorImage, Context, TextureOptions};
 use seraphim_core::model::{Monitor, Rotation};
 use seraphim_core::settings::{CanvasUnits, InspectorTab, SettingsSection, View};
+use seraphim_core::show::{ClockMode, Section};
 
 use crate::app::{Command, SeraphimApp};
 
@@ -892,6 +893,65 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
     }
 }
 
+/// What a scene asks the Show panel for that a person would scroll or right-click to:
+/// read by the panel while [`SeraphimApp::demo_focus`] holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    /// That section scrolled to the top of the panel.
+    Section(Section),
+    /// The Black button's menu open.
+    BlackMenu,
+}
+
+/// The picture the walk shows as media, in the throwaway images folder.
+const PICTURE_NAME: &str = "demo-valley.png";
+/// Its size: full HD, the most common screen, so Fit and Cover look as on one.
+const PICTURE_SIZE: (i32, i32) = (1920, 1080);
+
+/// Draws the valley ([`valley`]) as a picture, saves it in the images folder and makes it
+/// the media, as picking a file would.
+fn load_picture(app: &mut SeraphimApp, ctx: &Context) {
+    let (w, h) = PICTURE_SIZE;
+    let mut c = Canvas {
+        w,
+        h,
+        px: vec![Color32::BLACK; (w * h) as usize],
+        clip: None,
+    };
+    valley(&mut c, [0, 0, w, h]);
+    let rgba: Vec<u8> = c.px.iter().flat_map(|p| p.to_array()).collect();
+    let dir = app.startup.dirs.images();
+    let saved = std::fs::create_dir_all(&dir).and_then(|()| {
+        image::save_buffer(
+            dir.join(PICTURE_NAME),
+            &rgba,
+            w as u32,
+            h as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(std::io::Error::other)
+    });
+    match saved {
+        Ok(()) => app.dispatch(ctx, Command::UseRecentImage(PICTURE_NAME.into())),
+        Err(e) => tracing::error!("demo picture: {e}"),
+    }
+}
+
+/// Display 1's GDI name, which the Show panel scenes work on.
+fn display_1(app: &SeraphimApp) -> Option<String> {
+    app.monitors()
+        .iter()
+        .find(|m| m.number == 1)
+        .map(|m| m.gdi_name.clone())
+}
+
+/// A change to display 1's screen.
+fn screen_1(app: &mut SeraphimApp, ctx: &Context, e: crate::app::ScreenEdit) {
+    if let Some(g) = display_1(app) {
+        app.dispatch(ctx, Command::Screen(g, e));
+    }
+}
+
 /// The screenshot walk: set up a view, let it settle, save it, next.
 pub struct Shots {
     dir: PathBuf,
@@ -1039,17 +1099,78 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::Screen(m.gdi_name.clone(), e));
         }
     }),
-    ("15-widget", |app, ctx, frame| {
+    ("15-show-preview", |app, ctx, frame| {
+        if frame != 0 {
+            return;
+        }
+        // Every section set and held in Preview: the countdown and message from the
+        // scene before, a picture, a 4:3 mask and the Grid.
+        use crate::app::ScreenEdit;
+        load_picture(app, ctx);
+        screen_1(app, ctx, ScreenEdit::Media(true));
+        screen_1(
+            app,
+            ctx,
+            ScreenEdit::Mask(Some(seraphim_core::show::Mask::Aspect { w: 4, h: 3 })),
+        );
+        if let Some(g) = display_1(app) {
+            app.dispatch(
+                ctx,
+                Command::ShowPattern {
+                    gdi_name: g,
+                    pattern: Some(seraphim_core::patterns::Pattern::Grid),
+                },
+            );
+        }
+        screen_1(app, ctx, ScreenEdit::StageAll(true));
+    }),
+    ("16-show-live", |app, ctx, frame| {
         if frame == 0 {
+            screen_1(app, ctx, crate::app::ScreenEdit::StageAll(false));
+        }
+    }),
+    ("17-show-clock", |app, ctx, frame| {
+        if frame == 0 {
+            screen_1(
+                app,
+                ctx,
+                crate::app::ScreenEdit::Clock(Some(ClockMode::Clock)),
+            );
+        }
+    }),
+    ("18-show-stopwatch", |app, ctx, frame| {
+        if frame == 0 {
+            use crate::app::ScreenEdit;
+            screen_1(app, ctx, ScreenEdit::Clock(Some(ClockMode::Stopwatch)));
+            screen_1(app, ctx, ScreenEdit::StartPause);
+        }
+    }),
+    ("19-show-media", |app, _, _| {
+        app.demo_focus = Some(Focus::Section(Section::Media));
+    }),
+    ("20-show-masks", |app, _, _| {
+        app.demo_focus = Some(Focus::Section(Section::Mask));
+    }),
+    ("21-show-black-menu", |app, _, _| {
+        app.demo_focus = Some(Focus::BlackMenu);
+    }),
+    ("22-pattern-floating", |app, ctx, frame| {
+        if frame == 0 {
+            app.demo_focus = None;
+            // A floating panel is a window of its own, outside the main window's
+            // picture: drawn inside it instead, as where the system has no second
+            // windows.
+            ctx.set_embed_viewports(true);
+            app.dispatch(ctx, Command::DockPatternWindow(false));
+        }
+    }),
+    ("23-widget", |app, ctx, frame| {
+        if frame == 0 {
+            ctx.set_embed_viewports(false);
             app.dispatch(ctx, Command::OpenPatternWindow(None));
-            // The previous scene's countdown off, so display 1 is as in mockup 10.
-            if let Some(g) = app
-                .monitors()
-                .iter()
-                .find(|m| m.number == 1)
-                .map(|m| m.gdi_name.clone())
-            {
-                app.dispatch(ctx, Command::Screen(g, crate::app::ScreenEdit::Clock(None)));
+            // What the Show panel scenes set taken off, so display 1 is as in mockup 10.
+            for section in Section::ALL {
+                screen_1(app, ctx, crate::app::ScreenEdit::Clear(section));
             }
             app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).

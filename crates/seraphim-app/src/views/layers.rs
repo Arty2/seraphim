@@ -106,18 +106,18 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         p.image(tex.id(), on_tile, uv, Color32::WHITE);
         // The cue marks above the digits, as on the screen.
-        let cues = crate::app::Cues {
+        let cues = crate::app::marks::Cues {
             heads_up: app.settings.sounds.chime_at_warning,
             ending: app.settings.sounds.bells_at_zero,
         };
         let countdown = c.mode.counts_down();
-        let marks = crate::app::cue_icons(&face, countdown, cues);
+        let marks = crate::app::marks::cue_icons(&face, countdown, cues);
         let at = seraphim_core::show::cue_marks(digits, small, marks.len());
         for (i, ((icon, [cr, cg, cb]), r)) in marks.into_iter().zip(at).enumerate() {
             // Over the one before: its silhouette in black first, hiding that one
             // there, as on the screen.
             if i > 0 {
-                let grow = crate::app::mark_grow((r.w as f32 / ppp) as i32);
+                let grow = crate::app::marks::mark_grow((r.w as f32 / ppp) as i32);
                 let g = grow as i32;
                 let side = ((r.w.min(r.h) as f32 / ppp).round() as u32).max(1);
                 if let Some(tex) = silhouette_texture(ui.ctx(), icon, side, grow) {
@@ -241,7 +241,7 @@ const MESSAGE_GREY: Color32 = {
     Color32::from_rgb(r, g, b)
 };
 
-/// A cue mark's silhouette ([`crate::app::mark_silhouette`]) as a texture, made once per
+/// A cue mark's silhouette ([`crate::app::marks::mark_silhouette`]) as a texture, made once per
 /// icon and size.
 fn silhouette_texture(
     ctx: &egui::Context,
@@ -255,7 +255,7 @@ fn silhouette_texture(
     if let Some(t) = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(id).get(&key).cloned()) {
         return Some(t);
     }
-    let img = crate::app::mark_silhouette(icon, side, grow)?;
+    let img = crate::app::marks::mark_silhouette(icon, side, grow)?;
     let tex = ctx.load_texture(
         format!("mark silhouette {} {side} {grow}", icon.name()),
         (*img).clone(),
@@ -264,7 +264,7 @@ fn silhouette_texture(
     ctx.data_mut(|d| {
         let cache = d.get_temp_mut_or_default::<Cache>(id);
         // Old sizes' textures are let go (dropping a handle frees it).
-        if cache.len() >= crate::app::MARK_CACHE_MAX {
+        if cache.len() >= crate::app::marks::MARK_CACHE_MAX {
             cache.clear();
         }
         cache.insert(key, tex.clone());

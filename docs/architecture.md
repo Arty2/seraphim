@@ -21,7 +21,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
 | `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`) | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
-| `seraphim-app` | `AppState` (`app.rs`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
+| `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
 `unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`
 (`deny.toml`: no HTTP/TLS client crates, allowed licences).
@@ -77,9 +77,13 @@ crates/
 │  └─ instance.rs   single instance: named mutex + message-only window
 └─ seraphim-app/src/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
-   ├─ app.rs        AppState: owns everything below, update loop, persistence
+   ├─ app/          AppState: owns everything below, update loop, persistence (mod.rs);
+   │                one file per topic: commands (dispatch), outputs (screen windows),
+   │                masks, restack, media, downloads, audio, joins, profile, apply,
+   │                windows, keys, mouse, show, control (seraphim-cli), marks
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
-   │                pattern_window, layers (screen layers on tiles), find_mouse (the
+   │                pattern_window/ (the Show panel: header, timer, media, masks,
+   │                patterns), layers (screen layers on tiles), find_mouse (the
    │                ring), usage (the readout)
    ├─ dialogs/      settings, profiles, keep (keep-or-revert), exit, confirm (audience)
    ├─ specs.rs      spec sections shared by the inspector and Copy
@@ -257,8 +261,8 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 | A monitor fact | `core/model.rs` (`Monitor`), read in `win/display.rs` | `specs.rs` (inspector + Copy), `debug.rs` if not personal; `core/demo.rs` | `model.rs`/`edid.rs` tests |
 | A staged change kind | `core/staging.rs` (`Change`, setter, `changes`, `revert`) | `win/apply.rs`, inspector/table control, history description | `staging.rs` tests |
 | A profile field | `core/profiles.rs` (+ `PROFILE_SCHEMA` if meaning changes) | stage it in `Staging::stage_profile`; Manage Profiles checkbox | `profiles.rs` round-trip and matching tests |
-| A Windows call | a module in `seraphim-win` behind a safe API | caller in `app.rs` or a view | `#[ignore]` hardware test in that module |
+| A Windows call | a module in `seraphim-win` behind a safe API | caller in `app/` or a view | `#[ignore]` hardware test in that module |
 | A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
-| A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
+| A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app/mod.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
 | A global input gesture | `core/findmouse.rs` (`Detector`, pure, tested) | `win/findmouse.rs` hook procs stay trivial | `findmouse.rs` tests |
 | A string | `assets/i18n/en/seraphim.ftl` | `i18n.t("id")` | `i18n.rs` test checks the file parses |

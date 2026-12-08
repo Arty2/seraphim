@@ -1,0 +1,311 @@
+//! Keyboard shortcuts in the app, Esc twice, and widget mode.
+
+use egui::{Context, ViewportCommand};
+use seraphim_core::settings::{CanvasUnits, View};
+
+use super::{Command, ScreenEdit, SeraphimApp, WidgetRestore};
+
+impl SeraphimApp {
+    /// Esc pressed twice in quick succession, with nothing else to close: between the
+    /// widget and the full window.
+    pub(super) fn escape_twice(&mut self, ctx: &Context, out: &mut Vec<Command>) {
+        /// As quick as a double-click.
+        const WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
+        if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        // Esc turns Identify off first.
+        if self.identifying() && !ctx.egui_wants_keyboard_input() {
+            self.last_escape = None;
+            out.push(Command::Identify);
+            return;
+        }
+        // The first Esc closes whatever is open; only Esc with nothing open counts.
+        let busy = self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || self.staged_open
+            || self.history_open
+            || self.confirm.is_some()
+            || (self.pattern_window.is_some() && self.settings.ui.patterns_docked)
+            || ctx.egui_wants_keyboard_input();
+        if busy {
+            self.last_escape = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self.last_escape.is_some_and(|t| now - t <= WITHIN) {
+            self.last_escape = None;
+            out.push(Command::WidgetMode);
+        } else {
+            self.last_escape = Some(now);
+        }
+    }
+
+    /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
+    pub(super) fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        // A modal dialog (exit prompt, keep-or-revert countdown) takes the keyboard: the
+        // shortcuts would stage or apply behind it.
+        #[cfg(feature = "apply")]
+        let countdown = self.pending.is_some();
+        #[cfg(not(feature = "apply"))]
+        let countdown = false;
+        // In widget mode the full window's shortcuts would act on things out of sight.
+        if self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || countdown
+            || self.widget.is_some()
+        {
+            return;
+        }
+        let ctrl = Modifiers::COMMAND;
+        // Over a monitor's tile: Ctrl+B blacks out that screen; over one with a clock or
+        // countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and the
+        // arrows add or take off time (↑ +10 min, ↓ −5, → +1, ← −1). They win over the
+        // keys' other uses (Apply, nudging) while the pointer is there.
+        let mut timer_keys = false;
+        if !ctx.egui_wants_keyboard_input()
+            && let Some(g) = self.hovered_screen(ctx)
+        {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::B)) {
+                    out.push(Command::ToggleBlackout(g.clone()));
+                }
+            });
+            // Digits typed over a tile: a countdown (`15`: minutes; `1830`: until 18:30),
+            // started with Enter; Backspace takes one back, Esc drops them.
+            let none = Modifiers::NONE;
+            let typed = ctx.input_mut(|i| {
+                let mut digits = match &self.typed {
+                    Some((on, d)) if *on == g => d.clone(),
+                    _ => String::new(),
+                };
+                // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+                // (`timer_keys`), and a plain-digit match would take them.
+                for (n, key) in DIGIT_KEYS.iter().enumerate() {
+                    if !i.modifiers.alt
+                        && i.consume_key(none, *key)
+                        && digits.len() < seraphim_core::show::TYPED_DIGITS
+                    {
+                        digits.push(char::from(b'0' + n as u8));
+                    }
+                }
+                if !digits.is_empty() {
+                    if i.consume_key(none, Key::Backspace) {
+                        digits.pop();
+                    }
+                    if i.consume_key(none, Key::Escape) {
+                        digits.clear();
+                    }
+                    if i.consume_key(none, Key::Enter) {
+                        if let Some(mode) = seraphim_core::show::parse_typed(&digits) {
+                            out.push(Command::Screen(g.clone(), ScreenEdit::Go(mode)));
+                        }
+                        digits.clear();
+                    }
+                }
+                digits
+            });
+            if typed.is_empty() {
+                if self.typed.is_some() {
+                    out.push(Command::Typed(None));
+                }
+            } else {
+                let hint = match seraphim_core::show::parse_typed(&typed) {
+                    Some(seraphim_core::show::ClockMode::Until { .. }) => self.i18n.t_args(
+                        "typed-until",
+                        &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
+                    ),
+                    Some(seraphim_core::show::ClockMode::Stopwatch) => {
+                        self.i18n.t("typed-stopwatch")
+                    }
+                    Some(_) => self
+                        .i18n
+                        .t_args("typed-minutes", &[("n", typed.clone().into())]),
+                    None => self
+                        .i18n
+                        .t_args("typed-bad", &[("typed", typed.clone().into())]),
+                };
+                egui::Tooltip::always_open(
+                    ctx.clone(),
+                    egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("typed countdown")),
+                    egui::Id::unique("typed countdown tip"),
+                    egui::PopupAnchor::Pointer,
+                )
+                .show(|ui| ui.label(hint));
+                if self.typed.as_ref() != Some(&(g.clone(), typed.clone())) {
+                    out.push(Command::Typed(Some((g.clone(), typed))));
+                }
+            }
+            // Insert, Page Up, Home, End, Page Down, Delete (the Show panel's keys).
+            if let Some(m) = self.monitors().iter().find(|m| m.gdi_name == g) {
+                crate::views::pattern_window::timer::timer_keys(ctx, self, m, out);
+            }
+            let has_clock = self
+                .screen_id(&g)
+                .is_some_and(|id| self.show.screen(&id).clock.is_some());
+            if has_clock {
+                timer_keys = true;
+                ctx.input_mut(|i| {
+                    let mut edit = |e| out.push(Command::Screen(g.clone(), e));
+                    if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
+                        edit(ScreenEdit::Reset);
+                    }
+                    if i.consume_key(none, Key::Space) || i.consume_key(none, Key::Enter) {
+                        edit(ScreenEdit::StartPause);
+                    }
+                    for (key, mins) in [
+                        (Key::ArrowUp, 10),
+                        (Key::ArrowDown, -5),
+                        (Key::ArrowRight, 1),
+                        (Key::ArrowLeft, -1),
+                    ] {
+                        if i.consume_key(none, key) {
+                            edit(ScreenEdit::Adjust(mins * 60));
+                        }
+                    }
+                });
+            }
+        } else if self.typed.is_some() {
+            // Off the tiles, digits typed there are dropped (no surprise countdown later).
+            out.push(Command::Typed(None));
+        }
+        let table = [
+            (ctrl, Key::T, Command::ToggleView),
+            (ctrl, Key::P, Command::TogglePreview),
+            (ctrl, Key::I, Command::ToggleInteractive),
+            (ctrl, Key::J, Command::ToggleInspector),
+        ];
+        ctx.input_mut(|i| {
+            for (mods, key, cmd) in table {
+                if i.consume_shortcut(&KeyboardShortcut::new(mods, key)) {
+                    out.push(cmd);
+                }
+            }
+        });
+        // Ctrl+Enter and Ctrl+Z belong to a text field while one is being typed in, and
+        // there's no staging while read-only.
+        if !ctx.egui_wants_keyboard_input() && !self.read_only() {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
+                    out.push(Command::Apply);
+                }
+                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+                // Ctrl+Shift+Z before Ctrl+Z, which would take it otherwise.
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::Z))
+                    || i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Y))
+                {
+                    out.push(Command::Redo);
+                }
+                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Z)) {
+                    out.push(Command::Undo);
+                }
+            });
+        }
+        // Arrow keys nudge the selected monitor on the Pixels canvas (Shift: the
+        // Settings → Canvas step), unless a text field has the keyboard.
+        let ui = &self.settings.ui;
+        if ui.view == View::Graphical
+            && ui.canvas_units == CanvasUnits::Pixels
+            && !ctx.egui_wants_keyboard_input()
+            && self.selected.is_some()
+            && !self.read_only()
+            && !timer_keys
+        {
+            let step = self.settings.canvas.nudge_shift_px as i32;
+            ctx.input(|i| {
+                let n = if i.modifiers.shift { step } else { 1 };
+                for (key, d) in [
+                    (Key::ArrowLeft, (-n, 0)),
+                    (Key::ArrowRight, (n, 0)),
+                    (Key::ArrowUp, (0, -n)),
+                    (Key::ArrowDown, (0, n)),
+                ] {
+                    if i.key_pressed(key) {
+                        out.push(Command::Nudge(d.0, d.1));
+                    }
+                }
+            });
+        }
+        if self.staged_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            out.push(Command::OpenStaged(false));
+        }
+        if self.history_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            out.push(Command::OpenHistory(false));
+        }
+    }
+
+    /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; the window keeps
+    /// its bottom-right corner where it was.
+    pub(super) fn enter_widget(&mut self, ctx: &Context) {
+        // The widget has no Keep dialog: while one counts down, stay in the full window.
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
+            return;
+        }
+        let outer = ctx.input(|i| i.viewport().outer_rect);
+        let Some(outer) = outer else {
+            return;
+        };
+        self.widget = Some(WidgetRestore {
+            rect: outer,
+            maximized: self.maximized,
+        });
+        self.staged_open = false;
+        self.history_open = false;
+        if self.maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+        }
+        let size = self.widget_size;
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WIDGET_MIN));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(outer.max - size));
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_taskbar_button(h, false);
+        }
+        self.restack(ctx);
+        tracing::info!("widget mode");
+    }
+
+    pub(super) fn exit_widget(&mut self, ctx: &Context) {
+        let Some(w) = self.widget.take() else {
+            return;
+        };
+        if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
+            self.widget_size = r.size();
+        }
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(w.rect.min));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(w.rect.size()));
+        if w.maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        }
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_taskbar_button(h, true);
+        }
+        self.restack(ctx);
+        tracing::info!("full window");
+    }
+}
+
+/// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,
+/// exit) fit in one row, with room for previews under them.
+pub(super) const WIDGET_MIN: egui::Vec2 = egui::vec2(300.0, 140.0);
+
+/// The digit keys, 0 to 9, for typed countdowns.
+pub(super) const DIGIT_KEYS: [egui::Key; 10] = [
+    egui::Key::Num0,
+    egui::Key::Num1,
+    egui::Key::Num2,
+    egui::Key::Num3,
+    egui::Key::Num4,
+    egui::Key::Num5,
+    egui::Key::Num6,
+    egui::Key::Num7,
+    egui::Key::Num8,
+    egui::Key::Num9,
+];

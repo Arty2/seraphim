@@ -1,0 +1,244 @@
+//! Keeping overlays in order (blackouts over patterns over masks over the layers) and
+//! above the taskbar.
+
+use crate::views;
+use egui::{Context, ViewportCommand};
+
+use super::{SeraphimApp, window_level};
+
+impl SeraphimApp {
+    /// Puts Seraphim and its overlays in order.
+    ///
+    /// Overlays (blackouts, masks, test patterns) are topmost, so they cover the taskbar
+    /// too. Seraphim is topmost when it's the pinned widget, or while its window is on a
+    /// screen an overlay covers: then it's put above them, so it's never hidden behind its
+    /// own black. Otherwise the full window is a normal one.
+    ///
+    /// Among the overlays, what wins goes on top ([`overlay_layers`]): a blackout over
+    /// everything, then a test pattern, then mask bars, then the clock and media.
+    pub(super) fn restack(&mut self, ctx: &Context) {
+        let covered = self.on_covered_screen();
+        self.above_overlays = covered;
+        let top = (self.settings.ui.pinned && self.widget.is_some()) || covered;
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
+        let me = self.hwnd;
+        if let Some(me) = me
+            && top
+        {
+            seraphim_win::shell::set_topmost(me, true);
+        }
+        let outputs: Vec<(Overlay, seraphim_win::Hwnd)> = self
+            .outputs
+            .iter()
+            .map(|(g, o)| {
+                let layer = if self.pattern_on(g).is_some() {
+                    Overlay::Pattern
+                } else {
+                    Overlay::Layers
+                };
+                (layer, o.win.hwnd())
+            })
+            .collect();
+        let masks = self
+            .masks
+            .values()
+            .flatten()
+            .map(|b| (Overlay::Mask, b.hwnd()));
+        let blackouts = self
+            .blackouts
+            .values()
+            .flatten()
+            .map(|b| (Overlay::Blackout, b.hwnd()));
+        let fading = self
+            .fading_out
+            .iter()
+            .map(|(_, _, b, layer)| (*layer, b.hwnd()));
+        let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
+        let desktops = self
+            .overlapped
+            .iter()
+            .map(|(_, d)| (Overlay::Desktop, d.hwnd()));
+        let overlays = overlay_layers(
+            desktops
+                .chain(outputs)
+                .chain(masks)
+                .chain(seams)
+                .chain(fading)
+                .chain(blackouts),
+        );
+        // Each goes to the top of the band in turn: the last one ends highest.
+        let any = !overlays.is_empty();
+        for h in overlays {
+            match me.filter(|_| top) {
+                // Just under Seraphim, in the topmost band with it.
+                Some(me) => seraphim_win::shell::place_below(h, me),
+                None => seraphim_win::shell::set_topmost(h, true),
+            }
+        }
+        // The floating Show panel goes above them all: it's never covered.
+        if any
+            && let Some(title) = views::pattern_window::window_title(self)
+            && let Some(panel) = seraphim_win::shell::own_window(&title)
+        {
+            seraphim_win::shell::set_topmost(panel, true);
+        }
+    }
+
+    /// Puts the overlays back over the taskbar, which raises itself when another window
+    /// comes to the front. Checked about once a second while any overlay is up.
+    pub(super) fn keep_overlays_up(&mut self, ctx: &Context) {
+        if !self.overlays_up() || self.is_demo() {
+            self.last_foreground = None;
+            return;
+        }
+        let front = seraphim_win::shell::foreground();
+        if front != self.last_foreground {
+            self.last_foreground = front;
+            self.restack(ctx);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
+    /// Whether any overlay window is up on a screen (a blackout, mask, output, seam).
+    pub fn overlays_up(&self) -> bool {
+        !self.blackouts.is_empty()
+            || self.masks.values().any(|v| !v.is_empty())
+            || !self.outputs.is_empty()
+            || !self.seams.is_empty()
+            || !self.overlapped.is_empty()
+            || !self.fading_out.is_empty()
+    }
+
+    /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
+    pub(super) fn restack_if_changed(
+        &mut self,
+        ctx: &Context,
+        before: &seraphim_core::show::Screen,
+        id: &str,
+    ) {
+        let after = self.show.live(id);
+        if after.pattern != before.pattern || after.mask != before.mask {
+            self.restack(ctx);
+        }
+    }
+
+    /// Whether Seraphim's window sits on a screen one of its overlays covers.
+    pub(super) fn on_covered_screen(&self) -> bool {
+        let Some(r) = self.self_rect.filter(|_| !self.is_demo()) else {
+            return false;
+        };
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.monitors().iter().any(|m| {
+            let g = &m.gdi_name;
+            (self.blackouts.contains_key(g)
+                || self.fading_out.iter().any(|(_, f, ..)| f == g)
+                || self.masks.get(g).is_some_and(|v| !v.is_empty())
+                || self.outputs.contains_key(g))
+                && (m.rect.x..m.rect.right()).contains(&cx)
+                && (m.rect.y..m.rect.bottom()).contains(&cy)
+        })
+    }
+
+    /// Minimizing is off while the monitor Seraphim's window is on is blacked out.
+    pub fn minimize_blocked(&self) -> bool {
+        // In demo mode the window's place is made up (the marker on the primary tile).
+        if self.is_demo() {
+            return false;
+        }
+        let Some(r) = self.self_rect else {
+            return false;
+        };
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.monitors().iter().any(|m| {
+            self.is_blacked_out(&m.gdi_name)
+                && (m.rect.x..m.rect.right()).contains(&cx)
+                && (m.rect.y..m.rect.bottom()).contains(&cy)
+        })
+    }
+
+    /// Once a second: is Task Manager open? Blackouts hide while it is.
+    pub(super) fn watch_task_manager(&mut self) {
+        if self.blackouts.is_empty() && !self.task_manager {
+            return;
+        }
+        let due = self
+            .task_manager_checked
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1));
+        if !due {
+            return;
+        }
+        self.task_manager_checked = Some(std::time::Instant::now());
+        let open = !self.is_demo() && seraphim_win::overlay::task_manager_open();
+        if open != self.task_manager {
+            self.task_manager = open;
+            tracing::info!(
+                "Task Manager {}: blackouts {}",
+                if open { "open" } else { "closed" },
+                if open { "hidden" } else { "back" }
+            );
+            for b in self.blackouts.values().flatten() {
+                b.set_visible(!open);
+            }
+        }
+    }
+}
+
+/// Seraphim's overlay windows, by what wins on a screen: later ones go above earlier ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Overlay {
+    /// An overlapped desktop's shifted copy: the desktop itself, under all of Seraphim's
+    /// own pictures.
+    Desktop,
+    /// An output window drawing the clock, timer or media (no pattern).
+    Layers,
+    /// Mask bars: over the picture, under a pattern.
+    Mask,
+    /// An output window showing a test pattern: over masks, clock and media.
+    Pattern,
+    /// A joined pair's seam line: over the picture, so it marks the seam on anything.
+    Seam,
+    /// A blackout: over everything.
+    Blackout,
+}
+
+/// The overlays' windows in the order to raise them, lowest first (each raised to the top
+/// in turn, the last ends highest).
+pub(super) fn overlay_layers<H>(overlays: impl IntoIterator<Item = (Overlay, H)>) -> Vec<H> {
+    let mut v: Vec<(Overlay, H)> = overlays.into_iter().collect();
+    // Stable: windows of one kind keep their order.
+    v.sort_by_key(|(layer, _)| *layer);
+    v.into_iter().map(|(_, h)| h).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blackout_ends_on_top_then_a_pattern_then_masks() {
+        // Handed over in the order the app keeps them; raised lowest first.
+        let order = overlay_layers([
+            (Overlay::Blackout, "black 1"),
+            (Overlay::Pattern, "pattern 2"),
+            (Overlay::Mask, "mask 1"),
+            (Overlay::Layers, "clock 1"),
+            (Overlay::Blackout, "black 2"),
+            (Overlay::Seam, "seam 1"),
+            (Overlay::Layers, "media 3"),
+            (Overlay::Desktop, "desktop 2"),
+        ]);
+        assert_eq!(
+            order,
+            [
+                "desktop 2",
+                "clock 1",
+                "media 3",
+                "mask 1",
+                "pattern 2",
+                "seam 1",
+                "black 1",
+                "black 2"
+            ]
+        );
+    }
+}

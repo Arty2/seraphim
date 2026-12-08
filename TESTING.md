@@ -56,7 +56,9 @@ laptop panel and a projector mirroring the 4K), drawn desktops instead of live p
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
-each main view there and quits (CI does this; see the run's `screenshots-…` artifact).
+each main view there and quits (CI does this; see the run's `screenshots-…` artifact):
+the Show panel in Preview and Live and with each timer, its media (a picture), masks and
+Black menu, and the panel floating (drawn inside the main window).
 
 ### Verifying a download
 

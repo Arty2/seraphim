@@ -1,0 +1,583 @@
+//! The media layer's picture or video: choosing, importing, loading and turning it, the
+//! recent list and its previews, and files dropped on the app.
+
+use crate::media::PICTURE_TYPES;
+use egui::Context;
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+
+use super::SeraphimApp;
+
+impl SeraphimApp {
+    /// What the folders' worker found: new sound files, or new pattern files, whose tile
+    /// previews are made again and whose screens are drawn again.
+    pub(super) fn watch_folders(&mut self, ctx: &Context) {
+        self.folders.watch(ctx);
+        let Some(images) = self.folders.take_scans() else {
+            return;
+        };
+        // ← → on the screens go through your own patterns too (those that can't be drawn
+        // show black, as the built-in file patterns do).
+        seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
+        let previews: std::collections::HashMap<
+            seraphim_core::patterns::Pattern,
+            egui::TextureHandle,
+        > = images
+            .into_iter()
+            .map(|(p, img)| {
+                let tex = ctx.load_texture(
+                    format!("pattern-file-{}", p.name()),
+                    img,
+                    egui::TextureOptions::NEAREST,
+                );
+                (p, tex)
+            })
+            .collect();
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique(crate::views::patterns::FILE_PREVIEWS_KEY),
+                std::sync::Arc::new(previews),
+            );
+        });
+        self.reopen_patterns(ctx);
+        for o in self.outputs.values() {
+            o.win.refresh();
+        }
+    }
+
+    /// Loads `images\<name>` from Settings, if set: a video at once (the output windows
+    /// play it), a picture on a worker ([`Self::media_done`] takes it). The picture shown
+    /// stays until the new one is ready, so the change can crossfade.
+    pub(super) fn load_pattern_image(&mut self, ctx: &Context) {
+        let name = self.settings.test_pattern.image.clone();
+        let before = self.pattern_video.take();
+        self.media_note = None;
+        // A full path, or a file inside `images\` (from earlier versions).
+        if !Self::media_name_ok(&name) {
+            if !name.is_empty() {
+                tracing::warn!("test pattern image setting isn't a file; ignored");
+            }
+            self.pattern_image = None;
+            return;
+        }
+        let path = self.media_path(&name);
+        if seraphim_core::video::is_video(&name) {
+            self.pattern_image = None;
+            // Played by mpv or Windows in the output windows; nothing to decode here. A
+            // link or a camera isn't a file: mpv says if it can't open it.
+            if path.is_file() || seraphim_core::video::is_stream(&name) {
+                if before.as_deref() != Some(name.as_str()) {
+                    // Another video: it plays, and may say once that it can't.
+                    self.video_paused = false;
+                    self.video_fail_told = false;
+                    for o in self.outputs.values() {
+                        o.win.set_video_paused(false);
+                    }
+                }
+                if path.is_file() && before.as_deref() != Some(name.as_str()) {
+                    // Its contents, not only its name: a picture renamed .mp4 is taken
+                    // away again when the worker finds it ([`Self::media_done`]).
+                    self.media_workers
+                        .check_video(ctx, name.clone(), path.clone());
+                }
+                self.pattern_video = Some(name);
+            }
+            return;
+        }
+        self.media_workers.picture(ctx, name, path);
+    }
+
+    /// Takes what the media workers finished: the chosen picture (shown at once on every
+    /// screen with media), and recent files' previews.
+    pub(super) fn media_done(&mut self, ctx: &Context) {
+        for done in self.media_workers.done() {
+            match done {
+                crate::media::Done::Picture { name, decoded } => {
+                    if name != self.settings.test_pattern.image {
+                        // Another was chosen meanwhile.
+                        continue;
+                    }
+                    match decoded {
+                        Ok(d) => {
+                            self.media_note = None;
+                            let (w, h) = d.still.dimensions();
+                            // A small copy for previews in the swatch and picker.
+                            let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+                            let thumb = image::imageops::thumbnail(
+                                &d.still,
+                                ((f64::from(w) * k).round() as u32).max(1),
+                                ((f64::from(h) * k).round() as u32).max(1),
+                            );
+                            let mut preview = egui::ColorImage::from_rgba_unmultiplied(
+                                [thumb.width() as usize, thumb.height() as usize],
+                                thumb.as_raw(),
+                            );
+                            crate::icons::guard_transparent(&mut preview);
+                            let texture = ctx.load_texture(
+                                "pattern image",
+                                preview,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            // A larger copy for the tiles and the Show panel's picture, so
+                            // the picture itself shows there, sharp.
+                            let k = (SHARP_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+                            let big = image::imageops::resize(
+                                &d.still,
+                                ((f64::from(w) * k).round() as u32).max(1),
+                                ((f64::from(h) * k).round() as u32).max(1),
+                                image::imageops::FilterType::Triangle,
+                            );
+                            let mut big_image = egui::ColorImage::from_rgba_unmultiplied(
+                                [big.width() as usize, big.height() as usize],
+                                big.as_raw(),
+                            );
+                            crate::icons::guard_transparent(&mut big_image);
+                            let sharp = ctx.load_texture(
+                                "pattern image sharp",
+                                big_image,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.pattern_image = Some(PatternImage {
+                                name,
+                                width: w,
+                                height: h,
+                                rgba: std::sync::Arc::new(d.still.into_raw()),
+                                animation: d.animation,
+                                loaded_at: std::time::Instant::now(),
+                                texture,
+                                sharp,
+                                turned: None,
+                            });
+                            self.turn_pattern_image(ctx);
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "test pattern image not read");
+                            self.pattern_image = None;
+                            let file = file_name_of(&name);
+                            self.media_note =
+                                Some(match e.downcast_ref::<crate::media::WrongContent>() {
+                                    Some(w) => {
+                                        crate::messages::wrong_media(&self.i18n, &file, false, w.0)
+                                    }
+                                    None => self.i18n.t_args(
+                                        "media-unreadable",
+                                        &[
+                                            ("name", file.into()),
+                                            ("error", e.root_cause().to_string().into()),
+                                        ],
+                                    ),
+                                });
+                        }
+                    }
+                    self.reopen_patterns(ctx);
+                }
+                crate::media::Done::VideoChecked {
+                    name,
+                    mismatch: Some(m),
+                } if self.pattern_video.as_deref() == Some(name.as_str()) => {
+                    tracing::warn!(error = %m, "the chosen video isn't a video inside");
+                    self.media_note = Some(crate::messages::wrong_media(
+                        &self.i18n,
+                        &file_name_of(&name),
+                        true,
+                        m,
+                    ));
+                    self.pattern_video = None;
+                    self.reopen_patterns(ctx);
+                }
+                crate::media::Done::VideoChecked { .. } => {}
+                crate::media::Done::Thumb { name, image } => {
+                    let tex = image.map(|(mut i, size)| {
+                        crate::icons::guard_transparent(&mut i);
+                        let tex = ctx.load_texture(
+                            format!("recent {name}"),
+                            i,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        (tex, size)
+                    });
+                    self.recent_thumbs.insert(name, tex);
+                }
+            }
+        }
+    }
+
+    pub(super) fn choose_pattern_image(&mut self, ctx: &Context) {
+        let Some(src) = rfd::FileDialog::new()
+            .add_filter(self.i18n.t("filter-media"), &media_types())
+            .add_filter(self.i18n.t("filter-pictures"), PICTURE_TYPES)
+            .add_filter(
+                self.i18n.t("filter-videos"),
+                seraphim_core::video::VIDEO_TYPES,
+            )
+            .pick_file()
+        else {
+            return;
+        };
+        self.import_media(ctx, src, None);
+    }
+
+    /// Uses a picture or video where it is (nothing is copied), through the same path a
+    /// finished import takes ([`Self::imported_media`]). `dropped`: it was dropped on the
+    /// canvas, over this screen's tile if any.
+    pub(super) fn import_media(
+        &mut self,
+        ctx: &Context,
+        src: PathBuf,
+        dropped: Option<Option<String>>,
+    ) {
+        let name = src.display().to_string();
+        let _ = self.imports_tx.send(Imported { name, dropped });
+        ctx.request_repaint();
+    }
+
+    /// Where a picture or video in the recent list is: a full path as chosen, or (from
+    /// earlier versions) a file name in `images\`.
+    pub fn media_path(&self, name: &str) -> PathBuf {
+        let p = std::path::Path::new(name);
+        if p.is_absolute() || seraphim_core::video::is_stream(name) {
+            p.to_path_buf()
+        } else {
+            self.startup.dirs.images().join(name)
+        }
+    }
+
+    /// Whether `name` is a usable entry of the recent list: a full path, or a plain file
+    /// name (the setting comes from a hand-editable file).
+    pub(super) fn media_name_ok(name: &str) -> bool {
+        !name.is_empty()
+            && (std::path::Path::new(name).is_absolute()
+                || seraphim_core::video::is_stream(name)
+                || !(name.contains(['/', '\\', ':']) || name.starts_with('.')))
+    }
+
+    /// Uses media chosen or dropped.
+    pub(super) fn imported_media(&mut self, ctx: &Context) {
+        for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
+            if done.dropped.is_some() {
+                // Dropped media fills its screen (Cover), at its fitted size.
+                self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
+                self.settings.test_pattern.scale_pct = 100;
+            }
+            self.use_recent_image(ctx, &done.name);
+            if let Some(Some(g)) = done.dropped {
+                self.edit_screen(ctx, &g, |s| {
+                    s.media = Some(seraphim_core::show::Media {
+                        path: String::new(),
+                        fit: seraphim_core::settings::ImageFit::default(),
+                        looping: true,
+                        muted: true,
+                        position_secs: 0.0,
+                        paused: false,
+                    });
+                });
+            }
+        }
+    }
+
+    /// Turns the media picture as asked, once (not on every drawing).
+    ///
+    /// The turned copy is made on a worker (a big picture at an odd angle takes a while);
+    /// the screens show it once it's ready ([`Self::turned_image`]).
+    pub(super) fn turn_pattern_image(&mut self, ctx: &Context) {
+        let deg = self.settings.test_pattern.rotation_deg % 360;
+        let Some(i) = self.pattern_image.as_mut() else {
+            return;
+        };
+        if deg == 0 {
+            i.turned = None;
+            self.turning = None;
+            return;
+        }
+        if i.turned.as_ref().is_some_and(|t| t.0 == deg) {
+            return;
+        }
+        let (rgba, w, h, name) = (
+            std::sync::Arc::clone(&i.rgba),
+            i.width,
+            i.height,
+            i.name.clone(),
+        );
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("turn-picture".into())
+            .spawn(move || {
+                let (px, tw, th) = seraphim_core::patterns::rotate_any(&rgba, w, h, deg);
+                let _ = tx.send((name, deg, std::sync::Arc::new(px), tw, th));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.turning = Some(rx),
+            Err(e) => tracing::warn!(error = %e, "picture not turned"),
+        }
+    }
+
+    /// A turned copy made by [`Self::turn_pattern_image`]: used if it's still for the
+    /// picture and angle chosen, and the screens drawn again.
+    pub(super) fn turned_image(&mut self, ctx: &Context) {
+        let Some(done) = self.turning.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.turning = None;
+        let (name, deg, px, w, h) = done;
+        let want = self.settings.test_pattern.rotation_deg % 360;
+        if let Some(i) = self.pattern_image.as_mut()
+            && i.name == name
+            && deg == want
+        {
+            i.turned = Some((deg, px, w, h));
+            self.reopen_patterns(ctx);
+        }
+    }
+
+    /// What the output windows play when the media is a video.
+    pub(super) fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
+        let name = self.pattern_video.as_ref()?;
+        let t = &self.settings.test_pattern;
+        Some(seraphim_win::video::VideoSpec {
+            path: self.media_path(name),
+            fit: t.fit,
+            scale: f64::from(t.scale_pct) / 100.0,
+            looping: t.video_loop,
+            muted: t.video_muted,
+            volume_pct: t.video_volume_pct,
+            fade_ms: t.fade_ms,
+            offset: (t.offset_x, t.offset_y),
+            rotation_deg: t.rotation_deg % 360,
+            camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
+        })
+    }
+
+    /// Uses a picture or video from the recent list, where it is.
+    pub(super) fn use_recent_image(&mut self, ctx: &Context, name: &str) {
+        if !Self::media_name_ok(name)
+            || !(self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
+        {
+            return;
+        }
+        self.settings.test_pattern.remember(name);
+        name.clone_into(&mut self.settings.test_pattern.image);
+        self.load_pattern_image(ctx);
+        self.reopen_patterns(ctx);
+    }
+
+    /// A small preview of a recent picture or video, made on a worker the first time it's
+    /// asked for.
+    pub fn recent_thumb(&self, name: &str) -> Option<&egui::TextureHandle> {
+        self.recent_thumbs.get(name)?.as_ref().map(|(t, _)| t)
+    }
+
+    /// A recent picture's or video's size in pixels, once its preview is made.
+    pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
+    }
+
+    pub(super) fn load_recent_thumbs(&mut self, ctx: &Context) {
+        if self.pattern_window.is_none() {
+            self.recent_checked = false;
+            return;
+        }
+        // Each time the pattern window opens, a worker looks for recent pictures and
+        // videos deleted since (a file looked for on a sleeping drive or an offline share
+        // can take seconds). Only a file missing from a folder that's there counts as
+        // gone: an unplugged drive's pictures stay for when it's back. The one in use
+        // stays, to say it's missing.
+        if !std::mem::replace(&mut self.recent_checked, true) {
+            let entries: Vec<(String, PathBuf)> = self
+                .settings
+                .test_pattern
+                .recent()
+                .into_iter()
+                .filter(|n| *n != self.settings.test_pattern.image)
+                .map(|n| (n.to_owned(), self.media_path(n)))
+                .collect();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let wake = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("recent-check".into())
+                .spawn(move || {
+                    let gone: Vec<String> = entries
+                        .into_iter()
+                        .filter(|(_, p)| {
+                            p.parent().is_some_and(std::path::Path::is_dir) && !p.exists()
+                        })
+                        .map(|(n, _)| n)
+                        .collect();
+                    if !gone.is_empty() {
+                        let _ = tx.send(gone);
+                        wake.request_repaint();
+                    }
+                });
+            match spawned {
+                Ok(_) => self.recent_gone = Some(rx),
+                Err(e) => tracing::warn!(error = %e, "recent pictures not checked"),
+            }
+        }
+        if let Some(gone) = self.recent_gone.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.recent_gone = None;
+            for name in gone {
+                tracing::info!("a recent picture's file is gone; left out of the list");
+                self.settings.test_pattern.forget(&name);
+                self.recent_thumbs.remove(&name);
+                self.thumbs_asked.remove(&name);
+            }
+        }
+        let missing: Vec<String> = self
+            .settings
+            .test_pattern
+            .recent()
+            .into_iter()
+            .filter(|n| !self.recent_thumbs.contains_key(*n) && !self.thumbs_asked.contains(*n))
+            .map(str::to_owned)
+            .collect();
+        for name in missing {
+            let path = self.media_path(&name);
+            self.thumbs_asked.insert(name.clone());
+            // A link has no frame to read here: its place shows a video icon.
+            if seraphim_core::video::is_stream(&name) {
+                continue;
+            }
+            self.media_workers
+                .thumb(ctx, name, path, RECENT_THUMB.0, RECENT_THUMB.1);
+        }
+    }
+
+    /// Pictures and videos dropped from Explorer: used where they are and shown as media
+    /// on the monitor whose tile they were dropped on (else the selected one).
+    pub(super) fn dropped_files(&mut self, ctx: &Context) {
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        let at = if files.is_empty() {
+            None
+        } else {
+            file_drag_pos(ctx)
+        };
+        // Sound files go to the soundboard.
+        if let Some(sound) = files.iter().map(|f| f.path().to_path_buf()).find(|p| {
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                let e = e.to_ascii_lowercase();
+                seraphim_core::sounds::SOUND_TYPES.contains(&e.as_str())
+                    || seraphim_core::playlist::PLAYLIST_TYPES.contains(&e.as_str())
+            })
+        }) {
+            self.drop_sound(ctx, &sound, at);
+            return;
+        }
+        let Some(path) = files
+            .iter()
+            .map(|f| f.path().to_path_buf())
+            .find(|p| is_media_file(p))
+        else {
+            return;
+        };
+        let tiles: Vec<(String, egui::Rect)> = ctx
+            .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
+            .unwrap_or_default();
+        let target = at
+            .and_then(|p| {
+                tiles
+                    .iter()
+                    .find(|(_, r)| r.contains(p))
+                    .map(|(g, _)| g.clone())
+            })
+            .or_else(|| {
+                let k = self.selected.as_ref()?;
+                self.monitors()
+                    .iter()
+                    .find(|m| &m.key == k)
+                    .map(|m| m.gdi_name.clone())
+            });
+        self.import_media(ctx, path, Some(target));
+    }
+}
+
+/// A file's name from its full path (or the name itself).
+pub(super) fn file_name_of(name: &str) -> String {
+    std::path::Path::new(name)
+        .file_name()
+        .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
+pub(super) const RECENT_THUMB: (u32, u32) = (96, 64);
+
+/// The chosen picture's preview in the swatch and picker, longest side in pixels.
+pub(super) const PREVIEW_SIDE: f64 = 136.0;
+
+/// The media picture's copy for the tiles, px on its longer side: sharp on a large tile
+/// at 200 %.
+pub const SHARP_SIDE: f64 = 1600.0;
+
+/// Where the pointer is, in this window's points, while a file is dragged in from
+/// Explorer or dropped. The window gets no pointer moves during such a drag (and the
+/// drop's own point isn't passed on), so egui's pointer is stale then: the cursor is
+/// asked for instead.
+pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
+    let fallback = ctx.input(|i| i.pointer.hover_pos());
+    let Some((x, y)) = seraphim_win::shell::cursor_pos() else {
+        return fallback;
+    };
+    // egui gives the window's place in its points (zoom included), as everything else.
+    let Some(inner) = ctx.input(|i| i.viewport().inner_rect) else {
+        return fallback;
+    };
+    let ppp = ctx.pixels_per_point();
+    Some(egui::pos2(
+        x as f32 / ppp - inner.min.x,
+        y as f32 / ppp - inner.min.y,
+    ))
+}
+
+/// A turned copy of the media picture: its name, the turn, its pixels and size.
+pub(super) type TurnedPicture = (String, u32, std::sync::Arc<Vec<u8>>, u32, u32);
+
+/// A recent file's preview, and the file's size in pixels.
+pub(super) type RecentThumb = (egui::TextureHandle, (u32, u32));
+
+/// Picture and video extensions together, for the Choose dialog.
+pub(super) fn media_types() -> Vec<&'static str> {
+    PICTURE_TYPES
+        .iter()
+        .chain(seraphim_core::video::VIDEO_TYPES)
+        .copied()
+        .collect()
+}
+
+/// Whether `path` is a picture or a video the media can show, by its extension.
+pub fn is_media_file(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        let e = e.to_ascii_lowercase();
+        PICTURE_TYPES.contains(&e.as_str())
+            || seraphim_core::video::VIDEO_TYPES.contains(&e.as_str())
+    })
+}
+
+/// A picture or video chosen or dropped, with what to do next.
+pub(super) struct Imported {
+    /// Its full path, as the recent list keeps it.
+    name: String,
+    /// Dropped on the canvas: shown on that screen (if one was under the pointer or
+    /// selected). `None`: chosen in the dialog.
+    dropped: Option<Option<String>>,
+}
+
+/// The decoded picture for the media layer.
+pub struct PatternImage {
+    /// Its entry in the recent list: a full path, or a file name in `images\`.
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA pixels (the first frame of an animation).
+    pub rgba: std::sync::Arc<Vec<u8>>,
+    /// All its frames, when it moves (GIF, WebP, APNG).
+    pub animation: Option<std::sync::Arc<seraphim_core::animation::Animation>>,
+    /// When it was loaded: every screen's animation counts from here, so they agree.
+    pub loaded_at: std::time::Instant,
+    /// Small preview for the swatch and picker.
+    pub texture: egui::TextureHandle,
+    /// A larger copy (up to [`SHARP_SIDE`] px across) for the tiles and the Show panel.
+    pub sharp: egui::TextureHandle,
+    /// The still picture turned as Settings asks: the turn (degrees), its pixels and
+    /// size. `None` when it isn't turned. A moving picture's frames aren't turned.
+    pub turned: Option<(u32, std::sync::Arc<Vec<u8>>, u32, u32)>,
+}

@@ -1,0 +1,251 @@
+//! Joined monitors: one screen across a pair, its overlap or gap, seam lines and the
+//! desktop copy.
+
+use egui::Context;
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
+
+use super::SeraphimApp;
+
+impl SeraphimApp {
+    /// Joins `key` with `with` (splitting either from any other join first), or splits it.
+    pub(super) fn set_join(&mut self, ctx: &Context, key: &MonitorKey, with: Option<MonitorKey>) {
+        let monitors = self.monitors();
+        let fits = with.as_ref().is_some_and(|w| {
+            let find = |k: &MonitorKey| monitors.iter().find(|m| &m.key == k);
+            find(key)
+                .zip(find(w))
+                .is_some_and(|(a, b)| seraphim_core::join::can_join(a, b).is_some())
+        });
+        if with.is_some() && !fits {
+            return;
+        }
+        let before: Vec<MonitorKey> = self
+            .joins
+            .iter()
+            .filter(|j| j.has(key) || with.as_ref().is_some_and(|w| j.has(w)))
+            .flat_map(|j| [j.a.clone(), j.b.clone()])
+            .collect();
+        self.joins
+            .retain(|j| !j.has(key) && !with.as_ref().is_some_and(|w| j.has(w)));
+        if let Some(w) = with {
+            tracing::info!("joined two monitors");
+            self.joins
+                .push(seraphim_core::join::Join::new(key.clone(), w));
+            // The pair shows what this one shows.
+            if let Some(g) = self
+                .monitors()
+                .iter()
+                .find(|m| &m.key == key)
+                .map(|m| m.gdi_name.clone())
+            {
+                self.mirror_to_partner(ctx, &g);
+            }
+        } else {
+            tracing::info!("split a joined pair");
+        }
+        for k in before {
+            self.joins_changed(ctx, &k);
+        }
+        self.joins_changed(ctx, key);
+    }
+
+    /// Maximize and Restore for a window on a joined pair: it spans both screens' work
+    /// areas (Windows' own maximize covers one), and goes back to where it was. Returns
+    /// whether it handled `cmd` (otherwise it's an ordinary window command).
+    pub(super) fn span_window(
+        &mut self,
+        hwnd: isize,
+        cmd: seraphim_win::winlist::WindowCommand,
+    ) -> bool {
+        use seraphim_win::winlist::WindowCommand;
+        let Some(rect) = self.windows.iter().find(|w| w.hwnd == hwnd).map(|w| w.rect) else {
+            return false;
+        };
+        let back = |app: &mut Self, to: IRect| {
+            if app.is_demo() {
+                if let Some(w) = app.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                    w.rect = to;
+                }
+                app.demo_redraw = true;
+            } else {
+                seraphim_win::winlist::place(hwnd, to);
+            }
+        };
+        match cmd {
+            // Spanned already: Maximize (a double-click) puts it back, as for a
+            // maximized window.
+            WindowCommand::Maximize | WindowCommand::Restore
+                if self.spanned.contains_key(&hwnd) =>
+            {
+                let before = self.spanned.remove(&hwnd).unwrap_or(rect);
+                back(self, before);
+                true
+            }
+            WindowCommand::Maximize => {
+                let Some(area) = self.joined_work_area(rect) else {
+                    return false;
+                };
+                // Its place before, the restored one if Windows had it maximized.
+                self.spanned.insert(hwnd, rect);
+                tracing::info!("window spanned across a joined pair");
+                back(self, area);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The joined pair's work area for a window at `rect` (by where its middle is), when
+    /// that monitor is joined.
+    pub(super) fn joined_work_area(&self, rect: IRect) -> Option<IRect> {
+        let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+        let m = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .find(|m| m.rect.contains(cx, cy))?;
+        let span = self.span_of(&m.key)?;
+        let work = |k: &MonitorKey| {
+            let r = self.monitors().iter().find(|o| &o.key == k)?.rect;
+            Some(if self.is_demo() {
+                crate::demo::work_area(r)
+            } else {
+                seraphim_win::winlist::work_area(r).unwrap_or(r)
+            })
+        };
+        let a = work(&span.slices[0].0)?;
+        let b = work(&span.slices[1].0)?;
+        let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
+        // With the desktop shifted for an overlap, the following screen's far strip isn't
+        // seen: a window spanning the pair stops short of it. (For a gap, what's hidden
+        // lies behind the frames, at the seam, and the desktop reaches the far edge.)
+        let shifted = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        if shifted && span.overlap_px > 0 {
+            let o = span.overlap_px;
+            match span.axis {
+                seraphim_core::join::Axis::Across => area.w = (area.w - o).max(1),
+                seraphim_core::join::Axis::Down => area.h = (area.h - o).max(1),
+            }
+        }
+        Some(area)
+    }
+
+    /// The area the monitor menu's Bring All Windows Here, Minimize All and Restore All
+    /// work on: the joined pair's, or the monitor's own.
+    pub fn screen_area(&self, m: &Monitor) -> IRect {
+        self.span_of(&m.key).map_or(m.rect, |s| s.desktop)
+    }
+
+    /// Puts `joins` in place (a profile loaded, or at start).
+    pub(super) fn set_joins(&mut self, joins: Vec<seraphim_core::join::Join>) {
+        self.joins = joins;
+        self.relayer = true;
+    }
+
+    /// After a join changed around `key`: its screens (and its partner's) are drawn
+    /// again, their mask bars put back, and the overlays re-stacked.
+    pub(super) fn joins_changed(&mut self, ctx: &Context, key: &MonitorKey) {
+        let mut keys = vec![key.clone()];
+        keys.extend(
+            seraphim_core::join::join_of(&self.joins, key)
+                .and_then(|j| j.partner(key))
+                .cloned(),
+        );
+        let gdis: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| keys.contains(&m.key))
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        for g in gdis {
+            self.refresh_output(ctx, &g);
+            self.refresh_masks(&g, false);
+        }
+        self.refresh_seams();
+        self.refresh_overlapped();
+        self.restack(ctx);
+    }
+
+    /// Starts the overlapped desktops joined pairs ask for (and stops the rest): on each
+    /// pair with an overlap and Overlap Desktop on, a live, shifted copy of the desktop
+    /// over the following screen ([`seraphim_win::overlap`]).
+    pub(super) fn refresh_overlapped(&mut self) {
+        if self.is_demo() {
+            self.overlapped.clear();
+            return;
+        }
+        let mut specs = Vec::new();
+        for j in self.joins.iter().filter(|j| j.desktop) {
+            let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                continue;
+            };
+            let Some(copies) = span.desktop_copies() else {
+                continue;
+            };
+            let rect =
+                |k: &MonitorKey| self.monitors().iter().find(|m| &m.key == k).map(|m| m.rect);
+            if let (Some(lead), Some(follow)) = (rect(&span.slices[0].0), rect(&span.slices[1].0)) {
+                specs.push(seraphim_win::overlap::OverlapSpec {
+                    lead,
+                    follow,
+                    copies,
+                });
+            }
+        }
+        // Those whose place hasn't changed keep running (starting one takes a moment on
+        // this thread, and the projector flickers); the rest stop first, as a new one
+        // mustn't capture while an old one still shows.
+        self.overlapped.retain(|(spec, _)| specs.contains(spec));
+        let running: Vec<_> = self.overlapped.iter().map(|(spec, _)| *spec).collect();
+        for spec in specs.into_iter().filter(|s| !running.contains(s)) {
+            match seraphim_win::overlap::OverlapDesktop::start(spec) {
+                Ok(d) => self.overlapped.push((spec, d)),
+                Err(e) => tracing::error!(error = %e, "overlapped desktop not started"),
+            }
+        }
+    }
+
+    /// Puts up the seam lines joined pairs ask for (and takes down the rest): on each
+    /// screen, a strip along the edge it shares with its partner, and with an overlap a
+    /// second one at the overlap's far edge ([`seraphim_core::join::Span::seam_lines`]).
+    pub(super) fn refresh_seams(&mut self) {
+        /// The strip's thickness, pixels: plain to see, thin enough to hide little.
+        const SEAM_PX: i32 = 3;
+        if self.is_demo() {
+            self.seams.clear();
+            return;
+        }
+        let mut want: Vec<(String, IRect)> = Vec::new();
+        for j in self.joins.iter().filter(|j| j.seam) {
+            let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                continue;
+            };
+            // One line per screen, or two with an overlap (its two edges, on both).
+            for (key, lines) in span.seam_lines(SEAM_PX) {
+                let Some(m) = self.monitors().iter().find(|m| m.key == key) else {
+                    continue;
+                };
+                for l in lines {
+                    want.push((
+                        m.gdi_name.clone(),
+                        IRect::new(m.rect.x + l.x, m.rect.y + l.y, l.w, l.h),
+                    ));
+                }
+            }
+        }
+        self.seams.clear();
+        for (g, r) in want {
+            match seraphim_win::overlay::SeamLine::open(r) {
+                Ok(line) => self.seams.push((g, line)),
+                Err(e) => tracing::error!(error = %e, screen = g, "seam line not shown"),
+            }
+        }
+    }
+
+    /// The joined pair `key` belongs to, as it lies now (`None` when not joined, or the
+    /// pair doesn't touch or isn't all connected).
+    pub fn span_of(&self, key: &MonitorKey) -> Option<seraphim_core::join::Span> {
+        let j = seraphim_core::join::join_of(&self.joins, key)?;
+        seraphim_core::join::span(j, self.monitors())
+    }
+}

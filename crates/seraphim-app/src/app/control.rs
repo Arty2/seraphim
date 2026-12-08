@@ -1,0 +1,510 @@
+//! `seraphim-cli` control requests, answered on the UI thread.
+
+use egui::Context;
+
+use super::outputs::render_screen;
+use super::{Command, ScreenEdit, SeraphimApp};
+
+impl SeraphimApp {
+    /// Answers `seraphim-cli`'s requests: the same commands as the UI's buttons.
+    pub(super) fn control_requests(&mut self, ctx: &Context) {
+        let Some(rx) = &self.control_rx else {
+            return;
+        };
+        let requests: Vec<ControlRequest> = rx.try_iter().collect();
+        for (request, reply_to) in requests {
+            // A screenshot is drawn here and saved on a worker, which answers.
+            if let seraphim_core::control::Request::Screenshot {
+                target,
+                path,
+                replace,
+            } = request
+            {
+                tracing::info!(replace, "seraphim-cli request: screenshot");
+                match self.control_screenshot(&target, std::path::Path::new(&path), replace) {
+                    Ok(job) => {
+                        let spawned = std::thread::Builder::new()
+                            .name("cli-screenshot".into())
+                            .spawn(move || {
+                                let reply = match job() {
+                                    Ok(()) => seraphim_core::control::Reply::ok(),
+                                    Err(e) => {
+                                        tracing::warn!(error = %e, "screenshot not saved");
+                                        seraphim_core::control::Reply::failed(e)
+                                    }
+                                };
+                                let _ = reply_to.send(reply);
+                            });
+                        if let Err(e) = spawned {
+                            tracing::error!(error = %e, "screenshot not saved");
+                        }
+                    }
+                    Err(reply) => {
+                        let _ = reply_to.send(reply);
+                    }
+                }
+                continue;
+            }
+            let reply = self.control(ctx, request);
+            let _ = reply_to.send(reply);
+        }
+    }
+
+    /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
+    /// every other, but no duplicate, nor any screen where `keep` is (a blackout there
+    /// would cover it too).
+    pub fn others_than(&self, keep: &str) -> Vec<String> {
+        let kept = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == keep)
+            .map(|m| m.rect);
+        self.monitors()
+            .iter()
+            .filter(|m| m.gdi_name != keep && m.mirror_of.is_none() && Some(m.rect) != kept)
+            .map(|m| m.gdi_name.clone())
+            .collect()
+    }
+
+    /// The screens a request names (display names), or why there are none.
+    pub(super) fn control_targets(
+        &self,
+        target: &seraphim_core::control::Target,
+    ) -> Result<Vec<String>, seraphim_core::control::Reply> {
+        use seraphim_core::control::{Reply, Target};
+        let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        let found: Vec<String> = match target {
+            Target::Number(n) => screens
+                .filter(|m| m.number == *n)
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+            Target::Id(id) => screens
+                .filter(|m| &m.key.id() == id)
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+            Target::All => screens.map(|m| m.gdi_name.clone()).collect(),
+            Target::Audience => screens
+                .filter(|m| self.show.is_audience(&m.key.id()))
+                .map(|m| m.gdi_name.clone())
+                .collect(),
+        };
+        if found.is_empty() {
+            return Err(Reply::not_found(format!("no monitor {target:?}")));
+        }
+        Ok(found)
+    }
+
+    pub(super) fn control(
+        &mut self,
+        ctx: &Context,
+        request: seraphim_core::control::Request,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::{Reply, Request, Switch, Timer};
+        use seraphim_core::show::ClockMode;
+        tracing::info!("seraphim-cli request");
+        let targets = |app: &Self, t| app.control_targets(t);
+        match request {
+            Request::Blackout { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let all_on = gdis.iter().all(|g| self.blackouts.contains_key(g));
+                let want = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !all_on,
+                };
+                for g in gdis {
+                    if self.blackouts.contains_key(&g) != want {
+                        self.toggle_blackout(ctx, g);
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Pattern { target, pattern } => {
+                let pattern = match pattern
+                    .as_deref()
+                    .map(seraphim_core::patterns::Pattern::from_name)
+                {
+                    Some(None) => return Reply::not_found("no such pattern"),
+                    // Your own: only one there's a file for.
+                    Some(Some(p @ seraphim_core::patterns::Pattern::Extra(n)))
+                        if !self.folders.pattern_files.contains_key(&p) =>
+                    {
+                        return Reply::not_found(format!("no pattern file numbered {n:02}"));
+                    }
+                    Some(p) => p,
+                    None => None,
+                };
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                // A script acts on the screen: the section goes Live, after the change
+                // (so a pattern held on Stage never shows on the way).
+                for g in gdis {
+                    let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
+                    self.show_pattern(ctx, g.clone(), pattern);
+                    self.dispatch(ctx, Command::Screen(g, live));
+                }
+                Reply::ok()
+            }
+            Request::Live {
+                target,
+                section,
+                state,
+            } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    let Some(id) = self.screen_id(&g) else {
+                        continue;
+                    };
+                    let staged = self.show.screen(&id).staged;
+                    let edit = match section {
+                        Some(sec) => ScreenEdit::Stage(
+                            sec,
+                            match state {
+                                Switch::On => false,
+                                Switch::Off => true,
+                                Switch::Toggle => !staged.get(sec),
+                            },
+                        ),
+                        None => ScreenEdit::StageAll(match state {
+                            Switch::On => false,
+                            Switch::Off => true,
+                            // Toggle: all on Stage unless something already is.
+                            Switch::Toggle => staged.is_none(),
+                        }),
+                    };
+                    self.dispatch(ctx, Command::Screen(g, edit));
+                }
+                Reply::ok()
+            }
+            Request::Audience { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in gdis {
+                    if let Some(id) = self.screen_id(&g) {
+                        let on = match state {
+                            Switch::On => true,
+                            Switch::Off => false,
+                            Switch::Toggle => !self.show.is_audience(&id),
+                        };
+                        self.show.set_audience(&id, on);
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Timer { target, timer } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                // Pause and reset act on a clock already there: with none on any of the
+                // screens there's nothing to do, which the caller is told. A message
+                // shows with a clock or alone.
+                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset | Timer::Lap);
+                if needs_clock
+                    && !gdis.iter().any(|g| {
+                        self.screen_id(g)
+                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    })
+                {
+                    return Reply::not_found("no clock or countdown on that screen");
+                }
+                let edits: Vec<ScreenEdit> = match timer {
+                    Timer::Start { secs } => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Minutes { secs })),
+                        ScreenEdit::StartPause,
+                    ],
+                    Timer::To { minute_of_day } => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Until { minute_of_day })),
+                        ScreenEdit::StartPause,
+                    ],
+                    Timer::Clock => vec![ScreenEdit::Clock(Some(ClockMode::Clock))],
+                    Timer::Stopwatch => vec![
+                        ScreenEdit::Clock(Some(ClockMode::Stopwatch)),
+                        ScreenEdit::StartPause,
+                    ],
+                    Timer::Pause => vec![ScreenEdit::StartPause],
+                    Timer::Reset => vec![ScreenEdit::Reset],
+                    Timer::Lap => vec![ScreenEdit::Lap],
+                    Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    Timer::Off => vec![ScreenEdit::Clock(None)],
+                };
+                // A script acts on the screen: the timer goes Live, after the change (so a
+                // timer held on Stage never shows on the way).
+                let edits: Vec<ScreenEdit> = edits
+                    .into_iter()
+                    .chain(std::iter::once(ScreenEdit::Stage(
+                        seraphim_core::show::Section::Timer,
+                        false,
+                    )))
+                    .collect();
+                for g in gdis {
+                    for e in &edits {
+                        self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Sound { slot, action } => {
+                use seraphim_core::control::SoundAction;
+                if let Some(i) = slot {
+                    let files = seraphim_core::sounds::slots(&self.folders.sound_files);
+                    if files.get(i).is_none_or(Option::is_none) {
+                        return Reply::not_found(format!("no sound on button {}", i + 1));
+                    }
+                }
+                let command = match (slot, action) {
+                    (Some(i), SoundAction::Play) => Command::PlaySound(i),
+                    (Some(i), SoundAction::Back) => Command::SoundBack(i),
+                    (Some(i), SoundAction::Stop) => Command::StopSound(i),
+                    (Some(i), SoundAction::Loop(state)) => {
+                        let on = match state {
+                            Switch::On => true,
+                            Switch::Off => false,
+                            Switch::Toggle => !self.settings.sounds.looping(i),
+                        };
+                        Command::SetLooping(i, on)
+                    }
+                    (None, _) => Command::StopSounds,
+                };
+                self.dispatch(ctx, command);
+                Reply::ok()
+            }
+            Request::BlackoutOthers { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [keep] = gdis.as_slice() else {
+                    return Reply::failed("blackout others: name one screen");
+                };
+                let others = self.others_than(keep);
+                let others_out =
+                    !others.is_empty() && others.iter().all(|g| self.is_blacked_out(g));
+                let on = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !others_out,
+                };
+                self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
+                Reply::ok()
+            }
+            Request::Media { target, recent } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                if let Some(n) = recent {
+                    let list = self.settings.test_pattern.recent();
+                    let Some(name) = n
+                        .checked_sub(1)
+                        .and_then(|k| list.get(k))
+                        .map(|s| (*s).to_owned())
+                    else {
+                        return Reply::not_found(format!("no recent media {n}"));
+                    };
+                    if n > 1 {
+                        self.dispatch(ctx, Command::UseRecentImage(name));
+                    }
+                }
+                // Live, as Alt+1 … Alt+5 do; off takes it off the screen.
+                for g in gdis {
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(g.clone(), ScreenEdit::Media(recent.is_some())),
+                    );
+                    if recent.is_some() {
+                        self.dispatch(
+                            ctx,
+                            Command::Screen(
+                                g,
+                                ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                            ),
+                        );
+                    }
+                }
+                Reply::ok()
+            }
+            Request::SyncOffset { ms } => {
+                let range = seraphim_core::settings::SYNC_OFFSET_MS;
+                if !range.contains(&ms) {
+                    return Reply::failed("sync offset: between -500 and 500 ms");
+                }
+                seraphim_win::sync_audio::set_offset_ms(ms);
+                self.settings.test_pattern.sync_offset_ms = ms;
+                Reply::ok()
+            }
+            Request::ProfileLoad { name } => {
+                if !self.profiles.iter().any(|p| p.name == name) {
+                    return Reply::not_found(format!("no profile {name}"));
+                }
+                self.dispatch(ctx, Command::SelectProfile(name));
+                Reply::ok()
+            }
+            Request::State => Reply::with(self.control_state()),
+            // Answered in `control_requests` (saved on a worker).
+            Request::Screenshot { .. } => Reply::failed("screenshot taken elsewhere"),
+        }
+    }
+
+    /// `state`: what every screen shows, and the media, as JSON for scripts.
+    pub(super) fn control_state(&self) -> serde_json::Value {
+        use serde_json::json;
+        let now = seraphim_win::os::now();
+        let screens: Vec<serde_json::Value> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| {
+                let id = m.key.id();
+                // What the screen shows: sections held on Stage aren't on it.
+                let s = self.show.live(&id);
+                // Sections in Preview (switched off the screen, empty or not): a script
+                // can tell what waits, and put the switches back.
+                let held = self.show.screen(&id);
+                let preview: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
+                json!({
+                    "preview": preview,
+                    "number": m.number,
+                    "id": id,
+                    "primary": m.primary,
+                    "audience": self.show.is_audience(&id),
+                    "blackout": self.is_blacked_out(&m.gdi_name),
+                    "output_open": self.outputs.contains_key(&m.gdi_name),
+                    "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
+                    "media": s.media.is_some(),
+                    "mask": s.mask.is_some(),
+                    "clock": s.clock.as_ref().map(|c| {
+                        let face = c.face(now);
+                        json!({
+                            "mode": c.mode,
+                            "digits": face.digits,
+                            "running": c.running(),
+                            "laps": face.laps,
+                        })
+                    }),
+                    "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
+                })
+            })
+            .collect();
+        let kind = if self.pattern_video.is_some() {
+            "video"
+        } else if self
+            .pattern_image
+            .as_ref()
+            .is_some_and(|i| i.animation.is_some())
+        {
+            "animation"
+        } else if self.pattern_image.is_some() {
+            "picture"
+        } else {
+            "none"
+        };
+        json!({
+            "demo": self.is_demo(),
+            "screens": screens,
+            "sounds": {
+                "playing": self.sound_playing().map(|i| i + 1),
+                "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
+                    .filter(|n| self.settings.sounds.looping(n - 1))
+                    .collect::<Vec<_>>(),
+            },
+            "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
+            "media": {
+                "kind": kind,
+                "fit": self.settings.test_pattern.fit,
+                "scale_pct": self.settings.test_pattern.scale_pct,
+                "video_paused": self.video_paused,
+            },
+        })
+    }
+
+    /// `screenshot`: one screen as its output window draws it, the clock's message too (a
+    /// blackout is black; a video, drawn by its player, isn't in it). Drawn now; the
+    /// returned job saves it as a PNG at `path` (off the UI thread: encoding a big screen
+    /// takes a while): a new file, or over the one there when `replace` is set.
+    ///
+    /// # Errors
+    ///
+    /// The reply to send when it can't be taken (no such screen, a bad path).
+    pub(super) fn control_screenshot(
+        &self,
+        target: &seraphim_core::control::Target,
+        path: &std::path::Path,
+        replace: bool,
+    ) -> Result<impl FnOnce() -> Result<(), String> + Send + 'static, seraphim_core::control::Reply>
+    {
+        use seraphim_core::control::Reply;
+        let is_png = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if !path.is_absolute() || !is_png {
+            return Err(Reply::failed("the path must be absolute and end in .png"));
+        }
+        let gdis = self.control_targets(target)?;
+        let [gdi] = gdis.as_slice() else {
+            return Err(Reply::failed("a screenshot is of one screen"));
+        };
+        let m = self
+            .monitors()
+            .iter()
+            .find(|m| &m.gdi_name == gdi)
+            .ok_or_else(|| Reply::not_found("no such screen"))?;
+        let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
+        let screen = self.show.live(&m.key.id());
+        let bgra = if self.is_blacked_out(gdi) {
+            let mut b = vec![0u8; (w * h * 4) as usize];
+            b.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+            b
+        } else {
+            let state = self.output_state(&screen, &m.key);
+            let mut frame = render_screen(&state, screen.pattern, w, h);
+            // The clock's message, which the window draws over the pixels.
+            frame.flatten_text(w, h);
+            frame.pixels
+        };
+        let path = path.to_path_buf();
+        Ok(move || {
+            let mut rgba = bgra;
+            rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+            let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
+            // Encoded whole first: a failure leaves any file at `path` as it was.
+            let mut png = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut png, image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+            seraphim_core::control::save_screenshot(&path, png.get_ref(), replace)
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+/// How long the control pipe waits for the UI thread's answer before telling the CLI
+/// it failed: a frame takes milliseconds; this only covers a busy or frozen UI.
+pub(super) const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// For a screenshot: an 8K screen's PNG takes a few seconds to encode and write.
+pub(super) const SCREENSHOT_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A clock message in `state` is cut to this many characters, so the reply always fits
+/// the control pipe's message, however many screens have long messages.
+pub(super) const STATE_MESSAGE_CHARS: usize = 500;
+
+/// A request from `seraphim-cli`, and where its answer goes.
+pub(super) type ControlRequest = (
+    seraphim_core::control::Request,
+    std::sync::mpsc::Sender<seraphim_core::control::Reply>,
+);

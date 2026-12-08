@@ -1,0 +1,655 @@
+//! Each screen's output window: what it draws (pattern, media, clock, message), redrawn
+//! when that changes, and the clocks' ticks.
+
+use egui::Context;
+use seraphim_core::model::{IRect, MonitorKey};
+
+use super::SeraphimApp;
+use super::marks::{Cues, cue_icons, mark_grow, mark_silhouette, paint_alpha, paint_icon};
+
+impl SeraphimApp {
+    /// The test pattern showing on a monitor, if any.
+    pub fn pattern_on(&self, gdi_name: &str) -> Option<seraphim_core::patterns::Pattern> {
+        self.screen_id(gdi_name)
+            .and_then(|id| self.show.live(&id).pattern)
+    }
+
+    /// Shows a test pattern on a monitor (or none), over its other layers.
+    pub(super) fn show_pattern(
+        &mut self,
+        ctx: &Context,
+        gdi_name: String,
+        pattern: Option<seraphim_core::patterns::Pattern>,
+    ) {
+        let Some(id) = self.screen_id(&gdi_name) else {
+            return;
+        };
+        let before = self.show.live(&id);
+        self.show.update(&id, |s| s.pattern = pattern);
+        self.refresh_output(ctx, &gdi_name);
+        self.restack_if_changed(ctx, &before, &id);
+        self.mirror_to_partner(ctx, &gdi_name);
+    }
+
+    /// What monitor `key`'s output window draws for `screen`: its layers and the chosen
+    /// picture, and, when it's joined, which part of the pair's picture is its own.
+    pub(super) fn output_state(
+        &self,
+        screen: &seraphim_core::show::Screen,
+        key: &MonitorKey,
+    ) -> OutputState {
+        let span = self.span_of(key).and_then(|s| {
+            Some(SpanCut {
+                width: s.width,
+                height: s.height,
+                slice: s.slice(key)?,
+                overlap: (s.overlap_px > 0)
+                    .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
+            })
+        });
+        // Turned as asked (made once, in `turn_pattern_image`).
+        let image = self.pattern_image.as_ref().map(|i| match &i.turned {
+            Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
+            None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
+        });
+        let animation = self
+            .pattern_image
+            .as_ref()
+            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
+        OutputState {
+            screen: screen.clone(),
+            image,
+            animation,
+            fit: self.settings.test_pattern.fit,
+            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
+            offset: (
+                self.settings.test_pattern.offset_x,
+                self.settings.test_pattern.offset_y,
+            ),
+            span,
+            svgs: std::sync::Arc::clone(&self.folders.svgs),
+            cues: Cues {
+                heads_up: self.settings.sounds.chime_at_warning,
+                ending: self.settings.sounds.bells_at_zero,
+            },
+            paused_label: self.i18n.t("show-paused"),
+        }
+    }
+
+    /// Opens, updates or closes a screen's output window to match its layers.
+    pub(super) fn refresh_output(&mut self, ctx: &Context, gdi_name: &str) {
+        let Some(id) = self.screen_id(gdi_name) else {
+            return;
+        };
+        let screen = self.show.live(&id);
+        if !screen.takes_input() || self.is_demo() {
+            // Dropping the handle closes the window; a pattern or picture taken away
+            // fades out first.
+            if let Some(o) = self.outputs.remove(gdi_name) {
+                let showed = o
+                    .shared
+                    .lock()
+                    .is_ok_and(|s| s.screen.pattern.is_some() || s.screen.media.is_some());
+                let ms = self.settings.test_pattern.fade_ms;
+                if showed && ms > 0 && !self.is_demo() {
+                    o.win.retire();
+                    o.win.fade_window(0, ms);
+                    let until =
+                        std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
+                    self.closing_outputs.push((until, o));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms)));
+                }
+            }
+            return;
+        }
+        let Some(key) = self
+            .monitors()
+            .iter()
+            .find(|m| m.gdi_name == gdi_name)
+            .map(|m| m.key.clone())
+        else {
+            return;
+        };
+        let state = self.output_state(&screen, &key);
+        let video = self.video_spec();
+        let as_media = screen.media.is_some();
+        let fade_ms = self.settings.test_pattern.fade_ms;
+        if let Some(o) = self.outputs.get_mut(gdi_name) {
+            // A new pattern or picture crossfades, as does the timer or message coming or
+            // going (Preview ↔ Live); a ticking clock just changes.
+            let mut fade = false;
+            if let Ok(mut s) = o.shared.lock() {
+                // A new picture only fades where it shows.
+                let shows_picture = state.screen.media.is_some();
+                fade = s.screen.pattern != state.screen.pattern
+                    || s.screen.media.is_some() != state.screen.media.is_some()
+                    || s.screen.clock.is_some() != state.screen.clock.is_some()
+                    || s.screen.message.is_empty() != state.screen.message.is_empty()
+                    || (shows_picture && !same_picture(&s, &state));
+                *s = state;
+            }
+            o.win
+                .set_faded(screen.pattern, if fade { fade_ms } else { 0 });
+            o.win.set_video(video, as_media);
+            return;
+        }
+        // A window closed on this monitor (dropped handles join their thread) has already
+        // queued its Closed event; take it now, or it would close the new window.
+        self.pattern_events(ctx);
+        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
+            return;
+        };
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(state));
+        let reader = std::sync::Arc::clone(&shared);
+        let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
+            // A copy drawn from (its pictures are shared), so the lock isn't held while a
+            // pattern file is drawn and the UI thread can update the state meanwhile.
+            let st = reader.lock().map(|st| st.clone());
+            let Ok(st) = st else {
+                return seraphim_win::pattern::Frame {
+                    pixels: seraphim_core::patterns::render(
+                        seraphim_core::patterns::Pattern::Grid,
+                        w,
+                        h,
+                    ),
+                    text: None,
+                    clock: Vec::new(),
+                    next_in: None,
+                };
+            };
+            render_screen(&st, p, w, h)
+        });
+        let wake = ctx.clone();
+        match seraphim_win::pattern::PatternWindow::open(
+            gdi_name.to_owned(),
+            m.rect,
+            screen.pattern,
+            render,
+            self.pattern_tx.clone(),
+            std::sync::Arc::new(move || wake.request_repaint()),
+            // Whatever it shows fades in, as a change crossfades.
+            fade_ms,
+        ) {
+            Ok(win) => {
+                win.set_video(video, as_media);
+                if self.video_paused {
+                    win.set_video_paused(true);
+                }
+                self.outputs.insert(
+                    gdi_name.to_owned(),
+                    Output {
+                        win,
+                        shared,
+                        drawn_at: 0,
+                    },
+                );
+                self.restack(ctx);
+            }
+            Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
+        }
+    }
+
+    /// Clocks tick: each output window with a clock is drawn again once a second.
+    pub(super) fn tick_clocks(&mut self, ctx: &Context) {
+        let now = seraphim_win::os::now();
+        // A countdown on a connected screen just turned orange or reached zero: the
+        // bell (Heads Up), the three bells and the fade to black, each if asked for.
+        let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
+        if from < now.unix {
+            let mut warned = false;
+            let mut zero: Vec<String> = Vec::new();
+            for m in self.monitors() {
+                if let Some(c) = self.show.live(&m.key.id()).clock {
+                    warned |= c.reached_warning(from, now.unix);
+                    if c.reached_zero(from, now.unix) {
+                        zero.push(m.gdi_name.clone());
+                    }
+                }
+            }
+            let s = &self.settings.sounds;
+            let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
+            if warned && chime {
+                // Heads Up: the single bell.
+                self.press_sound(seraphim_core::sounds::DING, false);
+            }
+            if !zero.is_empty() && bells {
+                self.press_sound(seraphim_core::sounds::BELLS, false);
+            }
+            if fade {
+                for g in zero {
+                    // No overtime: the count stops at 0:00 (paused there) as the screen
+                    // fades to black.
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| {
+                            if let Some(c) = &mut s.clock {
+                                c.paused_at = c.ends_at;
+                            }
+                        });
+                        self.refresh_output(ctx, &g);
+                    }
+                    if !self.is_blacked_out(&g) {
+                        self.fade_blackout(ctx, g);
+                    }
+                }
+            }
+        }
+        let mut any = false;
+        for o in self.outputs.values_mut() {
+            let has_clock = o.shared.lock().is_ok_and(|s| s.screen.clock.is_some());
+            if has_clock {
+                any = true;
+                if o.drawn_at != now.unix {
+                    o.drawn_at = now.unix;
+                    o.win.refresh();
+                }
+            }
+        }
+        // Only clocks on connected screens have tiles to tick on.
+        let on_tiles = self
+            .monitors()
+            .iter()
+            .any(|m| self.show.screen(&m.key.id()).clock.is_some());
+        if any || on_tiles {
+            // The next second, on the screens and on the tiles.
+            ctx.request_repaint_after(CLOCK_TICK);
+        }
+    }
+
+    /// Stop: every screen showing the media fades to black over the Fade Time (staying
+    /// black), and once it's black the media comes off it ([`Self::finish_video_stop`]).
+    pub(super) fn stop_video(&mut self, ctx: &Context) {
+        let screens: Vec<String> = self
+            .monitors()
+            .iter()
+            // Only where the media shows: one held on Stage isn't on the screen.
+            .filter(|m| self.show.live(&m.key.id()).media.is_some())
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        for g in &screens {
+            if !self.is_blacked_out(g) {
+                self.fade_blackout(ctx, g.clone());
+            }
+        }
+        let ms = u64::from(self.settings.test_pattern.fade_ms);
+        let at = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        self.video_stopping = Some((at, screens));
+        ctx.request_repaint_after(std::time::Duration::from_millis(ms));
+    }
+
+    /// The second half of Stop: once the fade to black is done, the media comes off the
+    /// screens behind it and the video is paused for next time.
+    pub(super) fn finish_video_stop(&mut self, ctx: &Context) {
+        let Some((at, _)) = &self.video_stopping else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now < *at {
+            ctx.request_repaint_after(*at - now);
+            return;
+        }
+        let Some((_, screens)) = self.video_stopping.take() else {
+            return;
+        };
+        for g in screens {
+            self.edit_screen(ctx, &g, |s| s.media = None);
+        }
+        self.video_paused = true;
+        for o in self.outputs.values() {
+            o.win.set_video_paused(true);
+        }
+    }
+
+    /// A joined screen's partner takes its layers (pattern, media, clock and message,
+    /// mask): the pair
+    /// shows one picture. Blackouts and audience marks stay each screen's own.
+    pub(super) fn mirror_to_partner(&mut self, ctx: &Context, gdi_name: &str) {
+        let Some(m) = self.monitors().iter().find(|m| m.gdi_name == gdi_name) else {
+            return;
+        };
+        let key = m.key.clone();
+        if self.span_of(&key).is_none() {
+            return;
+        }
+        let Some(partner) = seraphim_core::join::join_of(&self.joins, &key)
+            .and_then(|j| j.partner(&key))
+            .and_then(|k| self.monitors().iter().find(|o| &o.key == k))
+            .map(|o| (o.key.id(), o.gdi_name.clone()))
+        else {
+            return;
+        };
+        let (pid, pgdi) = partner;
+        let from = self.show.screen(&key.id());
+        let before = self.show.live(&pid);
+        self.show.update(&pid, |p| {
+            p.pattern = from.pattern;
+            p.media.clone_from(&from.media);
+            p.clock.clone_from(&from.clock);
+            p.message.clone_from(&from.message);
+            p.mask = from.mask;
+            p.mask_white = from.mask_white;
+            p.staged = from.staged;
+        });
+        self.refresh_output(ctx, &pgdi);
+        let after = self.show.live(&pid);
+        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
+            self.refresh_masks(&pgdi, true);
+        }
+        self.restack_if_changed(ctx, &before, &pid);
+    }
+
+    /// Open output windows pick up a new picture or fit.
+    pub(super) fn reopen_patterns(&mut self, ctx: &Context) {
+        let open: Vec<String> = self.outputs.keys().cloned().collect();
+        for g in open {
+            self.refresh_output(ctx, &g);
+        }
+    }
+
+    /// Takes the output windows' news: ← → changed the pattern; Esc (or Alt+F4) closed
+    /// the window, which clears what it showed (pattern, media, clock).
+    pub(super) fn pattern_events(&mut self, ctx: &Context) {
+        // Said once, however many screens couldn't play it.
+        let mut video_failed = false;
+        for e in self.pattern_rx.try_iter().collect::<Vec<_>>() {
+            match e {
+                seraphim_win::pattern::PatternEvent::Changed(g, p) => {
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| s.pattern = Some(p));
+                        self.mirror_to_partner(ctx, &g);
+                    }
+                }
+                seraphim_win::pattern::PatternEvent::VideoPaused(_, paused) => {
+                    // Space on one screen pauses or plays them all.
+                    self.video_paused = paused;
+                    for o in self.outputs.values() {
+                        o.win.set_video_paused(paused);
+                    }
+                }
+                seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),
+                seraphim_win::pattern::PatternEvent::SyncOffset(ms) => {
+                    self.settings.test_pattern.sync_offset_ms = ms;
+                }
+                seraphim_win::pattern::PatternEvent::VideoEnded(_) => {
+                    // Shown as paused, so Play starts it over; screens still playing it
+                    // carry on (Play leaves them playing).
+                    self.video_paused = true;
+                }
+                seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
+                    tracing::warn!(screen = g, error = %why, "video not played");
+                    video_failed = true;
+                }
+                seraphim_win::pattern::PatternEvent::Closed(g) => {
+                    self.outputs.remove(&g);
+                    if let Some(id) = self.screen_id(&g) {
+                        self.show.update(&id, |s| {
+                            s.pattern = None;
+                            s.media = None;
+                            s.clock = None;
+                        });
+                        self.mirror_to_partner(ctx, &g);
+                    }
+                }
+            }
+        }
+        if video_failed && !self.video_fail_told {
+            self.video_fail_told = true;
+            let _ = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title(self.i18n.t("video-failed"))
+                .set_description(self.i18n.t("video-failed-detail"))
+                .show();
+        }
+    }
+
+    /// After a display change: each screen's output window and mask bars again, over its
+    /// area now; those of screens that left go.
+    pub(super) fn relayer_screens(&mut self, ctx: &Context) {
+        // Staged steps start over after a display change (`Staging::reconcile`).
+        self.undo_into_history = 0;
+        let here: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.gdi_name.clone())
+            .collect();
+        self.masks.retain(|g, _| here.contains(g));
+        self.outputs.retain(|g, _| here.contains(g));
+        for g in here {
+            // A window over the old area is closed (quietly) and opened again.
+            self.outputs.remove(&g);
+            self.refresh_output(ctx, &g);
+            self.refresh_masks(&g, false);
+        }
+        self.refresh_seams();
+        // The captures start over: a display change can end them even where nothing moved.
+        self.overlapped.clear();
+        self.refresh_overlapped();
+        self.restack(ctx);
+    }
+}
+
+/// How often the UI wakes while a clock shows: four times a second, so the second's
+/// change is never more than a quarter of a second late on the tiles.
+pub(super) const CLOCK_TICK: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// A screen's output window and what it draws from.
+pub(super) struct Output {
+    pub(super) win: seraphim_win::pattern::PatternWindow,
+    shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
+    /// The second it was last drawn for, so a clock is drawn once a second.
+    drawn_at: i64,
+}
+
+/// What an output window draws: the screen's layers and the picture for its media.
+#[derive(Clone)]
+pub(super) struct OutputState {
+    screen: seraphim_core::show::Screen,
+    image: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
+    /// The picture's frames when it moves, and when it started.
+    animation: Option<(
+        std::sync::Arc<seraphim_core::animation::Animation>,
+        std::time::Instant,
+    )>,
+    fit: seraphim_core::settings::ImageFit,
+    /// The picture's scale, 1.0 as fitted.
+    scale: f64,
+    /// The picture moved from the centre, screen pixels.
+    offset: (i32, i32),
+    /// For a joined screen: the pair's picture and the part this screen shows.
+    span: Option<SpanCut>,
+    /// The patterns drawn from files (`patterns\` beside the app).
+    svgs: crate::folders::Svgs,
+    /// The countdown's cues, marked above its digits.
+    cues: Cues,
+    /// PAUSED, shown under a paused countdown.
+    paused_label: String,
+}
+
+/// A joined screen's share of the pair's picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SpanCut {
+    /// The pair's picture, pixels.
+    width: u32,
+    height: u32,
+    /// This screen's part of it.
+    slice: IRect,
+    /// The overlap both screens show (projector edge blending), in the pair's picture,
+    /// and whether the pair is side by side (else stacked).
+    overlap: Option<(IRect, bool)>,
+}
+
+/// Whether two output states show the same picture (the same decoded pixels).
+pub(super) fn same_picture(a: &OutputState, b: &OutputState) -> bool {
+    match (&a.image, &b.image) {
+        (Some((x, ..)), Some((y, ..))) => {
+            std::sync::Arc::ptr_eq(x, y) && a.fit == b.fit && a.offset == b.offset
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// An output window's picture at `w`×`h`: for a joined screen, its part of the pair's
+/// picture ([`render_whole`] at the pair's size, cut to this screen's slice, the overlap
+/// shown on both); otherwise [`render_whole`] itself.
+pub(super) fn render_screen(
+    st: &OutputState,
+    p: Option<seraphim_core::patterns::Pattern>,
+    w: u32,
+    h: u32,
+) -> seraphim_win::pattern::Frame {
+    let Some(cut) = st.span else {
+        return render_whole(st, p, w, h);
+    };
+    let mut whole = render_whole(st, p, cut.width, cut.height);
+    if p == Some(seraphim_core::patterns::Pattern::Checkerboard)
+        && let Some((band, across)) = cut.overlap
+    {
+        seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
+    }
+    let (dx, dy) = (cut.slice.x, cut.slice.y);
+    let shift = |r: IRect| IRect::new(r.x - dx, r.y - dy, r.w, r.h);
+    seraphim_win::pattern::Frame {
+        pixels: seraphim_core::join::crop(&whole.pixels, cut.width, cut.height, cut.slice),
+        text: whole.text.map(|t| seraphim_win::pattern::Text {
+            rect: shift(t.rect),
+            ..t
+        }),
+        clock: whole
+            .clock
+            .into_iter()
+            .map(|f| seraphim_core::show::Fill {
+                rect: shift(f.rect),
+                ..f
+            })
+            .collect(),
+        next_in: whole.next_in,
+    }
+}
+
+/// A screen's whole picture at `w`×`h`: the pattern `p` the window shows (it can change
+/// it with ← →), else the media, clock and mask, with the clock's message.
+pub(super) fn render_whole(
+    st: &OutputState,
+    p: Option<seraphim_core::patterns::Pattern>,
+    w: u32,
+    h: u32,
+) -> seraphim_win::pattern::Frame {
+    use seraphim_core::patterns::{Pattern, compose_image_placed};
+    let mut screen = st.screen.clone();
+    screen.pattern = p;
+    screen.blackout = false;
+    // A moving picture: the frame for now, and when the next one is due.
+    let (frame, next_in) = match &st.animation {
+        Some((a, start)) => {
+            let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let (i, next) = seraphim_core::animation::frame_at(&a.delays_ms, ms);
+            (
+                a.frames.get(i).map(|f| (f.as_slice(), a.width, a.height)),
+                Some(std::time::Duration::from_millis(u64::from(next))),
+            )
+        }
+        None => (None, None),
+    };
+    let picture = frame.or_else(|| {
+        st.image
+            .as_ref()
+            .map(|(rgba, iw, ih)| (rgba.as_slice(), *iw, *ih))
+    });
+    // A pattern from its file covers everything else, as a built-in one does; one kept
+    // as a file with no file (or one that can't be drawn) is black.
+    if let Some(pixels) = p
+        .filter(|p| seraphim_core::pattern_files::is_file_pattern(*p))
+        .map(|p| {
+            st.svgs
+                .get(&p)
+                .and_then(|svg| crate::folders::render_svg(svg, w, h))
+                .map(|mut px| {
+                    // The Grid: a thin white line round the screen's edge, behind it.
+                    if p == Pattern::Grid {
+                        seraphim_core::patterns::edge_behind(
+                            &mut px,
+                            w,
+                            h,
+                            seraphim_core::patterns::GRID_EDGE,
+                        );
+                    }
+                    px
+                })
+                .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h))
+        })
+    {
+        return seraphim_win::pattern::Frame {
+            pixels,
+            text: None,
+            clock: Vec::new(),
+            next_in: None,
+        };
+    }
+    let shows_media = screen.media.is_some() && picture.is_some();
+    let media = screen.media.as_ref().and(picture).map(|(rgba, iw, ih)| {
+        compose_image_placed(rgba, iw, ih, w, h, st.fit, st.scale, st.offset)
+    });
+    let now = seraphim_win::os::now();
+    let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
+        .unwrap_or_else(|| seraphim_core::patterns::render(Pattern::Black, w, h));
+    let (text, clock) = match (&screen.clock, p) {
+        (None, None) if !screen.message.is_empty() => {
+            let area = screen
+                .mask
+                .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+            let text = seraphim_win::pattern::Text {
+                text: screen.message.clone(),
+                rect: seraphim_core::show::message_alone(area),
+                rgb: seraphim_core::show::MESSAGE_RGB,
+            };
+            (Some(text), Vec::new())
+        }
+        (Some(c), None) => {
+            let area = screen
+                .mask
+                .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
+            let face = c.face(now);
+            let art = seraphim_core::show::clock_art(&face, area);
+            let rect = art.message;
+            // Paused: PAUSED in yellow where the message goes; else the message.
+            let text = if face.paused {
+                Some(seraphim_win::pattern::Text {
+                    text: st.paused_label.clone(),
+                    rect,
+                    rgb: seraphim_core::show::YELLOW,
+                })
+            } else {
+                (!screen.message.is_empty()).then(|| seraphim_win::pattern::Text {
+                    text: screen.message.clone(),
+                    rect,
+                    rgb: seraphim_core::show::MESSAGE_RGB,
+                })
+            };
+            let countdown = c.mode.counts_down();
+            let marks = cue_icons(&face, countdown, st.cues);
+            let at = seraphim_core::show::cue_marks(art.digits, area, marks.len());
+            for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
+                // A mark over the one before hides it there: its silhouette in black
+                // first, a little larger, then the mark.
+                if i > 0 {
+                    let grow = mark_grow(r.w);
+                    let side = r.w.min(r.h).max(1) as u32;
+                    if let Some(sil) = mark_silhouette(icon, side, grow) {
+                        let g = grow as i32;
+                        paint_alpha(&mut pixels, w, h, &sil, r.x - g, r.y - g, [0, 0, 0]);
+                    }
+                }
+                paint_icon(&mut pixels, w, h, icon, r, rgb);
+            }
+            (text, art.fills())
+        }
+        _ => (None, Vec::new()),
+    };
+    seraphim_win::pattern::Frame {
+        pixels,
+        text,
+        clock,
+        next_in: next_in.filter(|_| shows_media && p.is_none()),
+    }
+}
