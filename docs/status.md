@@ -73,7 +73,7 @@ Built and checked on Linux (fmt, core and CLI tests, clippy for Windows with and
 | 8 Pattern window, clock, masks | Done. The pattern window floats as its own OS window (docked beside the Inspector on request); keys over a tile (Ctrl+B, timer start/pause/reset/±minutes) |
 | 9 Media | Done: recent media with previews (video frames too), dropping on a tile, SVG, % size; pictures through WIC (HEIC, AVIF, JPEG XL, TIFF, RAW with their codecs), animated GIF/WebP/APNG; crossfades between patterns and pictures (CPU blend in the output window); video by mpv (found beside Seraphim, one folder up, or PATH) or Windows, with loop, mute, play/pause, seek, fits, the clock over it, and its player let go after 30 s paused. **Not built:** crossfades into or out of video, fade-in over the desktop |
 | Extra: soundboard | Done: ding, bells, announcement (shipped files), own slots, Ctrl+1…9, crossfade, volume (MFPlay) |
-| 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz) — untested on hardware |
+| 10 CLI control, DDC writes | CLI control done (pipe, tests); DDC/CI brightness and contrast writes done, in `apply` builds only (debounced to 10 Hz); loading a profile sets its saved values — untested on hardware |
 | 11 Release | This table; TESTING.md v0.2.0 section; Windows run still to do |
 
 ## Next action

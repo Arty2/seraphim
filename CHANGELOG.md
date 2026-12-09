@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
 - Tabular: columns past the window's width (Bit Depth onward) were cut off; the table scrolls sideways to them
 - Settings: a click in the side list can land before the page has its heights, leaving the end of the section before in view; it lands on the heading
 - A bell exactly 3 s late was left out with the later ones; it rings, as meant

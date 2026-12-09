@@ -139,6 +139,24 @@ impl Profile {
             .collect()
     }
 
+    /// The brightness (VCP 0x10) and contrast (0x12) the profile saved, in percent, for
+    /// each connected monitor it matches: what loading it sets over DDC/CI. The input
+    /// source is saved but never switched (the monitor would leave this PC).
+    pub fn ddc_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<(MonitorKey, u8, u8)> {
+        let m = match_monitors(self, monitors, by);
+        let mut out = Vec::new();
+        for &(pi, mi) in &m.pairs {
+            let d = &self.displays[pi];
+            let key = &monitors[mi].key;
+            for (code, pct) in [(0x10, d.brightness), (0x12, d.contrast)] {
+                if let Some(pct) = pct {
+                    out.push((key.clone(), code, pct.min(100)));
+                }
+            }
+        }
+        out
+    }
+
     /// The profile as its file's JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("profiles always serialise")
@@ -577,6 +595,31 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn ddc_values_go_to_the_monitors_they_match() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Desk", &ms);
+        p.displays[0].brightness = Some(65);
+        p.displays[0].contrast = Some(75);
+        p.displays[1].contrast = Some(120);
+        p.displays[1].input = Some(0x0F);
+        let by = MatchBy::ModelAndSerial;
+        assert_eq!(
+            p.ddc_for(&ms, by),
+            vec![
+                (ms[0].key.clone(), 0x10, 65),
+                (ms[0].key.clone(), 0x12, 75),
+                (ms[1].key.clone(), 0x12, 100),
+            ],
+            "brightness and contrast only, capped at 100; the input isn't switched"
+        );
+        // A monitor that isn't connected gets nothing.
+        assert_eq!(
+            p.ddc_for(&ms[1..], by),
+            vec![(ms[1].key.clone(), 0x12, 100)]
+        );
     }
 
     #[test]

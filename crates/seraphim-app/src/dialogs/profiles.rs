@@ -516,7 +516,9 @@ fn footer_row(
                 out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
             }
             // Nothing to load when the setup already is the profile.
-            let current = profile.is_some_and(|p| app.profile_differences(p) == 0);
+            // Brightness and contrast count here too: loading is how they come back.
+            let current =
+                profile.is_some_and(|p| app.profile_differences(p) == 0 && app.ddc_matches(p));
             let already = t("load-profile-current");
             let can_load = profile.is_some() && !current;
             let b = crate::widgets::dialog_buttons(

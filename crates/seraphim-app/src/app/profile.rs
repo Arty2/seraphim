@@ -27,6 +27,21 @@ impl SeraphimApp {
         )
     }
 
+    /// Whether the connected monitors' brightness and contrast are what `p` saved (a
+    /// monitor that hasn't answered over DDC/CI counts as matching: nothing to set).
+    pub fn ddc_matches(&self, p: &Profile) -> bool {
+        let by = self.settings.profiles.match_by;
+        p.ddc_for(self.monitors(), by)
+            .iter()
+            .all(|(key, code, pct)| {
+                let now = self.ddc_state.get(&key.id()).and_then(|s| match code {
+                    0x10 => s.brightness,
+                    _ => s.contrast,
+                });
+                now.is_none_or(|v| v.percent() == *pct)
+            })
+    }
+
     /// Saves the current setup as `name` and makes it the active profile.
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
@@ -166,8 +181,35 @@ impl SeraphimApp {
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
+        // Brightness and contrast aren't display settings Apply sets: like joins, they
+        // take effect at once.
+        #[cfg(feature = "apply")]
+        for (key, code, pct) in p.ddc_for(monitors, by) {
+            self.set_ddc(&key, code, pct);
+        }
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
+    }
+
+    /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), in percent, over
+    /// DDC/CI. Only a value the monitor reported can be set (its maximum is needed).
+    #[cfg(feature = "apply")]
+    pub(super) fn set_ddc(&mut self, key: &seraphim_core::model::MonitorKey, code: u8, pct: u8) {
+        let id = key.id();
+        let Some(state) = self.ddc_state.get_mut(&id) else {
+            return;
+        };
+        let vcp = match code {
+            0x10 => state.brightness.as_mut(),
+            _ => state.contrast.as_mut(),
+        };
+        if let Some(v) = vcp {
+            // Shown at once; the next reading confirms it.
+            v.current = u32::from(pct.min(100)) * v.max / 100;
+            if let Some(d) = &self.ddc {
+                d.set(&id, code, v.current);
+            }
+        }
     }
 
     /// Asks for a profiles file, then reads and checks it on a worker (a network drive
