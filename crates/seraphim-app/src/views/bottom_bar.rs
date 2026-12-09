@@ -184,6 +184,7 @@ impl Fit {
                     .width(ui);
                 let profile = Btn::new(Icon::Template, &l.profile)
                     .min_width(fit.profile_w())
+                    .max_width(PROFILE_W)
                     .chevron()
                     .width(ui);
                 let save = Btn::new(Icon::Save, &l.save)
@@ -303,7 +304,8 @@ fn profile_label(app: &SeraphimApp) -> String {
     }
 }
 
-/// The profile menu's width; narrower when the bar is short of room.
+/// The profile menu's width, which also caps a long name (cut with …); when the bar is
+/// short of room a shorter name lets it shrink to the narrow width.
 const PROFILE_W: f32 = 180.0;
 const PROFILE_NARROW_W: f32 = 130.0;
 /// The least of the status worth showing (it's cut with … below its full width).
@@ -328,7 +330,7 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, l: &Labels, fit: Fit, out: &
     let tip = t("profile-tip");
     let mut btn = Btn::new(Icon::Template, &l.profile)
         .min_width(fit.profile_w())
-        .max_width(fit.profile_w())
+        .max_width(PROFILE_W)
         .chevron();
     btn = if btn.label_cut(ui) {
         btn.tip(&full_tip)
