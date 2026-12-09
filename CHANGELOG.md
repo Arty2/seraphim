@@ -100,7 +100,7 @@
 ### Changed
 - Show panel: Black sits in the title row (number, ★, name, ▾ … Black, Pin, Float); the screen's Preview | Live runs the full width under the pictures; each section's Preview | Live and Reset sit in its heading row, right of its name; Reset is a curved arrow
 - Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
-- A screen's square (tile and Inspector header) with nothing on it shows two thin corners, as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
+- A screen's square (tile and Inspector header) with nothing on it shows two thin corners on the canvas's or Inspector's own ground (no black fill), as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
 - The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end
 - Soundboard: its buttons sit in the middle of the bar. The Inspector was 6 px too wide and covered the bar's left edge; it keeps to its width now, so the panels beside it no longer overlap it either
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
