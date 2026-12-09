@@ -101,6 +101,7 @@
 - Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
 - A screen's square (tile and Inspector header) with nothing on it shows two thin corners, as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
 - The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end
+- Soundboard: its buttons sit in the middle of the bar (they were a few pixels left of it)
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut

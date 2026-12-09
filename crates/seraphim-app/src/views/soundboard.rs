@@ -35,7 +35,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .frame(
             Frame::new()
                 .fill(theme::BG2)
-                .inner_margin(Margin::symmetric(((WIDTH - BUTTON) / 2.0) as i8, 10)),
+                // No side margins: everything is centred on the bar's own width, so it
+                // sits in the middle of what shows between its line and the window's edge.
+                .inner_margin(Margin::symmetric(0, 10)),
         )
         .show(ui, |ui| {
             // The volume keeps the bottom; the buttons scroll above it when the window is
@@ -56,7 +58,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
-                    .show(ui, |ui| slots_column(ui, app, out));
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                            slots_column(ui, app, out);
+                        });
+                    });
             });
             let at = Rect::from_min_size(
                 pos2(
@@ -105,9 +111,9 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Co
     y + TOGGLE_LINE_GAP
 }
 
-/// The line under the Inspector's toggle: its length (a little under the buttons'
-/// width, as the mockup's 30 px) and the space above and below it.
-const TOGGLE_LINE_W: f32 = 30.0;
+/// The line under the Inspector's toggle: its length (a short rule, well inside the
+/// buttons' width) and the space above and below it.
+const TOGGLE_LINE_W: f32 = 18.0;
 const TOGGLE_LINE_GAP: f32 = 6.0;
 
 /// One button per sound: no fill or outline, only a fill while hovered; an empty slot (and
