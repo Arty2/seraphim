@@ -3,6 +3,8 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Tabular: columns past the window's width (Bit Depth onward) were cut off; the table scrolls sideways to them
+- Settings: a click in the side list can land before the page has its heights, leaving the end of the section before in view; it lands on the heading
 - A bell exactly 3 s late was left out with the later ones; it rings, as meant
 - A countdown or clock on a screen keeps counting while a file dialog is open (it stopped until the dialog closed); a bell that would come more than 3 s late is left out, the fade at zero still happens
 - A profile that differs from the setup only in Duplicate no longer shows as matching it ("current", "Matches profile")
@@ -48,6 +50,14 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
+- Tabular: click a column header to sort by it (again to reverse)
+- A red dot after the version while any screen shows something; a click opens the Show panel
+- The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")
+- The message field remembers the last five messages sent (▾ beside it); Clear History on Exit clears them too
+- A picture or video dropped on the Show panel's Media section goes on that screen
+- Toggles say On or Off beside the switch, as Windows Settings does
+- Tab shows an accent ring round the focused button or toggle
 - Timer: a length with seconds, typed as `7m30`, `90s` or `45m` (the colon stays for a time of day); `seraphim-cli timer` takes the same
 - seraphim-cli `profiles`: how many display settings differ from each profile, and whether one is the current setup
 - Checkerboard (06), in Outline's place: squares the Grid's size in 80 % and 50 % gray, each named by its row letter and column number (A1, A2 … B1) in seven-segment letters, to name a spot on the screen. `checkerboard` in scripts; on joined projectors it carries the blend ramp
@@ -79,6 +89,15 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
+- Undo, Redo, Apply and Identify tips show their shortcut
+- Tabular: Name has more room and Model less
+- The soundboard shows one empty + after the last sound, not a row of them
+- A space before % everywhere (150 %, Gray 50 %, CPU 3 %)
+- Dim text (hints, subtitles) is lighter, for 4.5:1 contrast on the window and panels
+- Dialog buttons in Windows' order, the main action first: [Load Profile] [Close], [Save] [Don't Save] [Cancel], [Keep Changes] [Revert]; Enter saves on the exit prompt and loads in Manage Profiles
+- The selected tile is drawn over the others where tiles overlap
+- Long names are cut with … in the Inspector and Show panel headers, whole on hover
 - Timer: Enter in the field sets the countdown, and Enter again starts it (also with the pointer away from the panel); digits typed over a tile work the same way (they started at once)
 - Manage Profiles: Load Profile is greyed when the setup already is that profile (Already the current setup)
 - Import… reads the profiles file in the background, so a slow drive doesn't hold the window up

@@ -56,16 +56,16 @@ over the desktop picture and cover most of it (tile 1 in 15-show-preview.png). A
 them below the tile.
 - `views/canvas.rs`: the specs lines (`at.specs_w`, `truncated`).
 
-## Q8 Canvas: number keys select a monitor
+## Q8 Canvas: number keys select a monitor  [DONE]
 Keys 1–9 on the canvas select that monitor, as a click on its badge does. Esc clears the
 selection. Not while a text field has focus. Add them to Shortcuts (i18n).
 
-## Q9 Queue list: names, not numbers
+## Q9 Queue list: names, not numbers  [DONE]
 "Display 3 → position -2560, -200" becomes the badge and name ("3 PD27 → …"). A click on a
 row selects that monitor.
 - `views/bottom_bar.rs` `staged_list()`.
 
-## Q10 Shortcuts in tooltips
+## Q10 Shortcuts in tooltips  [DONE: Undo, Redo, Apply, Identify]
 The Undo, Redo, History, Apply and Identify tooltips show their keyboard shortcut
 ("Undo  Ctrl+Z"), taken from the same table Shortcuts uses so the two can't drift apart.
 
@@ -74,25 +74,25 @@ Discard loses its label before Save does today (05-staged.png). Labels go in one
 order across the whole bar: Identify → Save → Discard → Queue (count stays). Apply keeps
 its label.
 
-## Q12 Tabular: Name column wider
+## Q12 Tabular: Name column wider  [DONE]
 Names are cut short ("U27 ...", "EPS...") while Model repeats the name. Give Name the room;
 make Model narrower.
 - `views/table.rs`.
 
-## Q13 Tabular: columns scroll sideways
+## Q13 Tabular: columns scroll sideways  [DONE: scrolls sideways; ID isn't held in place (egui_extras has no frozen columns)]
 "Bit Depth" is cut off at the right and the columns after it can't be reached. Horizontal
 scrolling, with ID (and the picture) kept in place.
 
-## Q14 Tabular: click a header to sort
+## Q14 Tabular: click a header to sort  [DONE: ID, Name, Model, Brand, Resolution, Refresh, Scale, Graphics Card]
 Click a column header to sort by it, click again to reverse. ID order is the default; the
 sort isn't saved.
 
-## Q15 Title bar: on-air dot
+## Q15 Title bar: on-air dot  [DONE: a red dot after the version (there's no Show button in the title bar); a click opens the Show panel]
 When any section on any screen is Live, a small red dot (`theme::LIVE_RED`) on the Show
 button in the title bar, so it shows with the panel closed. Tooltip: how many screens are
 Live.
 
-## Q16 Right rail: one empty + slot
+## Q16 Right rail: one empty + slot  [DONE]
 The rail shows five empty "+" circles. Show one "+" and add a slot only when one is filled.
 
 ## Q17 Demo: two profiles that differ (was: one "current" only)  [DONE]
@@ -105,20 +105,20 @@ saves, so 09-profiles.png shows "current" on one only.
 Load Profile is disabled when the setup already matches the selected profile, with the tip
 "Already the current setup".
 
-## Q19 Settings: the clicked section's heading at the top
+## Q19 Settings: the clicked section's heading at the top  [DONE: jumps again until the heading is at the top]
 A click in the side list scrolls so that the section's heading is at the top. Today the
 end of the previous section still shows above it (07-settings.png).
 
-## Q20 Settings: the side list follows the scroll
+## Q20 Settings: the side list follows the scroll  [DONE (it already did)]
 While you scroll, the side list highlights the section in view (the topmost heading at or
 above the top edge). It doesn't fight a click: right after a click, the clicked one stays.
 
-## Q21 Canvas: selected tile on top
+## Q21 Canvas: selected tile on top  [DONE]
 When tiles overlap at small sizes, the selected tile and its header are drawn above the
 others (15-show-preview.png: tile 3's badge and tile 1's specs).
 - `views/canvas.rs`: draw order, and hit testing in the same order.
 
-## Q22 Ctrl+K command search
+## Q22 Ctrl+K command search  [LATER]
 A small search box over the window that lists actions with their shortcuts, filtered as you
 type: load a profile, a pattern on screen N, Identify, black out a screen, open Settings, and
 so on. Enter runs, Esc closes. It's built on the same action table as Shortcuts and Q10
@@ -184,12 +184,12 @@ more than a few seconds late.
 - Check on Windows: does the countdown on the audience screen keep counting while a file
   dialog is open? The overlays run on their own thread, so it should.
 
-## Q32 One table of actions
+## Q32 One table of actions  [PARTLY: tooltips read APP_SHORTCUTS; a test checks names and clashes]
 Shortcuts, the tooltips' keys (Q10), the number keys (Q8) and Ctrl+K (Q22) all read one
 table of actions: id, key, i18n name. A test checks that no two actions share a key and
 that every action's string exists. Do this before Q8, Q10 and Q22.
 
-## Q33 Long names in the demo walk
+## Q33 Long names in the demo walk  [DONE: scene 24-long-names; Inspector and Show panel titles cut with a tip]
 One demo monitor and one profile get a 40-character name, so the CI screenshots show
 cut-off text in the canvas, table, Inspector header, Show panel title and profile menu.
 Check that each is cut with "…" and shown in full on hover.
@@ -206,7 +206,7 @@ Import… reads the chosen JSON on the UI thread (`app/profile.rs` `import_profi
 network drive can hang it. Read and parse on a worker, as the sound copy does (Q26), and
 store the profiles when it's done.
 
-## Q36 Show panel: drop media on the Media section
+## Q36 Show panel: drop media on the Media section  [DONE]
 Dropping a picture or video on the Show panel's Media section puts it in that screen's
 Preview media. Today a drop only works on canvas tiles. It uses the same import path
 (`import_media`).
@@ -226,16 +226,16 @@ In the timer field, the first Enter sets the typed length (as now). Enter again,
 nothing new typed, starts it. Same on a tile's typed digits. Hint text under the field
 says so.
 
-## Q40 Overtime in the window title
+## Q40 Overtime in the window title  [DONE]
 While a countdown is in overtime on any screen, the window's title (taskbar) reads
 "+2:14 · Seraphim", so it's seen with Seraphim minimized. Back to "Seraphim" when none is.
 With several, the longest overtime.
 
-## Q41 Message presets
+## Q41 Message presets  [DONE]
 The message field remembers the last 5 messages sent (▾ beside it; a click fills the
 field). Kept in settings, and cleared with Settings → Safety's clear-history option.
 
-## Q42 Title bar: Snap Layouts on Maximize
+## Q42 Title bar: Snap Layouts on Maximize  [NOT DONE: needs WM_NCHITTEST in the window procedure; to be built and tried on Windows]
 Windows 11 shows the Snap Layouts flyout when the pointer is over Maximize. Seraphim draws
 its own title bar, so the flyout never appears. Answer `WM_NCHITTEST` with `HTMAXBUTTON`
 over the Maximize button's rect, from `seraphim-win`, with the rect taken from
@@ -243,7 +243,7 @@ over the Maximize button's rect, from `seraphim-win`, with the rect taken from
 - Check on Windows: the flyout opens on hover, a click still maximizes and restores, and
   it works at 100 %, 150 % and 200 % scaling.
 
-## Q43 Dialog buttons in Windows order
+## Q43 Dialog buttons in Windows order  [DONE: `widgets::dialog_buttons`; Enter saves on the exit prompt and loads in Manage Profiles]
 The main action comes first, then Close or Cancel: [Load Profile] [Close], not
 [Close] [Load Profile] (09-profiles.png). Check every dialog (profiles, the
 keep-or-revert dialog, the confirm-send and confirm-apply dialogs, Settings) and make the
@@ -256,24 +256,24 @@ keep-or-revert dialog after it is already Windows' own pattern ("Keep these disp
 settings?", Keep Changes / Revert, with a countdown) and stays as it is.
 - Remove the `confirm` string if nothing else uses it.
 
-## Q45 Toggles show On / Off
+## Q45 Toggles show On / Off  [DONE]
 Like Windows Settings, each toggle has its state as text beside it: "On" or "Off", to
 the left of the switch. That covers Primary Display, Audience Screen, and the toggles in
 Settings. Do it in the shared toggle in `widgets.rs`, with i18n strings.
 
-## Q46 Contrast check
+## Q46 Contrast check  [DONE: TEXT3 0x7a → 0x8c; test in theme.rs]
 Measure the theme's text colours against the backgrounds they're drawn on (BG, panel,
 tile header) and raise any below WCAG 4.5:1 (3:1 for large text and icons). Suspects:
 `TEXT3` (tile subtitles, table Model, hints) and disabled labels. Add a unit test in
 `theme.rs` that computes the ratios, so a later colour change can't drop below them.
 
-## Q47 Keyboard focus and Tab order
+## Q47 Keyboard focus and Tab order  [PARTLY: accent focus ring after Tab, number keys idle while a control has focus; Tab order not reviewed]
 Tab moves through the bottom bar, Inspector, Show panel and dialogs in reading order,
 with a visible accent focus ring (2 px, outside the control). Space and Enter press the
 focused button. Esc leaves a text field without losing what was typed. Check that the
 canvas keys (Q8, the arrows) only act when no control has focus.
 
-## Q48 Always a space before %
+## Q48 Always a space before %  [DONE: `model::percent`]
 A space before % everywhere, as the sound volumes already have ("65 %"): scale "150 %",
 "Gray 50 %", the table and the tile specs. One formatter in core, used by app and CLI
 text (the CLI's JSON stays numeric). Check i18n strings that write % themselves.
@@ -284,7 +284,7 @@ The active one shows its label (as in 06-tabular.png). With the window wide enou
 of them show labels; when narrow, they're icon-only with tooltips. They drop their labels
 before the bottom bar's (Q1, Q11).
 
-## Q50 Floating Show panel: title with a squared number and the Live timer
+## Q50 Floating Show panel: title with a squared number and the Live timer  [DONE in code: `1` + U+FE0E + U+20E3; how Windows draws it still to check]
 The title (`pattern-window-title`, now "[ 1 ] U27 4K") becomes the number in a square,
 then the nickname: "1⃣ U27 4K". With the Timer section Live on that screen, the time comes
 first: "12:34 · 1⃣ U27 4K". Overtime "+2:14 · …", paused "⏸ 12:34 · …". A timer only
