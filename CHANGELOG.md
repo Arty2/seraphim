@@ -3,6 +3,9 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
+- A video's picture in the Show panel was blurred and stretched: its preview is made at the panel's size, in the video's own shape, and the decoder's padding is cut off (1920 × 1088 is 1920 × 1080)
+- `seraphim-cli sync offset -0.12` was refused as an unknown option; a negative number is a value
 - A picture dropped on the Show panel's Media section was taken twice
 - Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
 - Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
@@ -61,6 +64,10 @@
 - Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
 - Tabular: click a column header to sort by it (again to reverse)
 - The moving bars (a playing sound, a video's tile, the volume button) are six thin bars in the same space, centred, a wave passing across them; drawn at 15 fps rather than 30, so less work while sound plays
+- A resize grip (dots) in the bottom-right corner of the main window and the widget
+- The Checkerboard starts at the top-left corner (A1) instead of the middle, and every square has its name, cut ones partly
+- The Show panel's pattern tiles use its width, four across, as the media's recent tiles; its content sits in the middle (the scroll bar's room is in the right margin); Pin shows only when it floats
+- Media: R (rotation) is a drag-or-type field like the size, now labelled S; double-click R for 0°
 - The floating Show panel has no Windows title bar: its title row moves it (not ▾ or its buttons), its own × closes it, its top and bottom edges make it taller or shorter, and a thin line goes round it; the taskbar still names it, the timer first while one runs
 - The ꙮ logo turns red while any screen shows something (the wordmark stays as it is); a click on it opens the Show panel
 - The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")

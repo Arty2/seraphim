@@ -339,7 +339,8 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
     rgba
 }
 
-/// A `w`×`h` (at most) preview of a picture or a video (a frame a tenth of the way in).
+/// A preview of a picture or a video (a frame a tenth of the way in) within `w`×`h`,
+/// its shape kept.
 fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> {
     let name = path.to_string_lossy();
     let img = if seraphim_core::video::is_video(&name) {
@@ -350,7 +351,14 @@ fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> 
         decode(path, true).ok()?.still
     };
     let size = img.dimensions();
-    let t = image::imageops::thumbnail(&img, w, h);
+    let k = (f64::from(w) / f64::from(size.0.max(1)))
+        .min(f64::from(h) / f64::from(size.1.max(1)))
+        .min(1.0);
+    let t = image::imageops::thumbnail(
+        &img,
+        ((f64::from(size.0) * k).round() as u32).max(1),
+        ((f64::from(size.1) * k).round() as u32).max(1),
+    );
     Some((
         egui::ColorImage::from_rgba_unmultiplied(
             [t.width() as usize, t.height() as usize],

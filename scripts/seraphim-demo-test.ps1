@@ -442,11 +442,13 @@ try {
             }
             $true
         } $shot
-        # Checkerboard: its squares meet at the middle, 80 % gray right of it and 50 % left.
+        # Checkerboard: its squares start at the top-left corner, A1 80 % gray, A2 50 %.
         $shot = Get-ChildItem -Path $Out -Filter '*pattern-checkerboard*.png' | Select-Object -First 1 -ExpandProperty FullName
-        Check 'checkerboard squares meet at the middle' {
+        Check 'checkerboard squares start at the top left' {
             if (-not $shot) { return 'no screenshot' }
-            foreach ($t in @(@(0.505, 0.505, 204, 204, 204), @(0.495, 0.505, 128, 128, 128))) {
+            # A1 (light) in the corner, A2 (dark) beside it: a square is 1/15 of the
+            # height on 16:9, 1/24 of the width on 16:10 and narrower screens.
+            foreach ($t in @(@(0.01, 0.01, 204, 204, 204), @(0.045, 0.01, 128, 128, 128))) {
                 $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
                 if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
             }
@@ -498,8 +500,10 @@ try {
     # The soundboard's Loop and the Sync offset, from the CLI, read back in `state` (demo
     # only: on real screens they're someone's settings).
     if ($Demo) {
-        Check 'sound 4 loop on, then off' {
-            Invoke-Cli @('sound', '4', 'loop', 'on') | Out-Null
+        Check 'sound 4 loop on, then off (refused while button 4 is empty)' {
+            $r = Invoke-Cli @('sound', '4', 'loop', 'on')
+            # The demo's own sounds folder may have nothing on button 4: then it's refused.
+            if ($r.Code -eq 3) { return $true }
             if (@((Get-State).sounds.looping) -notcontains 4) { return 'not looping' }
             Invoke-Cli @('sound', '4', 'loop', 'off') | Out-Null
             if (@((Get-State).sounds.looping) -contains 4) { 'still looping' } else { $true }

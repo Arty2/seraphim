@@ -436,14 +436,55 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// The bottom-right grip: drawn above everything, it takes a drag before what's under it.
+fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
+    let zone = Rect::from_min_max(r.right_bottom() - Vec2::splat(GRIP), r.right_bottom());
+    let resp = ui.interact(zone, Id::unique("resize-grip"), Sense::drag());
+    if resp.hovered() || resp.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeNorthWest);
+    }
+    if resp.drag_started() {
+        out.push(Command::BeginResize(ResizeDirection::SouthEast));
+    }
+    let color = if resp.hovered() || resp.dragged() {
+        theme::TEXT2
+    } else {
+        theme::TEXT3
+    };
+    let p = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::unique("resize-grip-paint"),
+    ));
+    // Rows of 1, 2, 3 dots from the top, right-aligned: a triangle in the corner.
+    let origin = r.right_bottom() - Vec2::splat(GRIP_STEP / 2.0 + 1.0);
+    for row in 0..3_u8 {
+        for col in 0..=row {
+            let at = origin - vec2(f32::from(col) * GRIP_STEP, f32::from(2 - row) * GRIP_STEP);
+            p.rect_filled(
+                Rect::from_center_size(at, Vec2::splat(GRIP_DOT)),
+                0.0,
+                color,
+            );
+        }
+    }
+}
+
 /// How far in from the window's edges it can be resized from.
 const RESIZE_EDGE: f32 = 5.0;
 
-/// Invisible grab zones along the window edges for resizing a borderless window.
+/// The resize grip's side, bottom right: three rows of dots, as Windows' own size grip.
+const GRIP: f32 = 14.0;
+/// The grip's dots: their size and the step between them.
+const GRIP_DOT: f32 = 2.0;
+const GRIP_STEP: f32 = 4.0;
+
+/// Grab zones along the window edges for resizing a borderless window, and a grip
+/// drawn in its bottom-right corner (dots in a triangle) that resizes both ways.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     const EDGE: f32 = RESIZE_EDGE;
     const CORNER: f32 = 12.0;
     let r = ui.ctx().content_rect();
+    resize_grip(ui, r, out);
     use ResizeDirection as D;
     let zones = [
         (

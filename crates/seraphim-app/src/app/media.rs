@@ -192,7 +192,9 @@ impl SeraphimApp {
                         let tex = ctx.load_texture(
                             format!("recent {name}"),
                             i,
-                            egui::TextureOptions::LINEAR,
+                            // Mipmaps: drawn far smaller in the recent row, still smooth.
+                            egui::TextureOptions::LINEAR
+                                .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
                         );
                         (tex, size)
                     });
@@ -505,8 +507,10 @@ pub(super) fn file_name_of(name: &str) -> String {
         .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
-/// Recent pictures' previews in the pattern window, px (they're drawn 68 × 40).
-pub(super) const RECENT_THUMB: (u32, u32) = (96, 64);
+/// Recent pictures' and videos' previews, at most this size in px (their shape kept):
+/// drawn small in the Show panel's recent row, and, for a video, as its large picture
+/// too (the section's width, sharp at 200 %).
+pub(super) const RECENT_THUMB: (u32, u32) = (720, 405);
 
 /// The chosen picture's preview in the swatch and picker, longest side in pixels.
 pub(super) const PREVIEW_SIDE: f64 = 136.0;

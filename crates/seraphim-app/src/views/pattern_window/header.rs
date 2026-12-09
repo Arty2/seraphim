@@ -12,7 +12,7 @@ use seraphim_core::show::{Screen, Section};
 use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Black,
-/// Pin (the floating panel stays on top) and Dock / Float, on one line. Docked in the
+/// Pin (floating only: it stays on top) and Dock / Float, on one line. Docked in the
 /// Tabular view or floating, Close too; docked in the Graphical view, the canvas's Show
 /// button and Esc close it. Floating, the rest of the line moves the window (it has no
 /// title bar).
@@ -58,7 +58,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        let buttons = if close { 5.0 } else { 4.0 };
+        // ▾, Black and Dock; Pin when floating; Close when floating or in the Tabular view.
+        let buttons = 3.0 + f32::from(u8::from(!docked)) + f32::from(u8::from(close));
         let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
@@ -114,28 +115,21 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             {
                 out.push(Command::DockPatternWindow(!docked));
             }
-            // Pin: the floating panel stays above other windows. Docked, it floats the
-            // panel and pins it in one go.
-            let pinned = on_top && !docked;
-            let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
-            let tip = if docked {
-                "pattern-pin-docked-tip"
-            } else if pinned {
-                "pattern-unpin-tip"
-            } else {
-                "pattern-pin-tip"
-            };
-            if Btn::icon(icon)
-                .kind(Kind::Quiet)
-                .on(pinned)
-                .tip(&t(tip))
-                .show(ui)
-                .clicked()
-            {
-                if docked {
-                    out.push(Command::DockPatternWindow(false));
-                    out.push(Command::PinPatternWindow(true));
+            // Pin, floating only: the panel stays above other windows.
+            if !docked {
+                let icon = if on_top { Icon::PinFilled } else { Icon::Pin };
+                let tip = if on_top {
+                    "pattern-unpin-tip"
                 } else {
+                    "pattern-pin-tip"
+                };
+                if Btn::icon(icon)
+                    .kind(Kind::Quiet)
+                    .on(on_top)
+                    .tip(&t(tip))
+                    .show(ui)
+                    .clicked()
+                {
                     out.push(Command::PinPatternWindow(!on_top));
                 }
             }

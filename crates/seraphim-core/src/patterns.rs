@@ -264,19 +264,16 @@ pub fn checker_name(row: u32, col: u32) -> String {
     format!("{letters}{}", col + 1)
 }
 
-/// The Checkerboard's pixels (RGB, top-down): squares lined up on the screen's middle,
-/// as the Grid's lines are, each with its name in its middle in black.
+/// The Checkerboard's pixels (RGB, top-down): squares from the top-left corner (A1, light),
+/// each with its name in its middle in black; a square cut by the right or bottom edge
+/// keeps as much of its name as shows.
 fn checkerboard(w: u32, h: u32) -> Vec<[u8; 3]> {
     let side = checker_side(w, h);
-    let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-    // The squares' indexes from the middle: the first (partly shown) row and column.
-    let first_col = (-cx / side).floor() as i64;
-    let first_row = (-cy / side).floor() as i64;
     let mut px = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
-        let row = ((f64::from(y) + 0.5 - cy) / side).floor() as i64;
+        let row = ((f64::from(y) + 0.5) / side).floor() as i64;
         for x in 0..w {
-            let col = ((f64::from(x) + 0.5 - cx) / side).floor() as i64;
+            let col = ((f64::from(x) + 0.5) / side).floor() as i64;
             px.push(if (row + col).rem_euclid(2) == 0 {
                 CHECKER_LIGHT
             } else {
@@ -284,25 +281,17 @@ fn checkerboard(w: u32, h: u32) -> Vec<[u8; 3]> {
             });
         }
     }
-    // Names, on the squares whose name fits on the screen.
     let text_h = (side * CHECKER_LABEL).round().max(5.0) as i32;
-    let last_col = ((f64::from(w) - cx) / side).ceil() as i64;
-    let last_row = ((f64::from(h) - cy) / side).ceil() as i64;
-    for row in first_row..last_row {
-        for col in first_col..last_col {
-            let name = checker_name((row - first_row) as u32, (col - first_col) as u32);
-            let mid_x = (cx + (col as f64 + 0.5) * side).round() as i32;
-            let mid_y = (cy + (row as f64 + 0.5) * side).round() as i32;
-            let rects = seven_segment_text(&name, mid_x, mid_y, text_h);
-            let fits = rects
-                .iter()
-                .all(|r| r.x >= 0 && r.y >= 0 && r.right() <= w as i32 && r.bottom() <= h as i32);
-            if !fits {
-                continue;
-            }
-            for r in rects {
-                for y in r.y..r.bottom() {
-                    for x in r.x..r.right() {
+    let cols = (f64::from(w) / side).ceil() as u32;
+    let rows = (f64::from(h) / side).ceil() as u32;
+    for row in 0..rows {
+        for col in 0..cols {
+            let name = checker_name(row, col);
+            let mid_x = ((f64::from(col) + 0.5) * side).round() as i32;
+            let mid_y = ((f64::from(row) + 0.5) * side).round() as i32;
+            for r in seven_segment_text(&name, mid_x, mid_y, text_h) {
+                for y in r.y.max(0)..r.bottom().min(h as i32) {
+                    for x in r.x.max(0)..r.right().min(w as i32) {
                         px[(y as u32 * w + x as u32) as usize] = [0, 0, 0];
                     }
                 }
@@ -1450,11 +1439,12 @@ mod tests {
         assert!((checker_side(1920, 1080) - 72.0).abs() < 1e-9);
         let (w, h) = (1920u32, 1080u32);
         let c = render(Pattern::Checkerboard, w, h);
-        // The squares meet at the middle: light on one side, dark on the other.
+        // The squares start at the top-left corner: A1 light, the next one along dark.
         let [lr, ..] = CHECKER_LIGHT;
         let [dr, ..] = CHECKER_DARK;
-        assert_eq!(px(&c, w, 961, 541)[2], lr);
-        assert_eq!(px(&c, w, 958, 541)[2], dr);
+        assert_eq!(px(&c, w, 2, 2)[2], lr);
+        assert_eq!(px(&c, w, 74, 2)[2], dr);
+        assert_eq!(px(&c, w, 74, 74)[2], lr);
         // Some name was drawn (black) in a square's middle.
         assert!(c.chunks_exact(4).any(|p| p[..3] == [0, 0, 0]));
         assert_eq!(checker_name(0, 0), "A1");

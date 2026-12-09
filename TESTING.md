@@ -239,7 +239,7 @@ prints what to collect:
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
+`patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -463,6 +463,15 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
+- [ ] **Copy**: Settings → Debug's Copy, then paste in Notepad: the report. Select a few
+      lines in its text, right-click → Copy: only those lines; Select All, then Ctrl+C.
+      The Inspector's Copy (settings, specs) pastes too. Ctrl+C / Ctrl+V in a text field.
+- [ ] **Resize grip**: dots in the main window's bottom-right corner (and the widget's):
+      drag them to resize both ways; the cursor turns diagonal over them.
+- [ ] **Checkerboard**: starts at the top-left corner with A1 (light); every square shows
+      its name, the ones cut by the right and bottom edges partly.
+- [ ] **Pattern tiles**: four across the Show panel's width, as wide as the media's
+      recent tiles.
 - [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
       its title row (the name, the number, the empty space; not ▾ or the buttons) to move
       it, also to another monitor; its top and bottom edges make it taller or shorter, not
@@ -494,8 +503,11 @@ Apply for these (see "Apply" below for that).
       rest; each shape's tip says what it's for; a shape the screen already has is greyed
       and its tip says why. Nowhere does an empty tip pop up.
 - [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
-      over it), not only an icon. The name has the size on its right (1920 × 1080); the
-      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      over it), sharp and in its own shape (not blurred or stretched), not only an
+      icon. The name has the size on its right (1920 × 1080, not 1088); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R is a
+      drag-or-type field like S (the size, labelled S): drag it (the angle applies when
+      let go), double-click for 0°, or type
       45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
       corners on the screen); −90 gives 270°. The X label sits level with its field. The
       volume is as wide as the canvas's, with its ▾.
@@ -540,7 +552,8 @@ Apply for these (see "Apply" below for that).
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
-      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
+      unpinned, other windows can cover it; docked, there's no Pin. The content has the
+      same room left and right (the scroll bar in the right margin). Scrolling the
       sections leaves the header (title bar with Black, the Preview and Live pictures,
       the switch) in place. The header's Preview takes every section off the screen (the tile
       too, and the Live picture), Live puts them back and lights; Live again: all back in

@@ -242,7 +242,8 @@ impl Args {
                 }
                 "-h" | "--help" => words = vec!["help".to_owned()],
                 "-V" | "--version" => words = vec!["version".to_owned()],
-                s if s.starts_with('-') => {
+                // A negative number (`sync offset -0.12`) is a word, not an option.
+                s if s.starts_with('-') && s.parse::<f64>().is_err() => {
                     return Err(CliError::Usage(format!("unknown option {s}")));
                 }
                 _ => words.push(a),
