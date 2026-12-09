@@ -13,8 +13,10 @@ screenshots of 881df4f.
 
 1. **Black moves to the title row.** Its order is number, ★, name, ▾ … Black (eye), Pin, Float / Dock.
    Right-click on Black still blacks out every other screen.
-2. **No × while docked.** A docked panel closes with the canvas's Show button (it's lit
-   while the panel is open) or Esc. Floating, the window's own × closes it, as now.
+2. **No × while docked in the Graphical view.** There, a docked panel closes with the
+   canvas's Show button (it's lit while the panel is open) or Esc. In the Tabular view,
+   which has no Show button, the docked panel keeps its ×. Floating, the window's own ×
+   closes it, as now.
 3. **The pictures sit right under the title row**, as now, and the whole screen's
    Preview | Live sits under them on its own, full width (Black no longer beside it).
 4. **Each section's Preview | Live moves into its heading row.** The name (TIMER, MEDIA,
@@ -114,19 +116,23 @@ Generated a phrase at a time, from a seed, by rules (no samples):
 | 4–5 | `header.rs` (`stage_switch`, `preview_live` takes a width), each section's caller (`timer.rs`, `media.rs`, `masks.rs`, `patterns.rs`); `icons.rs` gains `Reset` (`assets/icons/carbon/reset.svg` is there) |
 | 6 | `views/patterns.rs` (the square: two 1 px corner strokes, inset by a fifth of its side, when nothing shows; the timer's icon at four fifths of the side), `views/inspector.rs` (its header uses the same square) |
 | 7–8 | `chrome.rs` (the toggle leaves the toolbar), `views/soundboard.rs` (the toggle at the top; the scroll area starts under it) |
-| Text | `assets/i18n/en/seraphim.ftl`: the docked × tooltip goes; button 00's name and tooltip, and the Stop All key, change |
+| Text | `assets/i18n/en/seraphim.ftl`: the docked ×'s tooltip stays (Tabular only); button 00's name and tooltip, and the Stop All key, change |
 
 For the panel changes, check in `--demo` and in the CI screenshot walk (scenes 14–22 show the panel). Add the
 change to `CHANGELOG.md`. Run fmt, the core and CLI tests, and clippy for Windows both
 ways. The panel changes touch nothing in core.
 
-## Assumed, to confirm
+## Decided along the way
 
-- **The Inspector toggle** (change 8): "centred above the soundboard bar" read as the
-  top of the bar itself. The toolbar's top-right corner keeps the window buttons, and the
-  widget button sits there above the bar.
-- **No settings button on the desktop panel.** The phone design had one (gear) for the
-  remote's own settings; the desktop panel has nothing for it to open.
-- **Closing a docked panel in the Tabular view**, where there's no canvas Show button:
-  Esc, or a click on the screen's square in its row. Worth checking that this is enough
-  without the ×.
+- **The Inspector's toggle** sits at the top of the soundboard column, not in the
+  toolbar; the window buttons keep the top-right corner.
+- **No settings button** on the desktop panel (the phone design's gear is the remote's).
+- **The docked × stays in the Tabular view** only.
+
+## Order of work
+
+1. **Panel** (changes 1–8): one pull request, checked in `--demo` and by the CI
+   screenshot walk; CHANGELOG entry.
+2. **Waiting music**: `core::music` and its WAV example first (judged by ear on any
+   machine, tests on Linux), then `seraphim-win::music_stream`, then button 00, the keys
+   and ducking in the app. A second pull request, with its CHANGELOG entry.
