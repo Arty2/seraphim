@@ -40,7 +40,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        const BUTTONS_W: f32 = 140.0;
+        const BUTTONS_W: f32 = 168.0;
         let room = (ui.available_width() - BUTTONS_W).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);

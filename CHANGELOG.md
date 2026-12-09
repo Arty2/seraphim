@@ -97,7 +97,7 @@
 - Dim text (hints, subtitles) is lighter, for 4.5:1 contrast on the window and panels
 - Dialog buttons in Windows' order, the main action first: [Load Profile] [Close], [Save] [Don't Save] [Cancel], [Keep Changes] [Revert]; Enter saves on the exit prompt and loads in Manage Profiles
 - The selected tile is drawn over the others where tiles overlap
-- Long names are cut with … in the Inspector and Show panel headers, whole on hover
+- Long names are cut with … in the Inspector and Show panel headers and the bottom bar's profile menu (which kept growing with the name), whole on hover
 - Timer: Enter in the field sets the countdown, and Enter again starts it (also with the pointer away from the panel); digits typed over a tile work the same way (they started at once)
 - Manage Profiles: Load Profile is greyed when the setup already is that profile (Already the current setup)
 - Import… reads the profiles file in the background, so a slow drive doesn't hold the window up

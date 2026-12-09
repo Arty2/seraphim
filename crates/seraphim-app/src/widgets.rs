@@ -36,6 +36,8 @@ pub struct Btn<'a> {
     count: Option<usize>,
     tip: Option<&'a str>,
     min_width: f32,
+    /// The widest it gets: a longer label is cut with "…".
+    max_width: f32,
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
@@ -66,6 +68,7 @@ impl<'a> Btn<'a> {
             count: None,
             tip: None,
             min_width: 0.0,
+            max_width: f32::INFINITY,
             muted_label: false,
             unavailable: false,
         }
@@ -118,6 +121,17 @@ impl<'a> Btn<'a> {
         self
     }
 
+    /// The widest it gets: a longer label is cut with "…" ([`Self::label_cut`] says so).
+    pub fn max_width(mut self, w: f32) -> Self {
+        self.max_width = w;
+        self
+    }
+
+    /// Whether [`Self::max_width`] cuts the label.
+    pub fn label_cut(&self, ui: &Ui) -> bool {
+        self.galleys(ui).0.is_some_and(|g| g.elided)
+    }
+
     /// Draws the label in the placeholder grey (e.g. "Profile" with no profiles saved).
     pub fn muted_label(mut self) -> Self {
         self.muted_label = true;
@@ -140,9 +154,21 @@ impl<'a> Btn<'a> {
         } else {
             theme::body()
         };
+        // Room for the label within max_width: the rest of the button's parts first.
+        let mut others = theme::BUTTON_PAD_X * 2.0;
+        if self.icon.is_some() {
+            others += theme::ICON + theme::BUTTON_GAP;
+        }
+        if self.chevron {
+            others += theme::ICON_SMALL + theme::BUTTON_GAP;
+        }
         let galley = self.label.map(|t| {
-            ui.painter()
-                .layout_no_wrap(t.to_owned(), font, Color32::PLACEHOLDER)
+            if self.max_width.is_finite() {
+                truncated(ui, t, font, Color32::PLACEHOLDER, self.max_width - others)
+            } else {
+                ui.painter()
+                    .layout_no_wrap(t.to_owned(), font, Color32::PLACEHOLDER)
+            }
         });
         let badge = self.count.map(|n| {
             ui.painter()

@@ -323,11 +323,18 @@ const INSPECTOR_GAP: f32 = 16.0;
 fn profile_controls(ui: &mut Ui, app: &SeraphimApp, l: &Labels, fit: Fit, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let active = app.active_profile();
+    // A long name is cut to the menu's width; the tip then gives it whole.
+    let full_tip = format!("{}\n{}", l.profile, t("profile-tip"));
     let tip = t("profile-tip");
     let mut btn = Btn::new(Icon::Template, &l.profile)
         .min_width(fit.profile_w())
-        .tip(&tip)
+        .max_width(fit.profile_w())
         .chevron();
+    btn = if btn.label_cut(ui) {
+        btn.tip(&full_tip)
+    } else {
+        btn.tip(&tip)
+    };
     if active.is_none() {
         btn = btn.muted_label();
     }
