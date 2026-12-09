@@ -800,7 +800,13 @@ foreach ($item in @(
     'The soundboard: each sound plays once, crossfades, at the chosen volume.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
-    'Find My Mouse, the volume keys, and global shortcuts while another app is in front.'
+    'Find My Mouse, the volume keys, and global shortcuts while another app is in front.',
+    'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
+    'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
+    'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
+    'Profiles (real mode): save a profile, change a monitor''s brightness in the Inspector, then load the profile. The brightness and contrast go back to what was saved.',
+    'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
+    'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

@@ -24,6 +24,7 @@
 - With a gap and Desktop Too, a window spanning the pair reaches the far edge (it stopped short by the gap's width, as for an overlap)
 - A file dropped on a tile with the UI zoomed (not 100 %) went to the wrong tile
 - An older sound that's no longer there stops the soundboard's move-in from trying again at every start
+- Test script: checks by eye for Snap Layouts, Ctrl+K, the floating Show panel's title, profile brightness, Tab order and timers during file dialogs
 - Test script: a screen with a message counts as in use; the final check compares messages and what's in Preview too
 - Settings: Esc while recording any shortcut cancels it (Panic and Blackout Here used to close the window); Esc in the search clears it without closing; a global shortcut can't take the countdown's keys; Reset Defaults clears shortcut messages; the folder buttons hide while searching; a hand-set keep-or-revert time shows in its menu; an extreme number in seraphim.conf no longer stops Seraphim from starting
 - Apply no longer empties Undo and Redo: after applying, Undo stages the setup from before (they still start over when a monitor is plugged in or out)

@@ -267,7 +267,7 @@ tile header) and raise any below WCAG 4.5:1 (3:1 for large text and icons). Susp
 `TEXT3` (tile subtitles, table Model, hints) and disabled labels. Add a unit test in
 `theme.rs` that computes the ratios, so a later colour change can't drop below them.
 
-## Q47 Keyboard focus and Tab order  [PARTLY: accent focus ring after Tab, number keys idle while a control has focus; Tab order not reviewed]
+## Q47 Keyboard focus and Tab order  [PARTLY: accent focus ring after Tab, number keys idle while a control has focus; Tab follows drawing order (title bar, bottom bar, soundboard, Inspector, Show panel, canvas), which the panels' layout needs; the test script asks for the order on Windows]
 Tab moves through the bottom bar, Inspector, Show panel and dialogs in reading order,
 with a visible accent focus ring (2 px, outside the control). Space and Enter press the
 focused button. Esc leaves a text field without losing what was typed. Check that the
@@ -284,7 +284,7 @@ The active one shows its label (as in 06-tabular.png). With the window wide enou
 of them show labels; when narrow, they're icon-only with tooltips. They drop their labels
 before the bottom bar's (Q1, Q11).
 
-## Q50 Floating Show panel: title with a squared number and the Live timer  [DONE in code: `1` + U+FE0E + U+20E3; how Windows draws it still to check]
+## Q50 Floating Show panel: title with a squared number and the Live timer  [DONE in code: `1` + U+FE0E + U+20E3; how Windows draws it is a check by eye in the test script]
 The title (`pattern-window-title`, now "[ 1 ] U27 4K") becomes the number in a square,
 then the nickname: "1⃣ U27 4K". With the Timer section Live on that screen, the time comes
 first: "12:34 · 1⃣ U27 4K". Overtime "+2:14 · …", paused "⏸ 12:34 · …". A timer only
