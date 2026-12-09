@@ -274,10 +274,7 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
             .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
     }
     let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
-    // It never ends: the looping circle, always.
-    let ring = if on { theme::accent() } else { theme::TEXT3 };
-    ui.painter()
-        .circle_stroke(r.center(), LOOP_RING, Stroke::new(1.5, ring));
+    // No looping circle: that marks a sound set to loop, and the music always does.
     if on {
         super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
     } else {
