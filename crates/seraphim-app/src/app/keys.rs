@@ -183,7 +183,7 @@ impl SeraphimApp {
             }
             // Off the tiles, 1–9 select that monitor, as a click on its badge does; not
             // while a control has the keyboard focus.
-            if !ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.focused().is_none()) {
+            if !ctx.egui_wants_keyboard_input() {
                 ctx.input_mut(|i| {
                     for (n, key) in DIGIT_KEYS.iter().enumerate().skip(1) {
                         if i.consume_key(Modifiers::NONE, *key)

@@ -177,6 +177,7 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
+    // Not while a field or a focused button has the keyboard.
     let free = !ui.ctx().egui_wants_keyboard_input();
     if free && ui.ui_contains_pointer() {
         timer_keys(ui.ctx(), app, m, out);

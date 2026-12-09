@@ -137,7 +137,7 @@ impl SeraphimApp {
         }
     }
 
-    /// "Display 2 → Portrait", "Display 2 → Portrait · +2 more" or "Loaded profile “Desk”".
+    /// "2 PD27 → Portrait", "2 PD27 → Portrait · +2 more" or "Loaded profile “Desk”".
     #[cfg(feature = "apply")]
     pub(super) fn staged_description(&self, changes: &[seraphim_core::staging::Change]) -> String {
         if let Some(name) = &self.staged_profile {

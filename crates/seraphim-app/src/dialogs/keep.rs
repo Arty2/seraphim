@@ -1,7 +1,7 @@
 //! "Keep these display settings?" after Apply (PLAN.md §6): Keep, or Revert, which also
 //! happens when the countdown runs out. Only built with the `apply` feature.
 
-use egui::{Align, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, RichText, Stroke, Ui};
+use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;

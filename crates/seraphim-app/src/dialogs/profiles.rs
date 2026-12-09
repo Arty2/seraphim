@@ -339,6 +339,8 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 let commit = resp.lost_focus()
                     || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
                 if commit {
+                    // The Enter that ends the rename doesn't also press Load Profile.
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
                     if name.trim() != p.name {
                         out.push(Command::RenameProfile {
                             from: p.name.clone(),
@@ -528,6 +530,7 @@ fn footer_row(
                 ],
             );
             // Enter loads (the main action), when no field takes it.
+            // Not while a field or a button has the keyboard (Enter is theirs then).
             let enter = can_load
                 && !ui.ctx().egui_wants_keyboard_input()
                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
