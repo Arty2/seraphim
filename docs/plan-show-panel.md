@@ -24,8 +24,10 @@ screenshots of 881df4f.
    tooltip and action.
 6. **The tile square's blank state** is the square itself with two right-angle corners
    drawn inside it, top right and bottom left, sized to the square, as in the Show
-   button's glyph. No icon sits inside, and no cross. This applies on canvas tiles and
-   in the Inspector's header. A timer, a pattern or media still show as they do now.
+   button's glyph, in thin (1 px) grey strokes. No icon sits inside, and no cross. This
+   applies on canvas tiles and in the Inspector's header. A pattern or media still show
+   as they do now. A timer, clock or stopwatch shows its icon larger, about four fifths
+   of the square's side (now `ICON_SMALL`, 14 px), in white, so it reads at a glance.
    The Patterns section's **None** tile keeps its cross: there it means "no pattern".
 7. **The soundboard stays at the window's right edge**, as today. Its buttons keep no
    labels.
@@ -110,7 +112,7 @@ Generated a phrase at a time, from a seed, by rules (no samples):
 |---|---|
 | 1–3 | `views/pattern_window/header.rs` (`title_bar`, `top_row`) |
 | 4–5 | `header.rs` (`stage_switch`, `preview_live` takes a width), each section's caller (`timer.rs`, `media.rs`, `masks.rs`, `patterns.rs`); `icons.rs` gains `Reset` (`assets/icons/carbon/reset.svg` is there) |
-| 6 | `views/patterns.rs` (the square: two corner strokes painted in it, inset by a fifth of its side, when nothing shows), `views/inspector.rs` (its header uses the same square) |
+| 6 | `views/patterns.rs` (the square: two 1 px corner strokes, inset by a fifth of its side, when nothing shows; the timer's icon at four fifths of the side), `views/inspector.rs` (its header uses the same square) |
 | 7–8 | `chrome.rs` (the toggle leaves the toolbar), `views/soundboard.rs` (the toggle at the top; the scroll area starts under it) |
 | Text | `assets/i18n/en/seraphim.ftl`: the docked × tooltip goes; button 00's name and tooltip, and the Stop All key, change |
 
