@@ -3,6 +3,8 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
+- Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
 - Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
 - Tabular: columns past the window's width (Bit Depth onward) were cut off; the table scrolls sideways to them
 - Settings: a click in the side list can land before the page has its heights, leaving the end of the section before in view; it lands on the heading
@@ -92,6 +94,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut
 - Tabular: Name has more room and Model less

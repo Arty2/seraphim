@@ -79,9 +79,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     let sp = ui.spacing().item_spacing.x;
                     let half = inspector.map(|r| (r.width() - sp) / 2.0);
                     if let Some(r) = inspector {
-                        // The next button's right edge on the Inspector's (add_space comes
-                        // on top of the item spacing).
-                        ui.add_space((ui.max_rect().right() - r.right() - sp).max(0.0));
+                        // Apply's right edge on the Inspector's (no item spacing comes
+                        // between a space and the next button).
+                        ui.add_space((ui.max_rect().right() - r.right()).max(0.0));
                     }
                     let apply = apply_button(&labels, &changes, half);
                     if apply.show(ui).clicked() {

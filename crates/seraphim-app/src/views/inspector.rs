@@ -151,23 +151,24 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
     let left = badge.right() + 10.0;
     let width = eye.left() - 8.0 - left;
-    let marker = Rect::from_min_size(
-        pos2(left, badge.top() + 2.0),
+    let title_font = egui::FontId::new(15.0, theme::semibold());
+    let cap = title_font.size * crate::widgets::CAP_HEIGHT;
+    // The ☐ / ★ centered on the title's capitals, as on the canvas; the capitals start
+    // level with the badge's top.
+    let marker = Rect::from_center_size(
+        pos2(left + theme::ICON_SMALL / 2.0, badge.top() + cap / 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),
     );
     let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
     crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
-    let title_font = egui::FontId::new(15.0, theme::semibold());
     let title_left = marker.right() + 6.0;
     let edit_id = egui::Id::unique(("nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
-    // The title's capitals start level with the badge's top, as on the canvas.
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
-    let title_top = badge.top()
-        - (crate::widgets::baseline(&probe) - title_font.size * crate::widgets::CAP_HEIGHT);
+    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
     let line_h = probe.size().y;
     if let Some(mut buf) = editing {
         // Edited in place: the same font, at the title's place, with no box around it.
