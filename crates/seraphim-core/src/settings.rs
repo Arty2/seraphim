@@ -19,8 +19,10 @@ use toml::{Table, Value};
 
 use crate::shortcut::{Key, Shortcut};
 
-/// Bumped when a change can't be handled by the lenient reader (renamed or re-typed keys).
-pub const SCHEMA_VERSION: i64 = 1;
+/// Bumped when the lenient reader can't take a change, or a stored value moves on once.
+///
+/// 2: Find My Mouse's On the Screen goes from When Seraphim Is Hidden to Always.
+pub const SCHEMA_VERSION: i64 = 2;
 
 // ---------------------------------------------------------------------------------------
 // Choices
@@ -1038,6 +1040,15 @@ impl Settings {
         let mut settings = Settings::default();
         settings.visit(&mut reader);
         read_old_find_mouse(&table, &mut settings, &mut reader.seen);
+        // Before schema 2, On the Screen was often left at When Seraphim Is Hidden, so the
+        // ring never reached the real pointer with Seraphim in front: Always, once.
+        let before_2 = table
+            .get("schema_version")
+            .and_then(Value::as_integer)
+            .is_some_and(|v| v < 2);
+        if before_2 && settings.find_mouse.on_screen == FindMouseScreen::WhenHidden {
+            settings.find_mouse.on_screen = FindMouseScreen::Always;
+        }
         // Up to v0.2.0 the widget's global shortcut was Ctrl+Shift+W, now the in-app quit.
         if settings.shortcuts.toggle_widget == Shortcut::ctrl_shift(Key::Letter('W')) {
             settings.shortcuts.toggle_widget = TOGGLE_WIDGET;
@@ -2263,6 +2274,22 @@ mod tests {
                 let _ = Settings::from_toml(&text);
             }
         }
+    }
+
+    #[test]
+    fn find_mouse_on_screen_moves_to_always_once() {
+        let old = "schema_version = 1\n[find_mouse]\non_screen = \"when_hidden\"\n";
+        let (s, _) = Settings::from_toml(old).unwrap();
+        assert_eq!(s.find_mouse.on_screen, FindMouseScreen::Always);
+        // Chosen again after the move: kept.
+        let new = "schema_version = 2\n[find_mouse]\non_screen = \"when_hidden\"\n";
+        let (s, _) = Settings::from_toml(new).unwrap();
+        assert_eq!(s.find_mouse.on_screen, FindMouseScreen::WhenHidden);
+        let never = "schema_version = 1\n[find_mouse]\non_screen = \"never\"\n";
+        assert_eq!(
+            Settings::from_toml(never).unwrap().0.find_mouse.on_screen,
+            FindMouseScreen::Never
+        );
     }
 
     #[test]

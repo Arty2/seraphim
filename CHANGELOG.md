@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Find My Mouse rang only on the previews while Seraphim was in front: settings saved before now move from On the Screen: When Seraphim Is Hidden to Always, once (settings schema 2; Always was already the default)
 - Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
 - A video's picture in the Show panel was blurred and stretched: its preview is made at the panel's size, in the video's own shape, and the decoder's padding is cut off (1920 × 1088 is 1920 × 1080)
 - `seraphim-cli sync offset -0.12` was refused as an unknown option; a negative number is a value

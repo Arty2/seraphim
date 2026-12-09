@@ -1028,6 +1028,9 @@ request #3, in rough order of risk.
       real pointer and follows it; a click or key ends it, or it fades after you stop
       moving. With On the Screen → Never, nothing appears while hidden. It never shows in
       Seraphim's own previews.
+- [ ] Settings → Mouse → On the Screen reads Always (an older settings file that said
+      When Seraphim Is Hidden is moved to Always once). With Seraphim in front, tap Ctrl
+      twice: a ring round the real pointer too, as well as on the previews.
 - [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
       feature off it does nothing.
 - [ ] Turn it off: nothing shows it.
