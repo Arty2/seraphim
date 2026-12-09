@@ -240,7 +240,8 @@ impl SeraphimApp {
         };
         if let Some(v) = vcp {
             // Shown at once; the next reading confirms it.
-            v.current = u32::from(pct.min(100)) * v.max / 100;
+            // Rounded, so it reads back as the same percent ([`Vcp::percent`]).
+            v.current = (u32::from(pct.min(100)) * v.max + 50) / 100;
             if let Some(d) = &self.ddc {
                 d.set(&id, code, v.current);
             }

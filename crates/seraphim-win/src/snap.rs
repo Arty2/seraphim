@@ -131,7 +131,7 @@ unsafe extern "system" fn proc_(
                 let _ = unsafe { TrackMouseEvent(&raw mut track) };
             }
             set(&HOVER, true);
-            return LRESULT(0);
+            // On to Windows too: its handling of the hover opens the flyout.
         }
         WM_NCMOUSELEAVE => {
             set(&HOVER, false);

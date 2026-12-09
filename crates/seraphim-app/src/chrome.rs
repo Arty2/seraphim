@@ -406,13 +406,24 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let (hovered, pressed) = seraphim_win::snap::looks();
     let max = quiet(icon).tip(&tip).looks(hovered, pressed).show(ui);
     let px = ui.ctx().pixels_per_point();
-    let r = max.rect;
-    seraphim_win::snap::set_maximize_rect(Some([
-        (r.left() * px).round() as i32,
-        (r.top() * px).round() as i32,
-        (r.right() * px).round() as i32,
-        (r.bottom() * px).round() as i32,
-    ]));
+    let mut r = max.rect;
+    // Not under a menu, a floating Show panel or a dialog's backdrop (they'd lose their
+    // clicks there); and below the edge the window is resized by.
+    let on_top = ui
+        .ctx()
+        .layer_id_at(r.center())
+        .is_none_or(|l| l == ui.layer_id());
+    if !app.maximized {
+        r.min.y = r.min.y.max(RESIZE_EDGE);
+    }
+    seraphim_win::snap::set_maximize_rect(on_top.then(|| {
+        [
+            (r.left() * px).round() as i32,
+            (r.top() * px).round() as i32,
+            (r.right() * px).round() as i32,
+            (r.bottom() * px).round() as i32,
+        ]
+    }));
     if max.clicked() || seraphim_win::snap::take_click() {
         out.push(Command::ToggleMaximize);
     }
@@ -443,9 +454,12 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// How far in from the window's edges it can be resized from.
+const RESIZE_EDGE: f32 = 5.0;
+
 /// Invisible grab zones along the window edges for resizing a borderless window.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
-    const EDGE: f32 = 5.0;
+    const EDGE: f32 = RESIZE_EDGE;
     const CORNER: f32 = 12.0;
     let r = ui.ctx().content_rect();
     use ResizeDirection as D;
