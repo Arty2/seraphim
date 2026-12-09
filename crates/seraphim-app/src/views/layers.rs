@@ -96,7 +96,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             (on_tile.width() * ppp).round().max(1.0) as i32,
             (on_tile.height() * ppp).round().max(1.0) as i32,
         );
-        let (tex, digits, line) = clock_texture(ui.ctx(), &m.key.id(), &face, small);
+        let (tex, ink, digits, line) = clock_texture(ui.ctx(), &m.key.id(), &face, small);
         let back = |ir: IRect| {
             Rect::from_min_size(
                 on_tile.min + vec2(ir.x as f32 / ppp, ir.y as f32 / ppp),
@@ -104,7 +104,9 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             )
         };
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        p.image(tex.id(), on_tile, uv, Color32::WHITE);
+        if let Some(tex) = tex {
+            p.image(tex.id(), back(ink), uv, Color32::WHITE);
+        }
         // The cue marks above the digits, as on the screen.
         let cues = crate::app::marks::Cues {
             heads_up: app.settings.sounds.chime_at_warning,
@@ -152,12 +154,13 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
 /// How many clock pictures are kept per screen: its tile and the Show panel's preview.
 const CLOCK_SIZES_KEPT: usize = 2;
 
-/// One clock picture made for a tile: what it shows, the texture, and where its digits
-/// and message line are.
-type ClockPicture = (String, egui::TextureHandle, IRect, IRect);
+/// One clock picture made for a tile: what it shows, the texture (none with nothing
+/// drawn) and where it goes, and where its digits and message line are.
+type ClockPicture = (String, Option<egui::TextureHandle>, IRect, IRect, IRect);
 
-/// The clock drawn at `small` (a tile's own pixels) as a texture, with where its digits
-/// and message line are.
+/// The clock drawn at `small` (a tile's own pixels) as a texture of just its ink (the
+/// glyphs' box: no screen-sized see-through picture laid over the tile, which some GPUs
+/// drew with a tint), where that box is, and where its digits and message line are.
 ///
 /// Drawn again only when what it shows or its size changes. A screen keeps its last
 /// [`CLOCK_SIZES_KEPT`] (its tile and the Show panel's preview), so a zoom leaves none
@@ -167,7 +170,7 @@ fn clock_texture(
     screen: &str,
     face: &seraphim_core::show::Face,
     small: IRect,
-) -> (egui::TextureHandle, IRect, IRect) {
+) -> (Option<egui::TextureHandle>, IRect, IRect, IRect) {
     let key = format!(
         "{}|{}|{}|{:?}|{}|{}x{}",
         face.digits,
@@ -182,37 +185,49 @@ fn clock_texture(
     let mut kept: Vec<ClockPicture> = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     if let Some(i) = kept.iter().position(|(k, ..)| *k == key) {
         let found = kept.remove(i);
-        let out = (found.1.clone(), found.2, found.3);
+        let out = (found.1.clone(), found.2, found.3, found.4);
         kept.insert(0, found);
         ctx.data_mut(|d| d.insert_temp(id, kept));
         return out;
     }
     let art = seraphim_core::show::clock_art(face, small);
-    let (w, h) = (small.w as usize, small.h as usize);
-    let mut px = vec![Color32::TRANSPARENT; w * h];
+    // The glyphs' box, inside the picture.
+    let (mut x0, mut y0, mut x1, mut y1) = (small.w, small.h, 0, 0);
     for g in &art.glyphs {
         let r = g.mask.rect;
-        let [cr, cg, cb] = g.rgb;
-        for my in 0..r.h {
-            for mx in 0..r.w {
-                let (x, y) = (r.x + mx, r.y + my);
-                let a = g.mask.alpha[(my * r.w + mx) as usize];
-                if a > 0 && (0..small.w).contains(&x) && (0..small.h).contains(&y) {
-                    px[y as usize * w + x as usize] =
-                        Color32::from_rgba_unmultiplied(cr, cg, cb, a);
+        x0 = x0.min(r.x.max(0));
+        y0 = y0.min(r.y.max(0));
+        x1 = x1.max(r.right().min(small.w));
+        y1 = y1.max(r.bottom().min(small.h));
+    }
+    let ink = IRect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0));
+    let tex = (ink.w > 0 && ink.h > 0).then(|| {
+        let (w, h) = (ink.w as usize, ink.h as usize);
+        let mut px = vec![Color32::TRANSPARENT; w * h];
+        for g in &art.glyphs {
+            let r = g.mask.rect;
+            let [cr, cg, cb] = g.rgb;
+            for my in 0..r.h {
+                for mx in 0..r.w {
+                    let (x, y) = (r.x + mx - ink.x, r.y + my - ink.y);
+                    let a = g.mask.alpha[(my * r.w + mx) as usize];
+                    if a > 0 && (0..ink.w).contains(&x) && (0..ink.h).contains(&y) {
+                        px[y as usize * w + x as usize] =
+                            Color32::from_rgba_unmultiplied(cr, cg, cb, a);
+                    }
                 }
             }
         }
-    }
-    let tex = ctx.load_texture(
-        format!("clock-tile-{screen}-{}x{}", small.w, small.h),
-        egui::ColorImage::new([w, h], px),
-        egui::TextureOptions::LINEAR,
-    );
-    kept.insert(0, (key, tex.clone(), art.digits, art.message));
+        ctx.load_texture(
+            format!("clock-tile-{screen}-{}x{}", small.w, small.h),
+            egui::ColorImage::new([w, h], px),
+            egui::TextureOptions::LINEAR,
+        )
+    });
+    kept.insert(0, (key, tex.clone(), ink, art.digits, art.message));
     kept.truncate(CLOCK_SIZES_KEPT);
     ctx.data_mut(|d| d.insert_temp(id, kept));
-    (tex, art.digits, art.message)
+    (tex, ink, art.digits, art.message)
 }
 
 /// The clock's message on the tile, as the screen draws it: grey, centred in its line at
