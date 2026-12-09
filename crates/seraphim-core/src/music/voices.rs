@@ -27,7 +27,7 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
         Part::Whistle => (0.05, -0.3),
         Part::Keys => (0.075, -0.25),
         Part::Organ => (0.055, 0.25),
-        Part::Voice => (0.1, -0.2),
+        Part::Voice => (0.16, -0.2),
         Part::Glock => (0.07, 0.4),
         Part::Bass => (0.26, 0.0),
         Part::Kick => (0.3, 0.0),
@@ -36,8 +36,10 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
     }
 }
 
-/// The flute's level against the bells': held notes carry more than struck ones.
+/// Each lead's level against the vibraphone's: the flute's held notes carry more than
+/// struck ones; the marimba's bright strike sits back (it stood out too much).
 const FLUTE_LEVEL: f32 = 0.85;
+const MARIMBA_LEVEL: f32 = 0.65;
 
 /// How much of each part goes to the room: the bells and keys most, the bass none.
 const fn reverb_send(part: Part) -> f32 {
@@ -385,10 +387,10 @@ impl Band {
             _ => 440.0 * 2f32.powf((pitch - 69) as f32 / 12.0),
         };
         let (level, pan) = level_and_pan(part);
-        let level = if part == Part::Melody && self.bell == Bell::Flute {
-            level * FLUTE_LEVEL
-        } else {
-            level
+        let level = match (part, self.bell) {
+            (Part::Melody, Bell::Flute) => level * FLUTE_LEVEL,
+            (Part::Melody, Bell::Marimba) => level * MARIMBA_LEVEL,
+            _ => level,
         };
         let amp = level * vel.clamp(0.0, 1.0);
         // Equal-power pan.
