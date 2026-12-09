@@ -2,7 +2,8 @@
 //! Patterns), each in Preview or Live, under a header that stays put. Floating, it's a
 //! window of its own beside Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
 //! works on the selected monitor (its title bar picks another); pinned, it stays on top.
-//! It closes with × or Esc, and stays open while you work elsewhere.
+//! It closes with Esc, the canvas's Show button, the floating window's × or, docked in
+//! the Tabular view, its own ×; it stays open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
@@ -171,8 +172,8 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The panel: its header, which stays put (the title bar, Preview and Live side by side,
-/// the Preview | Live switch and Black) and a line, over the four sections, which scroll
+/// The panel: its header, which stays put (the title bar with Black, Preview and Live
+/// side by side, the whole screen's Preview | Live switch) and a line, over the four sections, which scroll
 /// just under the line. With the pointer over it (and no field typed in), the timer keys
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
@@ -270,27 +271,6 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             ui.scroll_to_rect(r, Some(egui::Align::TOP));
         }
         areas.push((r, which));
-    }
-    // A picture or video dropped on the Media section: into this screen's Preview media.
-    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
-        if app.settings.ui.patterns_docked {
-            // Docked, the drop also reaches the main window's own handling: it leaves
-            // this one alone.
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
-        }
-        let dropped = ui.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .find(|p| crate::app::media::is_media_file(p))
-        });
-        if let Some(path) = dropped
-            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
-        {
-            out.push(Command::DropMedia(m.gdi_name.clone(), path));
-        }
     }
     // A picture or video dropped on the Media section: into this screen's Preview media.
     if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {

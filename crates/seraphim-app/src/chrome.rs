@@ -15,9 +15,8 @@ use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
-/// The inspector's content inset from its left edge: the toolbar's inspector toggle
-/// starts there, over the inspector's number badge.
-const INSPECTOR_INSET: f32 = 14.0;
+/// Room the window buttons take at the toolbar's right end, with its margin.
+const WINDOW_BUTTONS_W: f32 = 3.0 * (theme::BUTTON_H + 8.0) + 8.0;
 
 pub fn toolbar(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::top("toolbar")
@@ -43,9 +42,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let s = &app.settings.ui;
     let table = s.view == View::Tabular;
 
-    // The right group starts where the inspector does (left of the soundboard), so its
-    // toggle never moves and lines up with the inspector's content.
-    let right_w = theme::INSPECTOR_W + 1.0 + crate::views::soundboard::WIDTH;
+    // The window buttons keep the right end; the rest is the left group's.
+    let right_w = WINDOW_BUTTONS_W;
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.right() - right_w, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
 
@@ -124,8 +122,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             };
             if table {
-                // Tabular │ Preview · ⚙: Interactive, frame rate and the inspector toggle
-                // don't apply here, so they're hidden rather than greyed.
+                // Tabular │ Preview · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
                 ui.add_space(GEAR_SPACE);
                 settings_button(ui, out);
                 crate::views::usage::in_row(ui, app);
@@ -178,31 +175,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(
-                right_rect
-                    .with_min_x(right_rect.left() + INSPECTOR_INSET)
-                    .with_max_x(right_rect.right() - 8.0),
-            )
-            .layout(Layout::left_to_right(Align::Center)),
-        |ui| {
-            if !table {
-                let r = Btn::icon(Icon::RightPanelOpen)
-                    .kind(if s.inspector {
-                        Kind::Normal
-                    } else {
-                        Kind::Quiet
-                    })
-                    .on(s.inspector)
-                    .tip(&t("inspector-tip"))
-                    .show(ui);
-                if r.clicked() {
-                    out.push(Command::ToggleInspector);
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                window_controls(ui, app, out)
-            });
-        },
+            .max_rect(right_rect.with_max_x(right_rect.right() - 8.0))
+            .layout(Layout::right_to_left(Align::Center)),
+        |ui| window_controls(ui, app, out),
     );
 }
 

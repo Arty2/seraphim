@@ -1,9 +1,10 @@
 //! The test-pattern swatch in the inspector header, and the pattern miniatures the
 //! pattern window and the tiles draw (mockups 06i, 06j).
 //!
-//! The swatch is a sharp-cornered square: crossed by both diagonals when no pattern is
-//! shown on that monitor, a miniature of the pattern (blue outline) while one is. A click
-//! opens the pattern window for that monitor.
+//! The swatch is a sharp-cornered square showing what the screen shows (blue outline): a
+//! miniature of its pattern or picture, or its timer's icon, large. With nothing on the
+//! screen, two thin corners inside it, as in the canvas's Show button. A click opens the
+//! Show panel for that monitor.
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use seraphim_core::model::Monitor;
@@ -13,6 +14,13 @@ use crate::app::{Command, SeraphimApp};
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
+/// A timer's icon on the swatch, as a share of its side: large enough to read at a
+/// glance (the mockup's 21 of 26 px).
+const TIMER_ICON_SHARE: f32 = 0.8;
+/// The blank swatch's corners: how far in from its edges, and how long each arm, as
+/// shares of its side (the canvas's Show button's glyph, drawn at the square's size).
+const BLANK_INSET: f32 = 0.2;
+const BLANK_ARM: f32 = 0.25;
 /// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
 /// redraw.
 const SYNC_PREVIEW_FPS: f64 = 20.0;
@@ -28,7 +36,7 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         Sense::click(),
     );
     // What the screen shows: its pattern; else its picture (or a video's icon), or the
-    // timer's icon; else the crossed square.
+    // timer's icon (a clock's or stopwatch's); else the blank square.
     let live = app
         .screen_id(&m.gdi_name)
         .map(|id| app.show.live(&id))
@@ -58,14 +66,20 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     } else if live.clock.is_some() || !live.message.is_empty() {
         ui.painter()
             .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
-        crate::icons::Icon::Timer.paint(
+        let icon = match live.clock.map(|c| c.mode) {
+            Some(seraphim_core::show::ClockMode::Clock) => crate::icons::Icon::Time,
+            Some(seraphim_core::show::ClockMode::Stopwatch) => crate::icons::Icon::AlarmAdd,
+            _ => crate::icons::Icon::Timer,
+        };
+        let side = rect.width() * TIMER_ICON_SHARE;
+        icon.paint(
             ui,
-            Rect::from_center_size(inner.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
-            theme::TEXT,
+            Rect::from_center_size(inner.center(), vec2(side, side)),
+            Color32::WHITE,
         );
         true
     } else {
-        paint_preview(ui, inner, None);
+        paint_blank(ui, inner);
         false
     };
     let border = if showing {
@@ -185,6 +199,22 @@ pub(crate) fn tile(
         theme::TEXT2,
     );
     resp
+}
+
+/// The swatch with nothing on its screen: black, with two thin right-angle corners,
+/// top right and bottom left.
+fn paint_blank(ui: &Ui, r: Rect) {
+    let p = ui.painter_at(r);
+    p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
+    let ppp = ui.ctx().pixels_per_point();
+    // One physical pixel, on the pixel grid's centres so it stays sharp.
+    let s = Stroke::new(1.0 / ppp, theme::TEXT3);
+    let snap = |v: f32| ((v * ppp).floor() + 0.5) / ppp;
+    let (inset, arm) = (r.width() * BLANK_INSET, r.width() * BLANK_ARM);
+    let (l, t) = (snap(r.left() + inset), snap(r.top() + inset));
+    let (rt, b) = (snap(r.right() - inset), snap(r.bottom() - inset));
+    p.line(vec![pos2(rt - arm, t), pos2(rt, t), pos2(rt, t + arm)], s);
+    p.line(vec![pos2(l, b - arm), pos2(l, b), pos2(l + arm, b)], s);
 }
 
 /// Where the pattern files' previews are kept (egui temp data, by pattern name), made by

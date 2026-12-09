@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A picture dropped on the Show panel's Media section was taken twice
 - Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
 - Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
 - Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
@@ -96,6 +97,10 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Show panel: Black sits in the title row (number, ★, name, ▾ … Black, Pin, Float); the screen's Preview | Live runs the full width under the pictures; each section's Preview | Live and Reset sit in its heading row, right of its name; Reset is a curved arrow
+- Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
+- A screen's square (tile and Inspector header) with nothing on it shows two thin corners, as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
+- The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut

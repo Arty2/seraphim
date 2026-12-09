@@ -2,13 +2,12 @@
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::theme;
-use crate::widgets::caps_heading;
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::show::{Screen, Section};
 
-use super::header::stage_switch;
+use super::header::section_heading;
 use super::{edit, mark_of};
 
 /// The test patterns: click one to show it over everything, click it again to take it
@@ -21,8 +20,7 @@ pub(super) fn pattern_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-patterns"));
-    stage_switch(ui, app, m, s, Section::Pattern, out);
+    section_heading(ui, app, m, s, Section::Pattern, &t("pw-patterns"), out);
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
         .chain(Pattern::ALL.into_iter().map(Some))

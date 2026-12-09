@@ -4,13 +4,13 @@
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, caps_heading, chosen_outline};
+use crate::widgets::{Btn, chosen_outline};
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
 
-use super::header::stage_switch;
+use super::header::section_heading;
 use super::{WIDTH, edit, fit_image, frame, mark_of, placeholder, screen_image};
 
 /// The gap between the recent pictures under the current one.
@@ -41,8 +41,7 @@ pub(super) fn media_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-media"));
-    stage_switch(ui, app, m, s, Section::Media, out);
+    section_heading(ui, app, m, s, Section::Media, &t("pw-media"), out);
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
     let chosen = image.is_some() || video.is_some();
