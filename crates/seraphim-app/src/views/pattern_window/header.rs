@@ -13,15 +13,30 @@ use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Black,
 /// Pin (the floating panel stays on top) and Dock / Float, on one line. Docked in the
-/// Tabular view, Close too; docked in the Graphical view, the canvas's Show button and
-/// Esc close it; floating, the window's own ×.
+/// Tabular view or floating, Close too; docked in the Graphical view, the canvas's Show
+/// button and Esc close it. Floating, the rest of the line moves the window (it has no
+/// title bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.settings.ui.patterns_docked;
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
     // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
-    let close = docked && app.settings.ui.view == seraphim_core::settings::View::Tabular;
+    let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
+    // Floating in a window of its own: the line moves it, except where its buttons and
+    // ▾ are (they're added after, so they take the pointer first).
+    if !docked && !ui.ctx().embed_viewports() {
+        let rect = Rect::from_min_size(ui.cursor().min, line);
+        let grab = ui.interact(
+            rect,
+            egui::Id::unique("patterns-move-window"),
+            egui::Sense::drag(),
+        );
+        // This window's own, not Seraphim's: sent here rather than as a Command.
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
         crate::widgets::number_badge(
@@ -53,6 +68,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                         .font(egui::FontId::new(13.5, theme::semibold()))
                         .color(theme::TEXT),
                 )
+                // Not selectable: a drag on it moves the floating window.
+                .selectable(false)
                 .truncate(),
             );
         });
