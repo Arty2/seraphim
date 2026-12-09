@@ -1,0 +1,261 @@
+//! Ctrl+K: search Seraphim's actions by name and run one. Lists each action with its
+//! keys, filtered as you type ([`seraphim_core::search`]); ↑ ↓ pick, Enter runs, Esc
+//! closes.
+
+use egui::{
+    Align, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Sense, Stroke, TextEdit,
+    Ui, vec2,
+};
+use seraphim_core::patterns::Pattern;
+
+use crate::app::{Command, SeraphimApp};
+use crate::dialogs::settings::{SECTIONS, shortcut_keys};
+use crate::theme;
+
+/// One action: its name, its keys (empty for none) and what it does.
+struct Entry {
+    label: String,
+    keys: String,
+    cmd: Command,
+}
+
+/// Rows shown at once; typing narrows the rest down.
+const ROWS: usize = 10;
+const WIDTH: f32 = 520.0;
+const ROW_H: f32 = 30.0;
+
+/// What's typed and which row is picked, kept in egui memory while it's open.
+#[derive(Clone, Default)]
+struct State {
+    query: String,
+    pick: usize,
+}
+
+fn state_id() -> Id {
+    Id::unique("action_search")
+}
+
+/// Shows the search while `app.palette_open`.
+pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let ctx = ui.ctx().clone();
+    let mut st: State = ctx.data(|d| d.get_temp(state_id())).unwrap_or_default();
+    let mut entries = entries(app);
+    let found = seraphim_core::search::rank(&st.query, entries.iter().map(|e| e.label.as_str()));
+    // ↑ ↓ before the text field sees them.
+    let (up, down, enter) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, Key::ArrowDown),
+            i.key_pressed(Key::Enter),
+        )
+    });
+    if !found.is_empty() {
+        if down {
+            st.pick = (st.pick + 1) % found.len();
+        }
+        if up {
+            st.pick = (st.pick + found.len() - 1) % found.len();
+        }
+    }
+    st.pick = st.pick.min(found.len().saturating_sub(1));
+    let mut run: Option<usize> = None;
+    let modal = Modal::new(Id::unique("action_search_modal"))
+        .backdrop_color(Color32::from_black_alpha(110))
+        .frame(
+            Frame::new()
+                .fill(Color32::from_rgb(0x20, 0x20, 0x20))
+                .stroke(Stroke::new(1.0, theme::LINE2))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(10)),
+        )
+        .show(&ctx, |ui| {
+            ui.set_width(WIDTH);
+            let field = ui.add(
+                TextEdit::singleline(&mut st.query)
+                    .hint_text(app.i18n.t("palette-hint"))
+                    .desired_width(f32::INFINITY)
+                    .font(theme::body())
+                    .margin(Margin::symmetric(8, 6)),
+            );
+            field.request_focus();
+            if field.changed() {
+                st.pick = 0;
+            }
+            ui.add_space(6.0);
+            if found.is_empty() {
+                ui.add_sized(
+                    vec2(WIDTH, ROW_H),
+                    egui::Label::new(
+                        egui::RichText::new(app.i18n.t("palette-none")).color(theme::TEXT3),
+                    ),
+                );
+                return;
+            }
+            // The picked row stays in the window of rows shown.
+            let first = st.pick.saturating_sub(ROWS - 1);
+            for (row, &i) in found.iter().enumerate().skip(first).take(ROWS) {
+                let e = &entries[i];
+                let (rect, resp) = ui.allocate_exact_size(vec2(WIDTH, ROW_H), Sense::click());
+                if resp.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                    st.pick = row;
+                }
+                if row == st.pick {
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(6), theme::HOVER);
+                    let bar = egui::Rect::from_min_size(rect.min + vec2(0.0, 7.0), vec2(3.0, 16.0));
+                    ui.painter()
+                        .rect_filled(bar, CornerRadius::same(2), theme::accent());
+                }
+                let inner = rect.shrink2(vec2(12.0, 0.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(egui::RichText::new(&e.label).font(theme::body()));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(egui::RichText::new(&e.keys).color(theme::TEXT3));
+                        });
+                    });
+                });
+                if resp.clicked() {
+                    run = Some(i);
+                }
+            }
+            if found.len() > first + ROWS {
+                ui.label(
+                    egui::RichText::new(app.i18n.t_args(
+                        "palette-more",
+                        &[("n", (found.len() - first - ROWS).into())],
+                    ))
+                    .color(theme::TEXT3),
+                );
+            }
+        });
+    if enter && run.is_none() {
+        run = found.get(st.pick).copied();
+    }
+    if let Some(i) = run {
+        out.push(Command::OpenPalette(false));
+        out.push(entries.swap_remove(i).cmd);
+        st = State::default();
+    } else if modal.should_close() {
+        out.push(Command::OpenPalette(false));
+        st = State::default();
+    }
+    ctx.data_mut(|d| d.insert_temp(state_id(), st));
+}
+
+/// Every action the search offers, in the order an empty search lists them.
+fn entries(app: &SeraphimApp) -> Vec<Entry> {
+    let t = |id: &str| app.i18n.t(id);
+    let keys = |id: &str| shortcut_keys(id).unwrap_or_default().to_owned();
+    let mut v = Vec::new();
+    let mut add = |label: String, keys: String, cmd: Command| v.push(Entry { label, keys, cmd });
+    let sc = &app.settings.shortcuts;
+    add(t("sc-identify"), sc.identify.to_string(), Command::Identify);
+    if !app.read_only() {
+        add(t("sc-apply"), keys("sc-apply"), Command::Apply);
+        add(t("discard"), String::new(), Command::DiscardStaged);
+        add(t("sc-undo"), keys("sc-undo"), Command::Undo);
+        add(t("sc-redo"), keys("sc-redo"), Command::Redo);
+    }
+    add(t("sc-view"), keys("sc-view"), Command::ToggleView);
+    add(t("sc-preview"), keys("sc-preview"), Command::TogglePreview);
+    add(
+        t("sc-interactive"),
+        keys("sc-interactive"),
+        Command::ToggleInteractive,
+    );
+    add(
+        t("sc-inspector"),
+        keys("sc-inspector"),
+        Command::ToggleInspector,
+    );
+    add(t("sc-panic"), sc.panic.to_string(), Command::Panic);
+    add(
+        t("manage-profiles-title"),
+        String::new(),
+        Command::OpenProfiles(true),
+    );
+    add(
+        t("save-profile-as"),
+        String::new(),
+        Command::OpenSaveAs(true),
+    );
+    add(
+        t("settings-title"),
+        String::new(),
+        Command::OpenSettings(true),
+    );
+    add(
+        t("sc-widget-toggle"),
+        keys("sc-widget-toggle"),
+        Command::WidgetMode,
+    );
+    add(t("quit"), keys("sc-quit"), Command::Quit);
+    for p in &app.profiles {
+        let label = app
+            .i18n
+            .t_args("palette-profile", &[("name", p.name.as_str().into())]);
+        add(label, String::new(), Command::SelectProfile(p.name.clone()));
+    }
+    for m in app.monitors() {
+        let screen = format!("{} {}", m.number, crate::specs::title(m));
+        let with = |id: &str| app.i18n.t_args(id, &[("screen", screen.as_str().into())]);
+        let digit = if m.number <= 9 {
+            m.number.to_string()
+        } else {
+            String::new()
+        };
+        add(
+            with("palette-select"),
+            digit,
+            Command::Select(m.key.clone()),
+        );
+        let blackout = if app.is_blacked_out(&m.gdi_name) {
+            "palette-bring-back"
+        } else {
+            "palette-blackout"
+        };
+        add(
+            with(blackout),
+            String::new(),
+            Command::ToggleBlackout(m.gdi_name.clone()),
+        );
+        add(
+            with("palette-show-panel"),
+            String::new(),
+            Command::OpenPatternWindow(Some(m.key.clone())),
+        );
+        for p in Pattern::ALL {
+            let label = app.i18n.t_args(
+                "palette-pattern",
+                &[
+                    ("pattern", t(p.text_id()).into()),
+                    ("screen", screen.as_str().into()),
+                ],
+            );
+            add(
+                label,
+                String::new(),
+                Command::ShowPattern {
+                    gdi_name: m.gdi_name.clone(),
+                    pattern: Some(p),
+                },
+            );
+        }
+        add(
+            with("palette-no-pattern"),
+            String::new(),
+            Command::ShowPattern {
+                gdi_name: m.gdi_name.clone(),
+                pattern: None,
+            },
+        );
+    }
+    for (section, _, id) in SECTIONS {
+        let label = app
+            .i18n
+            .t_args("palette-settings", &[("section", t(id).into())]);
+        add(label, String::new(), Command::OpenSettingsAt(section));
+    }
+    v
+}

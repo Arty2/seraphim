@@ -1,6 +1,7 @@
 //! The bottom bar (mockup `.ab`): Identify · profile · Save · + on the left, status in
 //! the middle, History · Discard · Staged · Apply on the right.
 
+use crate::dialogs::settings::tip_with_keys;
 use egui::{Align, Frame, Layout, Margin, Panel, Ui};
 
 use seraphim_core::model::MonitorKey;
@@ -21,30 +22,49 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .inner_margin(Margin::symmetric(MARGIN_X as i8, 0)),
         )
         .show(ui, |ui| {
-            let narrow = ui.max_rect().width() < theme::NARROW_W;
             let t = |id: &str| app.i18n.t(id);
+            let changes = if app.read_only() {
+                Vec::new()
+            } else {
+                app.staging.changes(app.monitors())
+            };
+            // Queue and Apply over the Inspector, as wide as it and level with its edges
+            // (as drawn last frame); Undo · Redo · History just left of it.
+            let over = app.settings.ui.inspector
+                && app.settings.ui.view == seraphim_core::settings::View::Graphical
+                && !app.read_only();
+            let inspector = over
+                .then(|| crate::views::inspector::last_rect(ui.ctx()))
+                .flatten()
+                .filter(|r| r.left() > ui.max_rect().left());
+            let labels = Labels::new(app);
+            let fit = Fit::choose(ui, app, &labels, &changes, inspector);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let on = app.identifying();
-                let identify = Btn::new(Icon::DataReference, &t("identify"))
+                let identify = Btn::new(Icon::DataReference, &labels.identify)
                     .on(on)
-                    .tip(&t(if on {
-                        "identify-off-tip"
-                    } else {
-                        "identify-tip"
-                    }))
-                    .icon_only(narrow)
+                    .tip(&format!(
+                        "{}  {}",
+                        t(if on {
+                            "identify-off-tip"
+                        } else {
+                            "identify-tip"
+                        }),
+                        app.settings.shortcuts.identify
+                    ))
+                    .icon_only(fit.identify_icon())
                     .enabled(!app.monitors().is_empty())
                     .show(ui);
                 if identify.clicked() {
                     out.push(Command::Identify);
                 }
-                profile_controls(ui, app, narrow, out);
+                profile_controls(ui, app, &labels, fit, out);
                 // The status takes the room left between the left and right groups (cut
                 // off with … when short), so it's drawn after the right group.
                 let status_here = |ui: &mut Ui| {
-                    if !narrow {
+                    if fit.status() {
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add_space(8.0);
+                            ui.add_space(STATUS_PAD);
                             status(ui, app);
                         });
                     }
@@ -55,57 +75,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     status_here(ui);
                     return;
                 }
-                let changes = app.staging.changes(app.monitors());
-                // Queue and Apply as wide as the Inspector, right above it (the soundboard
-                // is to its right); Undo · Redo · History just left of it.
-                let inspector = !narrow
-                    && app.settings.ui.inspector
-                    && app.settings.ui.view == seraphim_core::settings::View::Graphical;
-                let half = (theme::INSPECTOR_W - theme::BUTTON_GAP) / 2.0;
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if inspector {
-                        ui.add_space((crate::views::soundboard::WIDTH + 1.0 - MARGIN_X).max(0.0));
+                    let sp = ui.spacing().item_spacing.x;
+                    let half = inspector.map(|r| (r.width() - sp) / 2.0);
+                    if let Some(r) = inspector {
+                        // Apply's right edge on the Inspector's (no item spacing comes
+                        // between a space and the next button).
+                        ui.add_space((ui.max_rect().right() - r.right()).max(0.0));
                     }
-                    // Apply becomes Confirm while the Staged list is open. Applying stays
-                    // switched off until it has been tested on real hardware.
-                    let apply_label = if app.staged_open {
-                        t("confirm")
-                    } else {
-                        t("apply")
-                    };
-                    let can_apply = cfg!(feature = "apply");
-                    let apply_tip = if can_apply {
-                        t("apply-tip")
-                    } else {
-                        t("apply-off-tip")
-                    };
-                    let mut apply = Btn::new(Icon::Checkmark, &apply_label).tip(&apply_tip);
-                    if inspector {
-                        apply = apply.min_width(half);
-                    }
-                    // Not built in: a dashed outline, unlike "nothing to apply yet".
-                    let apply = if can_apply {
-                        apply.kind(Kind::Primary).enabled(!changes.is_empty())
-                    } else {
-                        apply.unavailable()
-                    };
+                    let apply = apply_button(&labels, &changes, half);
                     if apply.show(ui).clicked() {
                         out.push(Command::Apply);
                     }
-                    let staged_tip = t("staged-tip");
-                    let staged = Btn::new(Icon::ListChecked, &t("staged"))
-                        .count(changes.len())
-                        .icon_only(narrow)
-                        .min_width(if inspector { half } else { 0.0 })
-                        .on(app.staged_open)
-                        .tip(&staged_tip)
-                        .enabled(!changes.is_empty() || app.staged_open)
-                        .show(ui);
+                    let staged = queue_button(&labels, app, &changes, half, fit).show(ui);
                     if staged.clicked() {
                         out.push(Command::OpenStaged(!app.staged_open));
                     }
                     staged_list(ui, app, &changes, &staged, out);
-                    if inspector {
+                    if inspector.is_some() {
                         ui.add_space(INSPECTOR_GAP);
                     }
                     // Undo · Redo · History, left to right (this row is laid out right to
@@ -119,7 +106,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     history_list(ui, app, &history, out);
                     if Btn::icon(Icon::Redo)
-                        .tip(&t("redo-step-tip"))
+                        .tip(&tip_with_keys(&t("redo-step-tip"), "sc-redo"))
                         .enabled(app.staging.can_redo())
                         .show(ui)
                         .clicked()
@@ -128,29 +115,203 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     let can_undo = app.staging.can_undo() || !app.history.is_empty();
                     if Btn::icon(Icon::Undo)
-                        .tip(&t("undo-step-tip"))
+                        .tip(&tip_with_keys(&t("undo-step-tip"), "sc-undo"))
                         .enabled(can_undo)
                         .show(ui)
                         .clicked()
                     {
                         out.push(Command::Undo);
                     }
-                    let discard_tip = t("discard-tip");
-                    if Btn::new(Icon::RowDelete, &t("discard"))
-                        .icon_only(narrow)
-                        .tip(&discard_tip)
-                        .enabled(!changes.is_empty())
-                        .show(ui)
-                        .clicked()
-                    {
+                    if discard_button(&labels, &changes, fit).show(ui).clicked() {
                         out.push(Command::DiscardStaged);
                     }
-                    ui.add_space(8.0);
                     status_here(ui);
                 });
             });
         });
 }
+
+/// How far the bar is cut down to fit the window, one step at a time: Identify's label
+/// goes first, then Save's, then the profile menu narrows, then Discard's and Queue's
+/// labels go, and last the status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Fit(u8);
+
+impl Fit {
+    /// The most cut down it gets.
+    const LAST: u8 = 6;
+
+    fn identify_icon(self) -> bool {
+        self.0 >= 1
+    }
+    fn save_icon(self) -> bool {
+        self.0 >= 2
+    }
+    fn profile_w(self) -> f32 {
+        if self.0 >= 3 {
+            PROFILE_NARROW_W
+        } else {
+            PROFILE_W
+        }
+    }
+    fn discard_icon(self) -> bool {
+        self.0 >= 4
+    }
+    fn queue_icon(self) -> bool {
+        self.0 >= 5
+    }
+    fn status(self) -> bool {
+        self.0 < 6
+    }
+
+    /// The least cut-down step at which everything fits the bar's width, with room for
+    /// at least [`STATUS_MIN`] of the status.
+    fn choose(
+        ui: &Ui,
+        app: &SeraphimApp,
+        l: &Labels,
+        changes: &[Change],
+        inspector: Option<egui::Rect>,
+    ) -> Fit {
+        let sp = ui.spacing().item_spacing.x;
+        let room = ui.max_rect().width();
+        let half = inspector.map(|r| (r.width() - sp) / 2.0);
+        (0..=Self::LAST)
+            .map(Fit)
+            .find(|&fit| {
+                let identify = Btn::new(Icon::DataReference, &l.identify)
+                    .icon_only(fit.identify_icon())
+                    .width(ui);
+                let profile = Btn::new(Icon::Template, &l.profile)
+                    .min_width(fit.profile_w())
+                    .max_width(PROFILE_W)
+                    .chevron()
+                    .width(ui);
+                let save = Btn::new(Icon::Save, &l.save)
+                    .icon_only(fit.save_icon())
+                    .width(ui);
+                let add = if app.profiles.is_empty() {
+                    0.0
+                } else {
+                    theme::BUTTON_H + sp
+                };
+                let left = identify + sp + profile + sp + save + add;
+                let right = if app.read_only() {
+                    0.0
+                } else {
+                    let ends = match inspector {
+                        Some(r) => ui.max_rect().right() - r.left() + INSPECTOR_GAP,
+                        None => {
+                            apply_button(l, changes, half).width(ui)
+                                + sp
+                                + queue_button(l, app, changes, half, fit).width(ui)
+                        }
+                    };
+                    ends + sp
+                        + 3.0 * (theme::BUTTON_H + sp)
+                        + discard_button(l, changes, fit).width(ui)
+                };
+                let status = if fit.status() {
+                    sp + STATUS_PAD + STATUS_MIN
+                } else {
+                    0.0
+                };
+                left + sp + right + status <= room
+            })
+            .unwrap_or(Fit(Self::LAST))
+    }
+}
+
+/// The bar's words, made once a frame, for measuring and then drawing its buttons.
+struct Labels {
+    identify: String,
+    save: String,
+    profile: String,
+    apply: String,
+    apply_tip: String,
+    staged: String,
+    staged_tip: String,
+    discard: String,
+    discard_tip: String,
+}
+
+impl Labels {
+    fn new(app: &SeraphimApp) -> Self {
+        let t = |id: &str| app.i18n.t(id);
+        Self {
+            identify: t("identify"),
+            save: t("save"),
+            profile: profile_label(app),
+            apply: t("apply"),
+            apply_tip: if cfg!(feature = "apply") {
+                tip_with_keys(&t("apply-tip"), "sc-apply")
+            } else {
+                t("apply-off-tip")
+            },
+            staged: t("staged"),
+            staged_tip: t("staged-tip"),
+            discard: t("discard"),
+            discard_tip: t("discard-tip"),
+        }
+    }
+}
+
+/// Apply: as wide as half the Inspector when over it. Applying stays switched off until
+/// it has been tested on real hardware (built without the `apply` feature).
+fn apply_button<'a>(l: &'a Labels, changes: &[Change], half: Option<f32>) -> Btn<'a> {
+    let mut apply = Btn::new(Icon::Checkmark, &l.apply).tip(&l.apply_tip);
+    if let Some(w) = half {
+        apply = apply.min_width(w);
+    }
+    // Not built in: a dashed outline, unlike "nothing to apply yet".
+    if cfg!(feature = "apply") {
+        apply.kind(Kind::Primary).enabled(!changes.is_empty())
+    } else {
+        apply.unavailable()
+    }
+}
+
+/// Queue, with the number of changes: as wide as half the Inspector when over it.
+fn queue_button<'a>(
+    l: &'a Labels,
+    app: &SeraphimApp,
+    changes: &[Change],
+    half: Option<f32>,
+    fit: Fit,
+) -> Btn<'a> {
+    Btn::new(Icon::ListChecked, &l.staged)
+        .count(changes.len())
+        .icon_only(fit.queue_icon() && half.is_none())
+        .min_width(half.unwrap_or(0.0))
+        .on(app.staged_open)
+        .tip(&l.staged_tip)
+        .enabled(!changes.is_empty() || app.staged_open)
+}
+
+fn discard_button<'a>(l: &'a Labels, changes: &[Change], fit: Fit) -> Btn<'a> {
+    Btn::new(Icon::RowDelete, &l.discard)
+        .icon_only(fit.discard_icon())
+        .tip(&l.discard_tip)
+        .enabled(!changes.is_empty())
+}
+
+/// The profile button's label: the active profile, or what to do without one.
+fn profile_label(app: &SeraphimApp) -> String {
+    match app.active_profile() {
+        Some(p) => p.name.clone(),
+        None if app.profiles.is_empty() => app.i18n.t("manage-profiles-title"),
+        None => app.i18n.t("profile-placeholder"),
+    }
+}
+
+/// The profile menu's width, which also caps a long name (cut with …); when the bar is
+/// short of room a shorter name lets it shrink to the narrow width.
+const PROFILE_W: f32 = 180.0;
+const PROFILE_NARROW_W: f32 = 130.0;
+/// The least of the status worth showing (it's cut with … below its full width).
+const STATUS_MIN: f32 = 140.0;
+/// Space before the status.
+const STATUS_PAD: f32 = 8.0;
 
 /// The bar's own padding at each end.
 const MARGIN_X: f32 = 12.0;
@@ -161,20 +322,21 @@ const INSPECTOR_GAP: f32 = 16.0;
 /// The button always has its arrow and opens the menu, so Manage Profiles… is always one
 /// click away; with no saved profiles it shows a greyed "Profile" placeholder and the menu
 /// says so.
-fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<Command>) {
+fn profile_controls(ui: &mut Ui, app: &SeraphimApp, l: &Labels, fit: Fit, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let active = app.active_profile();
-    // No profile saved yet: the menu's one useful item, Manage Profiles.
-    let label = match active {
-        Some(p) => p.name.clone(),
-        None if app.profiles.is_empty() => t("manage-profiles-title"),
-        None => t("profile-placeholder"),
-    };
+    // A long name is cut to the menu's width; the tip then gives it whole.
+    let full_tip = format!("{}\n{}", l.profile, t("profile-tip"));
     let tip = t("profile-tip");
-    let mut btn = Btn::new(Icon::Template, &label)
-        .min_width(if narrow { 170.0 } else { 220.0 })
-        .tip(&tip)
+    let mut btn = Btn::new(Icon::Template, &l.profile)
+        .min_width(fit.profile_w())
+        .max_width(PROFILE_W)
         .chevron();
+    btn = if btn.label_cut(ui) {
+        btn.tip(&full_tip)
+    } else {
+        btn.tip(&tip)
+    };
     if active.is_none() {
         btn = btn.muted_label();
     }
@@ -213,9 +375,9 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
             }
         });
 
-    if Btn::new(Icon::Save, &t("save"))
+    if Btn::new(Icon::Save, &l.save)
         .tip(&t("save-tip"))
-        .icon_only(narrow)
+        .icon_only(fit.save_icon())
         .enabled(!app.monitors().is_empty())
         .show(ui)
         .clicked()
@@ -236,11 +398,10 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, narrow: bool, out: &mut Vec<
 /// Muted status: how the current setup relates to the active profile. Unsaved changes
 /// (or nothing saved at all) show as a warning.
 fn status(ui: &mut Ui, app: &SeraphimApp) {
-    use seraphim_core::profiles::{
-        audience_differences, differences, join_differences, match_monitors,
-    };
+    use seraphim_core::profiles::match_monitors;
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
+    let mut tip = None;
     let (icon, text) = match app.active_profile() {
         // Nothing to save until there are monitors.
         None if app.profiles.is_empty() && !monitors.is_empty() => {
@@ -253,10 +414,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         ),
         Some(p) => {
             let missing = match_monitors(p, monitors, by).missing.len();
-            // The displays, the joins and the audience marks.
-            let changed = differences(p, monitors, by)
-                + join_differences(p, &app.joins, monitors, by)
-                + audience_differences(p, &app.audience_keys(), monitors, by);
+            let changed = app.profile_differences(p);
             if missing == 0 && changed == 0 {
                 (Icon::Checkmark, app.i18n.t("status-matches-profile"))
             } else if missing > 0 {
@@ -268,6 +426,13 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
                     ),
                 )
             } else {
+                let lines = app.profile_difference_lines(p);
+                tip = Some(format!(
+                    "{}\n{}",
+                    app.i18n
+                        .t_args("diff-title", &[("name", p.name.clone().into())]),
+                    lines.join("\n")
+                ));
                 (
                     Icon::WarningAlt,
                     app.i18n.t_args(
@@ -285,7 +450,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         theme::TEXT3
     };
     icon.paint(ui, r, tint);
-    ui.add(
+    let label = ui.add(
         egui::Label::new(
             egui::RichText::new(text)
                 .font(theme::body())
@@ -293,6 +458,9 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         )
         .truncate(),
     );
+    if let Some(tip) = tip {
+        label.on_hover_text(tip);
+    }
 }
 
 /// The Staged popover above its button: one row per change with × to remove it.
@@ -362,10 +530,18 @@ fn staged_list(
                 });
             }
             for c in changes {
-                let (rect, _) = ui.allocate_exact_size(
+                let (rect, row) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), 30.0),
-                    egui::Sense::hover(),
+                    egui::Sense::click(),
                 );
+                // A click on the row selects its monitor (the × below takes its own).
+                if row.hovered() {
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(4), theme::HOVER);
+                }
+                if row.clicked() && app.monitors().iter().any(|m| &m.key == c.key()) {
+                    out.push(Command::Select(c.key().clone()));
+                }
                 let text = change_label(app, c);
                 let g = crate::widgets::truncated(
                     ui,
@@ -421,16 +597,16 @@ fn staged_list(
 const STAGED_MIN_W: f32 = 200.0;
 const STAGED_MAX_W: f32 = 460.0;
 
-/// "Display 2 → Portrait".
+/// "2 PD27 → Portrait": the number and name, and what changes.
 pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     use seraphim_core::model::format_hz;
     let i18n = &app.i18n;
     let monitors = app.monitors();
     let name = |k: &MonitorKey| {
-        monitors
-            .iter()
-            .find(|m| &m.key == k)
-            .map_or_else(|| k.id(), |m| m.number.to_string())
+        monitors.iter().find(|m| &m.key == k).map_or_else(
+            || k.id(),
+            |m| format!("{} {}", m.number, crate::specs::title(m)),
+        )
     };
     let n = name(c.key());
     let arg = |id: &str, args: &[(&str, String)]| {

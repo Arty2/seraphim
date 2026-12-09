@@ -214,22 +214,68 @@ impl SeraphimApp {
                 .iter()
                 .enumerate()
                 .skip(BUILT_IN)
-                .find(|(_, s)| s.is_none())
+                .find(|(i, s)| s.is_none() && !self.sounds_copying.contains(i))
                 .map(|(i, _)| i)
         };
         let Some(slot) = on.or_else(free) else {
             tracing::info!("soundboard: no free slot for a dropped sound");
             return;
         };
-        self.put_sound(slot, path);
+        self.put_sound(ctx, slot, path);
     }
 
-    /// Copies a sound or playlist onto button `slot`, into your own sounds folder
-    /// (`crate::folders::Folders::put_sound`); why not, on the button, when it can't be
-    /// (the file can't be read, or no folder can be written to).
-    pub(super) fn put_sound(&mut self, slot: usize, path: &std::path::Path) {
-        match self.folders.put_sound(slot, path) {
+    /// Copies a sound or playlist onto button `slot`, into your own sounds folder, on a
+    /// worker (a big file would hold the window up): [`Self::sounds_put`] takes the
+    /// result.
+    pub(super) fn put_sound(&mut self, ctx: &Context, slot: usize, path: &std::path::Path) {
+        if self.sounds_copying.contains(&slot) {
+            // One copy at a time per button: two would each move the other's file aside.
+            tracing::info!("soundboard: button {slot} is still copying a sound");
+            return;
+        }
+        let own = self.folders.own_sounds_dir.clone();
+        let shipped = self.folders.sounds_dir.clone();
+        let from = path.to_path_buf();
+        let tx = self.sound_puts_tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("copy-sound".into())
+            .spawn(move || {
+                let done = crate::folders::copy_sound(own.as_deref(), &shipped, slot, &from);
+                let _ = tx.send((slot, from, done));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                self.sounds_copying.insert(slot);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "soundboard: sound not copied");
+                let err = crate::folders::PutError::Unwritable(e, self.folders.sounds_dir.clone());
+                self.sound_put(slot, path, Err(err));
+            }
+        }
+    }
+
+    /// Sounds copied by [`Self::put_sound`]: the buttons listed again, or why not on the
+    /// button.
+    pub(super) fn sounds_put(&mut self) {
+        for (slot, path, done) in self.sound_puts_rx.try_iter().collect::<Vec<_>>() {
+            self.sounds_copying.remove(&slot);
+            self.sound_put(slot, &path, done);
+        }
+    }
+
+    /// One sound put on button `slot`, or why not, on the button.
+    fn sound_put(
+        &mut self,
+        slot: usize,
+        path: &std::path::Path,
+        done: Result<(), crate::folders::PutError>,
+    ) {
+        match done {
             Ok(()) => {
+                self.folders.sounds_changed();
                 self.sound_notes.remove(&slot);
             }
             Err(err) => {
@@ -389,3 +435,11 @@ pub(super) struct NowPlaying {
     at: usize,
     playlist: bool,
 }
+
+/// A sound copied onto a soundboard button on a worker: the button, the file, and how
+/// it went ([`SeraphimApp::put_sound`]).
+pub(super) type SoundPut = (
+    usize,
+    std::path::PathBuf,
+    Result<(), crate::folders::PutError>,
+);

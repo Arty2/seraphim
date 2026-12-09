@@ -1035,6 +1035,19 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenSettings(false));
             app.dispatch(ctx, Command::SaveProfileAs("Desk — Docked".into()));
             app.dispatch(ctx, Command::SaveProfileAs("Presenting".into()));
+            // Presenting differs from the setup (the main screen at a larger scale), so
+            // "current" shows on Desk only.
+            if let Some(mut p) = app
+                .profiles
+                .iter()
+                .find(|p| p.name == "Presenting")
+                .cloned()
+                && let Some(d) = p.displays.first_mut()
+            {
+                d.scale_pct = Some(d.scale_pct.unwrap_or(100) + 25);
+                app.store_profile(p);
+            }
+            app.settings.ui.profile = "Desk — Docked".into();
             app.dispatch(ctx, Command::OpenProfiles(true));
         }
     }),
@@ -1176,6 +1189,36 @@ const SCENES: &[Scene] = &[
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
             app.dispatch(ctx, Command::WidgetMode);
+        }
+    }),
+    // Forty-character names, to check each place cuts them with "…" (and shows them in
+    // full on hover): the canvas, the Inspector header, the profile menu and the Show
+    // panel's title.
+    ("24-long-names", |app, ctx, frame| {
+        if frame == 0 {
+            app.dispatch(ctx, Command::WidgetMode);
+            app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
+            if let Some(key) = app
+                .monitors()
+                .iter()
+                .find(|m| m.number == 2)
+                .map(|m| m.key.clone())
+            {
+                app.dispatch(
+                    ctx,
+                    Command::SetNickname(
+                        key.clone(),
+                        "Conference Room Left Projector, Ceiling".into(),
+                    ),
+                );
+                app.dispatch(ctx, Command::Select(key.clone()));
+                app.dispatch(
+                    ctx,
+                    Command::SaveProfileAs("Main Hall — Evening Service With Choir".into()),
+                );
+                app.dispatch(ctx, Command::DockPatternWindow(true));
+                app.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+            }
         }
     }),
 ];

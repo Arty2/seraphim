@@ -98,7 +98,7 @@ fn monitors(v: &Value) -> String {
                 format!("{}, {}", text(&m["rect"]["x"]), text(&m["rect"]["y"])),
                 m["scale_pct"]
                     .as_u64()
-                    .map_or_else(|| "—".to_owned(), |s| format!("{s}%")),
+                    .map_or_else(|| "—".to_owned(), seraphim_core::model::percent),
                 text(&m["primary"]),
                 if m["hdr_enabled"] == true {
                     "on".to_owned()
@@ -113,7 +113,7 @@ fn monitors(v: &Value) -> String {
                 let d = &m["ddc"];
                 let pct = |k: &str| {
                     d[k].as_u64()
-                        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"))
+                        .map_or_else(|| "—".to_owned(), seraphim_core::model::percent)
                 };
                 row.extend([
                     pct("brightness_pct"),
@@ -149,10 +149,26 @@ fn profiles(v: &Value) -> String {
                 text(&p["displays"]),
                 text(&p["connected"]),
                 text(&p["missing"]),
+                text(&p["differences"]),
+                if p["current"].as_bool() == Some(true) {
+                    "yes".to_owned()
+                } else {
+                    String::new()
+                },
             ]
         })
         .collect();
-    let mut out = columns(&["Profile", "Displays", "Connected", "Missing"], &rows);
+    let mut out = columns(
+        &[
+            "Profile",
+            "Displays",
+            "Connected",
+            "Missing",
+            "Differ",
+            "Current",
+        ],
+        &rows,
+    );
     for u in v["unreadable"].as_array().map_or(&[][..], Vec::as_slice) {
         let _ = writeln!(out, "not read: {}", text(u));
     }

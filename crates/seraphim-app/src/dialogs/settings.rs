@@ -50,7 +50,7 @@ const GLOBAL_SHORTCUT_IDS: [&str; 5] = [
 
 /// In the order the page shows them: the app itself, then what's on the canvas, what's
 /// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
-const SECTIONS: [(Section, Icon, &str); 10] = [
+pub(crate) const SECTIONS: [(Section, Icon, &str); 10] = [
     (Section::About, Icon::Information, "nav-about"),
     (Section::Window, Icon::Application, "nav-window"),
     (Section::Preview, Icon::Image, "nav-preview"),
@@ -75,6 +75,8 @@ struct PageState {
     pinned: Option<(Section, Option<f32>)>,
     /// Frame the window was last drawn, to notice it being reopened.
     last_frame: u64,
+    /// Jumps made again after one landed short of its heading.
+    settle: u8,
 }
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -622,7 +624,7 @@ fn page(
                 toggle_row(
                     ui,
                     &t("set-clear-history"),
-                    None,
+                    Some(&t("set-clear-history-sub")),
                     &mut s.safety.clear_history_on_exit,
                 );
                 heading(ui, Section::Profiles, "nav-profiles");
@@ -672,18 +674,6 @@ fn page(
                         },
                     );
                 }
-                toggle_row(
-                    ui,
-                    &t("set-store-ddc"),
-                    Some(&t("set-store-ddc-sub")),
-                    &mut s.profiles.store_ddc,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-store-input"),
-                    Some(&t("set-store-ddc-sub")),
-                    &mut s.profiles.store_input,
-                );
                 row(ui, &t("set-match-by"), None, |ui| {
                     let opts = [
                         (MatchBy::ModelAndSerial, t("match-model-serial")),
@@ -851,9 +841,26 @@ fn page(
     if let Some(j) = jump {
         state.pinned = Some((j, None));
     }
+    // A jump can land before the page has its final heights (rows size themselves over
+    // a frame or two), leaving the end of the section before in view: jump again until
+    // the heading is at the top, a few frames at most.
+    let landed_short = |sec: Section| {
+        tops.iter()
+            .find(|(s, _)| *s == sec)
+            .is_some_and(|(_, top)| (top - offset).abs() > 1.0 && offset < max_scroll - 1.0)
+    };
     state.pinned = match state.pinned {
+        Some((sec, None)) if jump.is_none() && landed_short(sec) && state.settle < 4 => {
+            state.settle += 1;
+            state.jump = Some(sec);
+            ui.ctx().request_repaint();
+            Some((sec, None))
+        }
         // The frame after a jump: remember where it landed.
-        Some((sec, None)) if jump.is_none() => Some((sec, Some(offset))),
+        Some((sec, None)) if jump.is_none() => {
+            state.settle = 0;
+            Some((sec, Some(offset)))
+        }
         Some((_, Some(at))) if (offset - at).abs() > 0.5 => None,
         p => p,
     };
@@ -1114,8 +1121,27 @@ fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     });
 }
 
+/// A tooltip with its in-app shortcut after it ("Undo  Ctrl+Z"), from
+/// [`APP_SHORTCUTS`] so the two can't drift apart.
+pub fn tip_with_keys(tip: &str, shortcut_id: &str) -> String {
+    match shortcut_keys(shortcut_id) {
+        Some(keys) => format!("{tip}  {keys}"),
+        None => tip.to_owned(),
+    }
+}
+
+/// The keys of an in-app shortcut ([`APP_SHORTCUTS`]) by its id.
+pub fn shortcut_keys(shortcut_id: &str) -> Option<&'static str> {
+    APP_SHORTCUTS
+        .iter()
+        .find(|(id, _)| *id == shortcut_id)
+        .map(|(_, keys)| *keys)
+}
+
 /// In-app shortcuts, fixed; a global one can't take them.
 const APP_SHORTCUTS: &[(&str, &str)] = &[
+    ("sc-palette", "Ctrl+K"),
+    ("sc-select", "1 … 9"),
     ("sc-view", "Ctrl+T"),
     ("sc-preview", "Ctrl+P"),
     ("sc-interactive", "Ctrl+I"),
@@ -1124,6 +1150,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-timer-start", "Space / Enter"),
     ("sc-timer-reset", "Ctrl+Enter"),
     ("sc-timer-adjust", "↑ ↓ → ←"),
+    ("sc-deselect", "Esc"),
     ("sc-widget-esc", "Esc Esc"),
     ("sc-widget-toggle", "Ctrl+W"),
     ("sc-quit", "Ctrl+Shift+W"),
@@ -1547,4 +1574,26 @@ fn copy_button(ui: &mut Ui, app: &SeraphimApp, id: &str) -> bool {
             .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS));
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::APP_SHORTCUTS;
+
+    #[test]
+    fn every_app_shortcut_has_a_name_and_its_own_keys() {
+        let ftl = include_str!("../../../../assets/i18n/en/seraphim.ftl");
+        let mut seen = std::collections::HashSet::new();
+        for (id, keys) in APP_SHORTCUTS {
+            assert!(
+                ftl.lines().any(|l| l.starts_with(&format!("{id} = "))),
+                "{id} has no string"
+            );
+            // Ctrl+Enter is two actions in two places: over a timer's tile it resets,
+            // elsewhere it applies.
+            if *keys != "Ctrl+Enter" {
+                assert!(seen.insert(*keys), "{keys} is taken twice");
+            }
+        }
+    }
 }

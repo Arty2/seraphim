@@ -50,6 +50,24 @@ impl ClockMode {
     }
 }
 
+/// A display number as a monochrome keycap, digit by digit (`1` → `1︎⃣`), for window
+/// titles: the digit, the text-presentation selector and the enclosing keycap.
+pub fn keycap(n: u32) -> String {
+    n.to_string()
+        .chars()
+        .flat_map(|c| [c, '\u{FE0E}', '\u{20E3}'])
+        .collect()
+}
+
+/// The main window's title: the longest overtime on any screen first (`+2:14 · Seraphim`),
+/// so it shows in the taskbar with Seraphim minimized.
+pub fn main_title(app_name: &str, longest_overtime: Option<i64>) -> String {
+    match longest_overtime {
+        Some(secs) => format!("+{} · {app_name}", lap_text(secs)),
+        None => app_name.to_owned(),
+    }
+}
+
 /// A lap's length as shown: `m:ss`, or `h:mm:ss` from an hour.
 pub fn lap_text(secs: i64) -> String {
     let s = secs.max(0);
@@ -67,9 +85,13 @@ pub const TYPED_DIGITS: usize = 4;
 ///
 /// One to three are minutes (`15` → 15:00), four are a 24-hour time to count down to
 /// (`1830` → until 18:30; `2400` is midnight); `18:30` works too. `0` counts up from 0:00
-/// (a stopwatch). `None` for anything else.
+/// (a stopwatch). A length with seconds takes `m` and `s`: `7m30` (or `7m30s`), `90s`,
+/// `45m`. `None` for anything else.
 pub fn parse_typed(s: &str) -> Option<ClockMode> {
     let s = s.trim();
+    if s.contains(['m', 's', 'M', 'S']) {
+        return parse_length(&s.to_ascii_lowercase()).map(|secs| ClockMode::Minutes { secs });
+    }
     // With a colon it's always a time: `9:30`, `18:30`.
     if let Some((h, m)) = s.split_once(':') {
         let all_digits = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit());
@@ -101,6 +123,74 @@ pub fn parse_typed(s: &str) -> Option<ClockMode> {
         }
         _ => None,
     }
+}
+
+/// A length typed with units: `7m30`, `7m30s`, `7m`, `90s`. Minutes up to three digits,
+/// seconds after minutes up to 59; more than zero and no longer than a countdown can be.
+fn parse_length(s: &str) -> Option<i64> {
+    let number = |t: &str, most: usize| -> Option<i64> {
+        (!t.is_empty() && t.len() <= most && t.chars().all(|c| c.is_ascii_digit()))
+            .then(|| t.parse().ok())
+            .flatten()
+    };
+    let secs = match s.split_once('m') {
+        Some((m, rest)) => {
+            let m = number(m, 3)?;
+            // `7m`, `7m30` or `7m30s`; not `7ms`.
+            let sec = match rest {
+                "" => 0,
+                r => number(r.strip_suffix('s').unwrap_or(r), 2)?,
+            };
+            if sec >= 60 {
+                return None;
+            }
+            m * 60 + sec
+        }
+        None => number(s.strip_suffix('s')?, 5)?,
+    };
+    (secs > 0 && secs <= MAX_COUNTDOWN_SECS).then_some(secs)
+}
+
+/// How late, in seconds, a bell may still ring: a later one would only confuse.
+pub const BELL_LATE_SECS: i64 = 3;
+
+/// What a countdown reached since the last tick ([`Clock::cues`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Cues {
+    /// Turned orange: the Heads Up bell.
+    pub heads_up: bool,
+    /// Reached zero in time to ring the three bells.
+    pub bells: bool,
+    /// Reached zero (the fade to black, if asked for, whenever it's seen).
+    pub zero: bool,
+}
+
+/// When an output window draws its next frame by itself.
+///
+/// At the clock's next second (`to_second`) when it shows a clock, at a moving picture's
+/// next frame (`picture`) when it shows one, whichever is sooner; never under a pattern,
+/// which covers both.
+pub fn next_frame_in(
+    picture: Option<std::time::Duration>,
+    shows_clock: bool,
+    under_pattern: bool,
+    to_second: std::time::Duration,
+) -> Option<std::time::Duration> {
+    if under_pattern {
+        return None;
+    }
+    let tick = shows_clock.then_some(to_second);
+    match (picture, tick) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// How long until the next whole second, `subsec_ms` into this one, and a little after
+/// it, so a clock drawn then shows the new second.
+pub fn to_next_second(subsec_ms: u32) -> std::time::Duration {
+    const AFTER_MS: u64 = 15;
+    std::time::Duration::from_millis(1000 - u64::from(subsec_ms.min(999)) + AFTER_MS)
 }
 
 /// The time, as the clock needs it: Unix seconds (for counting) and the local time of
@@ -213,15 +303,10 @@ impl Clock {
 
     /// Adds `secs` (or takes them off, when negative) to a countdown: to its length
     /// before Start, to what's left once started. Never below a minute before Start, nor
-    /// past zero while counting. The clock doesn't change.
+    /// past zero while counting. The clock and a stopwatch don't change.
     pub fn adjust(&mut self, secs: i64, now: Now) {
         match (&mut self.mode, self.ends_at) {
-            (ClockMode::Clock, _) | (ClockMode::Stopwatch, None) => {}
-            // A stopwatch: as if started that much earlier (or later, never past now).
-            (ClockMode::Stopwatch, Some(start)) => {
-                let at = self.paused_at.unwrap_or(now.unix);
-                self.ends_at = Some((start - secs).min(at));
-            }
+            (ClockMode::Clock | ClockMode::Stopwatch, _) => {}
             (ClockMode::Minutes { secs: len }, None) => {
                 *len = len.saturating_add(secs).clamp(60, MAX_COUNTDOWN_SECS);
             }
@@ -302,6 +387,43 @@ impl Clock {
             && self
                 .ends_at
                 .is_some_and(|end| from < end - warn && end - warn <= to)
+    }
+
+    /// What a countdown reached between two ticks, `from` (the last) and `to` (now), both
+    /// Unix seconds. A bell that would come more than [`BELL_LATE_SECS`] late (the ticks
+    /// were held up) is left out; reaching zero still counts, for the fade.
+    pub fn cues(&self, from: i64, to: i64) -> Cues {
+        // `from` is exclusive: a cue at `to - BELL_LATE_SECS` is that late, and rings.
+        let ring_from = from.max(to - BELL_LATE_SECS - 1);
+        Cues {
+            heads_up: self.reached_warning(ring_from, to),
+            bells: self.reached_zero(ring_from, to),
+            zero: self.reached_zero(from, to),
+        }
+    }
+
+    /// How far a running countdown is past zero, seconds; `None` before zero, paused, or
+    /// for anything but a countdown.
+    pub fn overtime(&self, now: Now) -> Option<i64> {
+        if !self.running() || !self.mode.counts_down() {
+            return None;
+        }
+        self.left(now).map(|l| -l).filter(|&o| o > 0)
+    }
+
+    /// The time as a window title shows it: `12:34`, overtime `+2:14`, paused `⏸ 12:34`.
+    /// `None` for the plain clock.
+    pub fn title_text(&self, now: Now) -> Option<String> {
+        if self.mode == ClockMode::Clock {
+            return None;
+        }
+        let f = self.face(now);
+        let plus = if f.plus { "+" } else { "" };
+        Some(if f.paused {
+            format!("⏸ {plus}{}", f.digits)
+        } else {
+            format!("{plus}{}", f.digits)
+        })
     }
 
     /// Seconds left (negative past zero), as of `now` or the pause.
@@ -1267,6 +1389,71 @@ mod tests {
     }
 
     #[test]
+    fn titles_carry_the_timer() {
+        assert_eq!(keycap(1), "1\u{FE0E}\u{20E3}");
+        assert_eq!(keycap(12).chars().count(), 6);
+        assert_eq!(main_title("Seraphim", None), "Seraphim");
+        assert_eq!(main_title("Seraphim", Some(134)), "+2:14 · Seraphim");
+        let mut c = Clock::new(ClockMode::Minutes { secs: 600 });
+        c.total_secs = 600;
+        c.ends_at = Some(10_000);
+        let now = at(9_400, 0);
+        assert_eq!(c.title_text(now), Some(c.face(now).digits));
+        assert_eq!(c.overtime(now), None);
+        let late = at(10_134, 0);
+        assert_eq!(c.overtime(late), Some(134));
+        // As the screen shows it.
+        let face = c.face(late);
+        assert_eq!(c.title_text(late), Some(format!("+{}", face.digits)));
+        c.paused_at = Some(9_500);
+        assert_eq!(c.overtime(late), None, "paused");
+        assert!(c.title_text(late).unwrap().starts_with("⏸ "));
+        assert_eq!(Clock::new(ClockMode::Clock).title_text(now), None);
+    }
+
+    #[test]
+    fn late_bells_are_left_out_but_zero_still_counts() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 15 * 60 });
+        c.total_secs = 15 * 60;
+        c.ends_at = Some(10_000);
+        let on_time = c.cues(9_999, 10_000);
+        assert!(on_time.bells && on_time.zero);
+        // Three seconds late still rings.
+        let late = c.cues(9_999, 10_000 + BELL_LATE_SECS);
+        assert!(late.bells && late.zero);
+        // Four seconds late: no bells, but zero is seen (the fade).
+        let too_late = c.cues(9_999, 10_000 + BELL_LATE_SECS + 1);
+        assert!(!too_late.bells && too_late.zero);
+        // The same for Heads Up.
+        let warn = 10_000 - LONG_WARN_SECS;
+        assert!(c.cues(warn - 1, warn + BELL_LATE_SECS).heads_up);
+        assert!(!c.cues(warn - 1, warn + BELL_LATE_SECS + 1).heads_up);
+        // Seen once.
+        assert_eq!(c.cues(10_000, 10_001), Cues::default());
+    }
+
+    #[test]
+    fn a_clock_frame_asks_for_its_next_second() {
+        use std::time::Duration;
+        let second = to_next_second(400);
+        assert_eq!(second, Duration::from_millis(615));
+        assert!(to_next_second(0) <= Duration::from_millis(1015));
+        assert!(to_next_second(999) >= Duration::from_millis(1));
+        // A clock always asks, within a second (the freeze under a file dialog).
+        let n = next_frame_in(None, true, false, second).unwrap();
+        assert!(n <= Duration::from_millis(1015));
+        // A moving picture's sooner frame wins; a later one waits for the second.
+        let soon = Duration::from_millis(40);
+        assert_eq!(next_frame_in(Some(soon), true, false, second), Some(soon));
+        let late = Duration::from_millis(2000);
+        assert_eq!(next_frame_in(Some(late), true, false, second), Some(second));
+        assert_eq!(next_frame_in(Some(soon), false, false, second), Some(soon));
+        // Nothing moving, or a pattern over it all: no frame of its own.
+        assert_eq!(next_frame_in(None, false, false, second), None);
+        assert_eq!(next_frame_in(Some(soon), true, true, second), None);
+    }
+
+    #[test]
     fn zero_is_reached_once_and_only_while_running() {
         let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
         c.ends_at = Some(1_000);
@@ -1346,6 +1533,23 @@ mod tests {
         );
         for bad in [
             "", "000", "2460", "2401", "12345", "1a", "-5", "9:3", ":30", "25:00", "123:00",
+        ] {
+            assert_eq!(parse_typed(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn typed_lengths_take_minutes_and_seconds() {
+        let len = |secs| Some(ClockMode::Minutes { secs });
+        assert_eq!(parse_typed("7m30"), len(450));
+        assert_eq!(parse_typed("7m30s"), len(450));
+        assert_eq!(parse_typed("7M05"), len(425));
+        assert_eq!(parse_typed("45m"), len(2700));
+        assert_eq!(parse_typed("90s"), len(90));
+        assert_eq!(parse_typed(" 1m "), len(60));
+        for bad in [
+            "m", "s", "0s", "0m", "7m60", "7m300", "m30", "7s30", "1000m", "7m30m", "7ms", "7 m",
+            "1.5m", "-5m",
         ] {
             assert_eq!(parse_typed(bad), None, "{bad:?}");
         }
@@ -1515,11 +1719,12 @@ mod tests {
         assert!(f.paused && f.band == Band::Paused && f.digits == "00:30");
         c.toggle_pause(at(500, 0));
         assert_eq!(c.face(at(510, 0)).digits, "00:40");
-        // +1 minute, −5 never below zero.
+        // −1 +1 −5 +10 don't move it (its laps would no longer add up).
+        c.lap(at(505, 0));
         c.adjust(60, at(510, 0));
-        assert_eq!(c.face(at(510, 0)).digits, "01:40");
         c.adjust(-300, at(510, 0));
-        assert_eq!(c.face(at(510, 0)).digits, "00:00");
+        assert_eq!(c.face(at(510, 0)).digits, "00:40");
+        assert_eq!(c.laps, vec![35]);
         // No zero, no warning, no bells.
         assert!(!c.reached_zero(0, 10_000) && !c.reached_warning(0, 10_000));
         assert!(!c.face(at(9_000, 0)).warned);

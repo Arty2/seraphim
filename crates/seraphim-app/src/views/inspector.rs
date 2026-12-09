@@ -14,8 +14,16 @@ use crate::icons::Icon;
 use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated};
 use crate::{specs, theme};
 
+/// Where the Inspector was drawn last frame (screen points), for the bottom bar's Queue
+/// and Apply, which line up with its edges.
+pub fn last_rect(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp(Id::unique(RECT_KEY)))
+}
+
+const RECT_KEY: &str = "inspector_rect";
+
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    Panel::right("inspector")
+    let shown = Panel::right("inspector")
         .exact_size(theme::INSPECTOR_W)
         .resizable(false)
         .frame(Frame::new().fill(theme::BG2))
@@ -84,12 +92,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     });
             });
         });
+    let rect = shown.response.rect;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique(RECT_KEY), rect));
 }
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`).
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
-    let rect = rect.shrink2(vec2(14.0, 0.0));
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
     let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
     let link = m.link();
     crate::widgets::number_badge(
@@ -140,23 +151,24 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
     let left = badge.right() + 10.0;
     let width = eye.left() - 8.0 - left;
-    let marker = Rect::from_min_size(
-        pos2(left, badge.top() + 2.0),
+    let title_font = egui::FontId::new(15.0, theme::semibold());
+    let cap = title_font.size * crate::widgets::CAP_HEIGHT;
+    // The ☐ / ★ centered on the title's capitals, as on the canvas; the capitals start
+    // level with the badge's top.
+    let marker = Rect::from_center_size(
+        pos2(left + theme::ICON_SMALL / 2.0, badge.top() + cap / 2.0),
         egui::Vec2::splat(theme::ICON_SMALL),
     );
     let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
     crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
-    let title_font = egui::FontId::new(15.0, theme::semibold());
     let title_left = marker.right() + 6.0;
     let edit_id = egui::Id::unique(("nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
-    // The title's capitals start level with the badge's top, as on the canvas.
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
-    let title_top = badge.top()
-        - (crate::widgets::baseline(&probe) - title_font.size * crate::widgets::CAP_HEIGHT);
+    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
     let line_h = probe.size().y;
     if let Some(mut buf) = editing {
         // Edited in place: the same font, at the title's place, with no box around it.
@@ -194,7 +206,17 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     } else {
         let tg = truncated(ui, &title, title_font, theme::TEXT, width - 40.0);
         let title_rect = Rect::from_min_size(pos2(title_left, title_top), tg.size());
+        let elided = tg.elided;
         ui.painter().galley(title_rect.min, tg, theme::TEXT);
+        // Cut short: the whole name on hover.
+        if elided {
+            ui.interact(
+                title_rect,
+                egui::Id::unique(("inspector_title", &m.key)),
+                Sense::hover(),
+            )
+            .on_hover_text(&title);
+        }
         // Nickname button (Carbon text--wrap) right after the title.
         let nb = Rect::from_min_size(
             pos2(title_rect.right() + 6.0, title_rect.center().y - 7.0),
@@ -261,13 +283,40 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     {
         out.push(Command::Open(m.spec_search_url()));
     }
+
+    // Under the badge: the graphics card and the output (they can't be changed here),
+    // cut with … when the panel is narrow, in full on hover.
+    let conn = specs::connection_line(&app.i18n, m);
+    let conn_w = rect.right() - badge.left();
+    let font = egui::FontId::proportional(12.0);
+    let full_w = ui
+        .painter()
+        .layout_no_wrap(conn.clone(), font.clone(), theme::TEXT3)
+        .size()
+        .x;
+    let cut = full_w > conn_w;
+    let cg = truncated(ui, &conn, font, theme::TEXT3, conn_w);
+    let conn_rect = Rect::from_min_size(pos2(badge.left(), badge.bottom() + 8.0), cg.size());
+    ui.painter().galley(conn_rect.min, cg, theme::TEXT3);
+    let hover = ui.interact(
+        conn_rect,
+        Id::unique(("inspector_conn", &m.key)),
+        Sense::hover(),
+    );
+    if cut {
+        hover.on_hover_text(conn);
+    }
 }
+
+/// The header's height: the badge row and the connection line under it.
+const HEADER_H: f32 = 80.0;
 
 /// Settings · Specs, and the Copy button while Specs is open.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    // The first tab's own padding is its only space from the edge (no margin as well).
-    let mut x = row.left();
+    // The first tab's label starts level with the header's number badge (its padding
+    // reaches left of it).
+    let mut x = row.left() + HEADER_INSET - TAB_PAD;
     for (tab, id) in [
         (InspectorTab::Settings, "tab-settings"),
         (InspectorTab::Specs, "tab-specs"),
@@ -277,7 +326,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             .layout_no_wrap(app.i18n.t(id), theme::body(), theme::TEXT);
         let r = Rect::from_min_max(
             pos2(x, row.top()),
-            pos2(x + g.size().x + 20.0, row.bottom()),
+            pos2(x + g.size().x + 2.0 * TAB_PAD, row.bottom()),
         );
         let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
         let on = app.settings.ui.inspector_tab == tab;
@@ -364,6 +413,11 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         }
     }
 }
+
+/// The header's space from the panel's sides (the badge's left edge).
+const HEADER_INSET: f32 = 14.0;
+/// A tab's padding either side of its label.
+const TAB_PAD: f32 = 10.0;
 
 /// How long Copy says Copied, with a check mark, after a click.
 const COPIED_SECS: f64 = 1.5;
@@ -735,8 +789,10 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
     let choices = app.staging.scale_choices(&m.key);
     match staged_scale.filter(|_| !choices.is_empty()) {
         Some(current) => {
-            let options: Vec<(u16, String)> =
-                choices.iter().map(|&p| (p, format!("{p} %"))).collect();
+            let options: Vec<(u16, String)> = choices
+                .iter()
+                .map(|&p| (p, seraphim_core::model::percent(p)))
+                .collect();
             edit_row(ui, &i18n.t("k-scale"), t.scale_pct != m.scale_pct, |ui| {
                 if let Some(p) = dropdown(ui, current, &options, W) {
                     out.push(Command::StageScale(m.key.clone(), p));
@@ -748,7 +804,7 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
                 ui,
                 &i18n.t("k-scale"),
                 &m.scale_pct
-                    .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
+                    .map_or_else(|| i18n.t("unknown"), seraphim_core::model::percent),
                 false,
             )
             .on_hover_text(i18n.t("scale-fixed-tip"));
@@ -885,7 +941,7 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Opti
     p.text(
         pos2(rect.right(), rect.center().y),
         Align2::RIGHT_CENTER,
-        format!("{pct} %"),
+        seraphim_core::model::percent(pct),
         theme::body(),
         theme::TEXT,
     );

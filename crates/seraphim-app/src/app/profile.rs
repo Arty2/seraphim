@@ -3,7 +3,7 @@
 
 use egui::{Context, ViewportCommand};
 use seraphim_core::profiles;
-use seraphim_core::profiles::{Profile, Stored};
+use seraphim_core::profiles::Profile;
 
 use super::{Displays, SeraphimApp, apply_prefs};
 
@@ -15,24 +15,72 @@ impl SeraphimApp {
             .find(|p| p.name == self.settings.ui.profile)
     }
 
-    /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
-    /// and makes it the active profile.
+    /// How the connected setup differs from `p`: its displays and joins.
+    /// The one count the bottom bar's status, Manage Profiles' "current" and the exit
+    /// prompt all use.
+    pub fn profile_differences(&self, p: &Profile) -> usize {
+        profiles::differences(
+            p,
+            self.monitors(),
+            &self.joins,
+            self.settings.profiles.match_by,
+        )
+    }
+
+    /// Whether the connected monitors' brightness and contrast are what `p` saved (a
+    /// monitor that hasn't answered over DDC/CI counts as matching: nothing to set).
+    pub fn ddc_matches(&self, p: &Profile) -> bool {
+        let by = self.settings.profiles.match_by;
+        p.ddc_for(self.monitors(), by)
+            .iter()
+            .all(|(key, code, pct)| {
+                let now = self.ddc_state.get(&key.id()).and_then(|s| match code {
+                    0x10 => s.brightness,
+                    _ => s.contrast,
+                });
+                now.is_none_or(|v| v.percent() == *pct)
+            })
+    }
+
+    /// What differs between the connected setup and `p`, one line each ("2 WIDE 34:
+    /// resolution"), for the bottom bar status's tip.
+    pub fn profile_difference_lines(&self, p: &Profile) -> Vec<String> {
+        use seraphim_core::profiles::Difference as D;
+        let screen = |n: u32| {
+            self.monitors().iter().find(|m| m.number == n).map_or_else(
+                || n.to_string(),
+                |m| format!("{n} {}", crate::specs::title(m)),
+            )
+        };
+        let line = |id: &str, n: u32| self.i18n.t_args(id, &[("screen", screen(n).into())]);
+        profiles::difference_list(
+            p,
+            self.monitors(),
+            &self.joins,
+            self.settings.profiles.match_by,
+        )
+        .into_iter()
+        .map(|d| match d {
+            D::Position(n) => line("diff-position", n),
+            D::Primary(n) => line("diff-primary", n),
+            D::Duplicate(n) => line("diff-duplicate", n),
+            D::Mode(n) => line("diff-mode", n),
+            D::Orientation(n) => line("diff-orientation", n),
+            D::Scale(n) => line("diff-scale", n),
+            D::Hdr(n) => line("diff-hdr", n),
+            D::NotInProfile(n) => line("diff-not-in-profile", n),
+            D::Join(a, b) => self.i18n.t_args(
+                "diff-join",
+                &[("a", screen(a).into()), ("b", screen(b).into())],
+            ),
+        })
+        .collect()
+    }
+
+    /// Saves the current setup as `name` and makes it the active profile.
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
-        let stored = self.profiles.iter().find(|p| p.name == name).map_or_else(
-            || {
-                Stored::new_profile(
-                    self.settings.profiles.store_ddc,
-                    self.settings.profiles.store_input,
-                )
-            },
-            |p| p.stored,
-        );
-        // Which screens the audience sees goes with the setup.
-        let audience = self.audience_keys();
-        let mut p = Profile::from_current(name, self.monitors(), stored)
-            .with_joins(&self.joins)
-            .with_audience(&audience);
+        let mut p = Profile::from_current(name, self.monitors()).with_joins(&self.joins);
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -59,16 +107,7 @@ impl SeraphimApp {
     /// [`needs_save`](Self::needs_save).
     pub fn unsaved(&self) -> Option<(String, usize)> {
         let p = self.active_profile()?;
-        let by = self.settings.profiles.match_by;
-        let n = seraphim_core::profiles::differences(p, self.monitors(), by)
-            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
-            + seraphim_core::profiles::audience_differences(
-                p,
-                &self.audience_keys(),
-                self.monitors(),
-                by,
-            );
-        Some((p.name.clone(), n))
+        Some((p.name.clone(), self.profile_differences(p)))
     }
 
     /// Whether quitting should ask to save: nothing is saved yet and something would be
@@ -88,21 +127,13 @@ impl SeraphimApp {
             seraphim_core::profiles::match_monitors(p, self.monitors(), by)
                 .missing
                 .is_empty()
-                && seraphim_core::profiles::differences(p, self.monitors(), by)
-                    + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
-                    + seraphim_core::profiles::audience_differences(
-                        p,
-                        &self.audience_keys(),
-                        self.monitors(),
-                        by,
-                    )
-                    > 0
+                && self.profile_differences(p) > 0
         })
     }
 
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
     /// write fails the list is left alone and the user is told. Returns whether it saved.
-    pub(super) fn store_profile(&mut self, p: Profile) -> bool {
+    pub(crate) fn store_profile(&mut self, p: Profile) -> bool {
         if let Err(e) = self.profile_store.save(&p) {
             self.profile_error("profile-save-failed", &p.name, &e);
             return false;
@@ -178,36 +209,97 @@ impl SeraphimApp {
         };
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
-        // Joins and audience marks are Seraphim's own: in effect at once, nothing to
-        // apply.
+        // Joins are Seraphim's own: in effect at once, nothing to apply. Audience marks
+        // stay with the show.
         let joins = p.joins_for(monitors, by);
-        let marked = p.audience_for(monitors, by);
-        let audience: Vec<(String, bool)> = monitors
-            .iter()
-            .map(|m| (m.key.id(), marked.contains(&m.key)))
-            .collect();
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
+        // Brightness and contrast aren't display settings Apply sets: like joins, they
+        // take effect at once.
+        #[cfg(feature = "apply")]
+        for (key, code, pct) in p.ddc_for(monitors, by) {
+            self.set_ddc(&key, code, pct);
+        }
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
-        for (id, on) in audience {
-            self.show.set_audience(&id, on);
+    }
+
+    /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), in percent, over
+    /// DDC/CI. Only a value the monitor reported can be set (its maximum is needed).
+    #[cfg(feature = "apply")]
+    pub(super) fn set_ddc(&mut self, key: &seraphim_core::model::MonitorKey, code: u8, pct: u8) {
+        let id = key.id();
+        let Some(state) = self.ddc_state.get_mut(&id) else {
+            return;
+        };
+        let vcp = match code {
+            0x10 => state.brightness.as_mut(),
+            _ => state.contrast.as_mut(),
+        };
+        if let Some(v) = vcp {
+            // Shown at once; the next reading confirms it.
+            // Rounded, so it reads back as the same percent ([`Vcp::percent`]).
+            v.current = (u32::from(pct.min(100)) * v.max + 50) / 100;
+            if let Some(d) = &self.ddc {
+                d.set(&id, code, v.current);
+            }
         }
     }
 
-    pub(super) fn import_profiles(&mut self) {
+    /// Asks for a profiles file, then reads and checks it on a worker (a network drive
+    /// can take a while): [`Self::profiles_imported`] stores what it finds.
+    pub(super) fn import_profiles(&mut self, ctx: &Context) {
+        if self.profile_import.is_some() {
+            return;
+        }
         let Some(path) = rfd::FileDialog::new()
             .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .pick_file()
         else {
             return;
         };
-        let imported = std::fs::read_to_string(&path)
-            .map_err(profiles::ProfileError::from)
-            .and_then(|t| profiles::import(&t));
-        match imported {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let from = path.clone();
+        let spawned = std::thread::Builder::new()
+            .name("import-profiles".into())
+            .spawn(move || {
+                let read = std::fs::read_to_string(&from)
+                    .map_err(profiles::ProfileError::from)
+                    .and_then(|t| profiles::import(&t));
+                let _ = tx.send((from, read));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.profile_import = Some(rx),
+            Err(e) => self.store_imported(&path, Err(profiles::ProfileError::from(e))),
+        }
+    }
+
+    /// Profiles read by [`Self::import_profiles`]'s worker, once it's done.
+    pub(super) fn profiles_imported(&mut self) {
+        let Some(rx) = &self.profile_import else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((path, read)) => {
+                self.profile_import = None;
+                self.store_imported(&path, read);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.profile_import = None,
+        }
+    }
+
+    /// Stores imported profiles under free names, or says why the file couldn't be read.
+    fn store_imported(
+        &mut self,
+        path: &std::path::Path,
+        read: Result<Vec<Profile>, profiles::ProfileError>,
+    ) {
+        match read {
             Ok(list) => {
                 for mut p in list {
                     let existing: Vec<&str> =
@@ -217,7 +309,7 @@ impl SeraphimApp {
                 }
             }
             Err(e) => {
-                tracing::error!("importing {}: {e}", crate::redact::path(&path));
+                tracing::error!("importing {}: {e}", crate::redact::path(path));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title(self.i18n.t("import"))

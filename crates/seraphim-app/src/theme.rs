@@ -21,7 +21,8 @@ pub const LINE2: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
 // Text
 pub const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe4);
 pub const TEXT2: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
-pub const TEXT3: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
+/// Dim text (hints, subtitles): 4.5:1 on the window and panel backgrounds (WCAG AA).
+pub const TEXT3: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
 
 /// Seraphim's own accent: Carbon Cyan 40.
 pub const CYAN: Color32 = Color32::from_rgb(0x33, 0xb1, 0xff);
@@ -163,4 +164,45 @@ pub fn apply(ctx: &egui::Context) {
         style.spacing.menu_margin = egui::Margin::same(6);
         style.interaction.tooltip_delay = 0.4;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG relative luminance.
+    fn luminance(c: Color32) -> f64 {
+        let lin = |v: u8| {
+            let x = f64::from(v) / 255.0;
+            if x <= 0.040_45 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn text_is_readable_on_its_backgrounds() {
+        // Body text (4.5:1) on the window, the panels and the canvas.
+        for bg in [BG, BG2, CANVAS] {
+            for fg in [TEXT, TEXT2, TEXT3, CYAN, LIVE_RED] {
+                assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}");
+            }
+        }
+        // On raised surfaces (menus, headers, hover) the dim text is the large-text and
+        // icon bar (3:1); the rest stay at 4.5:1.
+        for bg in [BG3, POPUP, HOVER] {
+            for fg in [TEXT, TEXT2, CYAN, LIVE_RED] {
+                assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}");
+            }
+            assert!(contrast(TEXT3, bg) >= 3.0, "TEXT3 on {bg:?}");
+        }
+    }
 }

@@ -124,7 +124,7 @@ jobs:
           $out = Join-Path $PWD "screenshots"
           $exe = "target/${{ matrix.target }}/release/seraphim.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
-          if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
+          if (-not $p.WaitForExit(360000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
           Get-ChildItem $out -ErrorAction SilentlyContinue | Format-Table Name, Length
           # The demo's log, for when there are no pictures.
           Get-ChildItem "$env:TEMP/seraphim-demo-*/logs/*" -ErrorAction SilentlyContinue | Get-Content -Tail 60

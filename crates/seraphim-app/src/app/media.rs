@@ -470,6 +470,13 @@ impl SeraphimApp {
         else {
             return;
         };
+        // On the docked Show panel's Media section: the panel takes it (`DropMedia`).
+        let on_panel: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp(crate::views::pattern_window::media_drop_id()))
+            .filter(|_| self.pattern_window.is_some() && self.settings.ui.patterns_docked);
+        if on_panel.is_some_and(|r| at.is_some_and(|p| r.contains(p))) {
+            return;
+        }
         let tiles: Vec<(String, egui::Rect)> = ctx
             .data(|d| d.get_temp(egui::Id::unique(crate::views::canvas::TILE_RECTS_KEY)))
             .unwrap_or_default();

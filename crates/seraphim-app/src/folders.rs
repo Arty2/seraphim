@@ -210,63 +210,72 @@ impl Folders {
         }
     }
 
-    /// Puts a dropped sound or playlist on button `slot` (0-based): copied in under the
-    /// button's number (a playlist's entries made full paths).
-    ///
-    /// Into your own folder first ([`Self::own_sounds_dir`]), where it takes the place of
-    /// the shipped one; where that can't be written, beside the app. What the button
-    /// played before from the same folder moves to its `replaced\`.
-    ///
-    /// # Errors
-    ///
-    /// When the file can't be read, or no folder can take it.
-    pub fn put_sound(&mut self, slot: usize, from: &Path) -> Result<(), PutError> {
-        let name = from
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut bytes = std::fs::read(from).map_err(PutError::Unread)?;
-        // A playlist's entries made full paths: the copy isn't where the original was.
-        if seraphim_core::playlist::is_playlist(&name)
-            && let Some(folder) = from.parent()
-            && let Ok(entries) = seraphim_core::playlist::parse_m3u(&bytes, folder)
-        {
-            bytes = seraphim_core::playlist::written(&entries).into_bytes();
-        }
-        let numbered = sounds::numbered(slot, &name);
-        let mut last = None;
-        for dir in self.own_sounds_dir.iter().chain([&self.sounds_dir]) {
-            match put_in(dir, slot, from, &numbered, &bytes) {
-                Ok(()) => {
-                    let merged = merged_sounds(&self.sounds_dir, self.own_sounds_dir.as_deref());
-                    self.own_sounds = merged
-                        .iter()
-                        .filter(|(_, own)| *own)
-                        .map(|(n, _)| n.clone())
-                        .collect();
-                    self.sound_files = merged.into_iter().map(|(n, _)| n).collect();
-                    return Ok(());
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "soundboard: a sound folder can't be written to");
-                    // Your own folder still has a file for this button: one put beside
-                    // the app wouldn't play (yours comes first), so stop here.
-                    let own_has_one = self.own_sounds_dir.as_deref() == Some(dir.as_path())
-                        && names(dir).iter().any(|f| sounds::slot_of(f) == Some(slot));
-                    last = Some(PutError::Unwritable(e, dir.clone()));
-                    if own_has_one {
-                        break;
-                    }
+    /// Lists the sound folders again after a sound was put on a button
+    /// ([`copy_sound`]).
+    pub fn sounds_changed(&mut self) {
+        let merged = merged_sounds(&self.sounds_dir, self.own_sounds_dir.as_deref());
+        self.own_sounds = merged
+            .iter()
+            .filter(|(_, own)| *own)
+            .map(|(n, _)| n.clone())
+            .collect();
+        self.sound_files = merged.into_iter().map(|(n, _)| n).collect();
+    }
+}
+
+/// Copies a dropped or chosen sound or playlist onto button `slot` (0-based), under the
+/// button's number (a playlist's entries made full paths). Only files: run it on a
+/// worker, then [`Folders::sounds_changed`].
+///
+/// Into your own folder (`own`) first, where it takes the place of the shipped one;
+/// where that can't be written, beside the app (`shipped`). What the button played
+/// before from the same folder moves to its `replaced\`.
+///
+/// # Errors
+///
+/// When the file can't be read, or no folder can take it.
+pub fn copy_sound(
+    own: Option<&Path>,
+    shipped: &Path,
+    slot: usize,
+    from: &Path,
+) -> Result<(), PutError> {
+    let name = from
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut bytes = std::fs::read(from).map_err(PutError::Unread)?;
+    // A playlist's entries made full paths: the copy isn't where the original was.
+    if seraphim_core::playlist::is_playlist(&name)
+        && let Some(folder) = from.parent()
+        && let Ok(entries) = seraphim_core::playlist::parse_m3u(&bytes, folder)
+    {
+        bytes = seraphim_core::playlist::written(&entries).into_bytes();
+    }
+    let numbered = sounds::numbered(slot, &name);
+    let mut last = None;
+    for dir in own.into_iter().chain([shipped]) {
+        match put_in(dir, slot, from, &numbered, &bytes) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                tracing::warn!(error = %e, "soundboard: a sound folder can't be written to");
+                // Your own folder still has a file for this button: one put beside the
+                // app wouldn't play (yours comes first), so stop here.
+                let own_has_one =
+                    own == Some(dir) && names(dir).iter().any(|f| sounds::slot_of(f) == Some(slot));
+                last = Some(PutError::Unwritable(e, dir.to_path_buf()));
+                if own_has_one {
+                    break;
                 }
             }
         }
-        Err(last.unwrap_or_else(|| {
-            PutError::Unwritable(
-                std::io::Error::other("no sounds folder"),
-                self.sounds_dir.clone(),
-            )
-        }))
     }
+    Err(last.unwrap_or_else(|| {
+        PutError::Unwritable(
+            std::io::Error::other("no sounds folder"),
+            shipped.to_path_buf(),
+        )
+    }))
 }
 
 /// Why a sound couldn't be put on a button ([`Folders::put_sound`]).

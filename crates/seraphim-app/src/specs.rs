@@ -68,6 +68,12 @@ pub fn export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
 pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     let heading = format!("{} {} — {}", m.number, title(m), m.gdi_name);
     let mut s = Section::new(i18n, "tab-settings");
+    s.row(
+        i18n,
+        "k-graphics-card",
+        m.adapter_name.clone().unwrap_or_else(|| i18n.t("unknown")),
+    );
+    s.row(i18n, "k-output", output_label(i18n, m.output));
     let (w, h) = (m.mode.width, m.mode.height);
     let res = if m.is_native(m.rotation, w, h) {
         format!("{w} × {h} {}", crate::views::edit::NATIVE_MARK)
@@ -112,6 +118,16 @@ pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
         to_markdown(&heading, &sections)
     } else {
         to_text(&heading, &sections)
+    }
+}
+
+/// The Inspector header's third line: the graphics card and the output it's on
+/// ("Graphics Card · DisplayPort"); the card left out when Windows doesn't name it.
+pub fn connection_line(i18n: &I18n, m: &Monitor) -> String {
+    let output = output_label(i18n, m.output);
+    match &m.adapter_name {
+        Some(card) => format!("{card} · {output}"),
+        None => output,
     }
 }
 
@@ -219,7 +235,7 @@ pub fn tile_lines(i18n: &I18n, m: &Monitor) -> (String, String) {
         format!("{} × {}", m.mode.width, m.mode.height),
         format_hz(m.mode.refresh_mhz),
     ];
-    l1.extend(m.scale_pct.map(|s| format!("{s}%")));
+    l1.extend(m.scale_pct.map(seraphim_core::model::percent));
     let mut l2 = Vec::new();
     if m.rotation != Rotation::Landscape {
         l2.push(orientation_label(i18n, m.rotation));
@@ -244,8 +260,9 @@ fn mode_text(w: u32, h: u32, mhz: u32) -> String {
     format!("{w} × {h} @ {}", format_hz(mhz))
 }
 
-/// Settings tab: Mode (duplicate, join), Connection, Display, Physical Size, Color. The
-/// Inspector swaps the editable rows for controls.
+/// Settings tab: Mode (duplicate, join), Display, Physical Size, Color (the connection is
+/// in the Inspector's header, [`connection_line`]). The Inspector swaps the editable rows
+/// for controls.
 pub fn settings_sections(
     i18n: &I18n,
     m: &Monitor,
@@ -253,14 +270,6 @@ pub fn settings_sections(
     joins: &[seraphim_core::join::Join],
 ) -> Vec<Section> {
     let unknown = || i18n.t("unknown");
-    let mut conn = Section::new(i18n, "sec-connection");
-    conn.row(
-        i18n,
-        "k-graphics-card",
-        m.adapter_name.clone().unwrap_or_else(unknown),
-    );
-    conn.row(i18n, "k-output", output_label(i18n, m.output));
-
     let mut display = Section::new(i18n, "sec-display");
     display.row(
         i18n,
@@ -352,7 +361,7 @@ pub fn settings_sections(
     {
         color.row(i18n, "k-sdr-brightness", format!("{n:.0} nits"));
     }
-    vec![mode, conn, display, size, color]
+    vec![mode, display, size, color]
 }
 
 /// Specs tab: identity, panel, colour capability, connection and link.
@@ -446,7 +455,7 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
     let primaries = m.color.primaries.or_else(|| e.map(|e| e.chromaticity));
     let gamut = primaries
         .and_then(|p| gamut::summary(&p))
-        .map(|(c, name)| format!("≈ {:.0}% {name}", c * 100.0));
+        .map(|(c, name)| format!("≈ {:.0} % {name}", c * 100.0));
     cap.row(i18n, "k-gamut", gamut.unwrap_or_else(nr));
     if let Some(h) = hdr_meta {
         let mut formats = Vec::new();

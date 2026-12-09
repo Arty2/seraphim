@@ -36,9 +36,14 @@ pub struct Btn<'a> {
     count: Option<usize>,
     tip: Option<&'a str>,
     min_width: f32,
+    /// The widest it gets: a longer label is cut with "…".
+    max_width: f32,
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
+    /// Hovered or pressed as Windows reports it (the title bar's Maximize, whose mouse
+    /// messages go to Snap Layouts instead of the UI).
+    looks: (bool, bool),
 }
 
 impl<'a> Btn<'a> {
@@ -66,8 +71,10 @@ impl<'a> Btn<'a> {
             count: None,
             tip: None,
             min_width: 0.0,
+            max_width: f32::INFINITY,
             muted_label: false,
             unavailable: false,
+            looks: (false, false),
         }
     }
 
@@ -88,6 +95,12 @@ impl<'a> Btn<'a> {
     /// Active toggle: accent outline, faint accent fill, accent icon and text.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self
+    }
+
+    /// Draws it hovered and/or pressed whatever the UI's pointer says.
+    pub fn looks(mut self, hovered: bool, pressed: bool) -> Self {
+        self.looks = (hovered, pressed);
         self
     }
 
@@ -118,6 +131,17 @@ impl<'a> Btn<'a> {
         self
     }
 
+    /// The widest it gets: a longer label is cut with "…" ([`Self::label_cut`] says so).
+    pub fn max_width(mut self, w: f32) -> Self {
+        self.max_width = w;
+        self
+    }
+
+    /// Whether [`Self::max_width`] cuts the label.
+    pub fn label_cut(&self, ui: &Ui) -> bool {
+        self.galleys(ui).0.is_some_and(|g| g.elided)
+    }
+
     /// Draws the label in the placeholder grey (e.g. "Profile" with no profiles saved).
     pub fn muted_label(mut self) -> Self {
         self.muted_label = true;
@@ -133,21 +157,43 @@ impl<'a> Btn<'a> {
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
+    /// The label and the count badge, laid out.
+    fn galleys(&self, ui: &Ui) -> (Option<Arc<Galley>>, Option<Arc<Galley>>) {
         let font = if matches!(self.kind, Kind::Primary | Kind::Danger) {
             theme::button_strong()
         } else {
             theme::body()
         };
+        // Room for the label within max_width: the rest of the button's parts first.
+        let mut others = theme::BUTTON_PAD_X * 2.0;
+        if self.icon.is_some() {
+            others += theme::ICON + theme::BUTTON_GAP;
+        }
+        if self.chevron {
+            others += theme::ICON_SMALL + theme::BUTTON_GAP;
+        }
         let galley = self.label.map(|t| {
-            ui.painter()
-                .layout_no_wrap(t.to_owned(), font, Color32::PLACEHOLDER)
+            if self.max_width.is_finite() {
+                truncated(ui, t, font, Color32::PLACEHOLDER, self.max_width - others)
+            } else {
+                ui.painter()
+                    .layout_no_wrap(t.to_owned(), font, Color32::PLACEHOLDER)
+            }
         });
         let badge = self.count.map(|n| {
             ui.painter()
                 .layout_no_wrap(n.to_string(), theme::label_caps(), Color32::WHITE)
         });
+        (galley, badge)
+    }
 
+    /// How wide it will be when shown, for laying out a row before drawing it.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        let (galley, badge) = self.galleys(ui);
+        self.width_of(galley.as_ref(), badge.as_ref())
+    }
+
+    fn width_of(&self, galley: Option<&Arc<Galley>>, badge: Option<&Arc<Galley>>) -> f32 {
         let icon_only = galley.is_none() && !self.chevron && badge.is_none();
         let width = if icon_only {
             theme::BUTTON_H
@@ -172,7 +218,15 @@ impl<'a> Btn<'a> {
             }
             w + theme::BUTTON_GAP * (parts - 1).max(0) as f32
         };
-        let size = vec2(width.max(self.min_width), theme::BUTTON_H);
+        width.max(self.min_width)
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let (galley, badge) = self.galleys(ui);
+        let size = vec2(
+            self.width_of(galley.as_ref(), badge.as_ref()),
+            theme::BUTTON_H,
+        );
         let sense = if self.enabled {
             Sense::click()
         } else {
@@ -186,6 +240,7 @@ impl<'a> Btn<'a> {
 
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &response, galley, badge);
+            focus_ring(ui, &response, rect);
         }
         // An empty tip shows nothing; a disabled button's tip still shows (it says why).
         if let Some(tip) = self.tip.filter(|t| !t.is_empty()) {
@@ -205,8 +260,8 @@ impl<'a> Btn<'a> {
         galley: Option<std::sync::Arc<egui::Galley>>,
         badge: Option<std::sync::Arc<egui::Galley>>,
     ) {
-        let hovered = self.enabled && response.hovered();
-        let pressed = self.enabled && response.is_pointer_button_down_on();
+        let hovered = self.enabled && (response.hovered() || self.looks.0);
+        let pressed = self.enabled && (response.is_pointer_button_down_on() || self.looks.1);
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::accent(), theme::accent(), Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),
@@ -664,9 +719,29 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), sense);
-    let t = ui.ctx().animate_bool(resp.id, on);
+    // Its state in words left of the switch, as Windows Settings has it ("On", "Off");
+    // as wide as the longer word, so the switch doesn't move. A click there toggles too.
+    let (on_word, off_word) = toggle_words(ui.ctx());
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let word = |w: &str| {
+        ui.painter()
+            .layout_no_wrap(w.to_owned(), theme::body(), theme::TEXT2.gamma_multiply(a))
+    };
+    let (g_on, g_off) = (word(&on_word), word(&off_word));
+    let words_w = g_on.size().x.max(g_off.size().x);
+    const WORD_GAP: f32 = 8.0;
+    let (whole, resp) = ui.allocate_exact_size(vec2(words_w + WORD_GAP + 34.0, 18.0), sense);
+    let rect = Rect::from_min_size(pos2(whole.right() - 34.0, whole.top()), vec2(34.0, 18.0));
+    let g = if on { g_on } else { g_off };
+    ui.painter().galley(
+        pos2(
+            rect.left() - WORD_GAP - g.size().x,
+            whole.center().y - g.size().y / 2.0,
+        ),
+        g,
+        theme::TEXT2,
+    );
+    let t = ui.ctx().animate_bool(resp.id, on);
     let track = if on {
         theme::accent()
     } else {
@@ -678,9 +753,68 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
     ui.painter()
         .circle_filled(pos2(x, rect.center().y), 7.0, knob.gamma_multiply(a));
+    focus_ring(ui, &resp, rect);
     let enabled_ = enabled;
     resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled_, on, ""));
     resp
+}
+
+/// A dialog's buttons, right-aligned in Windows' order: the main action first, then the
+/// others, Cancel or Close last (`[Save] [Don't Save] [Cancel]`). Returns their
+/// responses in the order given.
+pub fn dialog_buttons(ui: &mut Ui, buttons: Vec<Btn<'_>>) -> Vec<Response> {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // Right to left: the last one first.
+        let mut shown: Vec<Response> = buttons.into_iter().rev().map(|b| b.show(ui)).collect();
+        shown.reverse();
+        shown
+    })
+    .inner
+}
+
+/// Whether the keyboard moves the focus now (Tab was pressed since the last click): only
+/// then is the focused control ringed, as in Windows.
+fn keyboard_nav_id() -> egui::Id {
+    egui::Id::unique("keyboard navigation")
+}
+
+/// Notes Tab (keyboard navigation starts) and clicks (it ends), once a frame.
+pub fn track_keyboard_nav(ctx: &egui::Context) {
+    let (tab, click) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed()));
+    if tab || click {
+        ctx.data_mut(|d| d.insert_temp(keyboard_nav_id(), tab && !click));
+    }
+}
+
+/// The accent ring, 2 px outside a control that has the keyboard focus.
+pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
+    let nav: bool = ui
+        .ctx()
+        .data(|d| d.get_temp(keyboard_nav_id()))
+        .unwrap_or(false);
+    if nav && response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(theme::BUTTON_RADIUS + 2),
+            Stroke::new(2.0, theme::accent()),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// Where [`toggle`] finds its words ("On", "Off"), set once by [`set_toggle_words`].
+fn toggle_words_id() -> egui::Id {
+    egui::Id::unique("toggle words")
+}
+
+/// Gives [`toggle`] its words, in the UI's language.
+pub fn set_toggle_words(ctx: &egui::Context, on: String, off: String) {
+    ctx.data_mut(|d| d.insert_temp(toggle_words_id(), (on, off)));
+}
+
+fn toggle_words(ctx: &egui::Context) -> (String, String) {
+    ctx.data(|d| d.get_temp(toggle_words_id()))
+        .unwrap_or_else(|| ("On".to_owned(), "Off".to_owned()))
 }
 
 /// A dropdown (`.dd`): shows `current`'s label, opens a menu of `options`, returns the

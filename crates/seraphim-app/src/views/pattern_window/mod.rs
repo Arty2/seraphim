@@ -50,18 +50,32 @@ const PAD: f32 = 14.0;
 /// Room for the scroll bar beside the content, so it never covers or clips it.
 const SCROLL_GUTTER: f32 = 12.0;
 
-/// The monitor it works on, and its title: the number in brackets and the nickname (or
-/// model), as `[ 2 ] Left Dell`.
+/// The monitor it works on, and its title: the number as a keycap and the nickname (or
+/// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
+/// (`12:34 · 2⃣ Left Dell`, `+2:14 · …`, `⏸ 12:34 · …`).
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
     let m = app.pattern_target().cloned()?;
+    let timer = app
+        .show
+        .live(&m.key.id())
+        .clock
+        .and_then(|c| c.title_text(seraphim_win::os::now()))
+        .map(|t| format!("{t} · "))
+        .unwrap_or_default();
     let title = app.i18n.t_args(
         "pattern-window-title",
         &[
-            ("n", m.number.into()),
+            ("timer", timer.into()),
+            ("n", seraphim_core::show::keycap(m.number).into()),
             ("name", crate::specs::title(&m).into()),
         ],
     );
     Some((m, title))
+}
+
+/// Where the floating panel's last title is kept, to find its window by.
+fn title_id() -> egui::Id {
+    egui::Id::unique("pattern window title")
 }
 
 /// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
@@ -91,6 +105,8 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(None));
         return;
     };
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(title_id(), title.clone()));
     let builder = egui::ViewportBuilder::default()
         .with_title(&title)
         .with_inner_size([PANEL_W, 640.0])
@@ -124,12 +140,13 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// The floating panel's window title, while it's open and floating.
-pub fn window_title(app: &SeraphimApp) -> Option<String> {
+/// The floating panel's window title as last given to it, while it's open and floating.
+/// (It carries a running timer, so it's read back rather than worked out again.)
+pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
     if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
         return None;
     }
-    target(app).map(|(_, title)| title)
+    ctx.data(|d| d.get_temp(title_id()))
 }
 
 /// The panel's frame: padded, except at the bottom, where the sections scroll to the
@@ -160,12 +177,29 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
-    if !ui.ctx().egui_wants_keyboard_input() && ui.ui_contains_pointer() {
+    // Not while a field or a focused button has the keyboard.
+    let free = !ui.ctx().egui_wants_keyboard_input();
+    if free && ui.ui_contains_pointer() {
         timer_keys(ui.ctx(), app, m, out);
-        let has_clock = app.show.screen(&m.key.id()).clock.is_some();
-        if has_clock && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
-            edit(out, m, ScreenEdit::StartPause);
-        }
+    }
+    // A countdown just set with Enter in its field starts with the next Enter, even with
+    // the pointer elsewhere; once it has started (or is gone) that's over.
+    let clock = app.show.screen(&m.key.id()).clock;
+    let armed_id = timer::armed_id();
+    let mut armed = ui
+        .data(|d| d.get_temp::<String>(armed_id))
+        .is_some_and(|g| g == m.gdi_name);
+    if armed && clock.as_ref().is_none_or(|c| c.ends_at.is_some()) {
+        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
+        armed = false;
+    }
+    if free
+        && (armed || ui.ui_contains_pointer())
+        && clock.is_some()
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+    {
+        edit(out, m, ScreenEdit::StartPause);
+        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
     }
     let screen = app.show.screen(&m.key.id());
     let head = ui
@@ -237,6 +271,48 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
         }
         areas.push((r, which));
     }
+    // A picture or video dropped on the Media section: into this screen's Preview media.
+    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
+        if app.settings.ui.patterns_docked {
+            // Docked, the drop also reaches the main window's own handling: it leaves
+            // this one alone.
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
+        }
+        let dropped = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .find(|p| crate::app::media::is_media_file(p))
+        });
+        if let Some(path) = dropped
+            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
+        {
+            out.push(Command::DropMedia(m.gdi_name.clone(), path));
+        }
+    }
+    // A picture or video dropped on the Media section: into this screen's Preview media.
+    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
+        if app.settings.ui.patterns_docked {
+            // Docked, the drop also reaches the main window's own handling: it leaves
+            // this one alone.
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
+        }
+        let dropped = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .find(|p| crate::app::media::is_media_file(p))
+        });
+        if let Some(path) = dropped
+            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
+        {
+            out.push(Command::DropMedia(m.gdi_name.clone(), path));
+        }
+    }
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
         && let Some(p) = ui.ctx().pointer_hover_pos()
@@ -252,6 +328,11 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
+}
+
+/// The docked panel's Media section, where a dropped file goes to its screen.
+pub fn media_drop_id() -> egui::Id {
+    egui::Id::unique("show panel media drop")
 }
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {

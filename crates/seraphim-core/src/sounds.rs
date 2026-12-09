@@ -7,10 +7,9 @@
 //! Windows plays them, decoding whatever it supports: WAV, MP3, WMA, AAC/M4A, FLAC.
 //! Pure: tested here.
 
-/// The fewest buttons there are: the built-in sounds and the user's, one per Ctrl+digit
-/// (Ctrl+1 … Ctrl+9). More come as files are added (always one empty to add another),
-/// up to [`MAX_SLOTS`].
-pub const SLOTS: usize = 9;
+/// The fewest buttons there are: the built-in sounds and one empty to add another. More
+/// come as files are added (always one empty after the last), up to [`MAX_SLOTS`].
+pub const SLOTS: usize = BUILT_IN + 1;
 /// The buttons with a key: Ctrl+1 … Ctrl+9.
 pub const KEYED_SLOTS: usize = 9;
 /// The most buttons: a file's number has two digits.
@@ -171,6 +170,8 @@ mod tests {
         let s = slots(&[]);
         assert_eq!(s.len(), SLOTS);
         assert!(s.iter().all(Option::is_none));
+        // One file after the built-in ones: one empty after it, not a row of them.
+        assert_eq!(slots(&names(&["05-applause.mp3"])).len(), 6);
         // More files, more buttons: one empty after the last.
         assert_eq!(slots(&names(&["12-more.wav"])).len(), 13);
         assert_eq!(slots(&names(&["99-last.wav"])).len(), MAX_SLOTS);

@@ -456,7 +456,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     } else {
         ui.ctx().pointer_latest_pos()
     };
-    for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
+    // The selected tile last: drawn over the others where they overlap, and so first to
+    // take the pointer there (egui hands it to the last widget under it).
+    let mut tiles: Vec<_> = monitors.iter().zip(&rects).zip(&placed).collect();
+    tiles.sort_by_key(|((m, _), _)| app.selected.as_ref() == Some(&m.key));
+    for ((m, r), at) in tiles {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         if dragging_file {
             let here = pointer.is_some_and(|p| r.contains(p));
@@ -973,8 +977,12 @@ fn tile(
         theme::TEXT2
     };
 
-    // Spec lines, clipped to the box when drawn inside it; a halo only over a picture.
+    // Spec lines, clipped to the box when drawn inside it. Never over a picture: with no
+    // room round the tile for them, they show when the pointer is over it.
     let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
+    if has_picture && at.specs_inside {
+        return resp.on_hover_text(format!("{line1}\n{line2}"));
+    }
     let specs_halo = (has_picture && at.specs_inside).then_some(theme::CANVAS);
     let inside = !preview || at.specs_inside;
     let clip = if inside {
@@ -991,6 +999,18 @@ fn tile(
     }
     resp
 }
+
+/// Which of the header's square and eye fit beside the number on a tile `width` wide:
+/// the number keeps clear of them (with a small gap), the square going first.
+fn header_controls(width: f32) -> (bool, bool) {
+    // The number, the gap, the eye, and the margin at the edge; the square beside the eye.
+    let eye_only = BADGE + HEADER_CLEAR + BADGE + EYE_MARGIN;
+    let both = eye_only + EYE_GAP + BADGE;
+    (width >= both, width >= eye_only)
+}
+
+/// The least room between the number and the eye or square beside it.
+const HEADER_CLEAR: f32 = 4.0;
 
 /// Number badge, primary marker, title and subtitle (mockup `.hd`); the text with a
 /// `halo` when it's over a picture.
@@ -1039,17 +1059,26 @@ fn header(
     // At the right, centered on the badge's line (kept in the compact header too): the
     // blackout eye, then the square showing what's on the screen (as big as the badge;
     // a click opens the Show panel), kept in from the edge so it doesn't touch a
-    // neighbor's header.
-    let square = Rect::from_center_size(
-        pos2(rect.right() - EYE_MARGIN - BADGE / 2.0, badge.center().y),
-        vec2(BADGE, BADGE),
-    );
-    super::patterns::swatch(ui, app, m, square, out);
-    let eye = Rect::from_center_size(
-        pos2(square.left() - EYE_GAP - BADGE / 2.0, badge.center().y),
-        vec2(BADGE, BADGE),
-    );
-    crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
+    // neighbor's header. The number always shows: on a tile too narrow for all three,
+    // the square goes first, then the eye (both are in the Inspector too).
+    let (show_square, show_eye) = header_controls(rect.width());
+    let mut right = rect.right() - EYE_MARGIN;
+    if show_square {
+        let square = Rect::from_center_size(
+            pos2(right - BADGE / 2.0, badge.center().y),
+            vec2(BADGE, BADGE),
+        );
+        super::patterns::swatch(ui, app, m, square, out);
+        right = square.left() - EYE_GAP;
+    }
+    if show_eye {
+        let eye = Rect::from_center_size(
+            pos2(right - BADGE / 2.0, badge.center().y),
+            vec2(BADGE, BADGE),
+        );
+        crate::widgets::blackout_eye(ui, app, &m.gdi_name, eye, Id::unique(("eye", &m.key)), out);
+        right = eye.left();
+    }
 
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
@@ -1084,7 +1113,7 @@ fn header(
     }
 
     let text_left = badge.right() + 9.0;
-    let text_w = eye.left() - 6.0 - text_left;
+    let text_w = right - 6.0 - text_left;
     // The ☐ / ★ level with the badge's top, as in the Inspector; the title's capitals
     // centered on it. The subtitle ends level with the badge's bottom.
     let marker = Rect::from_min_size(
@@ -1970,6 +1999,26 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The square goes before the eye, and the number is never under either.
+    #[test]
+    fn narrow_headers_keep_the_number() {
+        assert_eq!(header_controls(400.0), (true, true));
+        let (sq, eye) = header_controls(BADGE * 3.0 + 4.0);
+        assert!(!sq && eye, "room for the eye only");
+        assert_eq!(header_controls(BADGE * 2.0), (false, false));
+        for w in [40.0_f32, 70.0, 80.0, 100.0, 120.0] {
+            let (sq, eye) = header_controls(w);
+            let used = BADGE
+                + if eye {
+                    HEADER_CLEAR + BADGE + EYE_MARGIN
+                } else {
+                    0.0
+                }
+                + if sq { EYE_GAP + BADGE } else { 0.0 };
+            assert!(used <= w || !eye, "{w}: number covered");
+        }
+    }
 
     /// The tile holds one dot of `DOT` points, centred, at any pixel density.
     #[test]

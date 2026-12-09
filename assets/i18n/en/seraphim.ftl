@@ -33,6 +33,10 @@ set-check-updates = Check for Updates
 set-check-updates-sub = Asks GitHub for the newest version once a day. Nothing else is sent.
 settings-tip = Settings
 inspector-tip = Inspector (Ctrl+J)
+on-air-tip = { $count ->
+    [one] One screen shows something. Click for the Show panel.
+   *[other] { $count } screens show something. Click for the Show panel.
+}
 version-tip = What's new
 minimize = Minimize
 maximize = Maximize
@@ -67,7 +71,6 @@ redo-step-tip = Redo (Ctrl+Y)
 discard = Discard
 staged = Queue
 apply = Apply
-confirm = Confirm
 apply-tip = Apply the queued changes. You then have a few seconds to keep them or go back.
 keep-title = Keep these display settings?
 exit-title = Save before quitting?
@@ -86,15 +89,15 @@ discard-tip = Throw away all queued changes
 apply-will-change = Apply will change
 staged-empty = Nothing queued
 unstage-tip = Remove this change
-staged-position = Display { $n } → position { $x }, { $y }
-staged-primary = Display { $n } → primary display
-staged-mode = Display { $n } → { $mode }
-staged-orientation = Display { $n } → { $orientation }
-staged-scale = Display { $n } → { $scale } %
-staged-hdr-on = Display { $n } → HDR on
-staged-hdr-off = Display { $n } → HDR off
-staged-mirror = Display { $n } → duplicate of { $of }
-staged-extend = Display { $n } → extend
+staged-position = { $n } → position { $x }, { $y }
+staged-primary = { $n } → primary display
+staged-mode = { $n } → { $mode }
+staged-orientation = { $n } → { $orientation }
+staged-scale = { $n } → { $scale } %
+staged-hdr-on = { $n } → HDR on
+staged-hdr-off = { $n } → HDR off
+staged-mirror = { $n } → duplicate of { $of }
+staged-extend = { $n } → extend
 before = PREVIOUS
     POSITION
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
@@ -130,6 +133,9 @@ status-displays = { $count ->
    *[other] { $count } displays
 }
 
+toggle-on = On
+toggle-off = Off
+sort-tip = Sort by this column (click again to reverse)
 col-name = Name
 col-mirror = Duplicate
 col-model = Model
@@ -312,6 +318,7 @@ set-history = Keep Applied Changes for Undo
 history-last = Last { $n }
 history-off = Off
 set-clear-history = Clear History on Exit
+set-clear-history-sub = The changes applied, and the messages sent to screens.
 set-warn-audience = Ask Before Moving a Window onto an Audience Screen
 set-warn-audience-sub = For screens marked as audience screens. Hold Shift while you drop the window to skip the question.
 confirm-send-title = Onto an audience screen?
@@ -342,9 +349,6 @@ set-folder-sub = Where your saved profiles are kept.
 open-folder = Open Folder
 import = Import…
 export-all = Export All…
-set-store-ddc = Save Monitor Brightness and Contrast
-set-store-ddc-sub = New profiles save this unless you change it.
-set-store-input = Save Monitor Input
 set-match-by = Match Monitors By
 match-model-serial = Model + Serial
 match-model = Model Only
@@ -392,6 +396,9 @@ window-apps-remove = Remove. Its windows then maximize on double-click.
 window-apps-add = Add
 window-apps-presets = Add Presets
 window-apps-presets-tip = Add back the known apps you removed. Your own keystrokes stay.
+sc-palette = Search Actions
+sc-select = Select Monitor 1 … 9 (pointer off the tiles)
+sc-deselect = Clear the Selection
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
@@ -425,7 +432,7 @@ debug-copy-tip = Copy debug information
 debug-show-usage = Show Seraphim's CPU and Memory Use
 debug-show-usage-sub = Two small lines in the toolbar, after the gear.
 usage-tip = How much Seraphim itself uses: CPU (a share of all cores) and memory
-usage-cpu = CPU { $pct }%
+usage-cpu = CPU { $pct } %
 usage-ram = RAM { $mb } MB
 
 ## Profiles
@@ -453,7 +460,7 @@ delete = Delete
 delete-again = Click again to delete
 update-from-current = Update from Current
 load-profile = Load Profile
-load-profile-later = Loading a profile will come together with editing.
+load-profile-current = Already the current setup
 profile-all-connected = { $count ->
     [one] The monitor in this profile is connected
    *[other] All { $count } monitors in this profile are connected
@@ -468,14 +475,6 @@ profile-desc = { $count ->
 }
 profile-desc-current = current
 profile-desc-missing = { $count } missing
-stored-settings = Stored settings
-stored-layout = Layout & Primary
-stored-mode = Resolution & Refresh
-stored-orientation = Orientation
-stored-scale = Scale
-stored-hdr = HDR & SDR Brightness
-stored-ddc = Monitor Brightness & Contrast
-stored-input = Monitor Input
 displays = Displays
 col-bright-contrast = Bright / Contrast
 not-connected = not connected
@@ -488,7 +487,7 @@ nickname-hint = Nickname (leave empty for the model name)
 size-reset-tip = Go back to the size the monitor reports
 
 ## Test patterns
-pattern-window-title = [ { $n } ] { $name }
+pattern-window-title = { $timer }{ $n } { $name }
 pattern-pin-tip = Keep the Show panel above other windows
 pattern-unpin-tip = Let other windows cover the Show panel
 pattern-pin-docked-tip = Float the Show panel in its own window, above other windows
@@ -513,13 +512,14 @@ pw-clock = Timer
 pw-start = Start
 pw-pause = Pause
 pw-reset = Reset
+pw-message-earlier-tip = Messages sent before
 pw-message-hint = Message
 pw-media = Media
-pw-typed-hint = 15 or 18:30
-pw-typed-bad = Use up to 3 digits for minutes, 4 digits for a time of day (1830), or 0 for a stopwatch.
-typed-minutes = { $n } min — Enter to start
-typed-until = Until { $time } — Enter to start
-typed-stopwatch = Stopwatch — Enter to start
+pw-typed-hint = 15, 7m30 or 18:30
+pw-typed-bad = Use minutes (15), minutes and seconds (7m30, 90s), a time of day (1830 or 18:30), or 0 for a stopwatch.
+typed-minutes = { $n } min — Enter to set, Enter again to start
+typed-until = Until { $time } — Enter to set, Enter again to start
+typed-stopwatch = Stopwatch — Enter to set, Enter again to start
 typed-bad = { $typed }: use minutes (up to 3 digits), a time of day (4 digits), or 0 for a stopwatch
 pw-stop-tip = Stop: the screen fades to black, then the video is taken off it
 pw-loop-tip = Loop (videos)
@@ -561,6 +561,7 @@ sound-playlist-unread = { $name } couldn't be read: { $error }
 sound-stream-stopped = The stream stopped: { $name }
 sound-failed = { $name } can't be played: { $error }
 sound-no-start = { $name } didn't start playing.
+sound-copying = Copying it in…
 sound-not-read = { $name } couldn't be read: { $error }
 sound-not-saved = { $name } couldn't be added, because Seraphim can't write to { $folder } ({ $error }). Check that the disk isn't full, and that you are allowed to write to that folder.
 sound-looping = Loops: plays again from the start when it ends.
@@ -586,12 +587,11 @@ pattern-none = None
 pattern-bars = Color Bars
 pattern-white = White
 pattern-black = Black
-pattern-grey = Gray 50%
+pattern-grey = Gray 50 %
 pattern-grid = Grid
 pattern-checkerboard = Checkerboard
 pattern-sync = Sync
 pattern-extra = Your Pattern
-pattern-no-image = No picture chosen
 pattern-choose = Choose…
 pattern-reveal = Show the picture or video in its folder
 pw-media-show-tip = Show it on the screen
@@ -614,9 +614,9 @@ pw-fade-on-tip = At zero the screen fades to black and the count stops. Click to
 pw-set = Set
 pw-clear = Clear
 pw-lap = Lap
-pw-lap-tip = Count a lap: the time since the last one shows above the stopwatch. Pause it to Clear.
+pw-lap-tip = Count a lap: the time since the last one shows above the stopwatch. Space pauses it.
 pw-clear-tip = Take the timer away, so you can type a new one
-pw-set-tip = Minutes (15), a time of day to count down to (1830 or 18:30), or 0 for a stopwatch. Enter sets it too.
+pw-set-tip = Minutes (15), minutes and seconds (7m30, 90s), a time of day to count down to (1830 or 18:30), or 0 for a stopwatch. Enter sets it too, and Enter again starts it.
 pw-mode-timer = Timer
 pw-mode-timer-tip = A countdown shows. Click to show the clock.
 pw-mode-clock = Clock
@@ -636,6 +636,7 @@ pw-less-tip = { $min ->
     [one] One minute less
    *[other] { $min } minutes less
 }
+pw-adjust-stopwatch-tip = A stopwatch counts what happened: it can't be moved
 pw-message-send = Send
 pw-message-send-tip = Show this message under the numbers (Enter)
 pw-message-hide = Hide
@@ -680,7 +681,6 @@ out-monitors = Monitors with Speakers
 out-others = Other Audio Devices
 monitor-speakers = Monitor speakers
 bluetooth = Bluetooth
-external-output-tip = Sound plays on { $name }
 monitor-output-tip = Sound plays on this monitor
 monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
@@ -705,7 +705,6 @@ mirror-none = None
 
 ## Changelog
 
-changelog-older = Older Releases
 
 ## Tray
 
@@ -741,3 +740,28 @@ err-apply-missing = A display is no longer connected.
 err-apply-topology = This duplicate setup isn't possible. A display can't duplicate a duplicate, and there may be no free output.
 err-apply-cross-adapter = Windows can't duplicate a display across two graphics cards.
 bits-value = { $n }-bit
+
+# Ctrl+K action search
+palette-hint = Search actions: a monitor, a pattern, a profile, a setting…
+palette-none = Nothing matches
+palette-more = { $n } more: type to narrow them down
+palette-profile = Load Profile: { $name }
+palette-select = Select { $screen }
+palette-blackout = Black Out { $screen }
+palette-bring-back = Bring Back { $screen }
+palette-show-panel = Show Panel for { $screen }
+palette-pattern = { $pattern } on { $screen }
+palette-no-pattern = No Pattern on { $screen }
+palette-settings = Settings: { $section }
+
+# What differs from the active profile (the bottom bar status's tip)
+diff-title = Differs from { $name }:
+diff-position = { $screen }: position
+diff-primary = { $screen }: primary display
+diff-duplicate = { $screen }: Duplicate
+diff-mode = { $screen }: resolution or refresh rate
+diff-orientation = { $screen }: orientation
+diff-scale = { $screen }: scale
+diff-hdr = { $screen }: HDR
+diff-not-in-profile = { $screen }: not in the profile
+diff-join = { $a } and { $b }: joined differently

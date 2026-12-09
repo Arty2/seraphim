@@ -314,6 +314,9 @@ pub struct TestPatternSettings {
     /// The pictures chosen before, newest first, as in [`Self::image`], joined by `|`
     /// (which paths can't hold). Personal: never in Debug.
     pub recent: String,
+    /// The messages sent to screens before, newest first, one per line (a message is a
+    /// single line). Personal: never in Debug. ([`Self::remember_message`].)
+    pub messages: String,
     /// The picture's size, percent of its fit (100: as fitted).
     pub scale_pct: u32,
     /// A video plays again from the start when it ends.
@@ -373,6 +376,9 @@ pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
 /// How many pictures the recent list keeps: the newest shown wide, four more under it.
 pub const RECENT_IMAGES: usize = 5;
 
+/// How many sent messages the message field's list keeps.
+pub const RECENT_MESSAGES: usize = 5;
+
 impl TestPatternSettings {
     /// The recent pictures, newest first.
     pub fn recent(&self) -> Vec<&str> {
@@ -387,6 +393,29 @@ impl TestPatternSettings {
             .filter(|n| *n != name)
             .collect::<Vec<_>>()
             .join("|");
+    }
+
+    /// The messages sent before, newest first.
+    pub fn recent_messages(&self) -> Vec<&str> {
+        self.messages
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(RECENT_MESSAGES)
+            .collect()
+    }
+
+    /// Puts `text` first among the messages sent, once, keeping [`RECENT_MESSAGES`].
+    pub fn remember_message(&mut self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() || text.contains(['\n', '\r']) {
+            return;
+        }
+        let mut list: Vec<&str> = std::iter::once(text)
+            .chain(self.recent_messages().into_iter().filter(|m| *m != text))
+            .collect();
+        list.truncate(RECENT_MESSAGES);
+        self.messages = list.join("\n");
     }
 
     /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
@@ -406,6 +435,7 @@ impl Default for TestPatternSettings {
             fit: ImageFit::default(),
             fade_ms: 1000,
             recent: String::new(),
+            messages: String::new(),
             scale_pct: 100,
             video_loop: true,
             video_muted: true,
@@ -535,11 +565,13 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
+/// and gone at the next save.
+const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
+
 /// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSettings {
-    pub store_ddc: bool,
-    pub store_input: bool,
     pub match_by: MatchBy,
 }
 
@@ -641,8 +673,6 @@ impl Default for Settings {
                 hide_from_capture: false,
             },
             profiles: ProfileSettings {
-                store_ddc: true,
-                store_input: true,
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),
@@ -764,8 +794,6 @@ impl Settings {
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
         let pr = &mut self.profiles;
-        v.bool("profiles", "store_ddc", &mut pr.store_ddc);
-        v.bool("profiles", "store_input", &mut pr.store_input);
         v.choice("profiles", "match_by", &mut pr.match_by);
 
         let k = &mut self.shortcuts;
@@ -833,6 +861,7 @@ impl Settings {
             FADE_MS,
         );
         v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.string("test_pattern", "messages", &mut self.test_pattern.messages);
         v.string(
             "test_pattern",
             "camera_size",
@@ -1014,7 +1043,8 @@ impl Settings {
             match value {
                 Value::Table(t) => {
                     for key in t.keys() {
-                        if !reader.seen.contains(&(section.as_str(), key.as_str())) {
+                        let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
+                        if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
                             fixes
                                 .push(Fix::new(format!("{section}.{key}"), "unknown key; ignored"));
                         }
@@ -1774,6 +1804,33 @@ mod tests {
     }
 
     #[test]
+    fn sent_messages_newest_first_once_each() {
+        let mut t = TestPatternSettings::default();
+        for m in [
+            "Q&A",
+            "Break | 10 min",
+            "Q&A",
+            " ",
+            "Back at 3",
+            "a",
+            "b",
+            "c",
+        ] {
+            t.remember_message(m);
+        }
+        assert_eq!(t.recent_messages(), ["c", "b", "a", "Back at 3", "Q&A"]);
+        t.remember_message("two\nlines");
+        assert_eq!(t.recent_messages().len(), RECENT_MESSAGES, "not kept");
+        // Through the file.
+        let s = Settings {
+            test_pattern: t.clone(),
+            ..Default::default()
+        };
+        let (back, _) = Settings::from_toml(&s.to_toml()).unwrap();
+        assert_eq!(back.test_pattern.recent_messages(), t.recent_messages());
+    }
+
+    #[test]
     fn recent_pictures_newest_first_once_each() {
         let mut t = TestPatternSettings::default();
         for n in [
@@ -1891,6 +1948,7 @@ mod tests {
             fit: ImageFit::Cover,
             fade_ms: 2000,
             recent: "a.png|b.jpg".into(),
+            messages: "Back at 3\nQ&A".into(),
             scale_pct: 150,
             video_loop: false,
             video_muted: false,
@@ -1972,6 +2030,24 @@ mod tests {
         assert_eq!(s.ui.view, d.ui.view);
         assert_eq!(s.shortcuts.identify, d.shortcuts.identify);
         assert_eq!(fixes.len(), 5, "{fixes:?}");
+    }
+
+    #[test]
+    fn retired_keys_are_dropped_quietly() {
+        let dir = std::env::temp_dir().join(format!("seraphim-retired-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        fs::write(
+            &path,
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
+        )
+        .unwrap();
+        let loaded = Settings::load(&path);
+        assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
+        loaded.settings.save(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("store_"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

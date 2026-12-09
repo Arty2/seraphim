@@ -10,7 +10,7 @@ use egui::{
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::model::format_hz;
-use seraphim_core::profiles::{Profile, match_monitors, matches_current};
+use seraphim_core::profiles::{Profile, match_monitors};
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
@@ -277,7 +277,7 @@ fn description(
             app.i18n
                 .t_args("profile-desc-missing", &[("count", missing.into())])
         ));
-    } else if matches_current(p, monitors, by) {
+    } else if app.profile_differences(p) == 0 {
         s.push_str(&format!(" · {}", app.i18n.t("profile-desc-current")));
     }
     s
@@ -339,6 +339,8 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 let commit = resp.lost_focus()
                     || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
                 if commit {
+                    // The Enter that ends the rename doesn't also press Load Profile.
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
                     if name.trim() != p.name {
                         out.push(Command::RenameProfile {
                             from: p.name.clone(),
@@ -388,66 +390,9 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 );
             });
 
-            caps_heading(ui, &t("stored-settings"));
-            let mut s = p.stored;
-            let items: [(&str, &mut bool); 7] = [
-                ("stored-layout", &mut s.layout),
-                ("stored-mode", &mut s.mode),
-                ("stored-orientation", &mut s.orientation),
-                ("stored-scale", &mut s.scale),
-                ("stored-hdr", &mut s.hdr),
-                ("stored-ddc", &mut s.ddc),
-                ("stored-input", &mut s.input),
-            ];
-            egui::Grid::new("stored")
-                .num_columns(2)
-                .spacing(vec2(16.0, 2.0))
-                .show(ui, |ui| {
-                    for (i, (id, v)) in items.into_iter().enumerate() {
-                        // A change is saved at once; it shapes what the next save captures.
-                        checkbox(ui, &t(id), v);
-                        if i % 2 == 1 {
-                            ui.end_row();
-                        }
-                    }
-                });
-            if s != p.stored {
-                out.push(Command::SetProfileStored(p.name.clone(), s));
-            }
-
             caps_heading(ui, &t("displays"));
             displays_table(ui, app, p, &m);
         });
-}
-
-/// A checkbox row (`.cbr` / `.cbx`). Returns true when toggled.
-fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(230.0, 28.0), Sense::click());
-    let b = Rect::from_min_size(pos2(r.left(), r.center().y - 8.0), vec2(16.0, 16.0));
-    if *value {
-        ui.painter()
-            .rect_filled(b, CornerRadius::same(3), theme::accent());
-        Icon::Checkmark.paint(ui, b.shrink(2.0), Color32::WHITE);
-    } else {
-        ui.painter().rect_stroke(
-            b,
-            CornerRadius::same(3),
-            Stroke::new(1.5, Color32::from_rgb(0x77, 0x77, 0x77)),
-            StrokeKind::Inside,
-        );
-    }
-    ui.painter().text(
-        pos2(b.right() + 9.0, r.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
-    if resp.clicked() {
-        *value = !*value;
-        return true;
-    }
-    false
 }
 
 fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core::profiles::Match) {
@@ -524,7 +469,8 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                 );
                 cell(
                     ui,
-                    d.scale_pct.map_or_else(|| "—".into(), |s| format!("{s}%")),
+                    d.scale_pct
+                        .map_or_else(|| "—".into(), seraphim_core::model::percent),
                 );
                 cell(
                     ui,
@@ -569,21 +515,36 @@ fn footer_row(
             {
                 out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let load = Btn::new(Icon::Checkmark, &t("load-profile"))
-                    .kind(Kind::Primary)
-                    .enabled(profile.is_some())
-                    .show(ui);
-                if load.clicked()
-                    && let Some(p) = profile
-                {
-                    out.push(Command::SelectProfile(p.name.clone()));
-                    out.push(Command::OpenProfiles(false));
-                }
-                if Btn::text(&t("close")).show(ui).clicked() {
-                    out.push(Command::OpenProfiles(false));
-                }
-            });
+            // Nothing to load when the setup already is the profile.
+            // Brightness and contrast count here too: loading is how they come back.
+            let current =
+                profile.is_some_and(|p| app.profile_differences(p) == 0 && app.ddc_matches(p));
+            let already = t("load-profile-current");
+            let can_load = profile.is_some() && !current;
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Checkmark, &t("load-profile"))
+                        .kind(Kind::Primary)
+                        .enabled(can_load)
+                        .tip(if current { &already } else { "" }),
+                    Btn::text(&t("close")),
+                ],
+            );
+            // Enter loads (the main action), when no field takes it.
+            // Not while a field or a button has the keyboard (Enter is theirs then).
+            let enter = can_load
+                && !ui.ctx().egui_wants_keyboard_input()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (b[0].clicked() || enter)
+                && let Some(p) = profile
+            {
+                out.push(Command::SelectProfile(p.name.clone()));
+                out.push(Command::OpenProfiles(false));
+            }
+            if b[1].clicked() {
+                out.push(Command::OpenProfiles(false));
+            }
         },
     );
 }
@@ -623,20 +584,23 @@ pub fn save_as(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let save = Btn::new(Icon::Save, &t("save"))
-                    .kind(Kind::Primary)
-                    .enabled(!name.trim().is_empty())
-                    .show(ui);
-                if (save.clicked() || enter) && !name.trim().is_empty() {
-                    out.push(Command::SaveProfileAs(name.trim().to_owned()));
-                    done = true;
-                }
-                if Btn::text(&t("cancel")).show(ui).clicked() {
-                    out.push(Command::OpenSaveAs(false));
-                    done = true;
-                }
-            });
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Save, &t("save"))
+                        .kind(Kind::Primary)
+                        .enabled(!name.trim().is_empty()),
+                    Btn::text(&t("cancel")),
+                ],
+            );
+            if (b[0].clicked() || enter) && !name.trim().is_empty() {
+                out.push(Command::SaveProfileAs(name.trim().to_owned()));
+                done = true;
+            }
+            if b[1].clicked() {
+                out.push(Command::OpenSaveAs(false));
+                done = true;
+            }
         });
     if modal.should_close() {
         out.push(Command::OpenSaveAs(false));

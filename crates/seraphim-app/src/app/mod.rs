@@ -10,10 +10,18 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
+use audio::SoundPut;
+
+/// A profiles file read by Import…: where from, and what it held.
+type ImportedProfiles = (
+    std::path::PathBuf,
+    Result<Vec<Profile>, seraphim_core::profiles::ProfileError>,
+);
+
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
-use seraphim_core::profiles::{Profile, ProfileStore, Stored};
+use seraphim_core::profiles::{Profile, ProfileStore};
 use seraphim_core::settings::{
     BackgroundPreview, CloseButton, InspectorTab, MouseEdges, PreviewQuality, Settings, View,
     WindowGeometry,
@@ -91,6 +99,8 @@ pub enum Command {
     ShowWindow,
     Quit,
     Select(MonitorKey),
+    /// Nothing selected (Esc on the canvas).
+    Deselect,
     Identify,
     /// The panic eye held: its screens fade out (or back in).
     FadePanic,
@@ -159,6 +169,8 @@ pub enum Command {
     /// Picks a profile in the bottom bar and loads it.
     SelectProfile(String),
     OpenProfiles(bool),
+    /// Opens or closes the Ctrl+K action search.
+    OpenPalette(bool),
     RenameProfile {
         from: String,
         to: String,
@@ -166,8 +178,9 @@ pub enum Command {
     DuplicateProfile(String),
     DeleteProfile(String),
     UpdateProfileFromCurrent(String),
-    SetProfileStored(String, Stored),
     ImportProfiles,
+    /// A picture or video dropped on the Show panel's Media section, for this screen.
+    DropMedia(String, std::path::PathBuf),
     ExportProfiles,
     /// Empty clears the nickname.
     SetNickname(MonitorKey, String),
@@ -400,6 +413,8 @@ pub struct SeraphimApp {
     /// The Find My Mouse ring on the tile previews, while it's up.
     pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
+    /// The Ctrl+K action search is open.
+    pub palette_open: bool,
     pub save_as_open: bool,
     /// "Save before quitting?" is showing.
     pub exit_prompt: bool,
@@ -467,6 +482,8 @@ pub struct SeraphimApp {
     pub show: seraphim_core::show::Show,
     /// What's on disk, to save when `show` changes.
     show_saved: seraphim_core::show::Show,
+    /// When `show.json` was last written.
+    show_last_save: Option<std::time::Instant>,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
     /// `show.json` may be written (false when one is there that couldn't be read).
@@ -506,6 +523,15 @@ pub struct SeraphimApp {
     /// A problem a button had, shown on it: a playlist that can't be read, a stream that
     /// stopped, a sound that couldn't play. Cleared when it plays again.
     pub sound_notes: std::collections::HashMap<usize, String>,
+    /// Soundboard buttons whose sound is being copied in ([`Self::put_sound`]).
+    pub sounds_copying: std::collections::HashSet<usize>,
+    sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
+    sound_puts_rx: Receiver<SoundPut>,
+    /// The main window's title as last set: the app's name, with the longest overtime
+    /// first while there is one.
+    main_title: String,
+    /// Profiles being read by Import… ([`Self::import_profiles`]).
+    profile_import: Option<Receiver<ImportedProfiles>>,
     /// Why the chosen media can't be shown (its contents aren't what its name says, or it
     /// can't be read), for the Show panel; `None` when it shows.
     pub media_note: Option<String>,
@@ -624,6 +650,8 @@ impl SeraphimApp {
         let hwnd = hwnd_of(cc);
         if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
+            let wake = ctx.clone();
+            seraphim_win::snap::install(hwnd, move || wake.request_repaint());
             // Kept out of screen capture only when Settings asks (see `capture_setting`);
             // otherwise its own previews cover its place (`canvas::self_marker`).
         }
@@ -684,6 +712,7 @@ impl SeraphimApp {
 
         let (pattern_tx, pattern_rx) = channel();
         let (imports_tx, imports_rx) = channel();
+        let (sound_puts_tx, sound_puts_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
         let control_rx = Some({
@@ -857,6 +886,7 @@ impl SeraphimApp {
             find_mouse_cfg: None,
             mouse_ring: None,
             profiles_open: false,
+            palette_open: false,
             save_as_open: false,
             exit_prompt: false,
             quit_confirmed: false,
@@ -885,6 +915,7 @@ impl SeraphimApp {
             pending: None,
             history,
             show_saved: show.clone(),
+            show_last_save: None,
             show,
             show_restored: false,
             show_writable,
@@ -901,6 +932,11 @@ impl SeraphimApp {
             sound_now: None,
             media_note: None,
             sound_notes: std::collections::HashMap::new(),
+            sounds_copying: std::collections::HashSet::new(),
+            sound_puts_tx,
+            sound_puts_rx,
+            profile_import: None,
+            main_title: String::new(),
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
@@ -1390,6 +1426,14 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        crate::widgets::track_keyboard_nav(ctx);
+        if ctx.cumulative_frame_nr() == 0 {
+            crate::widgets::set_toggle_words(
+                ctx,
+                self.i18n.t("toggle-on"),
+                self.i18n.t("toggle-off"),
+            );
+        }
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);
@@ -1468,6 +1512,8 @@ impl eframe::App for SeraphimApp {
         self.media_done(ctx);
         self.dropped_files(ctx);
         self.imported_media(ctx);
+        self.sounds_put();
+        self.profiles_imported();
         self.downloaded(ctx);
         self.turned_image(ctx);
         self.control_requests(ctx);
@@ -1482,7 +1528,7 @@ impl eframe::App for SeraphimApp {
         self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
-        self.save_show();
+        self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
         self.watch_task_manager();
@@ -1680,7 +1726,12 @@ impl eframe::App for SeraphimApp {
         // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
         // does, when there's something unsaved). Both in the full window and the widget,
         // unless a dialog has the keyboard.
-        if !(self.settings_open || self.profiles_open || self.save_as_open || self.exit_prompt) {
+        if !(self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || self.palette_open)
+        {
             use egui::{Key, KeyboardShortcut, Modifiers};
             ctx.input_mut(|i| {
                 let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
@@ -1693,6 +1744,8 @@ impl eframe::App for SeraphimApp {
         }
 
         if self.widget.is_some() {
+            // No Maximize button in the widget: Windows' hit test is its own again.
+            seraphim_win::snap::set_maximize_rect(None);
             views::widget::show(ui, self, &mut cmds);
             // A pinned Show panel stays up beside the widget.
             if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
@@ -1736,6 +1789,9 @@ impl eframe::App for SeraphimApp {
         if self.save_as_open {
             dialogs::profiles::save_as(ui, self, &mut cmds);
         }
+        if self.palette_open {
+            dialogs::palette::show(ui, self, &mut cmds);
+        }
         if self.exit_prompt {
             dialogs::exit::show(ui, self, &mut cmds);
         }
@@ -1771,7 +1827,12 @@ impl eframe::App for SeraphimApp {
             tracing::info!("exit during the countdown: reverting");
             self.revert_applied();
         }
+        // The messages sent go with the history.
+        if self.settings.safety.clear_history_on_exit {
+            self.settings.test_pattern.messages.clear();
+        }
         self.persist(None);
+        self.save_show(None);
         // A Start with Windows change made just before quitting still lands. Long enough
         // for a slow roaming-profile Startup folder; short enough not to hang exit.
         seraphim_win::shell::finish_autostart(std::time::Duration::from_secs(3));
@@ -1872,8 +1933,6 @@ pub enum ScreenEdit {
     Lap,
     /// Adds seconds to the countdown (negative: takes them off).
     Adjust(i64),
-    /// A typed countdown (minutes, or a time to count to), started at once.
-    Go(seraphim_core::show::ClockMode),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
     /// The mask's bars white (true) or black.
@@ -1899,11 +1958,6 @@ impl ScreenEdit {
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
                 }
-                s.clock = Some(c);
-            }
-            ScreenEdit::Go(mode) => {
-                let mut c = Clock::new(*mode);
-                c.start(now);
                 s.clock = Some(c);
             }
             ScreenEdit::StartPause => {

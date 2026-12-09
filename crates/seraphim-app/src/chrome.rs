@@ -56,6 +56,25 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
     let room = left_rect.width() - 14.0;
     let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
+    let (view_icon, view_label) = if table {
+        (Icon::TableSplit, t("view-tabular"))
+    } else {
+        (Icon::ContainerSoftware, t("view-graphical"))
+    };
+    // Compact, the view button still names the view it's in when that fits: the labelled
+    // width less the other buttons' labels.
+    let keep_view_label = narrow && {
+        let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
+        let others = if table {
+            label_w(Btn::new(Icon::Image, &t("preview")))
+        } else {
+            let fps = fps_label(app, s.fps, s.fps_adaptive);
+            label_w(Btn::new(Icon::Image, &t("preview")))
+                + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
+                + label_w(Btn::new(Icon::Video, &fps).chevron())
+        };
+        full_w.is_some_and(|w| w - others <= room)
+    };
 
     let left = ui.scope_builder(
         UiBuilder::new()
@@ -64,14 +83,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         |ui| {
             brand(ui, app, out);
 
-            let (view_icon, view_label) = if table {
-                (Icon::TableSplit, t("view-tabular"))
-            } else {
-                (Icon::ContainerSoftware, t("view-graphical"))
-            };
             if Btn::new(view_icon, &view_label)
                 .tip(&t("view-switch-tip"))
-                .icon_only(narrow)
+                .icon_only(narrow && !keep_view_label)
                 .show(ui)
                 .clicked()
             {
@@ -259,7 +273,37 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             seraphim_core::settings::SettingsSection::About,
         ));
     }
+    on_air(ui, app, out);
     ui.add_space(10.0);
+}
+
+/// A red dot while any screen shows something (a pattern, media, the timer, a message,
+/// a mask or black), so it's seen with the Show panel closed. A click opens the Show panel
+/// on the first of them.
+fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let live: Vec<&seraphim_core::model::Monitor> = app
+        .monitors()
+        .iter()
+        .filter(|m| !app.show.live(&m.key.id()).is_clear())
+        .collect();
+    let Some(first) = live.first() else {
+        return;
+    };
+    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+    ui.painter().circle_filled(
+        r.center(),
+        if resp.hovered() { 5.0 } else { 4.0 },
+        theme::LIVE_RED,
+    );
+    let resp = resp
+        .on_hover_text(
+            app.i18n
+                .t_args("on-air-tip", &[("count", live.len().into())]),
+        )
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        out.push(Command::OpenPatternWindow(Some(first.key.clone())));
+    }
 }
 
 fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
@@ -358,7 +402,29 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         (Icon::SquareOutline, t("maximize"))
     };
-    if quiet(icon).tip(&tip).show(ui).clicked() {
+    // Snap Layouts: Windows is told where Maximize is, and then has its mouse messages.
+    let (hovered, pressed) = seraphim_win::snap::looks();
+    let max = quiet(icon).tip(&tip).looks(hovered, pressed).show(ui);
+    let px = ui.ctx().pixels_per_point();
+    let mut r = max.rect;
+    // Not under a menu, a floating Show panel or a dialog's backdrop (they'd lose their
+    // clicks there); and below the edge the window is resized by.
+    let on_top = ui
+        .ctx()
+        .layer_id_at(r.center())
+        .is_none_or(|l| l == ui.layer_id());
+    if !app.maximized {
+        r.min.y = r.min.y.max(RESIZE_EDGE);
+    }
+    seraphim_win::snap::set_maximize_rect(on_top.then(|| {
+        [
+            (r.left() * px).round() as i32,
+            (r.top() * px).round() as i32,
+            (r.right() * px).round() as i32,
+            (r.bottom() * px).round() as i32,
+        ]
+    }));
+    if max.clicked() || seraphim_win::snap::take_click() {
         out.push(Command::ToggleMaximize);
     }
     // Always a way out: no minimizing onto a blacked-out screen.
@@ -388,9 +454,12 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// How far in from the window's edges it can be resized from.
+const RESIZE_EDGE: f32 = 5.0;
+
 /// Invisible grab zones along the window edges for resizing a borderless window.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
-    const EDGE: f32 = 5.0;
+    const EDGE: f32 = RESIZE_EDGE;
     const CORNER: f32 = 12.0;
     let r = ui.ctx().content_rect();
     use ResizeDirection as D;

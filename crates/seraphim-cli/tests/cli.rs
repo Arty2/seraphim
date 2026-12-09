@@ -5,7 +5,7 @@ use std::process::Command as Process;
 
 use seraphim_cli::{Args, CliError, Command, Demo, Source, ValidateError, run};
 use seraphim_core::model::{Monitor, Rotation, TargetRef};
-use seraphim_core::profiles::{Profile, Stored};
+use seraphim_core::profiles::Profile;
 use seraphim_core::staging::MonitorSetup;
 use serde_json::Value;
 
@@ -21,13 +21,13 @@ fn data_dir(name: &str) -> PathBuf {
     one.rotation = Rotation::Portrait;
     (one.mode.width, one.mode.height) = (one.mode.height, one.mode.width);
     (one.rect.w, one.rect.h) = (one.rect.h, one.rect.w);
-    let desk = Profile::from_current("Desk", &ms, Stored::default());
+    let desk = Profile::from_current("Desk", &ms);
     std::fs::write(profiles.join("desk.json"), desk.to_json()).unwrap();
     let mut away = ms.clone();
     for m in &mut away {
         m.key = seraphim_core::model::MonitorKey::new("XYZ", 1, Some(m.number + 900), None, "");
     }
-    let away = Profile::from_current("Elsewhere", &away[..2], Stored::default());
+    let away = Profile::from_current("Elsewhere", &away[..2]);
     std::fs::write(profiles.join("away.json"), away.to_json()).unwrap();
     std::fs::write(profiles.join("broken.json"), "{").unwrap();
     dir
@@ -73,6 +73,10 @@ fn profiles_count_connected_and_missing() {
     let names: Vec<&str> = list.iter().map(|p| p["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Desk", "Elsewhere"], "sorted by name");
     assert_eq!(list[0]["missing"], 0);
+    // Display 1 in portrait: its orientation and its mode.
+    assert_eq!(list[0]["differences"], 2);
+    assert_eq!(list[0]["current"], false);
+    assert_eq!(list[1]["current"], false);
     assert_eq!(list[1]["connected"], 0);
     assert_eq!(list[1]["missing"], 2);
     assert_eq!(v["unreadable"].as_array().unwrap().len(), 1);
@@ -236,7 +240,7 @@ fn a_mirror_change_says_what_it_mirrored() {
     let projector = ms.iter_mut().find(|m| m.mirror_of.is_some()).unwrap();
     projector.mirror_of = None;
     projector.rect.x = 100_000;
-    let p = Profile::from_current("Extended", &ms, Stored::default());
+    let p = Profile::from_current("Extended", &ms);
     std::fs::write(dir.join("profiles").join("extended.json"), p.to_json()).unwrap();
     let v = run(&Command::Stage("Extended".into()), &Demo, Some(&dir)).unwrap();
     let m = v["changes"]

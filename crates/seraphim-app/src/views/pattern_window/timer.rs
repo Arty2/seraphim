@@ -11,8 +11,14 @@ use seraphim_core::show::{ClockMode, Screen, Section};
 use super::header::stage_switch;
 use super::{WIDTH, edit};
 
-/// The typed countdown's longest entry: four digits and a colon (`18:30`).
-pub(super) const TYPED_CHARS: usize = seraphim_core::show::TYPED_DIGITS + 1;
+/// The typed countdown's longest entry: a length with units (`100m30s`).
+pub(super) const TYPED_CHARS: usize = 7;
+
+/// The screen (GDI name) whose countdown was just set with Enter in its field: Enter
+/// again starts it (Q39), wherever the pointer is.
+pub(super) fn armed_id() -> egui::Id {
+    egui::Id::unique("timer armed by Enter")
+}
 
 /// The Timer: its Stage | Live switch; the typed length or time (`15` minutes, `1830` or
 /// `18:30` a time to count to) and Set; Reset, Timer / Clock (showing which is on) and
@@ -62,19 +68,7 @@ pub(super) fn clock_section(
             );
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
-            // A running stopwatch: Lap (the time since the last, shown above its count);
-            // otherwise Clear.
-            let lapping = c.mode == ClockMode::Stopwatch && c.running();
-            if lapping {
-                if Btn::text(&t("pw-lap"))
-                    .min_width(set_w)
-                    .tip(&t("pw-lap-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    edit(out, m, ScreenEdit::Lap);
-                }
-            } else if Btn::text(&t("pw-clear"))
+            if Btn::text(&t("pw-clear"))
                 .min_width(set_w)
                 .tip(&t("pw-clear-tip"))
                 .show(ui)
@@ -115,6 +109,10 @@ pub(super) fn clock_section(
             if clicks == Some(crate::widgets::Clicks::Double) {
                 edit(out, m, ScreenEdit::Stage(Section::Timer, false));
             }
+            // Set with Enter: the next Enter starts it (the clock runs at once anyway).
+            if entered && mode != ClockMode::Clock {
+                ui.data_mut(|d| d.insert_temp(armed_id(), m.gdi_name.clone()));
+            }
             typed.clear();
         }
     });
@@ -152,37 +150,56 @@ pub(super) fn clock_section(
             edit(out, m, ScreenEdit::Clock(Some(next_mode(mode, last))));
         }
         let running = clock.is_some_and(seraphim_core::show::Clock::running);
-        let (icon, label) = if running {
-            (Icon::Pause, t("pw-pause"))
+        if running && mode == Some(ClockMode::Stopwatch) {
+            // A running stopwatch: Lap (the time since the last, shown above its count).
+            // Space pauses it.
+            if Btn::new(Icon::Flag, &t("pw-lap"))
+                .min_width(third)
+                .tip(&t("pw-lap-tip"))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::Lap);
+            }
         } else {
-            (Icon::Play, t("pw-start"))
-        };
-        if Btn::new(icon, &label)
-            .min_width(third)
-            .enabled(timed)
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::StartPause);
+            let (icon, label) = if running {
+                (Icon::Pause, t("pw-pause"))
+            } else {
+                (Icon::Play, t("pw-start"))
+            };
+            if Btn::new(icon, &label)
+                .min_width(third)
+                .enabled(timed)
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::StartPause);
+            }
         }
     });
 
     // −1 +1 −5 +10 minutes. With no timer yet, +1 and +10 make a countdown that long: a
-    // quick way to one.
+    // quick way to one. A stopwatch can't be moved.
+    let stopwatch = mode == Some(ClockMode::Stopwatch);
     ui.horizontal(|ui| {
         for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
             let starts_one = clock.is_none() && secs > 0;
-            if Btn::text(label)
-                .min_width(quarter)
-                .enabled(timed || starts_one)
-                .tip(&app.i18n.t_args(
+            let tip = if stopwatch {
+                app.i18n.t("pw-adjust-stopwatch-tip")
+            } else {
+                app.i18n.t_args(
                     if secs > 0 {
                         "pw-more-tip"
                     } else {
                         "pw-less-tip"
                     },
                     &[("min", (secs.abs() / 60).into())],
-                ))
+                )
+            };
+            if Btn::text(label)
+                .min_width(quarter)
+                .enabled((timed && !stopwatch) || starts_one)
+                .tip(&tip)
                 .show(ui)
                 .clicked()
             {
@@ -275,7 +292,8 @@ pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 }
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
-/// cursor in the Timer's field (opening the panel), Page Up starts or pauses, Home
+/// cursor in the Timer's field (opening the panel), Page Up or Space starts or pauses
+/// (a running stopwatch's button is Lap, so this is how it pauses), Home
 /// switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -296,7 +314,9 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
                 out.push(Command::OpenPatternWindow(Some(m.key.clone())));
             }
         }
-        if i.consume_key(none, Key::PageUp) && clock.is_some() {
+        // Exactly Space: Shift+Space switches Preview and Live (and egui ignores Shift here).
+        let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
+        if (i.consume_key(none, Key::PageUp) || space) && clock.is_some() {
             edit(out, m, ScreenEdit::StartPause);
         }
         if i.consume_key(none, Key::Home) {
@@ -359,13 +379,35 @@ pub(super) fn message_row(
         .data(|d| d.get_temp(key))
         .unwrap_or_else(|| shown.to_owned());
     let showing = !shown.is_empty() && typed.trim() == shown;
+    let earlier = app.settings.test_pattern.recent_messages();
     ui.horizontal(|ui| {
         let button_w = 72.0;
+        let gap = ui.spacing().item_spacing.x;
+        // ▾ beside the field: the messages sent before (a click fills the field).
+        let list_w = if earlier.is_empty() { 0.0 } else { 28.0 + gap };
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(t("pw-message-hint"))
-                .desired_width(WIDTH - button_w - ui.spacing().item_spacing.x),
+                .desired_width(WIDTH - button_w - gap - list_w),
         );
+        if !earlier.is_empty() {
+            let list = Btn::icon(Icon::ChevronDown)
+                .tip(&t("pw-message-earlier-tip"))
+                .show(ui);
+            egui::Popup::menu(&list)
+                .frame(crate::widgets::popup_frame())
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(4.0)
+                .width(WIDTH)
+                .show(|ui| {
+                    ui.set_width(WIDTH);
+                    for m in &earlier {
+                        if crate::widgets::menu_item(ui, m, typed.trim() == *m).clicked() {
+                            typed = (*m).to_owned();
+                        }
+                    }
+                });
+        }
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let (label, tip) = if showing {
             (t("pw-message-hide"), t("pw-message-hide-tip"))

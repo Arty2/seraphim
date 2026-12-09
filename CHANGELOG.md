@@ -3,6 +3,18 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
+- Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
+- Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
+- Tabular: columns past the window's width (Bit Depth onward) were cut off; the table scrolls sideways to them
+- Settings: a click in the side list can land before the page has its heights, leaving the end of the section before in view; it lands on the heading
+- A bell exactly 3 s late was left out with the later ones; it rings, as meant
+- A countdown or clock on a screen keeps counting while a file dialog is open (it stopped until the dialog closed); a bell that would come more than 3 s late is left out, the fade at zero still happens
+- A profile that differs from the setup only in Duplicate no longer shows as matching it ("current", "Matches profile")
+- Manage Profiles' "current", the bottom bar's status and the exit prompt agree: all count the displays and joins
+- A large sound put on a soundboard button no longer holds the window up while it's copied (its tip says Copying it in…)
+- Dragging a media offset or volume no longer writes `show.json` on every frame: once the drag ends, at most every 0.5 s, and on exit
+- Stopwatch: −1 +1 −5 +10 are off (moving it made its laps add up wrong) · while it runs, its Start / Pause button is Lap (with a flag), and Space pauses it (over its tile or in the Show panel); the field's button stays Clear
 - On a narrow canvas (Show panel docked beside the Inspector), the audio row ran under the Pixels / Physical button: the output menu now drops out too when there's no room for it, after the volume, and the AUDIO label when it would touch the button
 - A blackout covers the timer over a video too (the timer's own window opened above the black)
 - The Show panel's large picture shows a video's frame (it showed only an icon), with the play mark over it
@@ -12,6 +24,7 @@
 - With a gap and Desktop Too, a window spanning the pair reaches the far edge (it stopped short by the gap's width, as for an overlap)
 - A file dropped on a tile with the UI zoomed (not 100 %) went to the wrong tile
 - An older sound that's no longer there stops the soundboard's move-in from trying again at every start
+- Test script: checks by eye for Snap Layouts, Ctrl+K, the floating Show panel's title, profile brightness, Tab order and timers during file dialogs
 - Test script: a screen with a message counts as in use; the final check compares messages and what's in Preview too
 - Settings: Esc while recording any shortcut cancels it (Panic and Blackout Here used to close the window); Esc in the search clears it without closing; a global shortcut can't take the countdown's keys; Reset Defaults clears shortcut messages; the folder buttons hide while searching; a hand-set keep-or-revert time shows in its menu; an extreme number in seraphim.conf no longer stops Seraphim from starting
 - Apply no longer empties Undo and Redo: after applying, Undo stages the setup from before (they still start over when a monitor is plugged in or out)
@@ -41,6 +54,19 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
+- Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
+- Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
+- Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
+- Tabular: click a column header to sort by it (again to reverse)
+- A red dot after the version while any screen shows something; a click opens the Show panel
+- The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")
+- The message field remembers the last five messages sent (▾ beside it); Clear History on Exit clears them too
+- A picture or video dropped on the Show panel's Media section goes on that screen
+- Toggles say On or Off beside the switch, as Windows Settings does
+- Tab shows an accent ring round the focused button or toggle
+- Timer: a length with seconds, typed as `7m30`, `90s` or `45m` (the colon stays for a time of day); `seraphim-cli timer` takes the same
+- seraphim-cli `profiles`: how many display settings differ from each profile, and whether one is the current setup
 - Checkerboard (06), in Outline's place: squares the Grid's size in 80 % and 50 % gray, each named by its row letter and column number (A1, A2 … B1) in seven-segment letters, to name a spot on the screen. `checkerboard` in scripts; on joined projectors it carries the blend ramp
 - The Grid has a thin white line round the screen's edge, behind the chart
 - Reset beside each section's Preview | Live switch: the section cleared and back in Preview
@@ -70,6 +96,26 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
+- The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
+- Undo, Redo, Apply and Identify tips show their shortcut
+- Tabular: Name has more room and Model less
+- The soundboard shows one empty + after the last sound, not a row of them
+- A space before % everywhere (150 %, Gray 50 %, CPU 3 %)
+- Dim text (hints, subtitles) is lighter, for 4.5:1 contrast on the window and panels
+- Dialog buttons in Windows' order, the main action first: [Load Profile] [Close], [Save] [Don't Save] [Cancel], [Keep Changes] [Revert]; Enter saves on the exit prompt and loads in Manage Profiles
+- The selected tile is drawn over the others where tiles overlap
+- Long names are cut with … in the Inspector and Show panel headers and the bottom bar's profile menu (which kept growing with the name), whole on hover
+- Timer: Enter in the field sets the countdown, and Enter again starts it (also with the pointer away from the panel); digits typed over a tile work the same way (they started at once)
+- Manage Profiles: Load Profile is greyed when the setup already is that profile (Already the current setup)
+- Import… reads the profiles file in the background, so a slow drive doesn't hold the window up
+- Profiles save one thing, always: every display setting, the DDC/CI values the monitors answer with, and joins. The Stored Settings checkboxes (and Settings → Profiles' two Save Monitor… switches) are gone, so any two profiles compare the same way. Audience marks stay with the show and no longer change when a profile loads. Older profile files still load
+- Bottom bar: when the window is narrow it drops, in order, Identify's label, Save's label, some of the profile menu's width, Discard's and Queue's labels, and last the status, so nothing overlaps. The profile menu is narrower anyway
+- Queue and Apply line up with the Inspector's edges, and Apply keeps its name while the Queue list is open (it said Confirm)
+- Inspector: the graphics card and output are under the monitor's name in the header, and Settings no longer has a Connection section; Copy on Settings includes them. The Settings tab lines up with the number badge
+- Canvas: a narrow tile keeps its number in view (the square, then the eye, make room). Specs no longer cover a tile's picture: with no room round the tile, they show when the pointer is over it
+- Show panel: no Preview / Live labels under the two pictures (their outlines and the switch say which)
+- Toolbar: with the window narrow, the view button keeps its label when there's room
 - The Show panel has one fixed width (wider, so every button fits) and no side-by-side layout; a line runs under its header and the sections scroll right under it to the bottom edge. Floating, it has only the window's own ×, stays above Seraphim's overlays, and stays up, pinned, in widget mode
 - Switching a section between Preview and Live fades the timer and mask bars in and out; Live can't be picked for a section with nothing set; the rings sit level with their labels; a section in Preview marks its choice with a dashed border instead of a second outline
 - Mask presets are as wide as their labels and the custom field takes the rest of the row; an empty tip never shows, and a greyed button's tip does

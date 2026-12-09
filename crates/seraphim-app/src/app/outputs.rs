@@ -175,14 +175,8 @@ impl SeraphimApp {
                 if self.video_paused {
                     win.set_video_paused(true);
                 }
-                self.outputs.insert(
-                    gdi_name.to_owned(),
-                    Output {
-                        win,
-                        shared,
-                        drawn_at: 0,
-                    },
-                );
+                self.outputs
+                    .insert(gdi_name.to_owned(), Output { win, shared });
                 self.restack(ctx);
             }
             Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
@@ -196,12 +190,17 @@ impl SeraphimApp {
         // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
+            // A bell that would come late (the UI thread waited on a file dialog) is left
+            // out; the fade still happens (`Clock::cues`).
             let mut warned = false;
+            let mut ring_zero = false;
             let mut zero: Vec<String> = Vec::new();
             for m in self.monitors() {
                 if let Some(c) = self.show.live(&m.key.id()).clock {
-                    warned |= c.reached_warning(from, now.unix);
-                    if c.reached_zero(from, now.unix) {
+                    let cues = c.cues(from, now.unix);
+                    warned |= cues.heads_up;
+                    ring_zero |= cues.bells;
+                    if cues.zero {
                         zero.push(m.gdi_name.clone());
                     }
                 }
@@ -212,7 +211,7 @@ impl SeraphimApp {
                 // Heads Up: the single bell.
                 self.press_sound(seraphim_core::sounds::DING, false);
             }
-            if !zero.is_empty() && bells {
+            if ring_zero && bells {
                 self.press_sound(seraphim_core::sounds::BELLS, false);
             }
             if fade {
@@ -233,17 +232,25 @@ impl SeraphimApp {
                 }
             }
         }
-        let mut any = false;
-        for o in self.outputs.values_mut() {
-            let has_clock = o.shared.lock().is_ok_and(|s| s.screen.clock.is_some());
-            if has_clock {
-                any = true;
-                if o.drawn_at != now.unix {
-                    o.drawn_at = now.unix;
-                    o.win.refresh();
-                }
-            }
+        // The longest overtime on any screen in the main window's title (the taskbar).
+        let overtime = self
+            .monitors()
+            .iter()
+            .filter_map(|m| self.show.live(&m.key.id()).clock?.overtime(now))
+            .max();
+        let title = seraphim_core::show::main_title(&self.i18n.t("app-name"), overtime);
+        if title != self.main_title {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::Title(title.clone()),
+            );
+            self.main_title = title;
         }
+        // The output windows tick their clocks themselves (`render_whole`'s next_in).
+        let any = self
+            .outputs
+            .values()
+            .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
         // Only clocks on connected screens have tiles to tick on.
         let on_tiles = self
             .monitors()
@@ -436,8 +443,6 @@ pub(super) const CLOCK_TICK: std::time::Duration = std::time::Duration::from_mil
 pub(super) struct Output {
     pub(super) win: seraphim_win::pattern::PatternWindow,
     shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
-    /// The second it was last drawn for, so a clock is drawn once a second.
-    drawn_at: i64,
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.
@@ -646,10 +651,20 @@ pub(super) fn render_whole(
         }
         _ => (None, Vec::new()),
     };
+    // A clock draws its next second itself, on the window's own thread: it keeps
+    // counting while the UI thread waits (a file dialog, a window being dragged).
+    let subsec_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis());
     seraphim_win::pattern::Frame {
         pixels,
         text,
         clock,
-        next_in: next_in.filter(|_| shows_media && p.is_none()),
+        next_in: seraphim_core::show::next_frame_in(
+            next_in.filter(|_| shows_media),
+            screen.clock.is_some(),
+            p.is_some(),
+            seraphim_core::show::to_next_second(subsec_ms),
+        ),
     }
 }

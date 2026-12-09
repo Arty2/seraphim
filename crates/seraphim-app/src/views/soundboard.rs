@@ -167,6 +167,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .t_args("sound-now", &[("entry", entry.to_owned().into())]),
             );
         }
+        if app.sounds_copying.contains(&i) {
+            tip.push('\n');
+            tip.push_str(&app.i18n.t("sound-copying"));
+        }
         // A problem it had: an orange outline, and why in its tip.
         if let Some(note) = app.sound_notes.get(&i) {
             ui.painter().rect_stroke(
@@ -203,7 +207,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-/// The soundboard's volume in its narrow box: drag it or type it, double-click for
+/// The soundboard's volume, with no box of its own: drag it or type it, double-click for
 /// 100 %, right-click for the presets (0, 25, 50, 75, 100 %), as the canvas's combo.
 fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     let pct = app.settings.sounds.volume_pct;
@@ -215,6 +219,12 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
             ui.set_clip_rect(at.intersect(ui.clip_rect()));
             ui.spacing_mut().interact_size.x = at.width();
+            // No box of its own, like the sound buttons above it: a fill only while
+            // hovered (and the field while typed in).
+            let idle = &mut ui.visuals_mut().widgets.inactive;
+            idle.bg_fill = egui::Color32::TRANSPARENT;
+            idle.weak_bg_fill = egui::Color32::TRANSPARENT;
+            idle.bg_stroke = Stroke::NONE;
             ui.add_sized(
                 at.size(),
                 crate::widgets::percent_field(&mut v, 0..=100, &label),
