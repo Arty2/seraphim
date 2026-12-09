@@ -50,6 +50,24 @@ impl ClockMode {
     }
 }
 
+/// A display number as a monochrome keycap, digit by digit (`1` → `1︎⃣`), for window
+/// titles: the digit, the text-presentation selector and the enclosing keycap.
+pub fn keycap(n: u32) -> String {
+    n.to_string()
+        .chars()
+        .flat_map(|c| [c, '\u{FE0E}', '\u{20E3}'])
+        .collect()
+}
+
+/// The main window's title: the longest overtime on any screen first (`+2:14 · Seraphim`),
+/// so it shows in the taskbar with Seraphim minimized.
+pub fn main_title(app_name: &str, longest_overtime: Option<i64>) -> String {
+    match longest_overtime {
+        Some(secs) => format!("+{} · {app_name}", lap_text(secs)),
+        None => app_name.to_owned(),
+    }
+}
+
 /// A lap's length as shown: `m:ss`, or `h:mm:ss` from an hour.
 pub fn lap_text(secs: i64) -> String {
     let s = secs.max(0);
@@ -382,6 +400,30 @@ impl Clock {
             bells: self.reached_zero(ring_from, to),
             zero: self.reached_zero(from, to),
         }
+    }
+
+    /// How far a running countdown is past zero, seconds; `None` before zero, paused, or
+    /// for anything but a countdown.
+    pub fn overtime(&self, now: Now) -> Option<i64> {
+        if !self.running() || !self.mode.counts_down() {
+            return None;
+        }
+        self.left(now).map(|l| -l).filter(|&o| o > 0)
+    }
+
+    /// The time as a window title shows it: `12:34`, overtime `+2:14`, paused `⏸ 12:34`.
+    /// `None` for the plain clock.
+    pub fn title_text(&self, now: Now) -> Option<String> {
+        if self.mode == ClockMode::Clock {
+            return None;
+        }
+        let f = self.face(now);
+        let plus = if f.plus { "+" } else { "" };
+        Some(if f.paused {
+            format!("⏸ {plus}{}", f.digits)
+        } else {
+            format!("{plus}{}", f.digits)
+        })
     }
 
     /// Seconds left (negative past zero), as of `now` or the pause.
@@ -1344,6 +1386,29 @@ mod tests {
         c.total_secs = 60;
         c.ends_at = Some(10_000);
         assert!(!c.reached_warning(9_939, 9_941));
+    }
+
+    #[test]
+    fn titles_carry_the_timer() {
+        assert_eq!(keycap(1), "1\u{FE0E}\u{20E3}");
+        assert_eq!(keycap(12).chars().count(), 6);
+        assert_eq!(main_title("Seraphim", None), "Seraphim");
+        assert_eq!(main_title("Seraphim", Some(134)), "+2:14 · Seraphim");
+        let mut c = Clock::new(ClockMode::Minutes { secs: 600 });
+        c.total_secs = 600;
+        c.ends_at = Some(10_000);
+        let now = at(9_400, 0);
+        assert_eq!(c.title_text(now), Some(c.face(now).digits));
+        assert_eq!(c.overtime(now), None);
+        let late = at(10_134, 0);
+        assert_eq!(c.overtime(late), Some(134));
+        // As the screen shows it.
+        let face = c.face(late);
+        assert_eq!(c.title_text(late), Some(format!("+{}", face.digits)));
+        c.paused_at = Some(9_500);
+        assert_eq!(c.overtime(late), None, "paused");
+        assert!(c.title_text(late).unwrap().starts_with("⏸ "));
+        assert_eq!(Clock::new(ClockMode::Clock).title_text(now), None);
     }
 
     #[test]

@@ -77,7 +77,7 @@ impl SeraphimApp {
         }
         // The floating Show panel goes above them all: it's never covered.
         if any
-            && let Some(title) = views::pattern_window::window_title(self)
+            && let Some(title) = views::pattern_window::window_title(ctx, self)
             && let Some(panel) = seraphim_win::shell::own_window(&title)
         {
             seraphim_win::shell::set_topmost(panel, true);

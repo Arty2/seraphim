@@ -33,6 +33,10 @@ set-check-updates = Check for Updates
 set-check-updates-sub = Asks GitHub for the newest version once a day. Nothing else is sent.
 settings-tip = Settings
 inspector-tip = Inspector (Ctrl+J)
+on-air-tip = { $count ->
+    [one] One screen shows something. Click for the Show panel.
+   *[other] { $count } screens show something. Click for the Show panel.
+}
 version-tip = What's new
 minimize = Minimize
 maximize = Maximize
@@ -479,7 +483,7 @@ nickname-hint = Nickname (leave empty for the model name)
 size-reset-tip = Go back to the size the monitor reports
 
 ## Test patterns
-pattern-window-title = [ { $n } ] { $name }
+pattern-window-title = { $timer }{ $n } { $name }
 pattern-pin-tip = Keep the Show panel above other windows
 pattern-unpin-tip = Let other windows cover the Show panel
 pattern-pin-docked-tip = Float the Show panel in its own window, above other windows

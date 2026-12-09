@@ -50,18 +50,32 @@ const PAD: f32 = 14.0;
 /// Room for the scroll bar beside the content, so it never covers or clips it.
 const SCROLL_GUTTER: f32 = 12.0;
 
-/// The monitor it works on, and its title: the number in brackets and the nickname (or
-/// model), as `[ 2 ] Left Dell`.
+/// The monitor it works on, and its title: the number as a keycap and the nickname (or
+/// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
+/// (`12:34 · 2⃣ Left Dell`, `+2:14 · …`, `⏸ 12:34 · …`).
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
     let m = app.pattern_target().cloned()?;
+    let timer = app
+        .show
+        .live(&m.key.id())
+        .clock
+        .and_then(|c| c.title_text(seraphim_win::os::now()))
+        .map(|t| format!("{t} · "))
+        .unwrap_or_default();
     let title = app.i18n.t_args(
         "pattern-window-title",
         &[
-            ("n", m.number.into()),
+            ("timer", timer.into()),
+            ("n", seraphim_core::show::keycap(m.number).into()),
             ("name", crate::specs::title(&m).into()),
         ],
     );
     Some((m, title))
+}
+
+/// Where the floating panel's last title is kept, to find its window by.
+fn title_id() -> egui::Id {
+    egui::Id::unique("pattern window title")
 }
 
 /// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
@@ -91,6 +105,8 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(None));
         return;
     };
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(title_id(), title.clone()));
     let builder = egui::ViewportBuilder::default()
         .with_title(&title)
         .with_inner_size([PANEL_W, 640.0])
@@ -124,12 +140,13 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// The floating panel's window title, while it's open and floating.
-pub fn window_title(app: &SeraphimApp) -> Option<String> {
+/// The floating panel's window title as last given to it, while it's open and floating.
+/// (It carries a running timer, so it's read back rather than worked out again.)
+pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
     if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
         return None;
     }
-    target(app).map(|(_, title)| title)
+    ctx.data(|d| d.get_temp(title_id()))
 }
 
 /// The panel's frame: padded, except at the bottom, where the sections scroll to the

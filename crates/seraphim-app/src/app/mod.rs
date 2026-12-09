@@ -521,6 +521,9 @@ pub struct SeraphimApp {
     pub sounds_copying: std::collections::HashSet<usize>,
     sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
     sound_puts_rx: Receiver<SoundPut>,
+    /// The main window's title as last set: the app's name, with the longest overtime
+    /// first while there is one.
+    main_title: String,
     /// Profiles being read by Import… ([`Self::import_profiles`]).
     profile_import: Option<Receiver<ImportedProfiles>>,
     /// Why the chosen media can't be shown (its contents aren't what its name says, or it
@@ -924,6 +927,7 @@ impl SeraphimApp {
             sound_puts_tx,
             sound_puts_rx,
             profile_import: None,
+            main_title: String::new(),
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();

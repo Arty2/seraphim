@@ -232,6 +232,20 @@ impl SeraphimApp {
                 }
             }
         }
+        // The longest overtime on any screen in the main window's title (the taskbar).
+        let overtime = self
+            .monitors()
+            .iter()
+            .filter_map(|m| self.show.live(&m.key.id()).clock?.overtime(now))
+            .max();
+        let title = seraphim_core::show::main_title(&self.i18n.t("app-name"), overtime);
+        if title != self.main_title {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::Title(title.clone()),
+            );
+            self.main_title = title;
+        }
         // The output windows tick their clocks themselves (`render_whole`'s next_in).
         let any = self
             .outputs

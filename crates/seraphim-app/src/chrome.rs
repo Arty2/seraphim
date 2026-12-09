@@ -273,7 +273,37 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             seraphim_core::settings::SettingsSection::About,
         ));
     }
+    on_air(ui, app, out);
     ui.add_space(10.0);
+}
+
+/// A red dot while any screen shows something (a pattern, media, the timer, a message,
+/// a mask or black), so it's seen with the Show panel closed. A click opens the Show panel
+/// on the first of them.
+fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let live: Vec<&seraphim_core::model::Monitor> = app
+        .monitors()
+        .iter()
+        .filter(|m| !app.show.live(&m.key.id()).is_clear())
+        .collect();
+    let Some(first) = live.first() else {
+        return;
+    };
+    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+    ui.painter().circle_filled(
+        r.center(),
+        if resp.hovered() { 5.0 } else { 4.0 },
+        theme::LIVE_RED,
+    );
+    let resp = resp
+        .on_hover_text(
+            app.i18n
+                .t_args("on-air-tip", &[("count", live.len().into())]),
+        )
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        out.push(Command::OpenPatternWindow(Some(first.key.clone())));
+    }
 }
 
 fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
