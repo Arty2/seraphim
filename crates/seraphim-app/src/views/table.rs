@@ -98,7 +98,8 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     order.sort_by_key(|&i| monitors[i].number);
     if let Some((col, ascending)) = sort {
         order.sort_by(|&a, &b| {
-            let o = sort_key(&staged[a], col).cmp(&sort_key(&staged[b], col));
+            // By what's set now, not what's queued: a row doesn't jump while it's edited.
+            let o = sort_key(&monitors[a], col).cmp(&sort_key(&monitors[b], col));
             if ascending { o } else { o.reverse() }
         });
     }
