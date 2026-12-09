@@ -75,6 +75,8 @@ struct PageState {
     pinned: Option<(Section, Option<f32>)>,
     /// Frame the window was last drawn, to notice it being reopened.
     last_frame: u64,
+    /// Jumps made again after one landed short of its heading.
+    settle: u8,
 }
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -839,9 +841,26 @@ fn page(
     if let Some(j) = jump {
         state.pinned = Some((j, None));
     }
+    // A jump can land before the page has its final heights (rows size themselves over
+    // a frame or two), leaving the end of the section before in view: jump again until
+    // the heading is at the top, a few frames at most.
+    let landed_short = |sec: Section| {
+        tops.iter()
+            .find(|(s, _)| *s == sec)
+            .is_some_and(|(_, top)| (top - offset).abs() > 1.0 && offset < max_scroll - 1.0)
+    };
     state.pinned = match state.pinned {
+        Some((sec, None)) if jump.is_none() && landed_short(sec) && state.settle < 4 => {
+            state.settle += 1;
+            state.jump = Some(sec);
+            ui.ctx().request_repaint();
+            Some((sec, None))
+        }
         // The frame after a jump: remember where it landed.
-        Some((sec, None)) if jump.is_none() => Some((sec, Some(offset))),
+        Some((sec, None)) if jump.is_none() => {
+            state.settle = 0;
+            Some((sec, Some(offset)))
+        }
         Some((_, Some(at))) if (offset - at).abs() > 0.5 => None,
         p => p,
     };

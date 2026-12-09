@@ -235,7 +235,7 @@ pub fn tile_lines(i18n: &I18n, m: &Monitor) -> (String, String) {
         format!("{} × {}", m.mode.width, m.mode.height),
         format_hz(m.mode.refresh_mhz),
     ];
-    l1.extend(m.scale_pct.map(|s| format!("{s}%")));
+    l1.extend(m.scale_pct.map(seraphim_core::model::percent));
     let mut l2 = Vec::new();
     if m.rotation != Rotation::Landscape {
         l2.push(orientation_label(i18n, m.rotation));
@@ -455,7 +455,7 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
     let primaries = m.color.primaries.or_else(|| e.map(|e| e.chromaticity));
     let gamut = primaries
         .and_then(|p| gamut::summary(&p))
-        .map(|(c, name)| format!("≈ {:.0}% {name}", c * 100.0));
+        .map(|(c, name)| format!("≈ {:.0} % {name}", c * 100.0));
     cap.row(i18n, "k-gamut", gamut.unwrap_or_else(nr));
     if let Some(h) = hdr_meta {
         let mut formats = Vec::new();

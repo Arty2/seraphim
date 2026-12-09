@@ -133,6 +133,8 @@ status-displays = { $count ->
    *[other] { $count } displays
 }
 
+toggle-on = On
+toggle-off = Off
 sort-tip = Sort by this column (click again to reverse)
 col-name = Name
 col-mirror = Duplicate
@@ -428,7 +430,7 @@ debug-copy-tip = Copy debug information
 debug-show-usage = Show Seraphim's CPU and Memory Use
 debug-show-usage-sub = Two small lines in the toolbar, after the gear.
 usage-tip = How much Seraphim itself uses: CPU (a share of all cores) and memory
-usage-cpu = CPU { $pct }%
+usage-cpu = CPU { $pct } %
 usage-ram = RAM { $mb } MB
 
 ## Profiles
@@ -582,7 +584,7 @@ pattern-none = None
 pattern-bars = Color Bars
 pattern-white = White
 pattern-black = Black
-pattern-grey = Gray 50%
+pattern-grey = Gray 50 %
 pattern-grid = Grid
 pattern-checkerboard = Checkerboard
 pattern-sync = Sync

@@ -1417,6 +1417,13 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if ctx.cumulative_frame_nr() == 0 {
+            crate::widgets::set_toggle_words(
+                ctx,
+                self.i18n.t("toggle-on"),
+                self.i18n.t("toggle-off"),
+            );
+        }
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);

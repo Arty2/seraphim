@@ -98,7 +98,7 @@ fn monitors(v: &Value) -> String {
                 format!("{}, {}", text(&m["rect"]["x"]), text(&m["rect"]["y"])),
                 m["scale_pct"]
                     .as_u64()
-                    .map_or_else(|| "—".to_owned(), |s| format!("{s}%")),
+                    .map_or_else(|| "—".to_owned(), seraphim_core::model::percent),
                 text(&m["primary"]),
                 if m["hdr_enabled"] == true {
                     "on".to_owned()
@@ -113,7 +113,7 @@ fn monitors(v: &Value) -> String {
                 let d = &m["ddc"];
                 let pct = |k: &str| {
                     d[k].as_u64()
-                        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"))
+                        .map_or_else(|| "—".to_owned(), seraphim_core::model::percent)
                 };
                 row.extend([
                     pct("brightness_pct"),

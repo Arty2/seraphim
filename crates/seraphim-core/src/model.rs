@@ -429,6 +429,11 @@ impl Mode {
 }
 
 /// Formats a refresh rate: whole numbers without decimals ("60 Hz"), others with two
+/// A percentage as Seraphim writes it: always a space before the sign (`150 %`).
+pub fn percent(n: impl std::fmt::Display) -> String {
+    format!("{n} %")
+}
+
 /// ("59.94 Hz"). Rates within 0.01 Hz of a whole number round to it.
 pub fn format_hz(mhz: u32) -> String {
     let hz = f64::from(mhz) / 1000.0;

@@ -778,8 +778,10 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
     let choices = app.staging.scale_choices(&m.key);
     match staged_scale.filter(|_| !choices.is_empty()) {
         Some(current) => {
-            let options: Vec<(u16, String)> =
-                choices.iter().map(|&p| (p, format!("{p} %"))).collect();
+            let options: Vec<(u16, String)> = choices
+                .iter()
+                .map(|&p| (p, seraphim_core::model::percent(p)))
+                .collect();
             edit_row(ui, &i18n.t("k-scale"), t.scale_pct != m.scale_pct, |ui| {
                 if let Some(p) = dropdown(ui, current, &options, W) {
                     out.push(Command::StageScale(m.key.clone(), p));
@@ -791,7 +793,7 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
                 ui,
                 &i18n.t("k-scale"),
                 &m.scale_pct
-                    .map_or_else(|| i18n.t("unknown"), |s| format!("{s} %")),
+                    .map_or_else(|| i18n.t("unknown"), seraphim_core::model::percent),
                 false,
             )
             .on_hover_text(i18n.t("scale-fixed-tip"));
@@ -928,7 +930,7 @@ fn meter_row(ui: &mut Ui, key: &str, pct: u8, tip: &str, writable: bool) -> Opti
     p.text(
         pos2(rect.right(), rect.center().y),
         Align2::RIGHT_CENTER,
-        format!("{pct} %"),
+        seraphim_core::model::percent(pct),
         theme::body(),
         theme::TEXT,
     );

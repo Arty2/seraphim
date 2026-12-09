@@ -364,7 +364,7 @@ fn column_widths(
             .max(w(&format!("{} × {}", m.mode.width, m.mode.height), native));
         out.refresh = out.refresh.max(w(f.refresh.label(), false));
         for p in &m.scale_options {
-            out.scale = out.scale.max(w(&format!("{p}%"), false));
+            out.scale = out.scale.max(w(&seraphim_core::model::percent(p), false));
         }
         out.rotation = out.rotation.max(w(f.rotation.label(), false));
         out.hdr = out
@@ -671,13 +671,17 @@ fn cells(
         _ => text(ui, &format_hz(m.mode.refresh_mhz), normal),
     });
     // Scale: the steps Windows offers this display, staged like the other cells.
-    let scale_text = m.scale_pct.map_or_else(|| dash.into(), |s| format!("{s}%"));
+    let scale_text = m
+        .scale_pct
+        .map_or_else(|| dash.into(), seraphim_core::model::percent);
     let choices = app.staging.scale_choices(&m.key);
     row.col(|ui| match (target, m.scale_pct) {
         (Some(_), Some(current)) if !choices.is_empty() => {
             ui.add_space(2.0);
-            let options: Vec<(u16, String)> =
-                choices.iter().map(|&p| (p, format!("{p}%"))).collect();
+            let options: Vec<(u16, String)> = choices
+                .iter()
+                .map(|&p| (p, seraphim_core::model::percent(p)))
+                .collect();
             if let Some(p) = cell_dropdown(
                 ui,
                 &scale_text,

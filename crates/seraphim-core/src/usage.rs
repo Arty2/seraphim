@@ -46,9 +46,9 @@ impl Usage {
         })
     }
 
-    /// For the Debug report and log: "CPU 0.4% · RAM 1.2%".
+    /// For the Debug report and log: "CPU 0.4 % · RAM 1.2 %".
     pub fn label(&self) -> String {
-        format!("CPU {:.1}% · RAM {:.1}%", self.cpu_pct, self.ram_pct)
+        format!("CPU {:.1} % · RAM {:.1} %", self.cpu_pct, self.ram_pct)
     }
 
     /// The on-screen readout's numbers: always two digits ("03", "12"), so it never
@@ -99,7 +99,7 @@ mod tests {
     fn ram_is_a_share_of_physical_memory() {
         let u = Usage::between(&s(0, 0), &s(0, 160 << 20), Duration::from_secs(1), 4).unwrap();
         assert!((u.ram_pct - 0.9765625).abs() < 1e-4);
-        assert_eq!(u.label(), "CPU 0.0% · RAM 1.0%");
+        assert_eq!(u.label(), "CPU 0.0 % · RAM 1.0 %");
         assert_eq!(u.digits(), ("00".into(), "01".into()));
         assert_eq!(u.megabytes(), 160);
     }

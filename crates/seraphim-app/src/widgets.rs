@@ -682,9 +682,29 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 18.0), sense);
-    let t = ui.ctx().animate_bool(resp.id, on);
+    // Its state in words left of the switch, as Windows Settings has it ("On", "Off");
+    // as wide as the longer word, so the switch doesn't move. A click there toggles too.
+    let (on_word, off_word) = toggle_words(ui.ctx());
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
+    let word = |w: &str| {
+        ui.painter()
+            .layout_no_wrap(w.to_owned(), theme::body(), theme::TEXT2.gamma_multiply(a))
+    };
+    let (g_on, g_off) = (word(&on_word), word(&off_word));
+    let words_w = g_on.size().x.max(g_off.size().x);
+    const WORD_GAP: f32 = 8.0;
+    let (whole, resp) = ui.allocate_exact_size(vec2(words_w + WORD_GAP + 34.0, 18.0), sense);
+    let rect = Rect::from_min_size(pos2(whole.right() - 34.0, whole.top()), vec2(34.0, 18.0));
+    let g = if on { g_on } else { g_off };
+    ui.painter().galley(
+        pos2(
+            rect.left() - WORD_GAP - g.size().x,
+            whole.center().y - g.size().y / 2.0,
+        ),
+        g,
+        theme::TEXT2,
+    );
+    let t = ui.ctx().animate_bool(resp.id, on);
     let track = if on {
         theme::accent()
     } else {
@@ -699,6 +719,21 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let enabled_ = enabled;
     resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled_, on, ""));
     resp
+}
+
+/// Where [`toggle`] finds its words ("On", "Off"), set once by [`set_toggle_words`].
+fn toggle_words_id() -> egui::Id {
+    egui::Id::unique("toggle words")
+}
+
+/// Gives [`toggle`] its words, in the UI's language.
+pub fn set_toggle_words(ctx: &egui::Context, on: String, off: String) {
+    ctx.data_mut(|d| d.insert_temp(toggle_words_id(), (on, off)));
+}
+
+fn toggle_words(ctx: &egui::Context) -> (String, String) {
+    ctx.data(|d| d.get_temp(toggle_words_id()))
+        .unwrap_or_else(|| ("On".to_owned(), "Off".to_owned()))
 }
 
 /// A dropdown (`.dd`): shows `current`'s label, opens a menu of `options`, returns the

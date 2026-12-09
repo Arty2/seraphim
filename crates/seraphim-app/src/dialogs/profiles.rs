@@ -467,7 +467,8 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                 );
                 cell(
                     ui,
-                    d.scale_pct.map_or_else(|| "—".into(), |s| format!("{s}%")),
+                    d.scale_pct
+                        .map_or_else(|| "—".into(), seraphim_core::model::percent),
                 );
                 cell(
                     ui,
