@@ -124,7 +124,7 @@ type: load a profile, a pattern on screen N, Identify, black out a screen, open 
 so on. Enter runs, Esc closes. It's built on the same action table as Shortcuts and Q10
 tooltips. It's the biggest item here, so it may go in a later batch.
 
-## Q23 Profiles: one rule for "matches", and Duplicate counts  [DONE: one count (displays and joins) for status, current, Load and the exit prompt; no list of differences yet]
+## Q23 Profiles: one rule for "matches", and Duplicate counts  [DONE: `profiles::difference_list` (the count is its length), listed in the bottom bar status's tip; brightness and contrast are checked on their own for Load (`ddc_matches`)]
 Loading a profile stages Duplicate (`mirror_of`), but `profiles::differences` doesn't
 compare it. A profile that differs only in Duplicate reads "Matches profile" / "current".
 - One core function, used by the bottom bar's status, Manage Profiles' "current", Q18's

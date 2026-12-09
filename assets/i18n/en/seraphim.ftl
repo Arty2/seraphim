@@ -753,3 +753,15 @@ palette-show-panel = Show Panel for { $screen }
 palette-pattern = { $pattern } on { $screen }
 palette-no-pattern = No Pattern on { $screen }
 palette-settings = Settings: { $section }
+
+# What differs from the active profile (the bottom bar status's tip)
+diff-title = Differs from { $name }:
+diff-position = { $screen }: position
+diff-primary = { $screen }: primary display
+diff-duplicate = { $screen }: Duplicate
+diff-mode = { $screen }: resolution or refresh rate
+diff-orientation = { $screen }: orientation
+diff-scale = { $screen }: scale
+diff-hdr = { $screen }: HDR
+diff-not-in-profile = { $screen }: not in the profile
+diff-join = { $a } and { $b }: joined differently

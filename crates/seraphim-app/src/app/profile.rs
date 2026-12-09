@@ -42,6 +42,41 @@ impl SeraphimApp {
             })
     }
 
+    /// What differs between the connected setup and `p`, one line each ("2 WIDE 34:
+    /// resolution"), for the bottom bar status's tip.
+    pub fn profile_difference_lines(&self, p: &Profile) -> Vec<String> {
+        use seraphim_core::profiles::Difference as D;
+        let screen = |n: u32| {
+            self.monitors().iter().find(|m| m.number == n).map_or_else(
+                || n.to_string(),
+                |m| format!("{n} {}", crate::specs::title(m)),
+            )
+        };
+        let line = |id: &str, n: u32| self.i18n.t_args(id, &[("screen", screen(n).into())]);
+        profiles::difference_list(
+            p,
+            self.monitors(),
+            &self.joins,
+            self.settings.profiles.match_by,
+        )
+        .into_iter()
+        .map(|d| match d {
+            D::Position(n) => line("diff-position", n),
+            D::Primary(n) => line("diff-primary", n),
+            D::Duplicate(n) => line("diff-duplicate", n),
+            D::Mode(n) => line("diff-mode", n),
+            D::Orientation(n) => line("diff-orientation", n),
+            D::Scale(n) => line("diff-scale", n),
+            D::Hdr(n) => line("diff-hdr", n),
+            D::NotInProfile(n) => line("diff-not-in-profile", n),
+            D::Join(a, b) => self.i18n.t_args(
+                "diff-join",
+                &[("a", screen(a).into()), ("b", screen(b).into())],
+            ),
+        })
+        .collect()
+    }
+
     /// Saves the current setup as `name` and makes it the active profile.
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {

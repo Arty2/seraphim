@@ -280,47 +280,92 @@ pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> M
     m
 }
 
-/// How the connected setup differs from a profile: everything loading it would change.
-///
-/// Per matched monitor: position, primary, Duplicate, mode, orientation, scale and HDR;
-/// one for each connected monitor the profile doesn't have; and the joins (`joins`: the
-/// ones set now). Missing monitors aren't counted (they're reported on their own). The
-/// one rule for "matches the profile" ([`matches_current`]).
-pub fn differences(profile: &Profile, monitors: &[Monitor], joins: &[Join], by: MatchBy) -> usize {
-    display_differences(profile, monitors, by) + join_differences(profile, joins, monitors, by)
+/// One way the connected setup differs from a profile, by display number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Difference {
+    Position(u32),
+    Primary(u32),
+    Duplicate(u32),
+    /// Resolution or refresh rate.
+    Mode(u32),
+    Orientation(u32),
+    Scale(u32),
+    Hdr(u32),
+    /// A connected monitor the profile doesn't have.
+    NotInProfile(u32),
+    /// A join only one side has, or with another overlap, seam or desktop setting.
+    Join(u32, u32),
 }
 
-/// How many of the profile's display settings the connected monitors differ in.
-fn display_differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
+/// How many settings the connected setup differs from the profile in: the length of
+/// [`difference_list`]. The one rule for "matches the profile" ([`matches_current`]).
+pub fn differences(profile: &Profile, monitors: &[Monitor], joins: &[Join], by: MatchBy) -> usize {
+    difference_list(profile, monitors, joins, by).len()
+}
+
+/// What differs between the connected setup and the profile.
+///
+/// Per matched monitor: position, primary, Duplicate, mode, orientation, scale and HDR;
+/// each connected monitor the profile doesn't have; and the joins (`joins`: the ones set
+/// now). Missing monitors aren't listed (they're reported on their own).
+pub fn difference_list(
+    profile: &Profile,
+    monitors: &[Monitor],
+    joins: &[Join],
+    by: MatchBy,
+) -> Vec<Difference> {
+    let mut v = display_differences(profile, monitors, by);
+    v.extend(join_differences(profile, joins, monitors, by));
+    v
+}
+
+/// The profile's display settings the connected monitors differ in.
+fn display_differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> Vec<Difference> {
     let m = match_monitors(profile, monitors, by);
-    let per_monitor: usize = m
-        .pairs
-        .iter()
-        .map(|&(pi, mi)| {
-            let d = &profile.displays[pi];
-            let mon = &monitors[mi];
-            [
+    let mut v = Vec::new();
+    for &(pi, mi) in &m.pairs {
+        let d = &profile.displays[pi];
+        let mon = &monitors[mi];
+        let n = mon.number;
+        let checks = [
+            (
                 (d.x, d.y) != (mon.rect.x, mon.rect.y),
-                d.primary != mon.primary,
-                // Duplicate: the screen it mirrors, as loading would stage it (a mirror
-                // whose source isn't connected extends).
+                Difference::Position(n),
+            ),
+            (d.primary != mon.primary, Difference::Primary(n)),
+            // Duplicate: the screen it mirrors, as loading would stage it (a mirror whose
+            // source isn't connected extends).
+            (
                 mirror_source(profile, &m, monitors, d) != mon.mirror_of,
+                Difference::Duplicate(n),
+            ),
+            (
                 d.mode.width != mon.mode.width
                     || d.mode.height != mon.mode.height
                     || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz),
-                d.rotation != mon.rotation,
-                // Only a scale Windows offers the display: loading stages no other, so it
-                // would never match after loading.
+                Difference::Mode(n),
+            ),
+            (d.rotation != mon.rotation, Difference::Orientation(n)),
+            // Only a scale Windows offers the display: loading stages no other, so it
+            // would never match after loading.
+            (
                 d.scale_pct
                     .is_some_and(|p| Some(p) != mon.scale_pct && mon.scale_options.contains(&p)),
+                Difference::Scale(n),
+            ),
+            (
                 d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
-            ]
-            .into_iter()
-            .filter(|&differs| differs)
-            .count()
-        })
-        .sum();
-    per_monitor + m.extra.len()
+                Difference::Hdr(n),
+            ),
+        ];
+        v.extend(checks.into_iter().filter(|c| c.0).map(|c| c.1));
+    }
+    v.extend(
+        m.extra
+            .iter()
+            .map(|&i| Difference::NotInProfile(monitors[i].number)),
+    );
+    v
 }
 
 /// The display number a profile display mirrors on the connected setup: its source's
@@ -337,10 +382,14 @@ fn mirror_source(
     Some(monitors[mi].number)
 }
 
-/// How many joins differ between the profile (for the connected monitors) and `joins`:
-/// one for each pair only one side has, or that both have with another overlap or seam
-/// setting.
-fn join_differences(profile: &Profile, joins: &[Join], monitors: &[Monitor], by: MatchBy) -> usize {
+/// The joins that differ between the profile (for the connected monitors) and `joins`:
+/// each pair only one side has, or that both have with another overlap or seam setting.
+fn join_differences(
+    profile: &Profile,
+    joins: &[Join],
+    monitors: &[Monitor],
+    by: MatchBy,
+) -> Vec<Difference> {
     let saved = profile.joins_for(monitors, by);
     let same_pair = |x: &Join, y: &Join| (x.a == y.a && x.b == y.b) || (x.a == y.b && x.b == y.a);
     let differs = |x: &Join, from: &[Join]| {
@@ -351,12 +400,19 @@ fn join_differences(profile: &Profile, joins: &[Join], monitors: &[Monitor], by:
                 && x.desktop == y.desktop
         })
     };
-    let changed_or_new = joins.iter().filter(|j| differs(j, &saved)).count();
+    let number = |k: &MonitorKey| {
+        monitors
+            .iter()
+            .find(|m| &m.key == k)
+            .map_or(0, |m| m.number)
+    };
+    let pair = |j: &Join| Difference::Join(number(&j.a), number(&j.b));
+    let changed_or_new = joins.iter().filter(|j| differs(j, &saved)).map(pair);
     let gone = saved
         .iter()
         .filter(|s| !joins.iter().any(|j| same_pair(j, s)))
-        .count();
-    changed_or_new + gone
+        .map(pair);
+    changed_or_new.chain(gone).collect()
 }
 
 /// Whether the connected setup already is this profile (for "Matches profile" and
@@ -598,6 +654,41 @@ mod tests {
     }
 
     #[test]
+    fn each_difference_is_named_by_its_display() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("Desk", &ms);
+        let by = MatchBy::ModelAndSerial;
+        assert!(difference_list(&p, &ms, &[], by).is_empty());
+        let mut now = ms.clone();
+        now[1].rect.x = 4000;
+        now[1].mode.width = 2560;
+        now[1].rotation = Rotation::Portrait;
+        now[0].scale_pct = Some(125);
+        now[0].color.hdr_enabled = true;
+        let mut p_hdr = p.clone();
+        p_hdr.displays[0].hdr = Some(false);
+        let mut extra = mon(3, 30, 8000, false);
+        extra.key = MonitorKey::new("SAM", 0x0101, Some(30), None, "");
+        now.push(extra);
+        assert_eq!(
+            difference_list(&p_hdr, &now, &[], by),
+            vec![
+                Difference::Scale(1),
+                Difference::Hdr(1),
+                Difference::Position(2),
+                Difference::Mode(2),
+                Difference::Orientation(2),
+                Difference::NotInProfile(3),
+            ]
+        );
+        assert_eq!(
+            differences(&p_hdr, &now, &[], by),
+            6,
+            "the count is the list's length"
+        );
+    }
+
+    #[test]
     fn ddc_values_go_to_the_monitors_they_match() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let mut p = Profile::from_current("Desk", &ms);
@@ -644,33 +735,34 @@ mod tests {
 
         let by = MatchBy::ModelAndSerial;
         assert_eq!(p.joins_for(&ms, by), vec![join.clone()]);
-        assert_eq!(
-            join_differences(&p, std::slice::from_ref(&join), &ms, by),
-            0
-        );
+        assert!(join_differences(&p, std::slice::from_ref(&join), &ms, by).is_empty());
         // The same pair made from the other side is the same join.
         let flipped = Join {
             a: join.b.clone(),
             b: join.a.clone(),
             ..join.clone()
         };
-        assert_eq!(join_differences(&p, &[flipped], &ms, by), 0);
+        assert_eq!(join_differences(&p, &[flipped], &ms, by).len(), 0);
         // Split, another overlap, or a join the profile doesn't have: one each.
-        assert_eq!(join_differences(&p, &[], &ms, by), 1);
+        assert_eq!(
+            join_differences(&p, &[], &ms, by),
+            vec![Difference::Join(1, 2)],
+            "named by the pair's display numbers"
+        );
         let wider = Join {
             overlap_px: 400,
             ..join.clone()
         };
-        assert_eq!(join_differences(&p, &[wider], &ms, by), 1);
+        assert_eq!(join_differences(&p, &[wider], &ms, by).len(), 1);
         let flat = Join {
             desktop: false,
             ..join.clone()
         };
-        assert_eq!(join_differences(&p, &[flat], &ms, by), 1);
-        assert_eq!(join_differences(&plain, &[join], &ms, by), 1);
+        assert_eq!(join_differences(&p, &[flat], &ms, by).len(), 1);
+        assert_eq!(join_differences(&plain, &[join], &ms, by).len(), 1);
         // A monitor of the pair missing: the profile's join isn't counted.
         assert!(p.joins_for(&ms[..1], by).is_empty());
-        assert_eq!(join_differences(&p, &[], &ms[..1], by), 0);
+        assert_eq!(join_differences(&p, &[], &ms[..1], by).len(), 0);
     }
 
     #[test]

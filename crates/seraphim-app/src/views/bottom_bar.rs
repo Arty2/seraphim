@@ -401,6 +401,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
     use seraphim_core::profiles::match_monitors;
     let by = app.settings.profiles.match_by;
     let monitors = app.monitors();
+    let mut tip = None;
     let (icon, text) = match app.active_profile() {
         // Nothing to save until there are monitors.
         None if app.profiles.is_empty() && !monitors.is_empty() => {
@@ -425,6 +426,13 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
                     ),
                 )
             } else {
+                let lines = app.profile_difference_lines(p);
+                tip = Some(format!(
+                    "{}\n{}",
+                    app.i18n
+                        .t_args("diff-title", &[("name", p.name.clone().into())]),
+                    lines.join("\n")
+                ));
                 (
                     Icon::WarningAlt,
                     app.i18n.t_args(
@@ -442,7 +450,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         theme::TEXT3
     };
     icon.paint(ui, r, tint);
-    ui.add(
+    let label = ui.add(
         egui::Label::new(
             egui::RichText::new(text)
                 .font(theme::body())
@@ -450,6 +458,9 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
         )
         .truncate(),
     );
+    if let Some(tip) = tip {
+        label.on_hover_text(tip);
+    }
 }
 
 /// The Staged popover above its button: one row per change with × to remove it.
