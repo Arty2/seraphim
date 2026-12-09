@@ -628,7 +628,7 @@ pub(super) fn mute_button(
         let time = ui.input(|i| i.time);
         crate::views::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     } else {
         Icon::VolumeUp.paint(ui, icon, theme::TEXT2.gamma_multiply(a));
     }

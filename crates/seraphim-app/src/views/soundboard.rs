@@ -257,7 +257,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .data_mut(|d| d.insert_temp(Id::unique(SLOT_RECTS_KEY), rects));
     if playing.is_some() {
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     }
 }
 
