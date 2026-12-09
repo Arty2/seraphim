@@ -388,66 +388,9 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 );
             });
 
-            caps_heading(ui, &t("stored-settings"));
-            let mut s = p.stored;
-            let items: [(&str, &mut bool); 7] = [
-                ("stored-layout", &mut s.layout),
-                ("stored-mode", &mut s.mode),
-                ("stored-orientation", &mut s.orientation),
-                ("stored-scale", &mut s.scale),
-                ("stored-hdr", &mut s.hdr),
-                ("stored-ddc", &mut s.ddc),
-                ("stored-input", &mut s.input),
-            ];
-            egui::Grid::new("stored")
-                .num_columns(2)
-                .spacing(vec2(16.0, 2.0))
-                .show(ui, |ui| {
-                    for (i, (id, v)) in items.into_iter().enumerate() {
-                        // A change is saved at once; it shapes what the next save captures.
-                        checkbox(ui, &t(id), v);
-                        if i % 2 == 1 {
-                            ui.end_row();
-                        }
-                    }
-                });
-            if s != p.stored {
-                out.push(Command::SetProfileStored(p.name.clone(), s));
-            }
-
             caps_heading(ui, &t("displays"));
             displays_table(ui, app, p, &m);
         });
-}
-
-/// A checkbox row (`.cbr` / `.cbx`). Returns true when toggled.
-fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(230.0, 28.0), Sense::click());
-    let b = Rect::from_min_size(pos2(r.left(), r.center().y - 8.0), vec2(16.0, 16.0));
-    if *value {
-        ui.painter()
-            .rect_filled(b, CornerRadius::same(3), theme::accent());
-        Icon::Checkmark.paint(ui, b.shrink(2.0), Color32::WHITE);
-    } else {
-        ui.painter().rect_stroke(
-            b,
-            CornerRadius::same(3),
-            Stroke::new(1.5, Color32::from_rgb(0x77, 0x77, 0x77)),
-            StrokeKind::Inside,
-        );
-    }
-    ui.painter().text(
-        pos2(b.right() + 9.0, r.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::body(),
-        theme::TEXT,
-    );
-    if resp.clicked() {
-        *value = !*value;
-        return true;
-    }
-    false
 }
 
 fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core::profiles::Match) {

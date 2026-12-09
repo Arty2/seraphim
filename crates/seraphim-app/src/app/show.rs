@@ -27,15 +27,6 @@ impl SeraphimApp {
         self.mirror_to_partner(ctx, gdi_name);
     }
 
-    /// The connected screens marked as ones the audience sees.
-    pub(crate) fn audience_keys(&self) -> Vec<MonitorKey> {
-        self.monitors()
-            .iter()
-            .filter(|m| self.show.is_audience(&m.key.id()))
-            .map(|m| m.key.clone())
-            .collect()
-    }
-
     /// The monitor whose tile the pointer is over (canvas), by display name.
     pub(super) fn hovered_screen(&self, ctx: &Context) -> Option<String> {
         let p = ctx.pointer_hover_pos()?;

@@ -15,7 +15,7 @@ use audio::SoundPut;
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
-use seraphim_core::profiles::{Profile, ProfileStore, Stored};
+use seraphim_core::profiles::{Profile, ProfileStore};
 use seraphim_core::settings::{
     BackgroundPreview, CloseButton, InspectorTab, MouseEdges, PreviewQuality, Settings, View,
     WindowGeometry,
@@ -168,7 +168,6 @@ pub enum Command {
     DuplicateProfile(String),
     DeleteProfile(String),
     UpdateProfileFromCurrent(String),
-    SetProfileStored(String, Stored),
     ImportProfiles,
     ExportProfiles,
     /// Empty clears the nickname.

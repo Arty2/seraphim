@@ -18,50 +18,7 @@ use crate::model::{Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
 
 /// Profile files' format version.
-pub const PROFILE_SCHEMA: u32 = 1;
-
-/// Which settings a profile stores (Manage Profiles → Stored settings).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Stored {
-    /// Layout and primary display.
-    pub layout: bool,
-    /// Resolution and refresh rate.
-    pub mode: bool,
-    pub orientation: bool,
-    pub scale: bool,
-    /// HDR and SDR brightness.
-    pub hdr: bool,
-    /// Monitor brightness and contrast (DDC/CI).
-    pub ddc: bool,
-    /// Monitor input (DDC/CI).
-    pub input: bool,
-}
-
-impl Default for Stored {
-    fn default() -> Self {
-        Self {
-            layout: true,
-            mode: true,
-            orientation: true,
-            scale: true,
-            hdr: true,
-            ddc: true,
-            input: false,
-        }
-    }
-}
-
-impl Stored {
-    /// Defaults for a new profile, from Settings → Profiles.
-    pub fn new_profile(store_ddc: bool, store_input: bool) -> Self {
-        Self {
-            ddc: store_ddc,
-            input: store_input,
-            ..Self::default()
-        }
-    }
-}
+pub const PROFILE_SCHEMA: u32 = 2;
 
 /// One monitor as a profile remembers it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,17 +55,12 @@ pub struct ProfileDisplay {
 pub struct Profile {
     pub schema_version: u32,
     pub name: String,
-    #[serde(default)]
-    pub stored: Stored,
+    /// Every setting is stored: a version-1 file's `stored` choice is read and ignored.
     pub displays: Vec<ProfileDisplay>,
     /// Monitors joined into one screen ([`crate::join`]), by their keys. Loading the
     /// profile sets them at once: joins are Seraphim's own, nothing to apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joins: Vec<Join>,
-    /// The screens the audience sees, by their keys: loading the profile marks them (and
-    /// only them), as joins are set.
-    #[serde(default)]
-    pub audience: Vec<MonitorKey>,
 }
 
 /// Why a profile file couldn't be read.
@@ -124,7 +76,7 @@ pub enum ProfileError {
 
 impl Profile {
     /// A profile of the current setup.
-    pub fn from_current(name: &str, monitors: &[Monitor], stored: Stored) -> Self {
+    pub fn from_current(name: &str, monitors: &[Monitor]) -> Self {
         let displays = monitors
             .iter()
             .map(|m| ProfileDisplay {
@@ -155,31 +107,9 @@ impl Profile {
         Self {
             schema_version: PROFILE_SCHEMA,
             name: name.to_owned(),
-            stored,
             displays,
             joins: Vec::new(),
-            audience: Vec::new(),
         }
-    }
-
-    /// The same profile, storing which screens the audience sees.
-    pub fn with_audience(mut self, audience: &[MonitorKey]) -> Self {
-        self.audience = audience.to_vec();
-        self
-    }
-
-    /// The profile's audience screens among the connected monitors (those matched to
-    /// one of its displays).
-    pub fn audience_for(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
-        let m = match_monitors(self, monitors, by);
-        self.audience
-            .iter()
-            .filter_map(|k| {
-                let pi = self.displays.iter().position(|d| &d.key == k)?;
-                let &(_, mi) = m.pairs.iter().find(|&&(p, _)| p == pi)?;
-                Some(monitors[mi].key.clone())
-            })
-            .collect()
     }
 
     /// The same profile, storing `joins`.
@@ -332,14 +262,19 @@ pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> M
     m
 }
 
-/// How many of the profile's stored settings the connected setup differs in.
+/// How the connected setup differs from a profile: everything loading it would change.
 ///
-/// Per matched monitor: position, primary, mode, orientation, scale and HDR (each as the
-/// profile stores them), plus one for each connected monitor the profile doesn't have.
-/// Missing monitors aren't counted (they're reported on their own).
-pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
+/// Per matched monitor: position, primary, Duplicate, mode, orientation, scale and HDR;
+/// one for each connected monitor the profile doesn't have; and the joins (`joins`: the
+/// ones set now). Missing monitors aren't counted (they're reported on their own). The
+/// one rule for "matches the profile" ([`matches_current`]).
+pub fn differences(profile: &Profile, monitors: &[Monitor], joins: &[Join], by: MatchBy) -> usize {
+    display_differences(profile, monitors, by) + join_differences(profile, joins, monitors, by)
+}
+
+/// How many of the profile's display settings the connected monitors differ in.
+fn display_differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usize {
     let m = match_monitors(profile, monitors, by);
-    let s = profile.stored;
     let per_monitor: usize = m
         .pairs
         .iter()
@@ -347,23 +282,20 @@ pub fn differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> usiz
             let d = &profile.displays[pi];
             let mon = &monitors[mi];
             [
-                s.layout && (d.x, d.y) != (mon.rect.x, mon.rect.y),
-                s.layout && d.primary != mon.primary,
+                (d.x, d.y) != (mon.rect.x, mon.rect.y),
+                d.primary != mon.primary,
                 // Duplicate: the screen it mirrors, as loading would stage it (a mirror
                 // whose source isn't connected extends).
-                s.layout && mirror_source(profile, &m, monitors, d) != mon.mirror_of,
-                s.mode
-                    && (d.mode.width != mon.mode.width
-                        || d.mode.height != mon.mode.height
-                        || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz)),
-                s.orientation && d.rotation != mon.rotation,
+                mirror_source(profile, &m, monitors, d) != mon.mirror_of,
+                d.mode.width != mon.mode.width
+                    || d.mode.height != mon.mode.height
+                    || !crate::model::same_rate(d.mode.refresh_mhz, mon.mode.refresh_mhz),
+                d.rotation != mon.rotation,
                 // Only a scale Windows offers the display: loading stages no other, so it
                 // would never match after loading.
-                s.scale
-                    && d.scale_pct.is_some_and(|p| {
-                        Some(p) != mon.scale_pct && mon.scale_options.contains(&p)
-                    }),
-                s.hdr && d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
+                d.scale_pct
+                    .is_some_and(|p| Some(p) != mon.scale_pct && mon.scale_options.contains(&p)),
+                d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
             ]
             .into_iter()
             .filter(|&differs| differs)
@@ -387,30 +319,10 @@ fn mirror_source(
     Some(monitors[mi].number)
 }
 
-/// How many connected screens' audience marks differ from the profile's (`audience`:
-/// the screens marked now).
-pub fn audience_differences(
-    profile: &Profile,
-    audience: &[MonitorKey],
-    monitors: &[Monitor],
-    by: MatchBy,
-) -> usize {
-    let saved = profile.audience_for(monitors, by);
-    monitors
-        .iter()
-        .filter(|m| saved.contains(&m.key) != audience.contains(&m.key))
-        .count()
-}
-
 /// How many joins differ between the profile (for the connected monitors) and `joins`:
 /// one for each pair only one side has, or that both have with another overlap or seam
 /// setting.
-pub fn join_differences(
-    profile: &Profile,
-    joins: &[Join],
-    monitors: &[Monitor],
-    by: MatchBy,
-) -> usize {
+fn join_differences(profile: &Profile, joins: &[Join], monitors: &[Monitor], by: MatchBy) -> usize {
     let saved = profile.joins_for(monitors, by);
     let same_pair = |x: &Join, y: &Join| (x.a == y.a && x.b == y.b) || (x.a == y.b && x.b == y.a);
     let differs = |x: &Join, from: &[Join]| {
@@ -429,11 +341,16 @@ pub fn join_differences(
     changed_or_new + gone
 }
 
-/// Whether the connected setup already is this profile (for "Current layout matches
-/// profile"): every monitor matched, and every stored setting equal.
-pub fn matches_current(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> bool {
+/// Whether the connected setup already is this profile (for "Matches profile" and
+/// "current"): every monitor matched, and no [`differences`].
+pub fn matches_current(
+    profile: &Profile,
+    monitors: &[Monitor],
+    joins: &[Join],
+    by: MatchBy,
+) -> bool {
     match_monitors(profile, monitors, by).missing.is_empty()
-        && differences(profile, monitors, by) == 0
+        && differences(profile, monitors, joins, by) == 0
 }
 
 /// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
@@ -669,12 +586,11 @@ mod tests {
         join.overlap_px = 384;
         join.seam = true;
         join.desktop = true;
-        let p = Profile::from_current("Wall", &ms, Stored::default())
-            .with_joins(std::slice::from_ref(&join));
+        let p = Profile::from_current("Wall", &ms).with_joins(std::slice::from_ref(&join));
         let back = Profile::from_json(&p.to_json()).unwrap();
         assert_eq!(back, p, "joins written and read back");
         // A profile without joins writes no `joins` and reads back empty.
-        let plain = Profile::from_current("Desk", &ms, Stored::default());
+        let plain = Profile::from_current("Desk", &ms);
         assert!(!plain.to_json().contains("joins"));
         assert!(
             Profile::from_json(&plain.to_json())
@@ -715,55 +631,39 @@ mod tests {
     }
 
     #[test]
-    fn audience_round_trips_and_maps_to_connected_monitors() {
-        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
-        let by = MatchBy::ModelAndSerial;
-        let p = Profile::from_current("Show", &ms, Stored::default())
-            .with_audience(std::slice::from_ref(&ms[1].key));
-        let back = Profile::from_json(&p.to_json()).unwrap();
-        assert_eq!(back, p, "audience written and read back");
-        assert_eq!(p.audience_for(&ms, by), vec![ms[1].key.clone()]);
-        // The audience screen missing: nothing to mark.
-        assert!(p.audience_for(&ms[..1], by).is_empty());
-        // None marked: loading it unmarks every screen.
-        let none = Profile::from_current("Desk", &ms, Stored::default());
-        let back = Profile::from_json(&none.to_json()).unwrap();
-        assert!(back.audience_for(&ms, by).is_empty());
-        // Marks changed since: one difference per screen.
-        assert_eq!(
-            audience_differences(&p, std::slice::from_ref(&ms[1].key), &ms, by),
-            0
-        );
-        assert_eq!(audience_differences(&p, &[], &ms, by), 1);
-        assert_eq!(audience_differences(&p, &[ms[0].key.clone()], &ms, by), 2);
-    }
-
-    #[test]
     fn round_trip_and_match_current() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
-        let p = Profile::from_current("Desk — Docked", &ms, Stored::default());
+        let p = Profile::from_current("Desk — Docked", &ms);
         let back = Profile::from_json(&p.to_json()).unwrap();
         assert_eq!(back, p);
-        assert!(matches_current(&p, &ms, MatchBy::ModelAndSerial));
+        assert!(matches_current(&p, &ms, &[], MatchBy::ModelAndSerial));
 
         let mut moved = ms.clone();
         moved[1].rect.x = -3840;
-        assert!(!matches_current(&p, &moved, MatchBy::ModelAndSerial));
-        // Not stored, so not compared.
-        let no_layout = Profile {
-            stored: Stored {
-                layout: false,
-                ..Stored::default()
-            },
-            ..p.clone()
-        };
-        assert!(matches_current(&no_layout, &moved, MatchBy::ModelAndSerial));
+        assert!(!matches_current(&p, &moved, &[], MatchBy::ModelAndSerial));
+    }
+
+    #[test]
+    fn reads_a_version_1_file_with_its_stored_choice_and_audience() {
+        let ms = vec![mon(1, 10, 0, true)];
+        let p = Profile::from_current("Old", &ms);
+        let old = p
+            .to_json()
+            .replace("\"schema_version\": 2", "\"schema_version\": 1")
+            .replacen(
+                "\"displays\"",
+                "\"stored\": { \"layout\": false }, \"audience\": [], \"displays\"",
+                1,
+            );
+        let back = Profile::from_json(&old).unwrap();
+        assert_eq!(back.displays, p.displays);
+        assert!(!back.to_json().contains("stored") && !back.to_json().contains("audience"));
     }
 
     #[test]
     fn matching_modes_and_missing() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
-        let p = Profile::from_current("A", &ms, Stored::default());
+        let p = Profile::from_current("A", &ms);
         // Different serials: same model.
         let other = vec![mon(1, 11, 0, true)];
         let strict = match_monitors(&p, &other, MatchBy::ModelAndSerial);
@@ -799,7 +699,7 @@ mod tests {
                 MonitorKey::new("GSM", 5, None, Some("X9".into()), ""),
             ),
         ];
-        let p = Profile::from_current("A", &saved, Stored::default());
+        let p = Profile::from_current("A", &saved);
         let now = vec![
             with_key(
                 mon(1, 0, 0, true),
@@ -829,7 +729,7 @@ mod tests {
             with_key(mon(1, 0, 0, true), key("a#1")),
             with_key(mon(2, 0, 3840, false), key("a#2")),
         ];
-        let p = Profile::from_current("A", &saved, Stored::default());
+        let p = Profile::from_current("A", &saved);
         let now = vec![
             with_key(mon(1, 0, 0, true), key("a#2")),
             with_key(mon(2, 0, 3840, false), key("a#1")),
@@ -842,7 +742,7 @@ mod tests {
     fn serial_less_monitor_found_after_moving_port_only_if_unambiguous() {
         let k = |path: &str| MonitorKey::new("AUS", 3, None, None, path);
         let saved = vec![with_key(mon(1, 0, 0, true), k("port#1"))];
-        let p = Profile::from_current("A", &saved, Stored::default());
+        let p = Profile::from_current("A", &saved);
         let moved = vec![with_key(mon(1, 0, 0, true), k("port#2"))];
         assert_eq!(
             match_monitors(&p, &moved, MatchBy::ModelAndSerial).pairs,
@@ -861,35 +761,35 @@ mod tests {
     #[test]
     fn differences_count_each_changed_setting() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
-        let p = Profile::from_current("A", &ms, Stored::default());
-        assert_eq!(differences(&p, &ms, MatchBy::ModelAndSerial), 0);
+        let p = Profile::from_current("A", &ms);
+        assert_eq!(differences(&p, &ms, &[], MatchBy::ModelAndSerial), 0);
         let mut now = ms.clone();
         now[1].rect.x = 4000; // moved
         now[1].rotation = Rotation::Portrait; // turned
         now.push(mon(3, 30, -3840, false)); // a monitor the profile doesn't know
-        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 3);
-        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert_eq!(differences(&p, &now, &[], MatchBy::ModelAndSerial), 3);
+        assert!(!matches_current(&p, &now, &[], MatchBy::ModelAndSerial));
     }
 
     #[test]
     fn duplicate_counts_as_a_difference() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
-        let extended = Profile::from_current("Extended", &ms, Stored::default());
+        let extended = Profile::from_current("Extended", &ms);
         let mut mirrored = ms.clone();
         mirrored[1].mirror_of = Some(1);
         mirrored[1].rect.x = 0;
-        let duplicate = Profile::from_current("Duplicate", &mirrored, Stored::default());
+        let duplicate = Profile::from_current("Duplicate", &mirrored);
         let by = MatchBy::ModelAndSerial;
-        assert_eq!(differences(&duplicate, &mirrored, by), 0);
+        assert_eq!(differences(&duplicate, &mirrored, &[], by), 0);
         // Only Duplicate differs: 2 mirrors 1 in the profile, extends now (same place).
         let mut beside = mirrored.clone();
         beside[1].mirror_of = None;
-        assert_eq!(differences(&duplicate, &beside, by), 1);
-        assert!(!matches_current(&duplicate, &beside, by));
-        assert_eq!(differences(&extended, &mirrored, by), 2); // and it moved
+        assert_eq!(differences(&duplicate, &beside, &[], by), 1);
+        assert!(!matches_current(&duplicate, &beside, &[], by));
+        assert_eq!(differences(&extended, &mirrored, &[], by), 2); // and it moved
         // A source that isn't connected: loading extends, so extending matches.
         let alone = vec![beside[1].clone()];
-        assert_eq!(differences(&duplicate, &alone, by), 0);
+        assert_eq!(differences(&duplicate, &alone, &[], by), 0);
     }
 
     #[test]
@@ -907,14 +807,16 @@ mod tests {
     #[test]
     fn bundles_and_newer_schema() {
         let ms = vec![mon(1, 10, 0, true)];
-        let a = Profile::from_current("A", &ms, Stored::default());
-        let b = Profile::from_current("B", &ms, Stored::new_profile(false, true));
+        let a = Profile::from_current("A", &ms);
+        let mut moved = ms.clone();
+        moved[0].rect.x = 10;
+        let b = Profile::from_current("B", &moved);
         let bundle = export_bundle(&[a.clone(), b.clone()]);
         assert_eq!(import(&bundle).unwrap(), vec![a.clone(), b]);
         assert_eq!(import(&a.to_json()).unwrap(), vec![a.clone()]);
         let newer = a
             .to_json()
-            .replace("\"schema_version\": 1", "\"schema_version\": 9");
+            .replace("\"schema_version\": 2", "\"schema_version\": 9");
         assert!(matches!(import(&newer), Err(ProfileError::Newer(9))));
         import("not json").unwrap_err();
     }
@@ -925,7 +827,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let store = ProfileStore::new(&dir);
         let ms = vec![mon(1, 10, 0, true)];
-        let mut p = Profile::from_current("Desk", &ms, Stored::default());
+        let mut p = Profile::from_current("Desk", &ms);
         store.save(&p).unwrap();
         fs::write(dir.join("broken.json"), "{").unwrap();
         let (all, errors) = store.load_all();
@@ -952,10 +854,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let store = ProfileStore::new(&dir);
         let ms = vec![mon(1, 10, 0, true)];
-        let p = Profile::from_current("Desk", &ms, Stored::default());
+        let p = Profile::from_current("Desk", &ms);
         let newer = p
             .to_json()
-            .replace("\"schema_version\": 1", "\"schema_version\": 9");
+            .replace("\"schema_version\": 2", "\"schema_version\": 9");
         fs::create_dir_all(&dir).unwrap();
         fs::write(store.path_for("Desk"), &newer).unwrap();
 
@@ -980,12 +882,12 @@ mod tests {
         // Saved at the listed 144 Hz; Windows reports the exact 143.981 Hz.
         let mut ms = vec![mon(1, 10, 0, true)];
         ms[0].mode.refresh_mhz = 144_000;
-        let p = Profile::from_current("P", &ms, Stored::default());
+        let p = Profile::from_current("P", &ms);
         let mut now = ms.clone();
         now[0].mode.refresh_mhz = 143_981;
-        assert!(matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert!(matches_current(&p, &now, &[], MatchBy::ModelAndSerial));
         now[0].mode.refresh_mhz = 75_000;
-        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
+        assert!(!matches_current(&p, &now, &[], MatchBy::ModelAndSerial));
     }
 
     #[test]
@@ -993,7 +895,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-dupe-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let store = ProfileStore::new(&dir);
-        let p = Profile::from_current("Work", &[mon(1, 10, 0, true)], Stored::default());
+        let p = Profile::from_current("Work", &[mon(1, 10, 0, true)]);
         store.save(&p).unwrap();
         fs::write(dir.join("work-copy.json"), p.to_json()).unwrap();
         let (all, errors) = store.load_all();
@@ -1007,26 +909,17 @@ mod tests {
     }
 
     #[test]
-    fn scale_counts_only_when_stored() {
+    fn scale_counts() {
         let ms = vec![mon(1, 10, 0, true)];
-        let p = Profile::from_current("P", &ms, Stored::default());
+        let p = Profile::from_current("P", &ms);
         let mut now = ms.clone();
         now[0].scale_pct = Some(125);
-        assert!(!matches_current(&p, &now, MatchBy::ModelAndSerial));
-        assert_eq!(differences(&p, &now, MatchBy::ModelAndSerial), 1);
-        let without = Profile::from_current(
-            "Q",
-            &ms,
-            Stored {
-                scale: false,
-                ..Stored::default()
-            },
-        );
-        assert!(matches_current(&without, &now, MatchBy::ModelAndSerial));
+        assert!(!matches_current(&p, &now, &[], MatchBy::ModelAndSerial));
+        assert_eq!(differences(&p, &now, &[], MatchBy::ModelAndSerial), 1);
         // A stored scale the display doesn't offer can't be staged: it doesn't count.
         let mut saved = ms.clone();
         saved[0].scale_pct = Some(300);
-        let p = Profile::from_current("R", &saved, Stored::default());
-        assert!(matches_current(&p, &ms, MatchBy::ModelAndSerial));
+        let p = Profile::from_current("R", &saved);
+        assert!(matches_current(&p, &ms, &[], MatchBy::ModelAndSerial));
     }
 }

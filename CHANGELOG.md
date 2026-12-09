@@ -5,7 +5,7 @@
 ### Fixed
 - A countdown or clock on a screen keeps counting while a file dialog is open (it stopped until the dialog closed); a bell that would come more than 3 s late is left out, the fade at zero still happens
 - A profile that differs from the setup only in Duplicate no longer shows as matching it ("current", "Matches profile")
-- Manage Profiles' "current" and the bottom bar's status agree: both count joins and audience screens
+- Manage Profiles' "current", the bottom bar's status and the exit prompt agree: all count the displays and joins
 - A large sound put on a soundboard button no longer holds the window up while it's copied (its tip says Copying it in…)
 - Dragging a media offset or volume no longer writes `show.json` on every frame: once the drag ends, at most every 0.5 s, and on exit
 - Stopwatch: −1 +1 −5 +10 are off (moving it made its laps add up wrong) · while it runs, its Start / Pause button is Lap (with a flag), and Space pauses it (over its tile or in the Show panel); the field's button stays Clear
@@ -76,6 +76,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Profiles save one thing, always: every display setting, the DDC/CI values the monitors answer with, and joins. The Stored Settings checkboxes (and Settings → Profiles' two Save Monitor… switches) are gone, so any two profiles compare the same way. Audience marks stay with the show and no longer change when a profile loads. Older profile files still load
 - Bottom bar: when the window is narrow it drops, in order, Identify's label, Save's label, some of the profile menu's width, Discard's and Queue's labels, and last the status, so nothing overlaps. The profile menu is narrower anyway
 - Queue and Apply line up with the Inspector's edges, and Apply keeps its name while the Queue list is open (it said Confirm)
 - Inspector: the graphics card and output are under the monitor's name in the header, and Settings no longer has a Connection section; Copy on Settings includes them. The Settings tab lines up with the number badge

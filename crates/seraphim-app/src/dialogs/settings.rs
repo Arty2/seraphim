@@ -672,18 +672,6 @@ fn page(
                         },
                     );
                 }
-                toggle_row(
-                    ui,
-                    &t("set-store-ddc"),
-                    Some(&t("set-store-ddc-sub")),
-                    &mut s.profiles.store_ddc,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-store-input"),
-                    Some(&t("set-store-ddc-sub")),
-                    &mut s.profiles.store_input,
-                );
                 row(ui, &t("set-match-by"), None, |ui| {
                     let opts = [
                         (MatchBy::ModelAndSerial, t("match-model-serial")),

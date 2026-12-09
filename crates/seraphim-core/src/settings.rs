@@ -535,11 +535,13 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
+/// and gone at the next save.
+const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
+
 /// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSettings {
-    pub store_ddc: bool,
-    pub store_input: bool,
     pub match_by: MatchBy,
 }
 
@@ -641,8 +643,6 @@ impl Default for Settings {
                 hide_from_capture: false,
             },
             profiles: ProfileSettings {
-                store_ddc: true,
-                store_input: true,
                 match_by: MatchBy::default(),
             },
             shortcuts: ShortcutSettings::default(),
@@ -764,8 +764,6 @@ impl Settings {
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
         let pr = &mut self.profiles;
-        v.bool("profiles", "store_ddc", &mut pr.store_ddc);
-        v.bool("profiles", "store_input", &mut pr.store_input);
         v.choice("profiles", "match_by", &mut pr.match_by);
 
         let k = &mut self.shortcuts;
@@ -1014,7 +1012,8 @@ impl Settings {
             match value {
                 Value::Table(t) => {
                     for key in t.keys() {
-                        if !reader.seen.contains(&(section.as_str(), key.as_str())) {
+                        let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
+                        if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
                             fixes
                                 .push(Fix::new(format!("{section}.{key}"), "unknown key; ignored"));
                         }
@@ -1972,6 +1971,24 @@ mod tests {
         assert_eq!(s.ui.view, d.ui.view);
         assert_eq!(s.shortcuts.identify, d.shortcuts.identify);
         assert_eq!(fixes.len(), 5, "{fixes:?}");
+    }
+
+    #[test]
+    fn retired_keys_are_dropped_quietly() {
+        let dir = std::env::temp_dir().join(format!("seraphim-retired-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seraphim.conf");
+        fs::write(
+            &path,
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
+        )
+        .unwrap();
+        let loaded = Settings::load(&path);
+        assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
+        loaded.settings.save(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("store_"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

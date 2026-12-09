@@ -840,7 +840,6 @@ impl Staging {
     /// profile's layout lands on them. Returns how many profile displays are missing.
     pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
         let m = match_monitors(profile, current, by);
-        let s = profile.stored;
         let key_of = |pi: usize| {
             m.pairs
                 .iter()
@@ -850,98 +849,87 @@ impl Staging {
         for &(pi, mi) in &m.pairs {
             let d = &profile.displays[pi];
             let key = current[mi].key.clone();
-            if s.layout {
-                // A mirror whose source isn't connected extends instead.
-                let of = d.mirror_of.as_ref().and_then(|k| {
-                    profile
-                        .displays
-                        .iter()
-                        .position(|x| &x.key == k)
-                        .and_then(key_of)
-                });
-                if let Some(t) = self.target_mut(&key) {
-                    t.mirror_of = of;
+            // A mirror whose source isn't connected extends instead.
+            let of = d.mirror_of.as_ref().and_then(|k| {
+                profile
+                    .displays
+                    .iter()
+                    .position(|x| &x.key == k)
+                    .and_then(key_of)
+            });
+            if let Some(t) = self.target_mut(&key) {
+                t.mirror_of = of;
+            }
+            // Positions come from the profile: nothing reflows.
+            self.change_rotation(&key, d.rotation, false);
+            let rotated_ok = d.rotation.is_portrait()
+                == self.target(&key).is_some_and(|t| t.rotation.is_portrait());
+            let mode = if rotated_ok {
+                d.mode
+            } else {
+                Mode {
+                    width: d.mode.height,
+                    height: d.mode.width,
+                    ..d.mode
                 }
-            }
-            // With the layout stored, positions come from the profile: nothing reflows.
-            if s.orientation {
-                self.change_rotation(&key, d.rotation, !s.layout);
-            }
-            if s.mode {
-                let rotated_ok = d.rotation.is_portrait()
-                    == self.target(&key).is_some_and(|t| t.rotation.is_portrait());
-                let mode = if rotated_ok {
-                    d.mode
-                } else {
-                    Mode {
-                        width: d.mode.height,
-                        height: d.mode.width,
-                        ..d.mode
-                    }
-                };
-                self.change_mode(&key, mode, !s.layout);
-            }
+            };
+            self.change_mode(&key, mode, false);
             // Only a scale Windows offers this display at the staged resolution: Apply
             // can't set any other, so it would sit in the Staged list and never happen.
-            if s.scale
-                && let Some(pct) = d.scale_pct
+            if let Some(pct) = d.scale_pct
                 && self.scale_choices(&key).contains(&pct)
             {
                 self.set_scale(&key, pct);
             }
-            if s.hdr
-                && let Some(on) = d.hdr
-            {
+            if let Some(on) = d.hdr {
                 self.set_hdr(&key, on);
             }
         }
-        if s.layout {
-            for &(pi, mi) in &m.pairs {
-                let d = &profile.displays[pi];
-                if let Some(t) = self.target_mut(&current[mi].key) {
-                    t.rect.x = d.x;
-                    t.rect.y = d.y;
-                    t.primary = d.primary;
-                }
+        for &(pi, mi) in &m.pairs {
+            let d = &profile.displays[pi];
+            if let Some(t) = self.target_mut(&current[mi].key) {
+                t.rect.x = d.x;
+                t.rect.y = d.y;
+                t.primary = d.primary;
             }
-            self.flatten_mirrors();
-            // The profile's primary wins over a connected monitor it doesn't know.
-            if let Some(&(_, mi)) = m.pairs.iter().find(|p| profile.displays[p.0].primary) {
-                let key = current[mi].key.clone();
-                self.set_primary(&key);
+        }
+        self.flatten_mirrors();
+        // The profile's primary wins over a connected monitor it doesn't know.
+        if let Some(&(_, mi)) = m.pairs.iter().find(|p| profile.displays[p.0].primary) {
+            let key = current[mi].key.clone();
+            self.set_primary(&key);
+        }
+        // Mirrors sit on their source.
+        for i in 0..self.target.len() {
+            if let Some(src) = self.target[i].mirror_of.clone()
+                && let Some(r) = self.target(&src).map(|t| t.rect)
+            {
+                self.target[i].rect.x = r.x;
+                self.target[i].rect.y = r.y;
             }
-            // Mirrors sit on their source.
-            for i in 0..self.target.len() {
-                if let Some(src) = self.target[i].mirror_of.clone()
-                    && let Some(r) = self.target(&src).map(|t| t.rect)
-                {
-                    self.target[i].rect.x = r.x;
-                    self.target[i].rect.y = r.y;
-                }
+        }
+        if !self.target.iter().any(|t| t.primary) {
+            if let Some(t) = self.target.first_mut() {
+                t.primary = true;
             }
-            if !self.target.iter().any(|t| t.primary) {
-                if let Some(t) = self.target.first_mut() {
-                    t.primary = true;
-                }
-            } else if self.target.iter().filter(|t| t.primary).count() > 1 {
-                let first = self.target.iter().position(|t| t.primary);
-                for (i, t) in self.target.iter_mut().enumerate() {
-                    t.primary = Some(i) == first;
-                }
+        } else if self.target.iter().filter(|t| t.primary).count() > 1 {
+            let first = self.target.iter().position(|t| t.primary);
+            for (i, t) in self.target.iter_mut().enumerate() {
+                t.primary = Some(i) == first;
             }
-            for &mi in &m.extra {
+        }
+        for &mi in &m.extra {
+            let key = current[mi].key.clone();
+            self.resolve(&key);
+        }
+        // A missing monitor leaves a gap: close it, so the desktop stays in one piece.
+        if !m.missing.is_empty() {
+            for &(_, mi) in &m.pairs {
                 let key = current[mi].key.clone();
                 self.resolve(&key);
             }
-            // A missing monitor leaves a gap: close it, so the desktop stays in one piece.
-            if !m.missing.is_empty() {
-                for &(_, mi) in &m.pairs {
-                    let key = current[mi].key.clone();
-                    self.resolve(&key);
-                }
-            }
-            self.sync_placed();
         }
+        self.sync_placed();
         m.missing.len()
     }
 
@@ -1382,7 +1370,7 @@ mod tests {
         };
         target[1].rect = IRect::new(-1080, -400, 1080, 1920);
         target[1].scale_pct = Some(125);
-        let p = Profile::from_current("P", &target, crate::profiles::Stored::default());
+        let p = Profile::from_current("P", &target);
         let mut s = Staging::new(&cur);
         assert_eq!(s.stage_profile(&p, &cur, MatchBy::ModelAndSerial), 0);
         let t = s.target(&cur[1].key).unwrap();
@@ -1398,7 +1386,7 @@ mod tests {
         let cur = setup();
         let mut saved = cur.clone();
         saved[1].scale_pct = Some(300);
-        let p = Profile::from_current("P", &saved, crate::profiles::Stored::default());
+        let p = Profile::from_current("P", &saved);
         let mut s = Staging::new(&cur);
         s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
         assert_eq!(s.target(&cur[1].key).unwrap().scale_pct, cur[1].scale_pct);
@@ -1425,7 +1413,7 @@ mod tests {
         let mut target = cur.clone();
         target[0].primary = false;
         target[1].primary = true;
-        let p = Profile::from_current("P", &target[1..], crate::profiles::Stored::default());
+        let p = Profile::from_current("P", &target[1..]);
         let mut s = Staging::new(&cur);
         s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
         assert!(s.target(&cur[1].key).unwrap().primary);
@@ -1530,7 +1518,7 @@ mod tests {
         target[0].rect = target[1].rect;
         target[0].primary = false;
         target[1].primary = true;
-        let p = Profile::from_current("P", &target, crate::profiles::Stored::default());
+        let p = Profile::from_current("P", &target);
         let mut s = Staging::new(&cur);
         assert!(s.stage_mirror(&k3, Some(k1.clone())));
         s.stage_profile(&p, &cur, MatchBy::ModelAndSerial);
@@ -1562,7 +1550,7 @@ mod tests {
             mon(2, 1920, 1920, 1080),
             mon(3, 3840, 1920, 1080),
         ];
-        let p = Profile::from_current("P", &all, crate::profiles::Stored::default());
+        let p = Profile::from_current("P", &all);
         let mut cur = vec![all[0].clone(), all[2].clone()];
         cur[1].rect.x = 1920;
         let mut s = Staging::new(&cur);

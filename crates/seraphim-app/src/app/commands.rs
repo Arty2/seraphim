@@ -508,13 +508,6 @@ impl SeraphimApp {
             Command::UpdateProfileFromCurrent(name) => {
                 self.save_profile(&name);
             }
-            Command::SetProfileStored(name, stored) => {
-                if let Some(p) = self.profiles.iter().find(|p| p.name == name) {
-                    let mut p = p.clone();
-                    p.stored = stored;
-                    self.store_profile(p);
-                }
-            }
             Command::ImportProfiles => self.import_profiles(),
             Command::ExportProfiles => self.export_profiles(),
             Command::SetNickname(key, name) => {

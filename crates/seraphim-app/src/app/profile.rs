@@ -3,7 +3,7 @@
 
 use egui::{Context, ViewportCommand};
 use seraphim_core::profiles;
-use seraphim_core::profiles::{Profile, Stored};
+use seraphim_core::profiles::Profile;
 
 use super::{Displays, SeraphimApp, apply_prefs};
 
@@ -15,35 +15,22 @@ impl SeraphimApp {
             .find(|p| p.name == self.settings.ui.profile)
     }
 
-    /// How the connected setup differs from `p`: its displays, joins and audience marks.
-    /// The one count the bottom bar's status and Manage Profiles' "current" both use.
+    /// How the connected setup differs from `p`: its displays and joins.
+    /// The one count the bottom bar's status, Manage Profiles' "current" and the exit
+    /// prompt all use.
     pub fn profile_differences(&self, p: &Profile) -> usize {
-        use seraphim_core::profiles::{audience_differences, differences, join_differences};
-        let by = self.settings.profiles.match_by;
-        let monitors = self.monitors();
-        differences(p, monitors, by)
-            + join_differences(p, &self.joins, monitors, by)
-            + audience_differences(p, &self.audience_keys(), monitors, by)
+        profiles::differences(
+            p,
+            self.monitors(),
+            &self.joins,
+            self.settings.profiles.match_by,
+        )
     }
 
-    /// Saves the current setup as `name` (keeping that profile's stored-settings choice)
-    /// and makes it the active profile.
+    /// Saves the current setup as `name` and makes it the active profile.
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
-        let stored = self.profiles.iter().find(|p| p.name == name).map_or_else(
-            || {
-                Stored::new_profile(
-                    self.settings.profiles.store_ddc,
-                    self.settings.profiles.store_input,
-                )
-            },
-            |p| p.stored,
-        );
-        // Which screens the audience sees goes with the setup.
-        let audience = self.audience_keys();
-        let mut p = Profile::from_current(name, self.monitors(), stored)
-            .with_joins(&self.joins)
-            .with_audience(&audience);
+        let mut p = Profile::from_current(name, self.monitors()).with_joins(&self.joins);
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -70,16 +57,7 @@ impl SeraphimApp {
     /// [`needs_save`](Self::needs_save).
     pub fn unsaved(&self) -> Option<(String, usize)> {
         let p = self.active_profile()?;
-        let by = self.settings.profiles.match_by;
-        let n = seraphim_core::profiles::differences(p, self.monitors(), by)
-            + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
-            + seraphim_core::profiles::audience_differences(
-                p,
-                &self.audience_keys(),
-                self.monitors(),
-                by,
-            );
-        Some((p.name.clone(), n))
+        Some((p.name.clone(), self.profile_differences(p)))
     }
 
     /// Whether quitting should ask to save: nothing is saved yet and something would be
@@ -99,15 +77,7 @@ impl SeraphimApp {
             seraphim_core::profiles::match_monitors(p, self.monitors(), by)
                 .missing
                 .is_empty()
-                && seraphim_core::profiles::differences(p, self.monitors(), by)
-                    + seraphim_core::profiles::join_differences(p, &self.joins, self.monitors(), by)
-                    + seraphim_core::profiles::audience_differences(
-                        p,
-                        &self.audience_keys(),
-                        self.monitors(),
-                        by,
-                    )
-                    > 0
+                && self.profile_differences(p) > 0
         })
     }
 
@@ -189,23 +159,15 @@ impl SeraphimApp {
         };
         let by = self.settings.profiles.match_by;
         let missing = self.staging.edit(|s| s.stage_profile(p, monitors, by));
-        // Joins and audience marks are Seraphim's own: in effect at once, nothing to
-        // apply.
+        // Joins are Seraphim's own: in effect at once, nothing to apply. Audience marks
+        // stay with the show.
         let joins = p.joins_for(monitors, by);
-        let marked = p.audience_for(monitors, by);
-        let audience: Vec<(String, bool)> = monitors
-            .iter()
-            .map(|m| (m.key.id(), marked.contains(&m.key)))
-            .collect();
         tracing::info!(
             "profile {name} staged: {} change(s), {missing} display(s) missing",
             self.staging.changes(monitors).len()
         );
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
-        for (id, on) in audience {
-            self.show.set_audience(&id, on);
-        }
     }
 
     pub(super) fn import_profiles(&mut self) {
