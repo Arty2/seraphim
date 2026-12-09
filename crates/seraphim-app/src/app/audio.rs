@@ -206,7 +206,7 @@ impl SeraphimApp {
         }
         if self.music.is_some() || self.music_leaving.is_some() {
             // The button's equalizer moves, and the end of a fade is noticed.
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            ctx.request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
         }
     }
 
