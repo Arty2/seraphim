@@ -95,13 +95,13 @@ Live.
 ## Q16 Right rail: one empty + slot
 The rail shows five empty "+" circles. Show one "+" and add a slot only when one is filled.
 
-## Q17 Demo: two profiles that differ (was: one "current" only)
+## Q17 Demo: two profiles that differ (was: one "current" only)  [DONE]
 The code is right: "current" shows only on a profile that matches. In the demo, both
 profiles are saved from the same setup. Make the demo change something between the two
 saves, so 09-profiles.png shows "current" on one only.
 - `seraphim-app/src/demo.rs` "09-profiles".
 
-## Q18 Manage Profiles: Load greyed when it already matches
+## Q18 Manage Profiles: Load greyed when it already matches  [DONE]
 Load Profile is disabled when the setup already matches the selected profile, with the tip
 "Already the current setup".
 
@@ -124,7 +124,7 @@ type: load a profile, a pattern on screen N, Identify, black out a screen, open 
 so on. Enter runs, Esc closes. It's built on the same action table as Shortcuts and Q10
 tooltips. It's the biggest item here, so it may go in a later batch.
 
-## Q23 Profiles: one rule for "matches", and Duplicate counts  [PARTLY DONE: Duplicate compared; status and "current" share one count. Still to do: the list of differences, and dropping `matches_current`]
+## Q23 Profiles: one rule for "matches", and Duplicate counts  [DONE: one count (displays and joins) for status, current, Load and the exit prompt; no list of differences yet]
 Loading a profile stages Duplicate (`mirror_of`), but `profiles::differences` doesn't
 compare it. A profile that differs only in Duplicate reads "Matches profile" / "current".
 - One core function, used by the bottom bar's status, Manage Profiles' "current", Q18's
@@ -135,13 +135,13 @@ compare it. A profile that differs only in Duplicate reads "Matches profile" / "
 - `matches_current` and the bottom bar's own sum go. Tests cover each kind of difference,
   Duplicate first (the bug).
 
-## Q24 Profiles: no choice of what's saved
+## Q24 Profiles: no choice of what's saved  [DONE]
 Drop STORED SETTINGS (the checkboxes in Manage Profiles and `profiles::Stored`). A profile
 always holds everything. The reader ignores an old `stored` field; schema_version goes up,
 and the writer, reader and round-trip test change together. No compatibility needed before
 v0.1.0, but an old file must still load.
 
-## Q25 Show state stays out of profiles
+## Q25 Show state stays out of profiles  [DONE]
 Audience Screen marks (and anything else from the Show) belong to the Show (`show.json`),
 not to profiles. Profiles stop saving and loading audience marks. The status stops
 counting them (`audience_differences` goes). The Inspector's Audience Screen toggle stays
@@ -153,7 +153,7 @@ and is kept in `show.json` only.
 on a button). A large file freezes the app and can trip the 5 s freeze report. Copy on a
 worker. The button shows that it's copying, and a failure is noted on the button as now.
 
-## Q27 Drop unused strings
+## Q27 Drop unused strings  [DONE]
 `changelog-older`, `external-output-tip`, `load-profile-later` and `pattern-no-image` are
 in `seraphim.ftl`, but nothing uses them. Also `show-stage` and `show-live`, if Q3 leaves
 them unused (check the header's other uses first).
@@ -163,7 +163,7 @@ In Stopwatch mode the adjust buttons are disabled (with a tip), and their keys d
 Core `Clock::adjust` ignores a stopwatch, and `seraphim-cli timer` adjust says it doesn't
 apply to a stopwatch.
 
-## Q29 CLI: profile commands
+## Q29 CLI: profile commands  [DONE]
 `seraphim-cli profile list` (names, and whether each matches, per Q23) and
 `profile load <name>` (stages it, as the app does; Apply stays behind the `apply`
 feature). JSON output, English, as the rest of the CLI.
@@ -194,14 +194,14 @@ One demo monitor and one profile get a 40-character name, so the CI screenshots 
 cut-off text in the canvas, table, Inspector header, Show panel title and profile menu.
 Check that each is cut with "…" and shown in full on hover.
 
-## Q34 Timer: type a length with seconds
+## Q34 Timer: type a length with seconds  [DONE]
 The field already takes `15` (minutes), `1830` or `18:30` (until a time of day), and `0`
 (stopwatch). Add a way to type minutes and seconds.
 - Decided: `7m30`, `90s` and `45m` for lengths with seconds; the colon stays for times of day.
   A hint under the field when it can't read what was typed.
 - Core `show::parse_typed` plus tests. `seraphim-cli timer` takes the same text.
 
-## Q35 Profile import off the UI thread
+## Q35 Profile import off the UI thread  [DONE]
 Import… reads the chosen JSON on the UI thread (`app/profile.rs` `import_profiles`). A
 network drive can hang it. Read and parse on a worker, as the sound copy does (Q26), and
 store the profiles when it's done.
@@ -211,17 +211,17 @@ Dropping a picture or video on the Show panel's Media section puts it in that sc
 Preview media. Today a drop only works on canvas tiles. It uses the same import path
 (`import_media`).
 
-## Q37 Test: a clock frame asks for its next second
+## Q37 Test: a clock frame asks for its next second  [DONE]
 A test that a frame with a clock always sets `next_in` (≤ 1 s), and that a moving
 picture's sooner frame wins, so the freeze during a file dialog can't come back unnoticed.
 `render_whole` needs a seam (pure function for `next_in`) to be testable on Linux.
 
-## Q38 The "too late to ring" limit in core
+## Q38 The "too late to ring" limit in core  [DONE]
 Move the 3 s `BELL_LATE_SECS` and the bell / fade decision from `app/outputs.rs`
 `tick_clocks` into core (`show`), with tests: on time rings; 3 s late rings; 4 s late
 fades but doesn't ring.
 
-## Q39 Timer: first Enter sets, second Enter starts
+## Q39 Timer: first Enter sets, second Enter starts  [DONE]
 In the timer field, the first Enter sets the typed length (as now). Enter again, with
 nothing new typed, starts it. Same on a tile's typed digits. Hint text under the field
 says so.

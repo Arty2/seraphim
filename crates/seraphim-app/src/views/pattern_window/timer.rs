@@ -11,8 +11,14 @@ use seraphim_core::show::{ClockMode, Screen, Section};
 use super::header::stage_switch;
 use super::{WIDTH, edit};
 
-/// The typed countdown's longest entry: four digits and a colon (`18:30`).
-pub(super) const TYPED_CHARS: usize = seraphim_core::show::TYPED_DIGITS + 1;
+/// The typed countdown's longest entry: a length with units (`100m30s`).
+pub(super) const TYPED_CHARS: usize = 7;
+
+/// The screen (GDI name) whose countdown was just set with Enter in its field: Enter
+/// again starts it (Q39), wherever the pointer is.
+pub(super) fn armed_id() -> egui::Id {
+    egui::Id::unique("timer armed by Enter")
+}
 
 /// The Timer: its Stage | Live switch; the typed length or time (`15` minutes, `1830` or
 /// `18:30` a time to count to) and Set; Reset, Timer / Clock (showing which is on) and
@@ -102,6 +108,10 @@ pub(super) fn clock_section(
             edit(out, m, ScreenEdit::Clock(Some(mode)));
             if clicks == Some(crate::widgets::Clicks::Double) {
                 edit(out, m, ScreenEdit::Stage(Section::Timer, false));
+            }
+            // Set with Enter: the next Enter starts it (the clock runs at once anyway).
+            if entered && mode != ClockMode::Clock {
+                ui.data_mut(|d| d.insert_temp(armed_id(), m.gdi_name.clone()));
             }
             typed.clear();
         }

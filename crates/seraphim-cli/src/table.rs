@@ -149,10 +149,26 @@ fn profiles(v: &Value) -> String {
                 text(&p["displays"]),
                 text(&p["connected"]),
                 text(&p["missing"]),
+                text(&p["differences"]),
+                if p["current"].as_bool() == Some(true) {
+                    "yes".to_owned()
+                } else {
+                    String::new()
+                },
             ]
         })
         .collect();
-    let mut out = columns(&["Profile", "Displays", "Connected", "Missing"], &rows);
+    let mut out = columns(
+        &[
+            "Profile",
+            "Displays",
+            "Connected",
+            "Missing",
+            "Differ",
+            "Current",
+        ],
+        &rows,
+    );
     for u in v["unreadable"].as_array().map_or(&[][..], Vec::as_slice) {
         let _ = writeln!(out, "not read: {}", text(u));
     }

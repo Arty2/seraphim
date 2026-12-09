@@ -12,6 +12,12 @@ use std::sync::mpsc::{Receiver, channel};
 
 use audio::SoundPut;
 
+/// A profiles file read by Import…: where from, and what it held.
+type ImportedProfiles = (
+    std::path::PathBuf,
+    Result<Vec<Profile>, seraphim_core::profiles::ProfileError>,
+);
+
 use egui::{Context, Ui, ViewportCommand, WindowLevel};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_core::paths::DataDirs;
@@ -513,6 +519,8 @@ pub struct SeraphimApp {
     pub sounds_copying: std::collections::HashSet<usize>,
     sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
     sound_puts_rx: Receiver<SoundPut>,
+    /// Profiles being read by Import… ([`Self::import_profiles`]).
+    profile_import: Option<Receiver<ImportedProfiles>>,
     /// Why the chosen media can't be shown (its contents aren't what its name says, or it
     /// can't be read), for the Show panel; `None` when it shows.
     pub media_note: Option<String>,
@@ -913,6 +921,7 @@ impl SeraphimApp {
             sounds_copying: std::collections::HashSet::new(),
             sound_puts_tx,
             sound_puts_rx,
+            profile_import: None,
             sounds: plays_sounds
                 .then(|| {
                     let wake = ctx.clone();
@@ -1481,6 +1490,7 @@ impl eframe::App for SeraphimApp {
         self.dropped_files(ctx);
         self.imported_media(ctx);
         self.sounds_put();
+        self.profiles_imported();
         self.downloaded(ctx);
         self.turned_image(ctx);
         self.control_requests(ctx);
@@ -1886,8 +1896,6 @@ pub enum ScreenEdit {
     Lap,
     /// Adds seconds to the countdown (negative: takes them off).
     Adjust(i64),
-    /// A typed countdown (minutes, or a time to count to), started at once.
-    Go(seraphim_core::show::ClockMode),
     Message(String),
     Mask(Option<seraphim_core::show::Mask>),
     /// The mask's bars white (true) or black.
@@ -1913,11 +1921,6 @@ impl ScreenEdit {
                 if *mode == seraphim_core::show::ClockMode::Clock {
                     c.start(now);
                 }
-                s.clock = Some(c);
-            }
-            ScreenEdit::Go(mode) => {
-                let mut c = Clock::new(*mode);
-                c.start(now);
                 s.clock = Some(c);
             }
             ScreenEdit::StartPause => {

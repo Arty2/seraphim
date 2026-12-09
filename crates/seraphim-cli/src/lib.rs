@@ -36,7 +36,8 @@ Commands:
   monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
-  profiles           Saved profiles and how many of their monitors are connected
+  profiles           Saved profiles, how many of their monitors are connected, how many
+                     display settings differ, and whether one is the current setup
   queue <profile>    What loading the profile would change (the Queue)
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
@@ -51,7 +52,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off
   audience <monitor> [on|off|toggle]
-  timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
+  timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
   sound <n> [back|stop|loop [on|off|toggle]] | sound stop
                                       Soundboard button n (1-99): play it (a playlist:
@@ -60,7 +61,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
-  profile load <name>
+  profile load <name>                 Stage the profile in Seraphim (as Load Profile)
   state                               What every screen shows (layers, clock, media), what
                                       the soundboard plays and loops, the Sync offset
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
@@ -365,11 +366,21 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                         &monitors,
                         settings.profiles.match_by,
                     );
+                    // Joins live in the running app, not on disk: only the display
+                    // settings are compared (the profile's own joins count as in effect).
+                    let differences = seraphim_core::profiles::differences(
+                        p,
+                        &monitors,
+                        &p.joins,
+                        settings.profiles.match_by,
+                    );
                     json!({
                         "name": p.name,
                         "displays": p.displays.len(),
                         "connected": m.pairs.len(),
                         "missing": m.missing.len(),
+                        "differences": differences,
+                        "current": m.missing.is_empty() && differences == 0,
                     })
                 })
                 .collect();

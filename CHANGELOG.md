@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A bell exactly 3 s late was left out with the later ones; it rings, as meant
 - A countdown or clock on a screen keeps counting while a file dialog is open (it stopped until the dialog closed); a bell that would come more than 3 s late is left out, the fade at zero still happens
 - A profile that differs from the setup only in Duplicate no longer shows as matching it ("current", "Matches profile")
 - Manage Profiles' "current", the bottom bar's status and the exit prompt agree: all count the displays and joins
@@ -47,6 +48,8 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Timer: a length with seconds, typed as `7m30`, `90s` or `45m` (the colon stays for a time of day); `seraphim-cli timer` takes the same
+- seraphim-cli `profiles`: how many display settings differ from each profile, and whether one is the current setup
 - Checkerboard (06), in Outline's place: squares the Grid's size in 80 % and 50 % gray, each named by its row letter and column number (A1, A2 … B1) in seven-segment letters, to name a spot on the screen. `checkerboard` in scripts; on joined projectors it carries the blend ramp
 - The Grid has a thin white line round the screen's edge, behind the chart
 - Reset beside each section's Preview | Live switch: the section cleared and back in Preview
@@ -76,6 +79,9 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Timer: Enter in the field sets the countdown, and Enter again starts it (also with the pointer away from the panel); digits typed over a tile work the same way (they started at once)
+- Manage Profiles: Load Profile is greyed when the setup already is that profile (Already the current setup)
+- Import… reads the profiles file in the background, so a slow drive doesn't hold the window up
 - Profiles save one thing, always: every display setting, the DDC/CI values the monitors answer with, and joins. The Stored Settings checkboxes (and Settings → Profiles' two Save Monitor… switches) are gone, so any two profiles compare the same way. Audience marks stay with the show and no longer change when a profile loads. Older profile files still load
 - Bottom bar: when the window is narrow it drops, in order, Identify's label, Save's label, some of the profile menu's width, Discard's and Queue's labels, and last the status, so nothing overlaps. The profile menu is narrower anyway
 - Queue and Apply line up with the Inspector's edges, and Apply keeps its name while the Queue list is open (it said Confirm)

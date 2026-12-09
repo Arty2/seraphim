@@ -508,7 +508,7 @@ impl SeraphimApp {
             Command::UpdateProfileFromCurrent(name) => {
                 self.save_profile(&name);
             }
-            Command::ImportProfiles => self.import_profiles(),
+            Command::ImportProfiles => self.import_profiles(ctx),
             Command::ExportProfiles => self.export_profiles(),
             Command::SetNickname(key, name) => {
                 let name: String = name

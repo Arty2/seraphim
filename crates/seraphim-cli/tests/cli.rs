@@ -73,6 +73,10 @@ fn profiles_count_connected_and_missing() {
     let names: Vec<&str> = list.iter().map(|p| p["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Desk", "Elsewhere"], "sorted by name");
     assert_eq!(list[0]["missing"], 0);
+    // Display 1 in portrait: its orientation and its mode.
+    assert_eq!(list[0]["differences"], 2);
+    assert_eq!(list[0]["current"], false);
+    assert_eq!(list[1]["current"], false);
     assert_eq!(list[1]["connected"], 0);
     assert_eq!(list[1]["missing"], 2);
     assert_eq!(v["unreadable"].as_array().unwrap().len(), 1);

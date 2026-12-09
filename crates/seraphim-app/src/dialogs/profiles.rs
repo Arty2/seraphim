@@ -513,9 +513,13 @@ fn footer_row(
                 out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Nothing to load when the setup already is the profile.
+                let current = profile.is_some_and(|p| app.profile_differences(p) == 0);
+                let already = t("load-profile-current");
                 let load = Btn::new(Icon::Checkmark, &t("load-profile"))
                     .kind(Kind::Primary)
-                    .enabled(profile.is_some())
+                    .enabled(profile.is_some() && !current)
+                    .tip(if current { &already } else { "" })
                     .show(ui);
                 if load.clicked()
                     && let Some(p) = profile

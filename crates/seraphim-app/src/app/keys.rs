@@ -77,7 +77,7 @@ impl SeraphimApp {
                 }
             });
             // Digits typed over a tile: a countdown (`15`: minutes; `1830`: until 18:30),
-            // started with Enter; Backspace takes one back, Esc drops them.
+            // set with Enter and started with the next; Backspace takes one back, Esc drops them.
             let none = Modifiers::NONE;
             let typed = ctx.input_mut(|i| {
                 let mut digits = match &self.typed {
@@ -103,7 +103,8 @@ impl SeraphimApp {
                     }
                     if i.consume_key(none, Key::Enter) {
                         if let Some(mode) = seraphim_core::show::parse_typed(&digits) {
-                            out.push(Command::Screen(g.clone(), ScreenEdit::Go(mode)));
+                            // Set; Enter again (over the tile) starts it.
+                            out.push(Command::Screen(g.clone(), ScreenEdit::Clock(Some(mode))));
                         }
                         digits.clear();
                     }

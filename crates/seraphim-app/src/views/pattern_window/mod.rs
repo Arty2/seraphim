@@ -160,12 +160,28 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
-    if !ui.ctx().egui_wants_keyboard_input() && ui.ui_contains_pointer() {
+    let free = !ui.ctx().egui_wants_keyboard_input();
+    if free && ui.ui_contains_pointer() {
         timer_keys(ui.ctx(), app, m, out);
-        let has_clock = app.show.screen(&m.key.id()).clock.is_some();
-        if has_clock && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
-            edit(out, m, ScreenEdit::StartPause);
-        }
+    }
+    // A countdown just set with Enter in its field starts with the next Enter, even with
+    // the pointer elsewhere; once it has started (or is gone) that's over.
+    let clock = app.show.screen(&m.key.id()).clock;
+    let armed_id = timer::armed_id();
+    let mut armed = ui
+        .data(|d| d.get_temp::<String>(armed_id))
+        .is_some_and(|g| g == m.gdi_name);
+    if armed && clock.as_ref().is_none_or(|c| c.ends_at.is_some()) {
+        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
+        armed = false;
+    }
+    if free
+        && (armed || ui.ui_contains_pointer())
+        && clock.is_some()
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+    {
+        edit(out, m, ScreenEdit::StartPause);
+        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
     }
     let screen = app.show.screen(&m.key.id());
     let head = ui

@@ -367,7 +367,15 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["timer", t, rest @ ..] => {
             let timer = match rest {
                 ["start", d] => Timer::Start {
-                    secs: parse_duration(d).ok_or_else(|| format!("{d}: a length like 15m"))?,
+                    secs: parse_duration(d)
+                        .or_else(|| match crate::show::parse_typed(d) {
+                            // `7m30`, as typed in the Show panel.
+                            Some(crate::show::ClockMode::Minutes { secs }) if d.contains('m') => {
+                                Some(secs)
+                            }
+                            _ => None,
+                        })
+                        .ok_or_else(|| format!("{d}: a length like 15m or 7m30"))?,
                 },
                 ["to", at] => Timer::To {
                     minute_of_day: parse_time(at)
@@ -382,7 +390,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 ["message", text @ ..] => Timer::Message {
                     text: text.join(" "),
                 },
-                // As typed in the Show panel: 15 (minutes), 1830 or 18:30, 0 (stopwatch).
+                // As typed in the Show panel: 15 (minutes), 7m30, 90s, 1830 or 18:30, 0 (stopwatch).
                 [typed] if crate::show::parse_typed(typed).is_some() => {
                     match crate::show::parse_typed(typed) {
                         Some(crate::show::ClockMode::Minutes { secs }) => Timer::Start { secs },
@@ -394,7 +402,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 }
                 _ => {
                     return Err(
-                        "timer <monitor> 15 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | pause | reset | message … | off"
+                        "timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -677,6 +685,28 @@ mod tests {
         assert_eq!(parse_duration("200000000000000000"), None, "no overflow");
         assert_eq!(parse_time("18:30"), Some(1110));
         assert_eq!(parse_time("24:01"), None);
+    }
+
+    #[test]
+    fn timer_takes_typed_lengths() {
+        let timer = |w: &[&str]| match parse(&w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+        {
+            Ok(Request::Timer { timer, .. }) => Some(timer),
+            _ => None,
+        };
+        assert_eq!(
+            timer(&["timer", "1", "7m30"]),
+            Some(Timer::Start { secs: 450 })
+        );
+        assert_eq!(
+            timer(&["timer", "1", "start", "7m30"]),
+            Some(Timer::Start { secs: 450 })
+        );
+        assert_eq!(
+            timer(&["timer", "1", "90s"]),
+            Some(Timer::Start { secs: 90 })
+        );
+        assert_eq!(timer(&["timer", "1", "7m60"]), None);
     }
 
     #[test]

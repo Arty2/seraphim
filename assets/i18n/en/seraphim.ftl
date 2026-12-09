@@ -449,7 +449,7 @@ delete = Delete
 delete-again = Click again to delete
 update-from-current = Update from Current
 load-profile = Load Profile
-load-profile-later = Loading a profile will come together with editing.
+load-profile-current = Already the current setup
 profile-all-connected = { $count ->
     [one] The monitor in this profile is connected
    *[other] All { $count } monitors in this profile are connected
@@ -503,11 +503,11 @@ pw-pause = Pause
 pw-reset = Reset
 pw-message-hint = Message
 pw-media = Media
-pw-typed-hint = 15 or 18:30
-pw-typed-bad = Use up to 3 digits for minutes, 4 digits for a time of day (1830), or 0 for a stopwatch.
-typed-minutes = { $n } min — Enter to start
-typed-until = Until { $time } — Enter to start
-typed-stopwatch = Stopwatch — Enter to start
+pw-typed-hint = 15, 7m30 or 18:30
+pw-typed-bad = Use minutes (15), minutes and seconds (7m30, 90s), a time of day (1830 or 18:30), or 0 for a stopwatch.
+typed-minutes = { $n } min — Enter to set, Enter again to start
+typed-until = Until { $time } — Enter to set, Enter again to start
+typed-stopwatch = Stopwatch — Enter to set, Enter again to start
 typed-bad = { $typed }: use minutes (up to 3 digits), a time of day (4 digits), or 0 for a stopwatch
 pw-stop-tip = Stop: the screen fades to black, then the video is taken off it
 pw-loop-tip = Loop (videos)
@@ -580,7 +580,6 @@ pattern-grid = Grid
 pattern-checkerboard = Checkerboard
 pattern-sync = Sync
 pattern-extra = Your Pattern
-pattern-no-image = No picture chosen
 pattern-choose = Choose…
 pattern-reveal = Show the picture or video in its folder
 pw-media-show-tip = Show it on the screen
@@ -605,7 +604,7 @@ pw-clear = Clear
 pw-lap = Lap
 pw-lap-tip = Count a lap: the time since the last one shows above the stopwatch. Space pauses it.
 pw-clear-tip = Take the timer away, so you can type a new one
-pw-set-tip = Minutes (15), a time of day to count down to (1830 or 18:30), or 0 for a stopwatch. Enter sets it too.
+pw-set-tip = Minutes (15), minutes and seconds (7m30, 90s), a time of day to count down to (1830 or 18:30), or 0 for a stopwatch. Enter sets it too, and Enter again starts it.
 pw-mode-timer = Timer
 pw-mode-timer-tip = A countdown shows. Click to show the clock.
 pw-mode-clock = Clock
@@ -670,7 +669,6 @@ out-monitors = Monitors with Speakers
 out-others = Other Audio Devices
 monitor-speakers = Monitor speakers
 bluetooth = Bluetooth
-external-output-tip = Sound plays on { $name }
 monitor-output-tip = Sound plays on this monitor
 monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
@@ -695,7 +693,6 @@ mirror-none = None
 
 ## Changelog
 
-changelog-older = Older Releases
 
 ## Tray
 

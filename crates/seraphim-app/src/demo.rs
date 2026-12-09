@@ -1035,6 +1035,19 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenSettings(false));
             app.dispatch(ctx, Command::SaveProfileAs("Desk — Docked".into()));
             app.dispatch(ctx, Command::SaveProfileAs("Presenting".into()));
+            // Presenting differs from the setup (the main screen at a larger scale), so
+            // "current" shows on Desk only.
+            if let Some(mut p) = app
+                .profiles
+                .iter()
+                .find(|p| p.name == "Presenting")
+                .cloned()
+                && let Some(d) = p.displays.first_mut()
+            {
+                d.scale_pct = Some(d.scale_pct.unwrap_or(100) + 25);
+                app.store_profile(p);
+            }
+            app.settings.ui.profile = "Desk — Docked".into();
             app.dispatch(ctx, Command::OpenProfiles(true));
         }
     }),

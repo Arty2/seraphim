@@ -83,7 +83,7 @@ impl SeraphimApp {
 
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
     /// write fails the list is left alone and the user is told. Returns whether it saved.
-    pub(super) fn store_profile(&mut self, p: Profile) -> bool {
+    pub(crate) fn store_profile(&mut self, p: Profile) -> bool {
         if let Err(e) = self.profile_store.save(&p) {
             self.profile_error("profile-save-failed", &p.name, &e);
             return false;
@@ -170,17 +170,58 @@ impl SeraphimApp {
         self.set_joins(joins);
     }
 
-    pub(super) fn import_profiles(&mut self) {
+    /// Asks for a profiles file, then reads and checks it on a worker (a network drive
+    /// can take a while): [`Self::profiles_imported`] stores what it finds.
+    pub(super) fn import_profiles(&mut self, ctx: &Context) {
+        if self.profile_import.is_some() {
+            return;
+        }
         let Some(path) = rfd::FileDialog::new()
             .add_filter(self.i18n.t("filter-profiles"), &["json"])
             .pick_file()
         else {
             return;
         };
-        let imported = std::fs::read_to_string(&path)
-            .map_err(profiles::ProfileError::from)
-            .and_then(|t| profiles::import(&t));
-        match imported {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let from = path.clone();
+        let spawned = std::thread::Builder::new()
+            .name("import-profiles".into())
+            .spawn(move || {
+                let read = std::fs::read_to_string(&from)
+                    .map_err(profiles::ProfileError::from)
+                    .and_then(|t| profiles::import(&t));
+                let _ = tx.send((from, read));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.profile_import = Some(rx),
+            Err(e) => self.store_imported(&path, Err(profiles::ProfileError::from(e))),
+        }
+    }
+
+    /// Profiles read by [`Self::import_profiles`]'s worker, once it's done.
+    pub(super) fn profiles_imported(&mut self) {
+        let Some(rx) = &self.profile_import else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((path, read)) => {
+                self.profile_import = None;
+                self.store_imported(&path, read);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.profile_import = None,
+        }
+    }
+
+    /// Stores imported profiles under free names, or says why the file couldn't be read.
+    fn store_imported(
+        &mut self,
+        path: &std::path::Path,
+        read: Result<Vec<Profile>, profiles::ProfileError>,
+    ) {
+        match read {
             Ok(list) => {
                 for mut p in list {
                     let existing: Vec<&str> =
@@ -190,7 +231,7 @@ impl SeraphimApp {
                 }
             }
             Err(e) => {
-                tracing::error!("importing {}: {e}", crate::redact::path(&path));
+                tracing::error!("importing {}: {e}", crate::redact::path(path));
                 rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Error)
                     .set_title(self.i18n.t("import"))

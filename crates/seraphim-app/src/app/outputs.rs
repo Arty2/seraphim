@@ -190,18 +190,17 @@ impl SeraphimApp {
         // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
-            // A bell that comes this late (the UI thread waited on a file dialog) would
-            // only confuse: it's left out. The fade still happens.
-            const BELL_LATE_SECS: i64 = 3;
-            let ring_from = from.max(now.unix - BELL_LATE_SECS);
+            // A bell that would come late (the UI thread waited on a file dialog) is left
+            // out; the fade still happens (`Clock::cues`).
             let mut warned = false;
             let mut ring_zero = false;
             let mut zero: Vec<String> = Vec::new();
             for m in self.monitors() {
                 if let Some(c) = self.show.live(&m.key.id()).clock {
-                    warned |= c.reached_warning(ring_from, now.unix);
-                    ring_zero |= c.reached_zero(ring_from, now.unix);
-                    if c.reached_zero(from, now.unix) {
+                    let cues = c.cues(from, now.unix);
+                    warned |= cues.heads_up;
+                    ring_zero |= cues.bells;
+                    if cues.zero {
                         zero.push(m.gdi_name.clone());
                     }
                 }
@@ -640,25 +639,18 @@ pub(super) fn render_whole(
     };
     // A clock draws its next second itself, on the window's own thread: it keeps
     // counting while the UI thread waits (a file dialog, a window being dragged).
-    let tick = (screen.clock.is_some() && p.is_none()).then(until_next_second);
-    let next_in = next_in.filter(|_| shows_media && p.is_none());
+    let subsec_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis());
     seraphim_win::pattern::Frame {
         pixels,
         text,
         clock,
-        next_in: match (next_in, tick) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        },
+        next_in: seraphim_core::show::next_frame_in(
+            next_in.filter(|_| shows_media),
+            screen.clock.is_some(),
+            p.is_some(),
+            seraphim_core::show::to_next_second(subsec_ms),
+        ),
     }
-}
-
-/// How long until the system clock's next whole second, and a little after it, so the
-/// clock drawn then shows the new second.
-fn until_next_second() -> std::time::Duration {
-    const AFTER_MS: u64 = 15;
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::from(d.subsec_millis()));
-    std::time::Duration::from_millis(1000 - ms + AFTER_MS)
 }
