@@ -76,6 +76,12 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Bottom bar: when the window is narrow it drops, in order, Identify's label, Save's label, some of the profile menu's width, Discard's and Queue's labels, and last the status, so nothing overlaps. The profile menu is narrower anyway
+- Queue and Apply line up with the Inspector's edges, and Apply keeps its name while the Queue list is open (it said Confirm)
+- Inspector: the graphics card and output are under the monitor's name in the header, and Settings no longer has a Connection section; Copy on Settings includes them. The Settings tab lines up with the number badge
+- Canvas: a narrow tile keeps its number in view (the square, then the eye, make room). Specs no longer cover a tile's picture: with no room round the tile, they show when the pointer is over it
+- Show panel: no Preview / Live labels under the two pictures (their outlines and the switch say which)
+- Toolbar: with the window narrow, the view button keeps its label when there's room
 - The Show panel has one fixed width (wider, so every button fits) and no side-by-side layout; a line runs under its header and the sections scroll right under it to the bottom edge. Floating, it has only the window's own ×, stays above Seraphim's overlays, and stays up, pinned, in widget mode
 - Switching a section between Preview and Live fades the timer and mask bars in and out; Live can't be picked for a section with nothing set; the rings sit level with their labels; a section in Preview marks its choice with a dashed border instead of a second outline
 - Mask presets are as wide as their labels and the custom field takes the rest of the row; an empty tip never shows, and a greyed button's tip does

@@ -164,8 +164,8 @@ pub(super) fn top_row(
 
 /// Preview and Live side by side, as the screen would show them: what Live shows now,
 /// and what it would show with every section Live (over the desktop, as on its tile).
+/// No labels: the outline's colour (accent, red) and the switch under them say which.
 pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
-    let t = |id: &str| app.i18n.t(id);
     let gap = ui.spacing().item_spacing.x;
     let w = (WIDTH - gap) / 2.0;
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
@@ -176,10 +176,7 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
     };
     let black = app.is_blacked_out(&m.gdi_name);
     ui.horizontal(|ui| {
-        for (screen, live, label) in [
-            (&everything, false, "show-stage"),
-            (&s.live(), true, "show-live"),
-        ] {
+        for (screen, live) in [(&everything, false), (&s.live(), true)] {
             ui.vertical(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
                 let p = ui.painter().with_clip_rect(r);
@@ -203,7 +200,6 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
                     egui::Stroke::new(1.0, color),
                     egui::StrokeKind::Outside,
                 );
-                ui.label(RichText::new(t(label)).font(theme::small()).color(color));
             });
         }
     });

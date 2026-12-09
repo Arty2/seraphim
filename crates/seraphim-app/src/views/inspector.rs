@@ -14,8 +14,16 @@ use crate::icons::Icon;
 use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated};
 use crate::{specs, theme};
 
+/// Where the Inspector was drawn last frame (screen points), for the bottom bar's Queue
+/// and Apply, which line up with its edges.
+pub fn last_rect(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp(Id::unique(RECT_KEY)))
+}
+
+const RECT_KEY: &str = "inspector_rect";
+
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    Panel::right("inspector")
+    let shown = Panel::right("inspector")
         .exact_size(theme::INSPECTOR_W)
         .resizable(false)
         .frame(Frame::new().fill(theme::BG2))
@@ -84,12 +92,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     });
             });
         });
+    let rect = shown.response.rect;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique(RECT_KEY), rect));
 }
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`).
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
-    let rect = rect.shrink2(vec2(14.0, 0.0));
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
     let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
     let link = m.link();
     crate::widgets::number_badge(
@@ -261,13 +272,40 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     {
         out.push(Command::Open(m.spec_search_url()));
     }
+
+    // Under the badge: the graphics card and the output (they can't be changed here),
+    // cut with … when the panel is narrow, in full on hover.
+    let conn = specs::connection_line(&app.i18n, m);
+    let conn_w = rect.right() - badge.left();
+    let font = egui::FontId::proportional(12.0);
+    let full_w = ui
+        .painter()
+        .layout_no_wrap(conn.clone(), font.clone(), theme::TEXT3)
+        .size()
+        .x;
+    let cut = full_w > conn_w;
+    let cg = truncated(ui, &conn, font, theme::TEXT3, conn_w);
+    let conn_rect = Rect::from_min_size(pos2(badge.left(), badge.bottom() + 8.0), cg.size());
+    ui.painter().galley(conn_rect.min, cg, theme::TEXT3);
+    let hover = ui.interact(
+        conn_rect,
+        Id::unique(("inspector_conn", &m.key)),
+        Sense::hover(),
+    );
+    if cut {
+        hover.on_hover_text(conn);
+    }
 }
+
+/// The header's height: the badge row and the connection line under it.
+const HEADER_H: f32 = 80.0;
 
 /// Settings · Specs, and the Copy button while Specs is open.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    // The first tab's own padding is its only space from the edge (no margin as well).
-    let mut x = row.left();
+    // The first tab's label starts level with the header's number badge (its padding
+    // reaches left of it).
+    let mut x = row.left() + HEADER_INSET - TAB_PAD;
     for (tab, id) in [
         (InspectorTab::Settings, "tab-settings"),
         (InspectorTab::Specs, "tab-specs"),
@@ -277,7 +315,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             .layout_no_wrap(app.i18n.t(id), theme::body(), theme::TEXT);
         let r = Rect::from_min_max(
             pos2(x, row.top()),
-            pos2(x + g.size().x + 20.0, row.bottom()),
+            pos2(x + g.size().x + 2.0 * TAB_PAD, row.bottom()),
         );
         let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
         let on = app.settings.ui.inspector_tab == tab;
@@ -364,6 +402,11 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         }
     }
 }
+
+/// The header's space from the panel's sides (the badge's left edge).
+const HEADER_INSET: f32 = 14.0;
+/// A tab's padding either side of its label.
+const TAB_PAD: f32 = 10.0;
 
 /// How long Copy says Copied, with a check mark, after a click.
 const COPIED_SECS: f64 = 1.5;

@@ -133,7 +133,8 @@ impl<'a> Btn<'a> {
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
+    /// The label and the count badge, laid out.
+    fn galleys(&self, ui: &Ui) -> (Option<Arc<Galley>>, Option<Arc<Galley>>) {
         let font = if matches!(self.kind, Kind::Primary | Kind::Danger) {
             theme::button_strong()
         } else {
@@ -147,7 +148,16 @@ impl<'a> Btn<'a> {
             ui.painter()
                 .layout_no_wrap(n.to_string(), theme::label_caps(), Color32::WHITE)
         });
+        (galley, badge)
+    }
 
+    /// How wide it will be when shown, for laying out a row before drawing it.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        let (galley, badge) = self.galleys(ui);
+        self.width_of(galley.as_ref(), badge.as_ref())
+    }
+
+    fn width_of(&self, galley: Option<&Arc<Galley>>, badge: Option<&Arc<Galley>>) -> f32 {
         let icon_only = galley.is_none() && !self.chevron && badge.is_none();
         let width = if icon_only {
             theme::BUTTON_H
@@ -172,7 +182,15 @@ impl<'a> Btn<'a> {
             }
             w + theme::BUTTON_GAP * (parts - 1).max(0) as f32
         };
-        let size = vec2(width.max(self.min_width), theme::BUTTON_H);
+        width.max(self.min_width)
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let (galley, badge) = self.galleys(ui);
+        let size = vec2(
+            self.width_of(galley.as_ref(), badge.as_ref()),
+            theme::BUTTON_H,
+        );
         let sense = if self.enabled {
             Sense::click()
         } else {

@@ -56,6 +56,25 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
     let room = left_rect.width() - 14.0;
     let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
+    let (view_icon, view_label) = if table {
+        (Icon::TableSplit, t("view-tabular"))
+    } else {
+        (Icon::ContainerSoftware, t("view-graphical"))
+    };
+    // Compact, the view button still names the view it's in when that fits: the labelled
+    // width less the other buttons' labels.
+    let keep_view_label = narrow && {
+        let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
+        let others = if table {
+            label_w(Btn::new(Icon::Image, &t("preview")))
+        } else {
+            let fps = fps_label(app, s.fps, s.fps_adaptive);
+            label_w(Btn::new(Icon::Image, &t("preview")))
+                + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
+                + label_w(Btn::new(Icon::Video, &fps).chevron())
+        };
+        full_w.is_some_and(|w| w - others <= room)
+    };
 
     let left = ui.scope_builder(
         UiBuilder::new()
@@ -64,14 +83,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         |ui| {
             brand(ui, app, out);
 
-            let (view_icon, view_label) = if table {
-                (Icon::TableSplit, t("view-tabular"))
-            } else {
-                (Icon::ContainerSoftware, t("view-graphical"))
-            };
             if Btn::new(view_icon, &view_label)
                 .tip(&t("view-switch-tip"))
-                .icon_only(narrow)
+                .icon_only(narrow && !keep_view_label)
                 .show(ui)
                 .clicked()
             {

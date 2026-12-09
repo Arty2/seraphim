@@ -67,7 +67,6 @@ redo-step-tip = Redo (Ctrl+Y)
 discard = Discard
 staged = Queue
 apply = Apply
-confirm = Confirm
 apply-tip = Apply the queued changes. You then have a few seconds to keep them or go back.
 keep-title = Keep these display settings?
 exit-title = Save before quitting?
