@@ -1,6 +1,8 @@
-# Plan: the Show panel reworked
+# Plan: the Show panel reworked, and waiting music
 
-Changes to the app's Show panel, the tile square and the Inspector toggle. Some come from
+Changes to the app's Show panel, the tile square and the Inspector toggle, and a new
+soundboard button, 00, that plays music Seraphim makes as it goes. Some of the panel
+changes come from
 the remote-control design exercise ([plan-remote.md](plan-remote.md), now kept for later),
 where they read better than what the app has. Nothing here is built yet. The designs are
 `design/mockups/show.html?s=app` and `?s=square`; render them with
@@ -20,9 +22,10 @@ screenshots of 881df4f.
    section gains a row of height. With nothing set the switch is dimmed, as now.
 5. **Reset uses Carbon `reset`** (a curved arrow), in place of `reset--alt`. Same
    tooltip and action.
-6. **The tile square's blank state** shows the Show button's glyph (Carbon `fit-to-screen`,
-   two corners in a square) in grey, in place of a cross. This applies on canvas tiles
-   and in the Inspector's header. A timer, a pattern or media still show as they do now.
+6. **The tile square's blank state** is the square itself with two right-angle corners
+   drawn inside it, top right and bottom left, sized to the square, as in the Show
+   button's glyph. No icon sits inside, and no cross. This applies on canvas tiles and
+   in the Inspector's header. A timer, a pattern or media still show as they do now.
    The Patterns section's **None** tile keeps its cross: there it means "no pattern".
 7. **The soundboard stays at the window's right edge**, as today. Its buttons keep no
    labels.
@@ -30,19 +33,90 @@ screenshots of 881df4f.
    with a short line under it. It leaves the toolbar, so the window buttons stay in the
    top-right corner. In the Tabular view, where there is no Inspector, it's hidden, as now.
 
+## Waiting music: button 00
+
+Music for before a show, a break or the end: made by Seraphim as it plays, endless, never
+quite the same twice. It is in the spirit of handheld and console menu and channel music
+(the Nintendo DS menus, the Mii Channel): light, bright, unhurried, a little jazzy.
+Seraphim writes its own tunes; nothing is copied, and no recording ships with it.
+
+### How it behaves
+
+- **First on the soundboard**, above the ding, numbered **00**, with Carbon's
+  `partition--auto` icon. It can't be replaced or removed: no Replace…, no file
+  dropped on it. A file `00_…` in the sounds folder is ignored.
+- **Ctrl+0, or a click: fades in over 2 s.** Again: fades out over 2 s and stops. While
+  it plays, the button shows the equalizer, as a playing sound does.
+- **Stop All moves to Ctrl+Shift+0** (from Ctrl+0), and stops the music too. That
+  matches Ctrl+Shift+1 … 9, which stop sound 1 … 9. The Shortcuts table, tooltips, the
+  manual and `seraphim-cli` (`sound stop all`; `sound 0` toggles the music) follow.
+- **It ducks under a cue.** It plays on its own stream, so a ding, the bells or a sound
+  of your own doesn't stop it: the music drops to 30 % over 0.3 s while the cue plays,
+  and comes back over 1 s after it ends.
+- **The soundboard's volume** sets its level, as for the other sounds. Its right-click
+  menu shows Play / Stop, and Loop greyed out and ticked (it never ends).
+- **Each start is a new piece**: a new seed, so two breaks don't sound alike. The seed
+  is in Settings → Debug, so a tune someone liked can be heard again (`--music-seed`).
+
+### The music
+
+Generated a phrase at a time, from a seed, by rules (no samples):
+
+- **Form:** 8-bar phrases at 92–108 BPM, with a light swing. A short motif is stated,
+  then repeated with small changes (a note moved, a rhythm shifted), then answered.
+  This is what makes it hummable rather than random. Every 4 to 8 phrases there's a
+  bridge, a breakdown or a lift up a fourth, then a return to the home key.
+- **Harmony:** major keys with sevenths and ninths. ii–V–I, I–vi–ii–V and IV–iii–ii–I
+  turnarounds, now and then a borrowed chord. Chords are voiced close, in a soft
+  electric piano.
+- **Melody:** chord tones on strong beats, passing and neighbour notes between, mostly
+  steps with the odd leap that resolves, kept within an octave and a half. Played on a
+  marimba or vibraphone-like voice (FM bells), sometimes doubled an octave up on a soft
+  whistle-like sine.
+- **Bass:** a walking or two-feel pizzicato line that leads into each chord.
+- **Drums:** brushes and a soft shaker only, with a rim click on 2 and 4. No kick on
+  every beat.
+- **Sound:** five simple synthesized voices (FM bells, FM electric piano, filtered-saw
+  bass, sine lead, noise percussion), a little stereo spread, and a small room reverb.
+  Peaks stay under −6 dBFS, so it never clips under the soundboard's volume.
+
+### Code: one module, edited on its own
+
+- **`seraphim-core::music`** (pure, no FFI; tests on Linux):
+  - `music/mod.rs`: `WaitingMusic::new(seed)` and `fill(&mut [f32])`, which writes the
+    next block of 48 kHz stereo samples. Nothing else of Seraphim's is involved.
+  - `composer.rs`: form, chords, motif and variation, melody, bass, drums, as events.
+  - `voices.rs`: the five instruments and the reverb.
+  - The rules and the numbers (tempo range, chord tables, the voices' settings) are
+    named constants at the top of each file, commented, so the music can be changed in
+    one place without touching the rest.
+- **`seraphim-win::music_stream`**: a WASAPI shared-mode stream, as the Sync click's
+  (`sync_audio.rs`), on its own thread, pulling blocks from `WaitingMusic`. Also the
+  fades and the ducking gain.
+- **`seraphim-app`**: button 00 in `views/soundboard.rs`, Ctrl+0 / Ctrl+Shift+0 in
+  `app/mod.rs`, the duck when a cue starts and ends (the sound player already reports
+  both).
+- **Tests (core):** the same seed gives the same samples; different seeds differ; no
+  sample over the peak limit, and no NaN, over an hour of output; every melody note
+  belongs to its chord or resolves to one on the next beat; phrases are 8 bars long; a
+  block takes well under its own length to make (time-checked).
+- **A way to listen without Windows:** `cargo run -p seraphim-core --example
+  waiting-music -- <seed> <minutes> out.wav` writes a WAV, so the tunes can be judged
+  and tuned on any machine.
+
 ## Where in the code
 
 | Change | Files |
 |---|---|
 | 1–3 | `views/pattern_window/header.rs` (`title_bar`, `top_row`) |
 | 4–5 | `header.rs` (`stage_switch`, `preview_live` takes a width), each section's caller (`timer.rs`, `media.rs`, `masks.rs`, `patterns.rs`); `icons.rs` gains `Reset` (`assets/icons/carbon/reset.svg` is there) |
-| 6 | `views/patterns.rs` (the square: `paint_preview` with nothing showing), `views/inspector.rs` (its header uses the same square) |
+| 6 | `views/patterns.rs` (the square: two corner strokes painted in it, inset by a fifth of its side, when nothing shows), `views/inspector.rs` (its header uses the same square) |
 | 7–8 | `chrome.rs` (the toggle leaves the toolbar), `views/soundboard.rs` (the toggle at the top; the scroll area starts under it) |
-| Text | `assets/i18n/en/seraphim.ftl`: no new strings; the docked × tooltip goes |
+| Text | `assets/i18n/en/seraphim.ftl`: the docked × tooltip goes; button 00's name and tooltip, and the Stop All key, change |
 
-Check in `--demo` and in the CI screenshot walk (scenes 14–22 show the panel). Add the
+For the panel changes, check in `--demo` and in the CI screenshot walk (scenes 14–22 show the panel). Add the
 change to `CHANGELOG.md`. Run fmt, the core and CLI tests, and clippy for Windows both
-ways. Nothing in core changes.
+ways. The panel changes touch nothing in core.
 
 ## Assumed, to confirm
 
