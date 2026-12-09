@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let minutes: f64 = minutes.parse()?;
     let frames = (minutes * 60.0 * f64::from(SAMPLE_RATE)) as usize;
     let mut music = WaitingMusic::new(seed);
-    eprintln!("seed {seed}, {} BPM", music.bpm());
+    eprintln!("seed {seed}, {} BPM, {:?}", music.bpm(), music.lead());
     let mut samples = vec![0.0f32; frames * CHANNELS];
     let started = std::time::Instant::now();
     music.fill(&mut samples);

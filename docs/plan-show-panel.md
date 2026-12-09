@@ -40,8 +40,9 @@ screenshots of 881df4f.
 ## Waiting music: button 00
 
 Music for before a show, a break or the end: made by Seraphim as it plays, endless, never
-quite the same twice. It is in the spirit of handheld and console menu and channel music
-(the Nintendo DS menus, the Mii Channel): light, bright, unhurried, a little jazzy.
+quite the same twice. It is in the spirit of handheld and console game menu and title
+music: upbeat, bright, bouncy, a little jazzy, and still well-sounding (soft, filtered
+tones, nothing harsh).
 Seraphim writes its own tunes; nothing is copied, and no recording ships with it.
 
 ### How it behaves
@@ -66,22 +67,27 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
 
 Generated a phrase at a time, from a seed, by rules (no samples):
 
-- **Form:** 8-bar phrases at 92–108 BPM, with a light swing. A short motif is stated,
+- **Form:** 8-bar phrases at 120–136 BPM, almost straight (a bounce, not a swing). A short motif is stated,
   then repeated with small changes (a note moved, a rhythm shifted), then answered.
   This is what makes it hummable rather than random. Every 4 to 8 phrases there's a
   bridge, a breakdown or a lift up a fourth, then a return to the home key.
 - **Harmony:** major keys with sevenths and ninths. ii–V–I, I–vi–ii–V and IV–iii–ii–I
-  turnarounds, now and then a borrowed chord. Chords are voiced close, in a soft
-  electric piano.
+  turnarounds, now and then a borrowed chord. Chords are voiced close, as off-beat stabs
+  on a soft electric piano (held in a breakdown); in most phrases an arpeggio runs up
+  the chord in sixteenths on a soft pulse wave.
 - **Melody:** chord tones on strong beats, passing and neighbour notes between, mostly
-  steps with the odd leap that resolves, kept within an octave and a half. Played on a
-  marimba or vibraphone-like voice (FM bells), sometimes doubled an octave up on a soft
-  whistle-like sine.
-- **Bass:** a walking or two-feel pizzicato line that leads into each chord.
-- **Drums:** brushes and a soft shaker only, with a rim click on 2 and 4. No kick on
-  every beat.
-- **Sound:** five simple synthesized voices (FM bells, FM electric piano, filtered-saw
-  bass, sine lead, noise percussion), a little stereo spread, and a small room reverb.
+  steps with leaps that resolve, kept within an octave and a half. Played on a marimba,
+  a vibraphone (FM bells) or a soft square lead, one per piece, sometimes doubled an
+  octave up on a soft whistle-like sine.
+- **Bass:** eighths, bouncing between the root and its octave or driving on the root
+  and fifth, stepping into each chord.
+- **Drums:** a light kit: a soft kick on 1 and 3 (now and then the "and" of 2), a snare
+  on 2 and 4 with a fill at the phrase's end, closed hi-hats on the eighths (sixteenths
+  in a lift). The first phrase and a breakdown keep to the hats.
+- **Sound:** simple synthesized voices (FM bells or a filtered square, FM electric
+  piano, a filtered pulse arpeggio, filtered-saw bass, sine whistle, a sine-sweep kick,
+  tone-and-noise snare, noise hat), band-limited, a little stereo spread, and a small
+  room reverb.
   Peaks stay under −6 dBFS, so it never clips under the soundboard's volume.
 
 ### Code: one module, edited on its own
@@ -90,7 +96,7 @@ Generated a phrase at a time, from a seed, by rules (no samples):
   - `music/mod.rs`: `WaitingMusic::new(seed)` and `fill(&mut [f32])`, which writes the
     next block of 48 kHz stereo samples. Nothing else of Seraphim's is involved.
   - `composer.rs`: form, chords, motif and variation, melody, bass, drums, as events.
-  - `voices.rs`: the five instruments and the reverb.
+  - `voices.rs`: the instruments and the reverb.
   - The rules and the numbers (tempo range, chord tables, the voices' settings) are
     named constants at the top of each file, commented, so the music can be changed in
     one place without touching the rest.

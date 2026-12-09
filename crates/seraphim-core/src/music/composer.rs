@@ -1,13 +1,14 @@
 //! The composer: a phrase at a time, from a seed, as notes in beats.
 //!
-//! A piece is a run of 8-bar phrases in one tempo with a light swing. A short motif is
+//! A piece is a run of 8-bar phrases in one bright tempo with a bounce. A short motif is
 //! stated, repeated with a small change, stated again over new chords and answered by a
 //! cadence; it carries on from phrase to phrase, varied. Every few phrases comes a turn:
-//! a bridge (new chords, a motif of its own), a breakdown (no drums, a lighter band) or a
-//! lift up a fourth, and then the home key again. The harmony is major with sevenths and
+//! a bridge (new chords, a motif of its own), a breakdown (drums and bass out) or a lift
+//! up a fourth, and then the home key again. The harmony is major with sevenths and
 //! ninths, from the turnarounds below, now and then a borrowed chord. Under the melody,
-//! an electric piano comps close-voiced chords, the bass walks or plays in two, and the
-//! drums are brushes, a shaker and a rim click on 2 and 4.
+//! as in console game music: an arpeggio running up the chord in sixteenths, off-beat
+//! stabs on the electric piano, a bass bouncing between octaves, and a light kit (kick,
+//! snare on 2 and 4, hi-hats).
 //!
 //! The rules' numbers are the constants at the top of this file.
 
@@ -17,11 +18,13 @@ use super::Rng;
 
 // ── Form ────────────────────────────────────────────────────────────────────────────
 
-/// The tempo's range, BPM: unhurried, but with a lilt. Each piece picks one.
-pub const TEMPO_BPM: RangeInclusive<f64> = 92.0..=108.0;
+/// The tempo's range, BPM: upbeat, as a game's title or menu music. Each piece picks one.
+pub const TEMPO_BPM: RangeInclusive<f64> = 120.0..=136.0;
 /// Where an off-beat eighth falls, as a share of the beat: 0.5 is straight, 0.667 a full
-/// triplet swing. A little over straight is the "light swing".
-pub const SWING: f64 = 0.58;
+/// triplet swing. Just over straight: a bounce, not a lilt.
+pub const SWING: f64 = 0.53;
+/// How often a phrase has the arpeggio (always in a lift; never in the first phrase).
+pub const ARP_CHANCE: f64 = 0.65;
 /// Bars in a phrase, and beats in a bar.
 pub const BARS_PER_PHRASE: usize = 8;
 pub const BEATS_PER_BAR: usize = 4;
@@ -165,14 +168,15 @@ const CADENCE_CELLS: &[&[(u32, u32)]] = &[&[(0, 6)], &[(0, 2), (2, 5)], &[(0, 7)
 const STEPS: &[(i32, u32)] = &[
     (-1, 26),
     (1, 26),
-    (-2, 10),
-    (2, 10),
+    (-2, 12),
+    (2, 12),
     (0, 3),
-    (3, 4),
-    (-3, 4),
-    (4, 2),
-    (-4, 2),
-    (5, 1),
+    (3, 6),
+    (-3, 5),
+    (4, 4),
+    (-4, 3),
+    (5, 2),
+    (7, 1),
 ];
 /// How often a phrase doubles the melody an octave up on the whistle (always in a lift).
 pub const DOUBLING_CHANCE: f64 = 0.3;
@@ -182,20 +186,22 @@ pub const DOUBLING_CHANCE: f64 = 0.3;
 /// Who plays a note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The melody, FM bells (marimba or vibraphone).
+    /// The melody: FM bells (marimba or vibraphone) or a soft square lead.
     Melody,
     /// The melody's double an octave up, a soft sine.
     Whistle,
-    /// The comping chords, FM electric piano.
+    /// Off-beat chord stabs, FM electric piano.
     Keys,
-    /// Pizzicato bass, a filtered saw.
+    /// The chord's notes running up in sixteenths, a soft pulse wave.
+    Arp,
+    /// Bass, a filtered saw.
     Bass,
-    /// A brush sweep on the snare.
-    Brush,
-    /// A shaker.
-    Shaker,
-    /// A rim click.
-    Rim,
+    /// A soft kick drum.
+    Kick,
+    /// A snare on 2 and 4.
+    Snare,
+    /// Closed hi-hat.
+    Hat,
 }
 
 /// A note, in beats from its phrase's start.
@@ -298,8 +304,8 @@ pub struct Composer {
     last_pitch: Option<i32>,
     /// The keys' last voicing, to lead from.
     last_voicing: Vec<i32>,
-    /// Whether the bass walks (else it plays in two).
-    walking: bool,
+    /// Whether the bass bounces between octaves (else it drives on the root and fifth).
+    bounce: bool,
 }
 
 impl Composer {
@@ -320,7 +326,7 @@ impl Composer {
             turns: 0,
             last_pitch: None,
             last_voicing: Vec::new(),
-            walking: false,
+            bounce: true,
         }
     }
 
@@ -351,8 +357,8 @@ impl Composer {
             }
             Kind::Main
         };
-        // The bass starts in two and walks from the second phrase, mostly.
-        self.walking = self.phrases > 0 && self.rng.chance(0.7);
+        // The bass bounces between octaves, mostly.
+        self.bounce = self.rng.chance(0.7);
         let first = self.phrases == 0;
         self.phrases += 1;
         let key = self.tonic + if kind == Kind::Lift { LIFT } else { 0 };
@@ -377,6 +383,9 @@ impl Composer {
             }
         }
         self.keys(&chords, kind, &mut notes);
+        if !first && (kind == Kind::Lift || self.rng.chance(ARP_CHANCE)) {
+            self.arp(&chords, &mut notes);
+        }
         if kind != Kind::Breakdown {
             self.bass(&chords, &mut notes);
         }
@@ -534,33 +543,56 @@ impl Composer {
             .collect()
     }
 
-    /// The electric piano: close voicings led smoothly, comped in one of a few rhythms.
+    /// The electric piano: close voicings led smoothly, as stabs on the off-beats (held
+    /// in a breakdown).
     fn keys(&mut self, chords: &[ChordSpan], kind: Kind, notes: &mut Vec<Note>) {
-        // 0: held; 1: Charleston (1 and the "and" of 2); 2: on 2 and 4.
-        let style = if kind == Kind::Breakdown {
-            0
-        } else {
-            self.rng.below(3)
-        };
         for c in chords {
             let voicing = self.voice(c);
-            let hits: Vec<(f64, f64)> = match (style, c.len >= 4.0) {
-                (1, true) => vec![(0.0, 1.4), (1.0 + SWING, 2.0)],
-                (2, true) => vec![(1.0, 0.7), (3.0, 0.7)],
-                (_, true) => vec![(0.0, 3.8)],
-                (_, false) => vec![(0.0, c.len * 0.9)],
+            let beats = c.len.round() as u32;
+            let hits: Vec<(f64, f64)> = if kind == Kind::Breakdown {
+                vec![(0.0, c.len * 0.95)]
+            } else {
+                (0..beats).map(|b| (f64::from(b) + SWING, 0.3)).collect()
             };
             for (at, len) in hits {
                 for (k, &pitch) in voicing.iter().enumerate() {
                     notes.push(Note {
                         part: Part::Keys,
                         // A slight roll, low to high.
-                        start: c.start + at + k as f64 * 0.006,
+                        start: c.start + at + k as f64 * 0.004,
                         len,
                         pitch,
                         vel: 0.55 + self.rng.range_f64(0.0, 0.1) as f32,
                     });
                 }
+            }
+        }
+    }
+
+    /// The arpeggio: the chord's tones (with its ninth) running up and back in
+    /// sixteenths, an octave above the keys.
+    fn arp(&mut self, chords: &[ChordSpan], notes: &mut Vec<Note>) {
+        let up_down = self.rng.chance(0.5);
+        for c in chords {
+            let [root, third, fifth, seventh] = c.quality.tones();
+            let base = ARP_LOW + (c.root - ARP_LOW).rem_euclid(12);
+            let mut run: Vec<i32> = [root, third, fifth, seventh, 12 + root, 12 + third]
+                .iter()
+                .map(|t| base + t)
+                .collect();
+            if up_down {
+                let back: Vec<i32> = run[1..run.len() - 1].iter().rev().copied().collect();
+                run.extend(back);
+            }
+            let steps = (c.len * 4.0).round() as usize;
+            for k in 0..steps {
+                notes.push(Note {
+                    part: Part::Arp,
+                    start: c.start + k as f64 * 0.25,
+                    len: 0.2,
+                    pitch: run[k % run.len()],
+                    vel: if k % 4 == 0 { 0.8 } else { 0.6 },
+                });
             }
         }
     }
@@ -604,8 +636,8 @@ impl Composer {
         v
     }
 
-    /// The bass: in two (root, fifth) or walking (root, chord tones, a step into the next
-    /// root), plucked short.
+    /// The bass in eighths: bouncing between the root and its octave, or driving on the
+    /// root with the fifth, stepping into the next chord on the last eighth.
     fn bass(&mut self, chords: &[ChordSpan], notes: &mut Vec<Note>) {
         for (i, c) in chords.iter().enumerate() {
             let root = BASS_LOW + (c.root - BASS_LOW).rem_euclid(12);
@@ -613,82 +645,87 @@ impl Composer {
                 .get(i + 1)
                 .map(|n| BASS_LOW + (n.root - BASS_LOW).rem_euclid(12))
                 .unwrap_or(root);
-            let [_, third, fifth, _] = c.quality.tones();
-            let beats = c.len.round() as usize;
-            let line: Vec<i32> = if self.walking {
-                let approach = if self.rng.chance(0.5) {
-                    next_root + 1
-                } else {
-                    next_root - 1
-                };
-                match beats {
-                    4 => {
-                        let mid = if self.rng.chance(0.5) {
-                            root + third
-                        } else {
-                            root + 2
-                        };
-                        vec![root, mid, root + fifth, approach]
+            let fifth = root + c.quality.tones()[2];
+            let eighths = (c.len * 2.0).round() as usize;
+            for k in 0..eighths {
+                let last = k + 1 == eighths;
+                let pitch = if last && next_root != root {
+                    // A step into the next root, from above or below.
+                    if next_root > root {
+                        next_root - 1
+                    } else {
+                        next_root + 1
                     }
-                    _ => vec![root, approach],
-                }
-            } else {
-                match beats {
-                    4 => vec![
-                        root,
-                        root + fifth - 12 * i32::from(root + fifth > BASS_HIGH),
-                    ],
-                    _ => vec![root],
-                }
-            };
-            let each = c.len / line.len() as f64;
-            for (k, &pitch) in line.iter().enumerate() {
+                } else if self.bounce {
+                    if k % 2 == 1 { root + 12 } else { root }
+                } else if k % 4 == 2 {
+                    fifth
+                } else {
+                    root
+                };
                 notes.push(Note {
                     part: Part::Bass,
-                    start: c.start + k as f64 * each,
-                    len: each * if self.walking { 0.8 } else { 0.9 },
+                    start: c.start + swung(k as u32),
+                    len: 0.4,
                     pitch,
-                    vel: if k == 0 { 0.9 } else { 0.75 },
+                    vel: if k % 2 == 0 { 0.9 } else { 0.7 },
                 });
             }
         }
     }
 
-    /// Brushes on 1 and 3, the shaker on every eighth (the off-beats leaning), the rim
-    /// on 2 and 4. The first phrase and a breakdown keep to the shaker.
+    /// The kit: hi-hats on every eighth (sixteenths in a lift), the off-beats leaning;
+    /// the kick on 1 and 3 and now and then the "and" of 2; the snare on 2 and 4, with
+    /// a fill at the phrase's end. The first phrase and a breakdown keep to the hats.
     fn drums(&mut self, kind: Kind, first: bool, notes: &mut Vec<Note>) {
         let full = !first && kind != Kind::Breakdown;
+        let sixteenths = kind == Kind::Lift;
         for bar in 0..BARS_PER_PHRASE {
             let at = (bar * BEATS_PER_BAR) as f64;
-            for e in 0..EIGHTHS_PER_BAR {
+            let hats: Vec<f64> = if sixteenths {
+                (0..16).map(|k| f64::from(k) * 0.25).collect()
+            } else {
+                (0..EIGHTHS_PER_BAR).map(swung).collect()
+            };
+            for (k, &h) in hats.iter().enumerate() {
+                let accent = if sixteenths { k % 4 == 2 } else { k % 2 == 1 };
                 notes.push(Note {
-                    part: Part::Shaker,
-                    start: at + swung(e),
+                    part: Part::Hat,
+                    start: at + h,
                     len: 0.1,
                     pitch: 0,
-                    vel: if e % 2 == 1 { 0.75 } else { 0.45 }
-                        + self.rng.range_f64(-0.08, 0.08) as f32,
+                    vel: if accent { 0.8 } else { 0.5 } + self.rng.range_f64(-0.06, 0.06) as f32,
                 });
             }
             if !full {
                 continue;
             }
-            for beat in [0.0, 2.0] {
+            let mut kicks = vec![0.0, 2.0];
+            if self.rng.chance(0.4) {
+                kicks.push(1.0 + SWING);
+            }
+            for k in kicks {
                 notes.push(Note {
-                    part: Part::Brush,
-                    start: at + beat,
-                    len: 1.5,
+                    part: Part::Kick,
+                    start: at + k,
+                    len: 0.2,
                     pitch: 0,
-                    vel: 0.7,
+                    vel: 0.9,
                 });
             }
-            for beat in [1.0, 3.0] {
+            let last = bar + 1 == BARS_PER_PHRASE;
+            let snares: &[f64] = if last {
+                &[1.0, 3.0, 3.5, 3.75]
+            } else {
+                &[1.0, 3.0]
+            };
+            for &sn in snares {
                 notes.push(Note {
-                    part: Part::Rim,
-                    start: at + beat,
+                    part: Part::Snare,
+                    start: at + sn,
                     len: 0.1,
                     pitch: 0,
-                    vel: 0.8,
+                    vel: if sn.fract() == 0.0 { 0.85 } else { 0.6 },
                 });
             }
         }
@@ -714,9 +751,10 @@ fn borrow(bars: &mut [Vec<Sym>], rng: &mut Rng) {
 
 /// The keys' lowest note (E3): close voicings sit from here up an octave and a half.
 const KEYS_LOW: i32 = 52;
-/// The bass's roots sit from E2 up an octave; lines reach a little higher.
+/// The bass's roots sit from E2 up an octave (its octave notes reach E4).
 const BASS_LOW: i32 = 40;
-const BASS_HIGH: i32 = 55;
+/// The arpeggio's roots sit from C5 up an octave, above the keys and around the melody.
+const ARP_LOW: i32 = 60;
 
 /// A new motif: two bars, a busier one and a longer one, with its steps.
 fn make_motif(rng: &mut Rng) -> Vec<MotifNote> {

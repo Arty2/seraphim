@@ -1,9 +1,12 @@
-//! The band's five instruments and the room they play in, synthesized (no samples).
+//! The band's instruments and the room they play in, synthesized (no samples).
 //!
-//! FM bells for the melody (a marimba, or a vibraphone with its tremolo), an FM electric
-//! piano for the chords, a filtered saw for the pizzicato bass, a sine for the whistle
-//! and filtered noise for the brushes, shaker and rim. A small room reverb (Freeverb's
-//! combs and all-passes, fewer of them) sits behind it all.
+//! The melody on FM bells (a marimba, or a vibraphone with its tremolo) or a soft square
+//! lead, as on a game console; an FM electric piano for the chords; a pulse wave for the
+//! arpeggio; a filtered saw for the bass; a sine for the whistle; and a light kit: a kick
+//! (a falling sine), a snare (a tone and noise) and a closed hi-hat (bright noise). Every
+//! wave with a jump in it is band-limited (polyBLEP) and filtered, so it stays round,
+//! not buzzy. A small room reverb (Freeverb's combs and all-passes, fewer of them) sits
+//! behind it all.
 //!
 //! Each instrument's settings are the constants at the top of this file.
 
@@ -18,23 +21,28 @@ use super::composer::Part;
 /// mix: the melody in front, the keys and bass under it, the drums light.
 const fn level_and_pan(part: Part) -> (f32, f32) {
     match part {
-        Part::Melody => (0.20, 0.15),
-        Part::Whistle => (0.055, -0.3),
-        Part::Keys => (0.07, -0.2),
-        Part::Bass => (0.30, 0.0),
-        Part::Brush => (0.2, 0.25),
-        Part::Shaker => (0.15, 0.45),
-        Part::Rim => (0.25, -0.1),
+        Part::Melody => (0.20, 0.1),
+        Part::Whistle => (0.05, -0.3),
+        Part::Keys => (0.06, -0.25),
+        Part::Arp => (0.09, 0.35),
+        Part::Bass => (0.26, 0.0),
+        Part::Kick => (0.3, 0.0),
+        Part::Snare => (0.22, -0.05),
+        Part::Hat => (0.2, 0.3),
     }
 }
+
+/// The square lead's level against the bells': a square is louder at the same peak.
+const SQUARE_LEVEL: f32 = 0.45;
 
 /// How much of each part goes to the room: the bells and keys most, the bass none.
 const fn reverb_send(part: Part) -> f32 {
     match part {
-        Part::Melody | Part::Whistle => 0.35,
-        Part::Keys => 0.3,
-        Part::Bass => 0.0,
-        Part::Brush | Part::Shaker | Part::Rim => 0.2,
+        Part::Melody | Part::Whistle => 0.3,
+        Part::Keys | Part::Arp => 0.3,
+        Part::Snare => 0.25,
+        Part::Bass | Part::Kick => 0.0,
+        Part::Hat => 0.1,
     }
 }
 
@@ -82,18 +90,34 @@ const WHISTLE_VIBRATO_HZ: f32 = 5.5;
 const WHISTLE_VIBRATO_DEPTH: f32 = 0.004;
 const WHISTLE_VIBRATO_DELAY_S: f32 = 0.18;
 
-/// Brush: noise around 2–6 kHz, swelling over a sweep.
-const BRUSH_ATTACK_S: f32 = 0.03;
-const BRUSH_DECAY_S: f32 = 0.16;
-const BRUSH_LOW_HZ: f32 = 1800.0;
-const BRUSH_HIGH_HZ: f32 = 6500.0;
-/// Shaker: bright noise, short.
-const SHAKER_ATTACK_S: f32 = 0.006;
-const SHAKER_DECAY_S: f32 = 0.035;
-const SHAKER_LOW_HZ: f32 = 5000.0;
-/// Rim: a woody click (a sine at 1.7 kHz falling fast) with a tick of noise.
-const RIM_HZ: f32 = 1700.0;
-const RIM_DECAY_S: f32 = 0.018;
+/// Square lead: a 50 % pulse, softened by a low-pass, a gentle decay while held and a
+/// vibrato after a moment.
+const SQUARE_CUTOFF_HZ: f32 = 3200.0;
+const SQUARE_DECAY_S: f32 = 1.6;
+const SQUARE_RELEASE_S: f32 = 0.07;
+const SQUARE_VIBRATO_HZ: f32 = 5.8;
+const SQUARE_VIBRATO_DEPTH: f32 = 0.005;
+const SQUARE_VIBRATO_DELAY_S: f32 = 0.2;
+
+/// Arpeggio: a 25 % pulse (the classic thinner game tone), low-passed, plucked short.
+const ARP_DUTY: f32 = 0.25;
+const ARP_CUTOFF_HZ: f32 = 2600.0;
+const ARP_DECAY_S: f32 = 0.11;
+const ARP_RELEASE_S: f32 = 0.04;
+
+/// Kick: a sine whose pitch falls from about 160 Hz to its floor in a blink.
+const KICK_FLOOR_HZ: f32 = 48.0;
+const KICK_SWEEP_HZ: f32 = 110.0;
+const KICK_SWEEP_S: f32 = 0.035;
+const KICK_DECAY_S: f32 = 0.2;
+/// Snare: a short tone for the drum's body and high-passed noise for its wires.
+const SNARE_HZ: f32 = 190.0;
+const SNARE_TONE: f32 = 0.5;
+const SNARE_NOISE_HZ: f32 = 1500.0;
+const SNARE_DECAY_S: f32 = 0.1;
+/// Hi-hat: noise above 7 kHz, closed.
+const HAT_HZ: f32 = 7000.0;
+const HAT_DECAY_S: f32 = 0.03;
 
 /// Every note starts this softly, so none clicks.
 const ATTACK_S: f32 = 0.003;
@@ -126,6 +150,27 @@ pub fn sin_turns(t: f32) -> f32 {
             * (1.0 - y2 * (1.0 / 20.0) * (1.0 - y2 * (1.0 / 42.0) * (1.0 - y2 * (1.0 / 72.0)))))
 }
 
+/// A saw from −1 to 1 at phase `p` (turns), `dt` turns a sample, its jump smoothed
+/// (polyBLEP) so it doesn't alias.
+fn saw(p: f32, dt: f32) -> f32 {
+    let mut s = 2.0 * p - 1.0;
+    if p < dt {
+        let x = p / dt;
+        s -= x + x - x * x - 1.0;
+    } else if p > 1.0 - dt {
+        let x = (p - 1.0) / dt;
+        s -= x * x + x + x + 1.0;
+    }
+    s
+}
+
+/// A pulse wave of `duty` (0–1), band-limited: one saw less another `duty` of a cycle
+/// behind it (which has no DC offset, whatever the duty).
+fn pulse(p: f32, dt: f32, duty: f32) -> f32 {
+    let q = wrap(p + 1.0 - duty);
+    0.5 * (saw(p, dt) - saw(q, dt))
+}
+
 /// A multiplier per sample that decays to 1/e in `secs`.
 fn decay(secs: f32) -> f32 {
     (-1.0 / (secs * SAMPLE_RATE as f32)).exp()
@@ -140,26 +185,30 @@ fn one_pole(hz: f32) -> f32 {
 #[derive(Debug)]
 struct Consts {
     tine_decay: f32,
-    brush_high: f32,
-    brush_low: f32,
-    shaker_low: f32,
+    square_lp: f32,
+    arp_lp: f32,
+    snare_hp: f32,
+    hat_hp: f32,
 }
 
 fn consts() -> &'static Consts {
     static C: std::sync::OnceLock<Consts> = std::sync::OnceLock::new();
     C.get_or_init(|| Consts {
         tine_decay: decay(EP_TINE_DECAY_S),
-        brush_high: one_pole(BRUSH_HIGH_HZ),
-        brush_low: one_pole(BRUSH_LOW_HZ),
-        shaker_low: one_pole(SHAKER_LOW_HZ),
+        square_lp: one_pole(SQUARE_CUTOFF_HZ),
+        arp_lp: one_pole(ARP_CUTOFF_HZ),
+        snare_hp: one_pole(SNARE_NOISE_HZ),
+        hat_hp: one_pole(HAT_HZ),
     })
 }
 
-/// Which bell the melody plays.
+/// What plays the melody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bell {
     Marimba,
     Vibes,
+    /// A soft square-wave lead.
+    Square,
 }
 
 /// One sounding note.
@@ -216,13 +265,28 @@ impl Band {
         }
     }
 
+    /// What plays the melody.
+    pub fn bell(&self) -> Bell {
+        self.bell
+    }
+
     /// Starts a note: `pitch` (MIDI), held `secs`, at `vel` (0–1).
     pub fn play(&mut self, part: Part, pitch: i32, secs: f32, vel: f32) {
         if self.voices.len() >= MAX_VOICES {
             self.voices.remove(0);
         }
-        let hz = 440.0 * 2f32.powf((pitch - 69) as f32 / 12.0);
+        // The drums have pitches of their own.
+        let hz = match part {
+            Part::Kick => KICK_FLOOR_HZ,
+            Part::Snare => SNARE_HZ,
+            _ => 440.0 * 2f32.powf((pitch - 69) as f32 / 12.0),
+        };
         let (level, pan) = level_and_pan(part);
+        let level = if part == Part::Melody && self.bell == Bell::Square {
+            level * SQUARE_LEVEL
+        } else {
+            level
+        };
         let amp = level * vel.clamp(0.0, 1.0);
         // Equal-power pan.
         let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -240,7 +304,9 @@ impl Band {
                     VIBES_INDEX,
                     decay(VIBES_INDEX_DECAY_S),
                 ),
+                Bell::Square => (decay(SQUARE_DECAY_S), decay(SQUARE_RELEASE_S), 0.0, 1.0),
             },
+            Part::Arp => (decay(ARP_DECAY_S), decay(ARP_RELEASE_S), 0.0, 1.0),
             Part::Keys => (
                 decay(EP_DECAY_S),
                 decay(EP_RELEASE_S),
@@ -254,9 +320,14 @@ impl Band {
                 decay(BASS_CUTOFF_DECAY_S),
             ),
             Part::Whistle => (1.0, decay(WHISTLE_RELEASE_S), 0.0, 1.0),
-            Part::Brush => (decay(BRUSH_DECAY_S), decay(BRUSH_DECAY_S), 0.0, 1.0),
-            Part::Shaker => (decay(SHAKER_DECAY_S), decay(SHAKER_DECAY_S), 0.0, 1.0),
-            Part::Rim => (decay(RIM_DECAY_S), decay(RIM_DECAY_S), 0.0, 1.0),
+            Part::Kick => (
+                decay(KICK_DECAY_S),
+                decay(KICK_DECAY_S),
+                KICK_SWEEP_HZ,
+                decay(KICK_SWEEP_S),
+            ),
+            Part::Snare => (decay(SNARE_DECAY_S), decay(SNARE_DECAY_S), 0.0, 1.0),
+            Part::Hat => (decay(HAT_DECAY_S), decay(HAT_DECAY_S), 0.0, 1.0),
         };
         self.noise_seed = self
             .noise_seed
@@ -330,10 +401,27 @@ impl Voice {
             self.gate -= 1;
         }
         let out = match self.part {
+            Part::Melody if bell == Bell::Square => {
+                let vib = if t > SQUARE_VIBRATO_DELAY_S {
+                    1.0 + SQUARE_VIBRATO_DEPTH * sin_turns(SQUARE_VIBRATO_HZ * t)
+                } else {
+                    1.0
+                };
+                let dt = self.freq * vib;
+                let sq = pulse(self.phase, dt, 0.5);
+                self.phase = wrap(self.phase + self.freq * (vib - 1.0)).max(0.0);
+                self.lp1 += consts().square_lp * (sq - self.lp1);
+                self.lp1
+            }
+            Part::Arp => {
+                let sq = pulse(self.phase, self.freq, ARP_DUTY);
+                self.lp1 += consts().arp_lp * (sq - self.lp1);
+                self.lp1
+            }
             Part::Melody => {
                 let ratio = match bell {
-                    Bell::Marimba => MARIMBA_RATIO,
                     Bell::Vibes => VIBES_RATIO,
+                    _ => MARIMBA_RATIO,
                 };
                 let m = sin_turns(self.mod_phase) * self.bright;
                 self.mod_phase = wrap(self.mod_phase + self.freq * ratio);
@@ -342,7 +430,7 @@ impl Voice {
                     Bell::Vibes => {
                         1.0 - VIBES_TREMOLO_DEPTH * (0.5 + 0.5 * sin_turns(VIBES_TREMOLO_HZ * t))
                     }
-                    Bell::Marimba => 1.0,
+                    _ => 1.0,
                 };
                 s * trem
             }
@@ -363,14 +451,7 @@ impl Voice {
                 // A saw with its jump smoothed (polyBLEP), so the low notes don't alias.
                 let p = self.phase;
                 let dt = self.freq;
-                let mut saw = 2.0 * p - 1.0;
-                if p < dt {
-                    let x = p / dt;
-                    saw -= x + x - x * x - 1.0;
-                } else if p > 1.0 - dt {
-                    let x = (p - 1.0) / dt;
-                    saw -= x * x + x + x + 1.0;
-                }
+                let saw = saw(p, dt);
                 // 1 − e^−x to second order: exact enough at a bass's cutoffs, and cheap.
                 let x = TAU * (BASS_CUTOFF_END_HZ + self.bright) / SAMPLE_RATE as f32;
                 let k = x - 0.5 * x * x;
@@ -389,23 +470,21 @@ impl Voice {
                 self.phase = (self.phase + self.freq * (vib - 1.0)).fract();
                 s
             }
-            Part::Brush => {
-                let n = self.white();
-                self.lp1 += consts().brush_high * (n - self.lp1);
-                self.hp += consts().brush_low * (self.lp1 - self.hp);
-                let swell = (t / BRUSH_ATTACK_S).min(1.0);
-                (self.lp1 - self.hp) * swell * 2.0
+            Part::Kick => {
+                let s = sin_turns(self.phase);
+                // The pitch falls: the phase runs at the floor plus what's left of the sweep.
+                self.phase = wrap(self.phase + self.bright * (1.0 / SAMPLE_RATE as f32));
+                s
             }
-            Part::Shaker => {
+            Part::Snare => {
                 let n = self.white();
-                self.hp += consts().shaker_low * (n - self.hp);
-                let swell = (t / SHAKER_ATTACK_S).min(1.0);
-                (n - self.hp) * swell
+                self.hp += consts().snare_hp * (n - self.hp);
+                SNARE_TONE * sin_turns(self.phase) + (n - self.hp)
             }
-            Part::Rim => {
+            Part::Hat => {
                 let n = self.white();
-                let click = sin_turns(RIM_HZ * t);
-                click * 0.8 + n * 0.3
+                self.hp += consts().hat_hp * (n - self.hp);
+                n - self.hp
             }
         };
         self.phase = wrap(self.phase + self.freq);

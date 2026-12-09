@@ -1,6 +1,6 @@
 //! Waiting music: endless light music, made as it plays from a seed (button 00).
 //!
-//! In the spirit of console menu and channel music: bright, unhurried, a little jazzy.
+//! In the spirit of console game menu and title music: upbeat, bright, a little jazzy.
 //! [`composer`] writes it a phrase at a time as notes; [`voices`] plays them. Nothing
 //! else of Seraphim's is involved, and no recording ships: [`WaitingMusic::fill`] writes
 //! 48 kHz stereo samples, its peaks under [`PEAK_LIMIT`].
@@ -24,7 +24,7 @@ pub const CHANNELS: usize = 2;
 pub const PEAK_LIMIT: f32 = 0.5;
 /// The mix's level into the limiter: loud enough to be heard, low enough that the limiter
 /// rarely acts.
-const MASTER_GAIN: f32 = 0.9;
+const MASTER_GAIN: f32 = 0.75;
 /// How fast the limiter lets go after it pulls a peak down, seconds.
 const LIMITER_RELEASE_S: f32 = 0.25;
 
@@ -48,10 +48,10 @@ impl WaitingMusic {
     /// A new piece from `seed`.
     pub fn new(seed: u64) -> Self {
         let mut rng = Rng::new(seed);
-        let bell = if rng.chance(0.5) {
-            Bell::Marimba
-        } else {
-            Bell::Vibes
+        let bell = match rng.below(3) {
+            0 => Bell::Marimba,
+            1 => Bell::Vibes,
+            _ => Bell::Square,
         };
         Self {
             seed,
@@ -68,6 +68,11 @@ impl WaitingMusic {
     /// Its seed, to hear it again.
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    /// What plays its melody.
+    pub fn lead(&self) -> Bell {
+        self.band.bell()
     }
 
     /// Its tempo, BPM.
