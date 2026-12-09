@@ -3,7 +3,7 @@
 //!
 //! The swatch is a sharp-cornered square showing what the screen shows (blue outline): a
 //! miniature of its pattern or picture, or its timer's icon, large. With nothing on the
-//! screen, two thin corners inside it, as in the canvas's Show button. A click opens the
+//! screen, two thin corners inside it and no fill, as in the canvas's Show button. A click opens the
 //! Show panel for that monitor.
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
@@ -201,11 +201,11 @@ pub(crate) fn tile(
     resp
 }
 
-/// The swatch with nothing on its screen: black, with two thin right-angle corners,
-/// top right and bottom left.
+/// The swatch with nothing on its screen: no fill (the canvas's, the Inspector's or the
+/// table's ground shows through, so it all but disappears), with two thin right-angle
+/// corners, top right and bottom left.
 fn paint_blank(ui: &Ui, r: Rect) {
     let p = ui.painter_at(r);
-    p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
     let ppp = ui.ctx().pixels_per_point();
     // One physical pixel, on the pixel grid's centres so it stays sharp.
     let s = Stroke::new(1.0 / ppp, theme::TEXT3);

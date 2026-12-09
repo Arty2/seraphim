@@ -527,7 +527,7 @@ Apply for these (see "Apply" below for that).
 - [ ] **Black out all others from the Show panel**: right-click Black in the panel's title
       row: the same menu as the eye's, only as wide as its words (the eye's too).
 - [ ] **The screen's square** (tile header and Inspector header): nothing on the
-      screen: black with two thin grey corners, top right and bottom left, no cross. A
+      screen: no fill (the canvas or Inspector shows through), two thin grey corners, top right and bottom left, no cross. A
       timer, clock or stopwatch Live: its icon, white, almost filling the square. A
       pattern or picture: as before. The Patterns section's None tile keeps its cross.
 - [ ] **Tile header**: the ☐ / ★ mark's top is level with the number square's top (as in
