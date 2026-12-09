@@ -2,8 +2,9 @@
 //! Patterns), each in Preview or Live, under a header that stays put. Floating, it's a
 //! window of its own beside Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
 //! works on the selected monitor (its title bar picks another); pinned, it stays on top.
-//! It closes with Esc, the canvas's Show button, the floating window's × or, docked in
-//! the Tabular view, its own ×; it stays open while you work elsewhere.
+//! Floating, it has no title bar: its header's title row moves it, and its × closes it.
+//! It closes with Esc, the canvas's Show button or, floating or docked in the Tabular
+//! view, its own ×; it stays open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
@@ -115,9 +116,9 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_min_inner_size([PANEL_W, 240.0])
         .with_max_inner_size([PANEL_W, f32::INFINITY])
         .with_resizable(true)
-        // Only close: the pane's own header has Dock (and Pin).
-        .with_minimize_button(false)
-        .with_maximize_button(false)
+        // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
+        // title still names it on the taskbar (the timer first while one runs).
+        .with_decorations(false)
         // Pinned, or while an overlay covers a screen: never under the overlays.
         .with_window_level(
             if app.pattern_window.as_ref().is_some_and(|w| w.on_top) || app.overlays_up() {
@@ -144,6 +145,19 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::CentralPanel::default()
                 .frame(panel_frame())
                 .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
+            // A window of its own has no edge or shadow without a title bar: a line round
+            // it, and its top and bottom edges to make it taller or shorter. (Drawn by
+            // egui inside Seraphim's window, egui's own window has both.)
+            if !ui.ctx().embed_viewports() {
+                let r = ui.ctx().content_rect();
+                ui.painter().rect_stroke(
+                    r,
+                    0.0,
+                    egui::Stroke::new(1.0, theme::LINE2),
+                    egui::StrokeKind::Inside,
+                );
+                height_edges(ui);
+            }
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
             }
@@ -152,6 +166,39 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
     if let Some(style) = style {
         ctx.set_global_style(style);
+    }
+}
+
+/// The floating panel's top and bottom edges: dragged, it gets taller or shorter (its
+/// width is fixed).
+fn height_edges(ui: &mut Ui) {
+    /// How far in from the edge a drag resizes, in points.
+    const EDGE: f32 = 5.0;
+    let r = ui.ctx().content_rect();
+    let zones = [
+        (
+            egui::ResizeDirection::North,
+            Rect::from_min_max(r.left_top(), egui::pos2(r.right(), r.top() + EDGE)),
+            egui::CursorIcon::ResizeNorth,
+        ),
+        (
+            egui::ResizeDirection::South,
+            Rect::from_min_max(egui::pos2(r.left(), r.bottom() - EDGE), r.right_bottom()),
+            egui::CursorIcon::ResizeSouth,
+        ),
+    ];
+    for (dir, zone, cursor) in zones {
+        let id = egui::Id::unique(("patterns-resize", dir as u8));
+        let resp = ui.interact(zone, id, egui::Sense::drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        // This window's own, not Seraphim's: sent here rather than as a Command, which
+        // the main window carries out.
+        if resp.drag_started() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+        }
     }
 }
 

@@ -482,9 +482,12 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
-- [ ] **Show panel layout**: float it: it can be made taller or shorter but not wider;
-      the buttons all fit (Mute and the volume, the size field, the mask color). One ×
-      (the window's own). Docked in the Graphical view, no ×: the canvas's Show button
+- [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
+      its title row (the name, the number, the empty space; not ▾ or the buttons) to move
+      it, also to another monitor; its top and bottom edges make it taller or shorter, not
+      wider. The taskbar still names it (the timer first while one runs). The buttons all
+      fit (Mute and the volume, the size field, the mask color). Its own × in the title
+      row closes it. Docked in the Graphical view, no ×: the canvas's Show button
       (lit while it's open) or Esc closes it; docked in the Tabular view, the panel's
       own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
       pictures, the screen's Preview | Live runs the full width on its own. Each
