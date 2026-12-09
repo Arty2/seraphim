@@ -28,3 +28,53 @@ before it is.
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.
+
+## 3. Show panel: Preview off by default
+
+- Changes in the Show panel go Live at once, as in OBS with Studio Mode off. A switch
+  in the panel's header turns **Preview** on, for setting something up while it's
+  hidden; with it on, the panel works as it does now (Preview | Live, double-click to
+  Live, the dashed border).
+- The switch is remembered in settings. With Preview off, the header shows only the
+  Live picture and the per-section Preview | Live switches are hidden.
+- Open: whether turning Preview off with something staged puts it Live or drops it
+  (asked, or a rule), and the switch's icon and place in the header.
+
+## 4. Canvas: click a preview to move the pointer
+
+- In **Interactive** mode only, a click on a tile's live preview moves the mouse pointer
+  to the same spot on that screen (as PowerToys' Mouse Jump). Outside Interactive,
+  clicks select and drag tiles as now.
+- Works for duplicates (the source's spot) and rotated or scaled screens; not on a
+  duplicate staged to extend (dimmed and not interactive until Apply).
+- Open: whether the widget's previews do the same when it's Interactive.
+
+## 5. Panic: the canvas's eye also silences sound
+
+- The panic eye, top left of the canvas (`views/canvas.rs`, `panic_eye`), keeps what it
+  does (blacks out the audience screens, or every screen when none is marked; a click
+  fades, a double-click switches at once) and also fades out every sound, as Ctrl+0.
+- Its tooltip and the Shortcuts list say so; `seraphim-cli` gets the same in one
+  command.
+- Open: whether clicking it again brings sounds back (paused, then resumed) or leaves
+  them stopped, and whether a video's sound follows the screens or the sounds.
+
+## 6. Duplicates: scaling, and warnings before staging
+
+Ideas from the NVIDIA and AMD control panels, for screens that duplicate another.
+
+- **Scaling mode.** For a duplicate whose shape differs from its source: keep aspect
+  ratio, stretch to fill, or center, and whether the graphics card or the screen
+  scales (CCD's per-path scaling). Staged in the Inspector like any change, so it only
+  takes effect in builds with Apply.
+- **Warn when a duplicate can't work**, before it's staged: the two screens on
+  different graphics cards (CCD clones share a source on one adapter), one behind a
+  DisplayLink dock, or very different refresh rates or HDR (both run at what they share).
+- **Warn on Limited RGB range** (read-only): when a screen gets Limited (16–235) or
+  YCbCr output, the usual cause of washed-out projectors, say so in the Inspector and
+  where to change it (the NVIDIA or AMD panel); Seraphim doesn't change it.
+- Open: whether Windows reports the output's color format for every driver (else show
+  nothing rather than guess), and the warning's place (Inspector, tile, or both).
+
+Decided against: a software mirror (an output showing another screen's live capture);
+duplicating stays Windows' own, staged through Apply.
