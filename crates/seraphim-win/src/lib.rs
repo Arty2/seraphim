@@ -16,6 +16,7 @@ pub mod findmouse;
 pub mod freeze;
 pub mod instance;
 pub mod media;
+pub mod music_stream;
 pub mod os;
 pub mod overlap;
 pub mod overlay;

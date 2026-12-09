@@ -384,21 +384,34 @@ screens, Identify side by side) need a second extended screen.
       the button is Clear again. The mode button goes Timer → Clock →
       Stopwatch → Timer (Home over a tile too).
 - [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
-      fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
+      fades button 4, `sound stop all` stops any (the music too); `sound 50` with no file there exits 3.
       `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` (or
       `stopwatch`) a stopwatch. `sound 4 loop on`: button 4 shows its loop circle.
       `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
       others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
-      at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
+      at −0.05. `state` lists `sounds` (playing, looping), `music` (playing, seed) and
+      `sync_offset_ms`. `sound 0` starts the music, again stops it; `sound 0 play`,
+      `sound 0 stop`; `sound 0 loop` exits 2.
+- [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon in a dim
+      circle, "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
+      2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
+      ding) while it plays: the music drops quickly and comes back over a second, never
+      stops. Ctrl+0 again: it fades out over 2 s. Start it again: a different piece. Right-
+      click: Play and Stop (Ctrl+0), Loop greyed out and ticked, no Replace…. Ctrl+Shift+0
+      stops it and any sound. The soundboard's volume sets its level as it plays. Settings
+      → Debug names the seed; `seraphim.exe --music-seed <that seed>` plays the same piece.
+      Unplug the speakers while it plays: the button gets an orange outline, nothing else
+      stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
+      louder than the ding.
 - [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
       Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends; Stop
-      (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
+      (or Ctrl+Shift+5, Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
       playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
-      plays on into the next and stops after the last; the tip shows what plays. Ctrl+0
+      plays on into the next and stops after the last; the tip shows what plays. Ctrl+Shift+0
       fades it out over a second. A playlist with an internet radio address: Ctrl+N
       plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
       gets an orange outline and its tip says the stream stopped, nothing else stops.

@@ -1,8 +1,10 @@
 //! The soundboard: a narrow bar down the window's right side, above the bottom bar.
 //!
-//! One square button per sound (the ding, the bells, the announcement, then the user's
-//! slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift: stop; Ctrl+0
-//! stops all); a playlist plays its entries, the key going to the next, Ctrl+Shift back.
+//! First button 0, the waiting music (made as it plays, endless: a click or Ctrl+0 on
+//! and off). Then one square button per sound (the ding, the bells, the announcement,
+//! then the user's slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift:
+//! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
+//! going to the next, Ctrl+Shift back.
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
 //! view only), with a short line under it; the volume menu at the bottom; the buttons
@@ -125,6 +127,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let ctrl = ui.input(|i| i.modifiers.command);
     let mut rects: Vec<(usize, Rect)> = Vec::with_capacity(sounds.len());
+    music_button(ui, app, time, ctrl, out);
     for (i, sound) in sounds.iter().enumerate() {
         let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
         // Only the part in view takes a dropped file: a slot scrolled away doesn't.
@@ -259,6 +262,85 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(33));
     }
+}
+
+/// Button 0, the waiting music: on and off with a click or Ctrl+0, the equalizer while
+/// it plays. Nothing can be put on it (it isn't among the slots a file drops on).
+fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut Vec<Command>) {
+    let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
+    let on = app.music_playing();
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+    }
+    let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
+    // It never ends: the looping circle, always.
+    let ring = if on { theme::accent() } else { theme::TEXT3 };
+    ui.painter()
+        .circle_stroke(r.center(), LOOP_RING, Stroke::new(1.5, ring));
+    if on {
+        super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+    } else {
+        Icon::PartitionAuto.paint(ui, icon_rect, theme::TEXT);
+    }
+    if ctrl {
+        ui.painter().text(
+            icon_rect.right_bottom() + vec2(3.0, 2.0),
+            Align2::LEFT_BOTTOM,
+            "0",
+            egui::FontId::proportional(9.0),
+            theme::TEXT2,
+        );
+    }
+    let mut tip = app.i18n.t("music-tip");
+    if let Some(seed) = app.music_seed {
+        tip.push('\n');
+        tip.push_str(
+            &app.i18n
+                .t_args("music-seed", &[("seed", seed.to_string().into())]),
+        );
+    }
+    if let Some(note) = &app.music_note {
+        ui.painter().rect_stroke(
+            r.shrink(1.0),
+            CornerRadius::same(theme::BUTTON_RADIUS),
+            Stroke::new(1.5, theme::WARNING_ORANGE),
+            egui::StrokeKind::Inside,
+        );
+        tip.push('\n');
+        tip.push_str(note);
+    }
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.clicked() {
+        out.push(Command::ToggleMusic);
+    }
+    // Right-click: Play and Stop on Ctrl+0; Loop greyed out and ticked (it never ends);
+    // no Replace….
+    let t = |id: &str| app.i18n.t(id);
+    egui::Popup::context_menu(&resp)
+        .frame(popup_frame())
+        .show(|ui| {
+            use crate::widgets::{menu_row, menu_row_tinted};
+            if menu_row(ui, None, &t("sound-menu-play"), Some("Ctrl+0"), !on).clicked() {
+                out.push(Command::PlayMusic);
+                ui.close();
+            }
+            let _ = menu_row_tinted(
+                ui,
+                Some(Icon::Checkmark),
+                &t("sound-menu-loop"),
+                None,
+                false,
+                None,
+            );
+            if menu_row(ui, None, &t("sound-menu-stop"), Some("Ctrl+0"), on).clicked() {
+                out.push(Command::StopMusic);
+                ui.close();
+            }
+        });
+    ui.add_space(6.0);
 }
 
 /// The soundboard's volume, with no box of its own: drag it or type it, double-click for

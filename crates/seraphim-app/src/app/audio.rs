@@ -69,7 +69,7 @@ impl SeraphimApp {
         let playing = self.sound_playing() == Some(i);
         match playlist::press(&entries, is_list, at, playing, back) {
             Press::Play(k) => self.play_entry(i, file, entries, k, is_list),
-            Press::Stop if playing => self.stop_sounds(),
+            Press::Stop if playing => self.stop_sound(),
             Press::Stop => {}
         }
     }
@@ -107,12 +107,88 @@ impl SeraphimApp {
         });
     }
 
-    /// Fades out whatever the soundboard plays, over a second.
+    /// Fades out whatever the soundboard plays, over a second (the waiting music over
+    /// its own two).
     pub(super) fn stop_sounds(&mut self) {
         if let Some(s) = &self.sounds {
             s.stop();
         }
         self.sound_now = None;
+        self.stop_music();
+    }
+
+    /// Fades out the soundboard's sound (not the music), as a button's own Stop does.
+    pub(super) fn stop_sound(&mut self) {
+        if let Some(s) = &self.sounds {
+            s.stop();
+        }
+        self.sound_now = None;
+    }
+
+    /// Whether the waiting music (button 0) plays, not on its way out.
+    pub fn music_playing(&self) -> bool {
+        self.music
+            .as_ref()
+            .is_some_and(seraphim_win::music_stream::MusicStream::is_playing)
+    }
+
+    /// The waiting music plays a new piece, fading in (`--music-seed`'s, or a new seed),
+    /// unless it plays already; one fading out goes on fading under it.
+    pub(super) fn play_music(&mut self) {
+        if self.music_playing() || !self.plays_sounds {
+            return;
+        }
+        let seed = self.music_seed_arg.unwrap_or_else(new_music_seed);
+        let volume = self.settings.sounds.volume_pct as f32 / 100.0;
+        if let Some(old) = self.music.take() {
+            old.fade_out();
+            self.music_leaving = Some(old);
+        }
+        self.music = seraphim_win::music_stream::MusicStream::start(seed, volume);
+        if self.music.is_some() {
+            self.music_seed = Some(seed);
+            self.music_note = None;
+        } else {
+            self.music_note = Some(self.i18n.t("music-failed"));
+        }
+    }
+
+    /// The waiting music fades out.
+    pub(super) fn stop_music(&mut self) {
+        if let Some(m) = self.music.take() {
+            m.fade_out();
+            // A piece already fading out under this one stops now: one tail at a time.
+            self.music_leaving = Some(m);
+        }
+    }
+
+    /// Ctrl+0: the waiting music on, or off.
+    pub(super) fn toggle_music(&mut self) {
+        if self.music_playing() {
+            self.stop_music();
+        } else {
+            self.play_music();
+        }
+    }
+
+    /// Each frame: the music ducks while a cue plays on the soundboard; a piece that
+    /// faded out, or whose stream ended (its device went), is let go.
+    pub(super) fn music_step(&mut self, ctx: &Context) {
+        let cue = self.sound_playing().is_some();
+        for m in [&self.music, &self.music_leaving].into_iter().flatten() {
+            m.set_ducked(cue);
+        }
+        if self.music_leaving.as_ref().is_some_and(|m| !m.is_alive()) {
+            self.music_leaving = None;
+        }
+        if self.music.as_ref().is_some_and(|m| !m.is_alive()) {
+            self.music = None;
+            self.music_note = Some(self.i18n.t("music-failed"));
+        }
+        if self.music.is_some() || self.music_leaving.is_some() {
+            // The button's equalizer moves, and the end of a fade is noticed.
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
     }
 
     /// What the soundboard's player reported: a playlist goes on to its next entry when
@@ -443,3 +519,17 @@ pub(super) type SoundPut = (
     std::path::PathBuf,
     Result<(), crate::folders::PutError>,
 );
+
+/// A new piece's seed: six digits, easy to read out and type back (`--music-seed`).
+fn new_music_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    /// Seeds run from 0 to one under this.
+    const SEEDS: u64 = 1_000_000;
+    // The standard library's random keys, fresh each call: no extra crate for a dice roll.
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    h.write_u32(nanos);
+    h.finish() % SEEDS
+}

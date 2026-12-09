@@ -55,6 +55,8 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Waiting music on soundboard button 0: light, swung game-menu style music, made by Seraphim as it plays (no recording ships) and never quite the same twice; each start is a new piece with its own tune, tempo and band (flute, marimba or vibraphone; piano and / or organ; glockenspiel, whistle and kick in some pieces). A click or Ctrl+0 fades it in over 2 s, again fades it out; it ducks to 30 % while another sound plays and comes back after. Its seed is in the button's tip and Settings → Debug; `seraphim.exe --music-seed <n>` plays that piece again
+- `seraphim-cli sound 0` turns the music on or off, `sound 0 play` / `sound 0 stop`; `state` lists `music` (playing, seed)
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
 - Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
@@ -97,6 +99,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Stop every sound is Ctrl+Shift+0 (was Ctrl+0, now the waiting music), and stops the music too; `seraphim-cli sound stop` is now `sound stop all`
 - Show panel: Black sits in the title row (number, ★, name, ▾ … Black, Pin, Float); the screen's Preview | Live runs the full width under the pictures; each section's Preview | Live and Reset sit in its heading row, right of its name; Reset is a curved arrow
 - Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
 - A screen's square (tile and Inspector header) with nothing on it shows two thin corners, as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white

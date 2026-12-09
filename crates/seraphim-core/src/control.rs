@@ -105,11 +105,16 @@ pub enum Request {
         state: Switch,
     },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
-    /// slot, every sound stopped.
+    /// slot, every sound stopped, the waiting music too.
     Sound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         slot: Option<usize>,
         action: SoundAction,
+    },
+    /// The waiting music (button 0): `On` plays a new piece (fading in), `Off` fades it
+    /// out, `Toggle` one or the other, as Ctrl+0.
+    Music {
+        state: Switch,
     },
     /// Every screen but this one fades to black (`On`), or back (`Off`); `Toggle`: back
     /// when they all are, else to black.
@@ -331,9 +336,19 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: (*name).to_owned(),
         }),
         ["state"] => Ok(Request::State),
-        ["sound", "stop"] => Ok(Request::Sound {
+        ["sound", "stop", "all"] => Ok(Request::Sound {
             slot: None,
             action: SoundAction::Stop,
+        }),
+        // Button 0, the waiting music: as Ctrl+0, or played or stopped.
+        ["sound", "0", rest @ ..] => Ok(Request::Music {
+            state: match rest {
+                [] => Switch::Toggle,
+                ["play"] => Switch::On,
+                ["stop"] => Switch::Off,
+                [other] => return Err(format!("{other}: button 0 (the music) plays or stops")),
+                [_, extra, ..] => return Err(format!("{extra}: one word after the button")),
+            },
         }),
         ["sound", n, rest @ ..] if rest.len() <= 2 => {
             let slot = n
@@ -341,7 +356,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 .ok()
                 .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
                 .ok_or_else(|| {
-                    format!("{n}: a button number, 1 to {}", crate::sounds::MAX_SLOTS)
+                    format!(
+                        "{n}: a button number, 0 to {}, or stop all",
+                        crate::sounds::MAX_SLOTS
+                    )
                 })?
                 - 1;
             let action = match rest {
@@ -483,13 +501,18 @@ mod tests {
             })
         );
         assert_eq!(
-            p("sound stop"),
+            p("sound stop all"),
             Ok(Request::Sound {
                 slot: None,
                 action: SoundAction::Stop
             })
         );
-        assert!(p("sound 0").is_err() && p("sound 3 loud").is_err());
+        assert!(p("sound stop").is_err() && p("sound 3 loud").is_err());
+        let music = |state| Ok(Request::Music { state });
+        assert_eq!(p("sound 0"), music(Switch::Toggle));
+        assert_eq!(p("sound 0 play"), music(Switch::On));
+        assert_eq!(p("sound 0 stop"), music(Switch::Off));
+        assert!(p("sound 0 back").is_err() && p("sound 0 loop").is_err());
         let timer = |s: &str| match p(s) {
             Ok(Request::Timer { timer, .. }) => Some(timer),
             _ => None,

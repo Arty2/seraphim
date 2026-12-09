@@ -279,6 +279,17 @@ impl SeraphimApp {
                 self.dispatch(ctx, command);
                 Reply::ok()
             }
+            Request::Music { state } => {
+                self.dispatch(
+                    ctx,
+                    match state {
+                        Switch::On => Command::PlayMusic,
+                        Switch::Off => Command::StopMusic,
+                        Switch::Toggle => Command::ToggleMusic,
+                    },
+                );
+                Reply::ok()
+            }
             Request::BlackoutOthers { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
@@ -421,6 +432,10 @@ impl SeraphimApp {
                 "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
                     .filter(|n| self.settings.sounds.looping(n - 1))
                     .collect::<Vec<_>>(),
+            },
+            "music": {
+                "playing": self.music_playing(),
+                "seed": self.music_seed,
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "media": {

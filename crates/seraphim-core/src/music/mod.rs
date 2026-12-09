@@ -5,10 +5,13 @@
 //! else of Seraphim's is involved, and no recording ships: [`WaitingMusic::fill`] writes
 //! 48 kHz stereo samples, its peaks under [`PEAK_LIMIT`].
 //!
+//! [`level::Level`] fades it in and out and ducks it under a cue, as it plays.
+//!
 //! `cargo run -p seraphim-core --release --example waiting-music -- <seed> <minutes> out.wav`
 //! writes some to a WAV file, to listen to on any machine.
 
 pub mod composer;
+pub mod level;
 pub mod voices;
 
 use std::collections::VecDeque;

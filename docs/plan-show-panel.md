@@ -1,7 +1,7 @@
 # Plan: the Show panel reworked, and waiting music
 
 Changes to the app's Show panel, the tile square and the Inspector toggle, and a new
-soundboard button, 00, that plays music Seraphim makes as it goes. Some of the panel
+soundboard button, 0, that plays music Seraphim makes as it goes. Some of the panel
 changes come from
 the remote-control design exercise ([plan-remote.md](plan-remote.md), now kept for later),
 where they read better than what the app has. Nothing here is built yet. The designs are
@@ -37,7 +37,7 @@ screenshots of 881df4f.
    with a short line under it. It leaves the toolbar, so the window buttons stay in the
    top-right corner. In the Tabular view, where there is no Inspector, it's hidden, as now.
 
-## Waiting music: button 00
+## Waiting music: button 0
 
 Music for before a show, a break or the end: made by Seraphim as it plays, endless, never
 quite the same twice. It is in the spirit of handheld and console game menu and title
@@ -47,21 +47,28 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
 
 ### How it behaves
 
-- **First on the soundboard**, above the ding, numbered **00**, with Carbon's
+- **First on the soundboard**, above the ding, numbered **0**, with Carbon's
   `partition--auto` icon. It can't be replaced or removed: no Replace…, no file
   dropped on it. A file `00_…` in the sounds folder is ignored.
 - **Ctrl+0, or a click: fades in over 2 s.** Again: fades out over 2 s and stops. While
   it plays, the button shows the equalizer, as a playing sound does.
 - **Stop All moves to Ctrl+Shift+0** (from Ctrl+0), and stops the music too. That
   matches Ctrl+Shift+1 … 9, which stop sound 1 … 9. The Shortcuts table, tooltips, the
-  manual and `seraphim-cli` (`sound stop all`; `sound 0` toggles the music) follow.
+  manual and `seraphim-cli` follow.
 - **It ducks under a cue.** It plays on its own stream, so a ding, the bells or a sound
   of your own doesn't stop it: the music drops to 30 % over 0.3 s while the cue plays,
   and comes back over 1 s after it ends.
 - **The soundboard's volume** sets its level, as for the other sounds. Its right-click
   menu shows Play / Stop, and Loop greyed out and ticked (it never ends).
 - **Each start is a new piece**: a new seed, so two breaks don't sound alike. The seed
-  is in Settings → Debug, so a tune someone liked can be heard again (`--music-seed`).
+  is in Settings → Debug (and the button's tip), so a tune someone liked can be heard
+  again (`--music-seed`).
+- **Each piece picks its own band** (`composer::Ensemble`): the lead (flute, marimba or
+  vibraphone), the chords (piano, organ, or the piano with the organ held under it),
+  with or without the glockenspiel, the whistle doubling and the kick, how often the
+  bass walks, and how much it swings.
+- **`seraphim-cli`**: `sound 0` toggles it, `sound 0 play` / `sound 0 stop`; `sound stop
+  all` stops everything; `state` lists `music` (playing, seed). No old forms kept.
 
 ### The music
 
@@ -105,7 +112,7 @@ Generated a phrase at a time, from a seed, by rules (no samples):
 - **`seraphim-win::music_stream`**: a WASAPI shared-mode stream, as the Sync click's
   (`sync_audio.rs`), on its own thread, pulling blocks from `WaitingMusic`. Also the
   fades and the ducking gain.
-- **`seraphim-app`**: button 00 in `views/soundboard.rs`, Ctrl+0 / Ctrl+Shift+0 in
+- **`seraphim-app`**: button 0 in `views/soundboard.rs`, Ctrl+0 / Ctrl+Shift+0 in
   `app/mod.rs`, the duck when a cue starts and ends (the sound player already reports
   both).
 - **Tests (core):** the same seed gives the same samples; different seeds differ; no
@@ -124,7 +131,7 @@ Generated a phrase at a time, from a seed, by rules (no samples):
 | 4–5 | `header.rs` (`stage_switch`, `preview_live` takes a width), each section's caller (`timer.rs`, `media.rs`, `masks.rs`, `patterns.rs`); `icons.rs` gains `Reset` (`assets/icons/carbon/reset.svg` is there) |
 | 6 | `views/patterns.rs` (the square: two 1 px corner strokes, inset by a fifth of its side, when nothing shows; the timer's icon at four fifths of the side), `views/inspector.rs` (its header uses the same square) |
 | 7–8 | `chrome.rs` (the toggle leaves the toolbar), `views/soundboard.rs` (the toggle at the top; the scroll area starts under it) |
-| Text | `assets/i18n/en/seraphim.ftl`: the docked ×'s tooltip stays (Tabular only); button 00's name and tooltip, and the Stop All key, change |
+| Text | `assets/i18n/en/seraphim.ftl`: the docked ×'s tooltip stays (Tabular only); button 0's name and tooltip, and the Stop All key, change |
 
 For the panel changes, check in `--demo` and in the CI screenshot walk (scenes 14–22 show the panel). Add the
 change to `CHANGELOG.md`. Run fmt, the core and CLI tests, and clippy for Windows both
@@ -142,5 +149,5 @@ ways. The panel changes touch nothing in core.
 1. **Panel** (changes 1–8): one pull request, checked in `--demo` and by the CI
    screenshot walk; CHANGELOG entry.
 2. **Waiting music**: `core::music` and its WAV example first (judged by ear on any
-   machine, tests on Linux), then `seraphim-win::music_stream`, then button 00, the keys
+   machine, tests on Linux), then `seraphim-win::music_stream`, then button 0, the keys
    and ducking in the app. A second pull request, with its CHANGELOG entry.
