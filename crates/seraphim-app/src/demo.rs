@@ -1191,6 +1191,36 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::WidgetMode);
         }
     }),
+    // Forty-character names, to check each place cuts them with "…" (and shows them in
+    // full on hover): the canvas, the Inspector header, the profile menu and the Show
+    // panel's title.
+    ("24-long-names", |app, ctx, frame| {
+        if frame == 0 {
+            app.dispatch(ctx, Command::WidgetMode);
+            app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
+            if let Some(key) = app
+                .monitors()
+                .iter()
+                .find(|m| m.number == 2)
+                .map(|m| m.key.clone())
+            {
+                app.dispatch(
+                    ctx,
+                    Command::SetNickname(
+                        key.clone(),
+                        "Conference Room Left Projector, Ceiling".into(),
+                    ),
+                );
+                app.dispatch(ctx, Command::Select(key.clone()));
+                app.dispatch(
+                    ctx,
+                    Command::SaveProfileAs("Main Hall — Evening Service With Choir".into()),
+                );
+                app.dispatch(ctx, Command::DockPatternWindow(true));
+                app.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+            }
+        }
+    }),
 ];
 
 impl Shots {

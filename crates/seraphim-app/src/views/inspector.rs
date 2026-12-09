@@ -205,7 +205,17 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     } else {
         let tg = truncated(ui, &title, title_font, theme::TEXT, width - 40.0);
         let title_rect = Rect::from_min_size(pos2(title_left, title_top), tg.size());
+        let elided = tg.elided;
         ui.painter().galley(title_rect.min, tg, theme::TEXT);
+        // Cut short: the whole name on hover.
+        if elided {
+            ui.interact(
+                title_rect,
+                egui::Id::unique(("inspector_title", &m.key)),
+                Sense::hover(),
+            )
+            .on_hover_text(&title);
+        }
         // Nickname button (Carbon text--wrap) right after the title.
         let nb = Rect::from_min_size(
             pos2(title_rect.right() + 6.0, title_rect.center().y - 7.0),

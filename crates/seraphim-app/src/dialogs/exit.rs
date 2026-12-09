@@ -1,7 +1,7 @@
 //! "Save before quitting?" when the setup has unsaved changes against the active profile
 //! (or nothing is saved yet): Save, Quit without saving, or Cancel.
 
-use egui::{Align, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, RichText, Stroke, Ui};
+use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};
 
 use crate::app::{Command, ExitChoice, SeraphimApp};
 use crate::icons::Icon;
@@ -43,23 +43,28 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ui.add_space(8.0);
             ui.label(RichText::new(body).font(theme::body()).color(theme::TEXT2));
             ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::new(Icon::Save, &t("save"))
-                    .kind(Kind::Primary)
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Exit(ExitChoice::Save));
-                }
-                if Btn::text(&t("exit-discard")).show(ui).clicked() {
-                    out.push(Command::Exit(ExitChoice::Discard));
-                }
-                if Btn::text(&t("cancel")).show(ui).clicked() {
-                    out.push(Command::Exit(ExitChoice::Cancel));
-                }
-            });
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Save, &t("save")).kind(Kind::Primary),
+                    Btn::text(&t("exit-discard")),
+                    Btn::text(&t("cancel")),
+                ],
+            );
+            if b[0].clicked() {
+                out.push(Command::Exit(ExitChoice::Save));
+            }
+            if b[1].clicked() {
+                out.push(Command::Exit(ExitChoice::Discard));
+            }
+            if b[2].clicked() {
+                out.push(Command::Exit(ExitChoice::Cancel));
+            }
         });
+    // Esc cancels; Enter saves (the main action).
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         out.push(Command::Exit(ExitChoice::Cancel));
+    } else if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+        out.push(Command::Exit(ExitChoice::Save));
     }
 }

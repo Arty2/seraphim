@@ -204,6 +204,7 @@ impl<'a> Btn<'a> {
 
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect, &response, galley, badge);
+            focus_ring(ui, &response, rect);
         }
         // An empty tip shows nothing; a disabled button's tip still shows (it says why).
         if let Some(tip) = self.tip.filter(|t| !t.is_empty()) {
@@ -716,9 +717,53 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
     ui.painter()
         .circle_filled(pos2(x, rect.center().y), 7.0, knob.gamma_multiply(a));
+    focus_ring(ui, &resp, rect);
     let enabled_ = enabled;
     resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled_, on, ""));
     resp
+}
+
+/// A dialog's buttons, right-aligned in Windows' order: the main action first, then the
+/// others, Cancel or Close last (`[Save] [Don't Save] [Cancel]`). Returns their
+/// responses in the order given.
+pub fn dialog_buttons(ui: &mut Ui, buttons: Vec<Btn<'_>>) -> Vec<Response> {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // Right to left: the last one first.
+        let mut shown: Vec<Response> = buttons.into_iter().rev().map(|b| b.show(ui)).collect();
+        shown.reverse();
+        shown
+    })
+    .inner
+}
+
+/// Whether the keyboard moves the focus now (Tab was pressed since the last click): only
+/// then is the focused control ringed, as in Windows.
+fn keyboard_nav_id() -> egui::Id {
+    egui::Id::unique("keyboard navigation")
+}
+
+/// Notes Tab (keyboard navigation starts) and clicks (it ends), once a frame.
+pub fn track_keyboard_nav(ctx: &egui::Context) {
+    let (tab, click) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed()));
+    if tab || click {
+        ctx.data_mut(|d| d.insert_temp(keyboard_nav_id(), tab && !click));
+    }
+}
+
+/// The accent ring, 2 px outside a control that has the keyboard focus.
+pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
+    let nav: bool = ui
+        .ctx()
+        .data(|d| d.get_temp(keyboard_nav_id()))
+        .unwrap_or(false);
+    if nav && response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(theme::BUTTON_RADIUS + 2),
+            Stroke::new(2.0, theme::accent()),
+            StrokeKind::Outside,
+        );
+    }
 }
 
 /// Where [`toggle`] finds its words ("On", "Off"), set once by [`set_toggle_words`].

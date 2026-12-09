@@ -38,11 +38,21 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             app.is_audience(&m.key),
             if m.primary { theme::TEXT } else { theme::TEXT3 },
         );
-        ui.label(
-            RichText::new(crate::specs::title(m))
-                .font(egui::FontId::new(13.5, theme::semibold()))
-                .color(theme::TEXT),
-        );
+        // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
+        // buttons on the right.
+        const BUTTONS_W: f32 = 140.0;
+        let room = (ui.available_width() - BUTTONS_W).max(40.0);
+        ui.scope(|ui| {
+            ui.set_max_width(room);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::specs::title(m))
+                        .font(egui::FontId::new(13.5, theme::semibold()))
+                        .color(theme::TEXT),
+                )
+                .truncate(),
+            );
+        });
         // ▾: another monitor (it's selected, and the panel follows).
         let pick = Btn::icon(Icon::ChevronDown)
             .kind(Kind::Quiet)

@@ -1566,3 +1566,25 @@ fn copy_button(ui: &mut Ui, app: &SeraphimApp, id: &str) -> bool {
     }
     clicked
 }
+
+#[cfg(test)]
+mod tests {
+    use super::APP_SHORTCUTS;
+
+    #[test]
+    fn every_app_shortcut_has_a_name_and_its_own_keys() {
+        let ftl = include_str!("../../../../assets/i18n/en/seraphim.ftl");
+        let mut seen = std::collections::HashSet::new();
+        for (id, keys) in APP_SHORTCUTS {
+            assert!(
+                ftl.lines().any(|l| l.starts_with(&format!("{id} = "))),
+                "{id} has no string"
+            );
+            // Ctrl+Enter is two actions in two places: over a timer's tile it resets,
+            // elsewhere it applies.
+            if *keys != "Ctrl+Enter" {
+                assert!(seen.insert(*keys), "{keys} is taken twice");
+            }
+        }
+    }
+}

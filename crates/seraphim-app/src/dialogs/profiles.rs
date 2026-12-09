@@ -513,25 +513,33 @@ fn footer_row(
             {
                 out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // Nothing to load when the setup already is the profile.
-                let current = profile.is_some_and(|p| app.profile_differences(p) == 0);
-                let already = t("load-profile-current");
-                let load = Btn::new(Icon::Checkmark, &t("load-profile"))
-                    .kind(Kind::Primary)
-                    .enabled(profile.is_some() && !current)
-                    .tip(if current { &already } else { "" })
-                    .show(ui);
-                if load.clicked()
-                    && let Some(p) = profile
-                {
-                    out.push(Command::SelectProfile(p.name.clone()));
-                    out.push(Command::OpenProfiles(false));
-                }
-                if Btn::text(&t("close")).show(ui).clicked() {
-                    out.push(Command::OpenProfiles(false));
-                }
-            });
+            // Nothing to load when the setup already is the profile.
+            let current = profile.is_some_and(|p| app.profile_differences(p) == 0);
+            let already = t("load-profile-current");
+            let can_load = profile.is_some() && !current;
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Checkmark, &t("load-profile"))
+                        .kind(Kind::Primary)
+                        .enabled(can_load)
+                        .tip(if current { &already } else { "" }),
+                    Btn::text(&t("close")),
+                ],
+            );
+            // Enter loads (the main action), when no field takes it.
+            let enter = can_load
+                && !ui.ctx().egui_wants_keyboard_input()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (b[0].clicked() || enter)
+                && let Some(p) = profile
+            {
+                out.push(Command::SelectProfile(p.name.clone()));
+                out.push(Command::OpenProfiles(false));
+            }
+            if b[1].clicked() {
+                out.push(Command::OpenProfiles(false));
+            }
         },
     );
 }
@@ -571,20 +579,23 @@ pub fn save_as(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let save = Btn::new(Icon::Save, &t("save"))
-                    .kind(Kind::Primary)
-                    .enabled(!name.trim().is_empty())
-                    .show(ui);
-                if (save.clicked() || enter) && !name.trim().is_empty() {
-                    out.push(Command::SaveProfileAs(name.trim().to_owned()));
-                    done = true;
-                }
-                if Btn::text(&t("cancel")).show(ui).clicked() {
-                    out.push(Command::OpenSaveAs(false));
-                    done = true;
-                }
-            });
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Save, &t("save"))
+                        .kind(Kind::Primary)
+                        .enabled(!name.trim().is_empty()),
+                    Btn::text(&t("cancel")),
+                ],
+            );
+            if (b[0].clicked() || enter) && !name.trim().is_empty() {
+                out.push(Command::SaveProfileAs(name.trim().to_owned()));
+                done = true;
+            }
+            if b[1].clicked() {
+                out.push(Command::OpenSaveAs(false));
+                done = true;
+            }
         });
     if modal.should_close() {
         out.push(Command::OpenSaveAs(false));

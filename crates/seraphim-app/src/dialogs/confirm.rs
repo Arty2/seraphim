@@ -2,7 +2,7 @@
 //! dropped onto one (Settings → Safety, off by default), and a staged change that would
 //! flash or move one (in builds with Apply).
 
-use egui::{Align, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, RichText, Stroke, Ui};
+use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};
 
 use crate::app::{Command, Confirm, SeraphimApp};
 use crate::icons::Icon;
@@ -51,14 +51,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ui.add_space(8.0);
             ui.label(RichText::new(body).color(theme::TEXT2));
             ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::text(&go).kind(Kind::Danger).show(ui).clicked() {
-                    out.push(Command::Confirmed(true));
-                }
-                if Btn::text(&t("cancel")).show(ui).clicked() {
-                    out.push(Command::Confirmed(false));
-                }
-            });
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![Btn::text(&go).kind(Kind::Danger), Btn::text(&t("cancel"))],
+            );
+            if b[0].clicked() {
+                out.push(Command::Confirmed(true));
+            }
+            if b[1].clicked() {
+                out.push(Command::Confirmed(false));
+            }
         });
     if modal.should_close() {
         out.push(Command::Confirmed(false));

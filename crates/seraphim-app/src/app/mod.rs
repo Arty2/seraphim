@@ -1419,6 +1419,7 @@ impl SeraphimApp {
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        crate::widgets::track_keyboard_nav(ctx);
         if ctx.cumulative_frame_nr() == 0 {
             crate::widgets::set_toggle_words(
                 ctx,

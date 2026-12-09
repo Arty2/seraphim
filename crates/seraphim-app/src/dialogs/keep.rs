@@ -43,19 +43,20 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .color(theme::TEXT2),
             );
             ui.add_space(14.0);
-            // Revert first, and the default (Enter); Keep Changes to its right.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::new(Icon::Checkmark, &t("keep")).show(ui).clicked() {
-                    out.push(Command::KeepApplied);
-                }
-                if Btn::new(Icon::Undo, &t("revert"))
-                    .kind(Kind::Primary)
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::RevertApplied);
-                }
-            });
+            // As Windows' own: Keep Changes, then Revert, the default (Enter).
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                vec![
+                    Btn::new(Icon::Checkmark, &t("keep")),
+                    Btn::new(Icon::Undo, &t("revert")).kind(Kind::Primary),
+                ],
+            );
+            if b[0].clicked() {
+                out.push(Command::KeepApplied);
+            }
+            if b[1].clicked() {
+                out.push(Command::RevertApplied);
+            }
         });
     // Esc or Enter reverts, like Windows' own dialog.
     if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
