@@ -44,7 +44,7 @@ Differences from the sketch below:
   - While **muted**, the curve or line is drawn dashed instead of solid.
   - If the output is **another device**, a round badge (1.5 px border), the same 34 px size as the square buttons, sits just above the
     mute button, joined to it by a short vertical line, showing that sound goes elsewhere.
-- Mockups (`png/`):
+- Mockups (`../mockups/seraphim.html`; the rendered PNGs were removed, as they no longer match the app — see the CI screenshots):
   - `13a-audio-muted` (`?v=j&mute=1`)
   - `13b-audio-volume-menu` (`?v=j&vol=open`)
   - `13c-audio-output-menu` (`?v=j&out=open`)

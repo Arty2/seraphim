@@ -1,20 +1,27 @@
 # Seraphim UI mockups
 
-HTML/CSS mockups of the Seraphim GUI, agreed during design review. They are the visual
-reference for the egui implementation. They are not shipped code.
+HTML/CSS proposals for the Seraphim GUI, made for design review before a change is built.
+They are not shipped code, and they are not the reference for what is built: the app has
+moved on since most of them were drawn. **What is built is what the CI screenshots show**
+(`seraphim.exe --demo --screenshots <dir>`; the Build job uploads them as
+`screenshots-<sha>`). Start a new proposal from those.
+
+Rendered PNGs aren't kept here: they went stale as the app changed. Render a page into a
+folder of your own when you need pictures (Node and Playwright with Chromium).
 
 | File | What it is |
 |---|---|
-| `seraphim.html` | Every screen. Pick one with query parameters (see below). |
-| `styles.css` | Design tokens and component styles. |
-| `icons.js` | IBM Carbon icon paths used by the mockups (32 px set). |
-| `render.js` | Renders every screen to `png/` with Playwright at 2× scale. |
-| `png/` | The rendered screens. |
+| `remote.html` | **Current:** the remote control and the soundboard beside the docked Show panel ([docs/plan-remote.md](../../docs/plan-remote.md)). Screens with `?s=`; `node remote-render.js <dir>` renders them. |
+| `v030.html` | v0.3.0 proposals ([docs/plan-v0.3.0.md](../../docs/plan-v0.3.0.md)), `?s=<screen>`; mostly built since. |
+| `seraphim.html` | The first design (v0.1–v0.2), every screen by query (below). Historical. |
+| `styles.css` | That first design's tokens and styles. `theme.rs` holds the app's. |
+| `icons.js` | IBM Carbon icon paths for `seraphim.html`. |
+| `v030-icons.js` | The app's own icons for `v030.html` and `remote.html`, built by `node v030-icons.build.js`. |
 | `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |
 
-## Screens
+## Screens of `seraphim.html` (historical)
 
-| PNG | Query |
+| Screen | Query |
 |---|---|
 | 01 Graphical view, Interactive on, display 2 blacked out | `?v=j&bo=2` |
 | 02 Previews off (specs inside boxes), Specs tab, no profiles saved | `?v=k&bo=2` |
@@ -49,13 +56,14 @@ reference for the egui implementation. They are not shipped code.
 
 **v0.3.0 proposals** (for review, from [`docs/plan-v0.3.0.md`](../../docs/plan-v0.3.0.md)):
 `v030.html?s=<screen>` (canvas, fps, patterns, wide, screen, menu, tabular, identify,
-settings, revert, soundboard, debug), rendered to `png/v030-*.png` by `node v030-render.js`.
+settings, revert, soundboard, debug); no longer rendered.
 They use the proposed cyan accent; `v030-icons.js` is built from the app's own icons by
 `node v030-icons.build.js`.
 
-Re-render after editing: `node render.js`. It needs Node and Playwright with Chromium.
 
-## Design rules captured in the mockups
+## Design rules captured in the first mockups
+
+Kept for their reasoning; where the CI screenshots differ, the screenshots win.
 
 - **Theme:** dark neutral greys (`#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636`). The
   only colour is the accent `#4589ff`, used for selection, active toggles, staged values,
