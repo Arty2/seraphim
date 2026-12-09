@@ -270,6 +270,48 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
         }
         areas.push((r, which));
     }
+    // A picture or video dropped on the Media section: into this screen's Preview media.
+    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
+        if app.settings.ui.patterns_docked {
+            // Docked, the drop also reaches the main window's own handling: it leaves
+            // this one alone.
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
+        }
+        let dropped = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .find(|p| crate::app::media::is_media_file(p))
+        });
+        if let Some(path) = dropped
+            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
+        {
+            out.push(Command::DropMedia(m.gdi_name.clone(), path));
+        }
+    }
+    // A picture or video dropped on the Media section: into this screen's Preview media.
+    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
+        if app.settings.ui.patterns_docked {
+            // Docked, the drop also reaches the main window's own handling: it leaves
+            // this one alone.
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
+        }
+        let dropped = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .find(|p| crate::app::media::is_media_file(p))
+        });
+        if let Some(path) = dropped
+            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
+        {
+            out.push(Command::DropMedia(m.gdi_name.clone(), path));
+        }
+    }
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
         && let Some(p) = ui.ctx().pointer_hover_pos()
@@ -285,6 +327,11 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
+}
+
+/// The docked panel's Media section, where a dropped file goes to its screen.
+pub fn media_drop_id() -> egui::Id {
+    egui::Id::unique("show panel media drop")
 }
 
 fn edit(out: &mut Vec<Command>, m: &Monitor, e: ScreenEdit) {

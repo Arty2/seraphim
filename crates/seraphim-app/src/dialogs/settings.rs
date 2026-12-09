@@ -624,7 +624,7 @@ fn page(
                 toggle_row(
                     ui,
                     &t("set-clear-history"),
-                    None,
+                    Some(&t("set-clear-history-sub")),
                     &mut s.safety.clear_history_on_exit,
                 );
                 heading(ui, Section::Profiles, "nav-profiles");

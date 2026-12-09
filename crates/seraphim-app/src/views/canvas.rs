@@ -456,7 +456,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     } else {
         ui.ctx().pointer_latest_pos()
     };
-    for ((m, r), at) in monitors.iter().zip(&rects).zip(&placed) {
+    // The selected tile last: drawn over the others where they overlap, and so first to
+    // take the pointer there (egui hands it to the last widget under it).
+    let mut tiles: Vec<_> = monitors.iter().zip(&rects).zip(&placed).collect();
+    tiles.sort_by_key(|((m, _), _)| app.selected.as_ref() == Some(&m.key));
+    for ((m, r), at) in tiles {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         if dragging_file {
             let here = pointer.is_some_and(|p| r.contains(p));

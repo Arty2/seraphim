@@ -379,13 +379,35 @@ pub(super) fn message_row(
         .data(|d| d.get_temp(key))
         .unwrap_or_else(|| shown.to_owned());
     let showing = !shown.is_empty() && typed.trim() == shown;
+    let earlier = app.settings.test_pattern.recent_messages();
     ui.horizontal(|ui| {
         let button_w = 72.0;
+        let gap = ui.spacing().item_spacing.x;
+        // ▾ beside the field: the messages sent before (a click fills the field).
+        let list_w = if earlier.is_empty() { 0.0 } else { 28.0 + gap };
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(t("pw-message-hint"))
-                .desired_width(WIDTH - button_w - ui.spacing().item_spacing.x),
+                .desired_width(WIDTH - button_w - gap - list_w),
         );
+        if !earlier.is_empty() {
+            let list = Btn::icon(Icon::ChevronDown)
+                .tip(&t("pw-message-earlier-tip"))
+                .show(ui);
+            egui::Popup::menu(&list)
+                .frame(crate::widgets::popup_frame())
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(4.0)
+                .width(WIDTH)
+                .show(|ui| {
+                    ui.set_width(WIDTH);
+                    for m in &earlier {
+                        if crate::widgets::menu_item(ui, m, typed.trim() == *m).clicked() {
+                            typed = (*m).to_owned();
+                        }
+                    }
+                });
+        }
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let (label, tip) = if showing {
             (t("pw-message-hide"), t("pw-message-hide-tip"))

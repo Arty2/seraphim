@@ -177,6 +177,8 @@ pub enum Command {
     DeleteProfile(String),
     UpdateProfileFromCurrent(String),
     ImportProfiles,
+    /// A picture or video dropped on the Show panel's Media section, for this screen.
+    DropMedia(String, std::path::PathBuf),
     ExportProfiles,
     /// Empty clears the nickname.
     SetNickname(MonitorKey, String),
@@ -1806,6 +1808,10 @@ impl eframe::App for SeraphimApp {
         if self.pending.is_some() {
             tracing::info!("exit during the countdown: reverting");
             self.revert_applied();
+        }
+        // The messages sent go with the history.
+        if self.settings.safety.clear_history_on_exit {
+            self.settings.test_pattern.messages.clear();
         }
         self.persist(None);
         self.save_show(None);

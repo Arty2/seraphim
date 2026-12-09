@@ -510,6 +510,7 @@ impl SeraphimApp {
                 self.save_profile(&name);
             }
             Command::ImportProfiles => self.import_profiles(ctx),
+            Command::DropMedia(screen, path) => self.import_media(ctx, path, Some(Some(screen))),
             Command::ExportProfiles => self.export_profiles(),
             Command::SetNickname(key, name) => {
                 let name: String = name
@@ -524,6 +525,10 @@ impl SeraphimApp {
             }
             Command::ShowPattern { gdi_name, pattern } => self.show_pattern(ctx, gdi_name, pattern),
             Command::Screen(gdi, edit) => {
+                // A message sent is kept for the message field's list.
+                if let super::ScreenEdit::Message(text) = &edit {
+                    self.settings.test_pattern.remember_message(text);
+                }
                 let now = seraphim_win::os::now();
                 self.edit_screen(ctx, &gdi, |s| edit.apply(s, now));
             }

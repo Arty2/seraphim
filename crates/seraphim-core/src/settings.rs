@@ -314,6 +314,9 @@ pub struct TestPatternSettings {
     /// The pictures chosen before, newest first, as in [`Self::image`], joined by `|`
     /// (which paths can't hold). Personal: never in Debug.
     pub recent: String,
+    /// The messages sent to screens before, newest first, one per line (a message is a
+    /// single line). Personal: never in Debug. ([`Self::remember_message`].)
+    pub messages: String,
     /// The picture's size, percent of its fit (100: as fitted).
     pub scale_pct: u32,
     /// A video plays again from the start when it ends.
@@ -373,6 +376,9 @@ pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
 /// How many pictures the recent list keeps: the newest shown wide, four more under it.
 pub const RECENT_IMAGES: usize = 5;
 
+/// How many sent messages the message field's list keeps.
+pub const RECENT_MESSAGES: usize = 5;
+
 impl TestPatternSettings {
     /// The recent pictures, newest first.
     pub fn recent(&self) -> Vec<&str> {
@@ -387,6 +393,29 @@ impl TestPatternSettings {
             .filter(|n| *n != name)
             .collect::<Vec<_>>()
             .join("|");
+    }
+
+    /// The messages sent before, newest first.
+    pub fn recent_messages(&self) -> Vec<&str> {
+        self.messages
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(RECENT_MESSAGES)
+            .collect()
+    }
+
+    /// Puts `text` first among the messages sent, once, keeping [`RECENT_MESSAGES`].
+    pub fn remember_message(&mut self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() || text.contains(['\n', '\r']) {
+            return;
+        }
+        let mut list: Vec<&str> = std::iter::once(text)
+            .chain(self.recent_messages().into_iter().filter(|m| *m != text))
+            .collect();
+        list.truncate(RECENT_MESSAGES);
+        self.messages = list.join("\n");
     }
 
     /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
@@ -406,6 +435,7 @@ impl Default for TestPatternSettings {
             fit: ImageFit::default(),
             fade_ms: 1000,
             recent: String::new(),
+            messages: String::new(),
             scale_pct: 100,
             video_loop: true,
             video_muted: true,
@@ -831,6 +861,7 @@ impl Settings {
             FADE_MS,
         );
         v.string("test_pattern", "recent", &mut self.test_pattern.recent);
+        v.string("test_pattern", "messages", &mut self.test_pattern.messages);
         v.string(
             "test_pattern",
             "camera_size",
@@ -1773,6 +1804,33 @@ mod tests {
     }
 
     #[test]
+    fn sent_messages_newest_first_once_each() {
+        let mut t = TestPatternSettings::default();
+        for m in [
+            "Q&A",
+            "Break | 10 min",
+            "Q&A",
+            " ",
+            "Back at 3",
+            "a",
+            "b",
+            "c",
+        ] {
+            t.remember_message(m);
+        }
+        assert_eq!(t.recent_messages(), ["c", "b", "a", "Back at 3", "Q&A"]);
+        t.remember_message("two\nlines");
+        assert_eq!(t.recent_messages().len(), RECENT_MESSAGES, "not kept");
+        // Through the file.
+        let s = Settings {
+            test_pattern: t.clone(),
+            ..Default::default()
+        };
+        let (back, _) = Settings::from_toml(&s.to_toml()).unwrap();
+        assert_eq!(back.test_pattern.recent_messages(), t.recent_messages());
+    }
+
+    #[test]
     fn recent_pictures_newest_first_once_each() {
         let mut t = TestPatternSettings::default();
         for n in [
@@ -1890,6 +1948,7 @@ mod tests {
             fit: ImageFit::Cover,
             fade_ms: 2000,
             recent: "a.png|b.jpg".into(),
+            messages: "Back at 3\nQ&A".into(),
             scale_pct: 150,
             video_loop: false,
             video_muted: false,
