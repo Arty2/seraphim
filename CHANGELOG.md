@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
 - Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
 - A video's picture in the Show panel was blurred and stretched: its preview is made at the panel's size, in the video's own shape, and the decoder's padding is cut off (1920 × 1088 is 1920 × 1080)
 - `seraphim-cli sync offset -0.12` was refused as an unknown option; a negative number is a value
