@@ -1,9 +1,12 @@
-# Plan: remote control of the Show panel
+# Later: remote control of the Show panel
+
+**Future, not scheduled.** Kept here until it's picked up; the app's own Show panel work
+is in [plan-show-panel.md](plan-show-panel.md).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
-[`design/mockups/remote.html`](../design/mockups/remote.html) (render them with
-`node design/mockups/remote-render.js <folder>`; the PNGs aren't kept in the repository).
+[`design/mockups/show.html`](../design/mockups/show.html) (render them with
+`node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
 The look of today's app is taken from the CI screenshots (`seraphim.exe --screenshots`),
 not from the older mockups.
 
@@ -32,20 +35,17 @@ directly on the local network, so no discovery, signalling or relay is needed.
    recent media and browse Seraphim's media, sounds and patterns folders, play a video
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
-6. **The soundboard stays in the main window.** With the Show panel docked it moves to
-   the panel's right (canvas │ Show │ soundboard │ Inspector); with the panel floating or
-   closed it stays at the window's right edge, as today. The floating Show panel doesn't
-   get it. *(This reading of "keep it at the main window only" is to be confirmed.)*
+6. **The soundboard stays at the main window's right edge**, as today (see
+   plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
 7. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.
 
-## The screens (remote.html)
+## The screens (show.html)
 
 | `?s=` | What |
 |---|---|
-| `desk` | The main window with the Show panel docked, the soundboard to its right, and the Devices button |
-| `devices` | Devices: on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
+| `devices` | Devices (a button in the Show panel's title row): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 | `phone` | Phone: Timer, and Media with a video Live |
 | `phone-more` | Phone: Masks & Patterns, and the soundboard |
@@ -145,13 +145,12 @@ the PC.
 
 | | What | Checked by |
 |---|---|---|
-| R1 | Soundboard to the docked Show panel's right; Devices button (disabled) | `--demo`, CI screenshots |
-| R2 | The typed operations enum (M9 step 3), the UI and the CLI moved onto it | core and CLI tests |
-| R3 | `seraphim-remote`: HTTP, SSE, PIN, sessions, limits | Linux tests over sockets |
-| R4 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
-| R5 | The web app (phone, tablet), stills and badges | Playwright against R3 on Linux, fed by a demo show |
-| R6 | Devices in the app: switch, address, QR (core draws it), PIN, devices list, flash | `--demo`, Windows test pass |
-| R7 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep) | a person on Windows |
+| R1 | The typed operations enum (M9 step 3), the UI and the CLI moved onto it | core and CLI tests |
+| R2 | `seraphim-remote`: HTTP, SSE, PIN, sessions, limits | Linux tests over sockets |
+| R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
+| R4 | The web app (phone, tablet), stills and badges | Playwright against R2 on Linux, fed by a demo show |
+| R5 | Devices in the app: switch, address, QR (core draws it), PIN, devices list, flash | `--demo`, Windows test pass |
+| R6 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep) | a person on Windows |
 
 ## Still open
 

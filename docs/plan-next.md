@@ -18,8 +18,8 @@ before it is.
 
 ## 2. Remote control: the Show panel on another device
 
-Superseded by [plan-remote.md](plan-remote.md), which records the decisions; the notes
-below are the starting point it answered.
+Worked out in [plan-remote.md](plan-remote.md) (decisions and designs), kept for later;
+the notes below are the starting point it answered.
 
 - A web app that copies the Show panel's look, for a phone or tablet on the same Wi-Fi
   network, so the timer, media, masks and patterns can be run away from the computer.

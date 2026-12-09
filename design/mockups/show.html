@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Seraphim remote control: proposals</title>
-<!-- Proposals for docs/plan-remote.md. Drawn to match the app as the CI screenshots show it
+<html lang="en"><head><meta charset="utf-8"><title>Seraphim Show panel and remote control: proposals</title>
+<!-- Proposals for docs/plan-show-panel.md (app, screens app and square) and docs/plan-remote.md (later: the remote). Drawn to match the app as the CI screenshots show it
      (demo mode, --screenshots), not the older mockups. Pick a screen with ?s=<name>;
-     render with: node remote-render.js <output folder> -->
+     render with: node show-render.js <output folder> -->
 <script src="v030-icons.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -100,7 +100,7 @@ svg.i{width:18px;height:18px;fill:currentColor;flex:none}svg.s{width:14px;height
 .hl{outline:2px dashed #fde68a;outline-offset:3px}
 </style></head><body><div id="r"></div>
 <script>
-const P=new URLSearchParams(location.search),S=P.get('s')||'desk';
+const P=new URLSearchParams(location.search),S=P.get('s')||'app';
 const ic=(n,c='i')=>IC2[n]?`<svg class="${c}" viewBox="0 0 32 32">${IC2[n]}</svg>`:'';
 const note=(n,t,x,y,w)=>`<div class="note" style="left:${x}px;top:${y}px;${w?'max-width:'+w+'px':''}"><b>${n}</b>${t}</div>`;
 const btn=(t,i,c='')=>`<div class="btn ${c}">${i?ic(i):''}${t?`<span>${t}</span>`:''}</div>`;
@@ -169,12 +169,46 @@ const bbar=()=>`<div class="bb">${btn('','data--reference','ico')}${btn('Desk �
 const insp=()=>`<div class="insp"><div class="row" style="margin-bottom:8px"><div class="nb" style="background:var(--acc);border-color:var(--acc);width:30px;height:30px">1</div><div><div class="ttl" style="color:var(--tx)">★ U27 4K</div><div style="font-size:11px">Dell U27 4K · 27"</div></div></div><div style="font-size:12px;margin-bottom:16px">Graphics Card (demo) · DisplayPort</div>${['Mode','Role','Display'].map(k=>`<div class="k" style="margin-top:14px">${k}</div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div>`).join('')}</div>`;
 
 const R={};
-// 1. Desktop, docked: the soundboard moves from the window's edge to the Show panel's right.
-R.desk=()=>`<p class="cap">1 · Docked Show panel with the soundboard on its right <small>— canvas │ Show │ soundboard │ Inspector; the window's right edge no longer has it</small></p>
-<div class="win" style="width:1240px;height:716px">${tbar()}<div class="body">${canvas()}${showPanel()}${sbcol()}${insp()}</div>${bbar()}
-${note(1,'Devices: remote control. Lit while the server runs; the badge counts connected devices.',360,92,220)}
-${note(2,'The soundboard now sits on the Show panel’s right edge, the same column as before (52 px).',650,520,200)}
-${note(3,'The soundboard stays in the main window: floating or closed panel, it is at the window’s right edge as today.',900,560,230)}</div>`;
+// ── The app's Show panel, proposed (docs/plan-show-panel.md) ──
+// A section's heading row: its name, then Preview | Live and Reset on the right.
+const sechead=(name,live,empty)=>`<div class="row" style="margin-bottom:10px"><div class="k" style="margin:0">${name}</div><span class="sp"></span>${pl(live).replace('class="pl ',`class="pl " style="flex:none;width:176px;height:30px;${empty?'opacity:.5':''}" data-x="`)}${btn('','reset','ico q')}</div>`;
+// The square on a tile's header: a miniature of what the screen shows, or, blank, the
+// Show button's glyph (two corners in a square) instead of a cross.
+const sq=(k,sel)=>`<span style="width:26px;height:26px;border:1px solid ${sel?'var(--acc)':'#555'};background:#000;display:inline-flex;align-items:center;justify-content:center;color:#9a9a9a;flex:none;overflow:hidden;position:relative">${k==='blank'?ic('fit-to-screen','i s'):k==='timer'?ic('timer','i s').replace('class="i s"','class="i s" style="color:#fff"'):`<span style="position:absolute;inset:0">${pic(k,{fs:6}).replace('class="pic','class="pic" style="border:0;height:100%" data-x="')}</span>`}</span>`;
+function appPanel(){
+ return `<div class="show"><div class="head">
+ <div class="row"><div class="nb">1</div><span style="color:#ddd">★</span><span class="ttl">U27 4K</span>${ic('chevron--down','s')}<span class="sp"></span>${btn('','view--off','ico')}${btn('','pin','ico q')}${btn('','popup','ico q')}</div>
+ <div class="pics">${pic('timer',{fs:30})}${pic('mask',{fs:30,live:true})}</div>
+ <div class="row">${pl(true)}</div></div>
+ <div class="sec">${sechead('Timer',true)}
+ <div class="row" style="margin-bottom:8px"><div class="field">15:00</div>${btn('Clear')}</div>
+ <div class="g3">${btn('Reset','skip--back')}${btn('Timer','timer','on')}${btn('Pause','pause')}</div>
+ <div class="g4">${btn('−1')}${btn('+1')}${btn('−5')}${btn('+10')}</div>
+ <div class="g3">${btn('Heads Up','notification')}${btn("Time's Up",'notification--new','on')}${btn('Overtime','time')}</div>
+ <div class="row"><div class="field" style="color:var(--tx)">Back in 15 minutes</div>${btn('','chevron--down','ico')}${btn('Hide')}</div></div>
+ <div class="sec" style="border-top:1px solid var(--ln);margin-top:8px">${sechead('Media',false,true)}<div class="row">${btn('Choose…','folder--add','wide')}${btn('','folder','ico')}</div></div>
+ <div class="sec" style="border-top:1px solid var(--ln);margin-top:8px">${sechead('Masks',true)}<div class="row">${btn('16:9','','dis')}${btn('4:3','','red')}${btn('2.39:1')}${btn('1:1')}${btn('','contrast','ico')}</div></div></div>`;}
+// The soundboard at the window's right edge, as today, with the Inspector's toggle on top.
+const sbapp=()=>`<div class="sb" style="padding-top:8px">${btn('','right-panel--open','ico on')}<div style="width:30px;height:1px;background:var(--ln);margin:6px 0 4px"></div>${[['notification',1],['notification--new',2],['bullhorn',3],['music',4]].map(([i,n])=>`<div class="s ${n===1?'play':''}">${n===1?eq(16):ic(i)}<span class="n">${n}</span></div>`).join('')}<div class="s" style="color:var(--tx3)">${ic('add--alt')}</div><div class="vol">80 %</div></div>`;
+const tbarApp=()=>`<div class="tb"><div class="brand">${ic('seraphim','l')}SERAPHIM <small>v0.4.0</small></div><span class="dot" style="background:#e05656"></span><span class="sp"></span>${btn('Graphical','container-software')}${btn('','image','ico on')}${btn('','cursor--1','ico')}${btn('','video','ico')}<span class="sp"></span>${btn('','minimize','ico q')}${btn('','square--outline','ico q')}${btn('','shrink-screen','ico q')}</div>`;
+const tileHead=(n,k,sel)=>`<div class="row" style="gap:6px"><div class="nb" style="${sel?'background:var(--acc);border-color:var(--acc)':''}">${n}</div><span class="ttl" style="font-size:12px">${n===1?'★ U27 4K':'○ WIDE 34'}</span><span class="sp"></span>${ic('view','s')}${sq(k,false)}</div>`;
+const canvasApp=()=>`<div class="canvas">
+ <div style="position:absolute;right:12px;top:10px">${btn('','fit-to-screen','ico on')}</div>
+ <div style="position:absolute;left:24px;top:200px;width:190px">${tileHead(1,'timer',true)}<div style="height:6px"></div>${pic('mask',{fs:30}).replace('class="pic','class="pic" style="border-color:var(--acc);border-width:2px" data-x="')}</div>
+ <div style="position:absolute;left:236px;top:226px;width:170px">${tileHead(2,'blank')}<div style="height:6px"></div>${pic('desktop').replace('class="pic','class="pic" style="border-color:#4a4a4a" data-x="')}</div>
+ <div style="position:absolute;left:12px;bottom:12px">${btn('Pixels','grid')}</div></div>`;
+R.app=()=>`<p class="cap">1 · The Show panel, reworked <small>— canvas │ Show (docked) │ Inspector │ soundboard at the window’s edge, as today</small></p>
+<div class="win" style="width:1300px;height:760px">${tbarApp()}<div class="body">${canvasApp()}${appPanel()}${insp()}${sbapp()}</div>${bbar()}
+${note(1,'Black moves up into the title row. Docked, no ×: the canvas’s Show button (and Esc) close it.',300,60,250)}
+${note(2,'The whole screen’s Preview | Live, alone and full width, under the pictures.',300,140,220)}
+${note(3,'Each section’s Preview | Live and Reset (Carbon “reset”) in its heading row.',300,215,220)}
+${note(4,'The Inspector’s toggle, centred above the soundboard (moved from the toolbar).',1050,420,200)}
+${note(5,'Blank square: two corners in a square, the Show button’s glyph, instead of a cross.',40,470,230)}</div>`;
+// The tile square's states, large.
+R.square=()=>`<p class="cap">2 · The square on a tile and in the Inspector’s header <small>— what the screen shows; click to open the Show panel</small></p>
+<div class="row" style="gap:36px;align-items:flex-start">${[['blank','Nothing on it (was a cross)'],['timer','A timer'],['grid','A pattern'],['picture','Media']].map(([k,t])=>`<div class="col" style="align-items:center;gap:10px"><div style="transform:scale(2.4);transform-origin:center;margin:22px">${sq(k)}</div><span style="color:#c8cdd4;font-size:12px">${t}</span></div>`).join('')}
+<div class="col" style="align-items:center;gap:10px"><div style="margin:14px">${btn('','fit-to-screen','ico on')}</div><span style="color:#c8cdd4;font-size:12px">The canvas’s Show button</span></div></div>`;
+
 // 3. Devices popover.
 R.devices=()=>`<p class="cap">2 · Devices <small>— from the Show panel’s title bar: the server switch, the address, a QR code, the PIN, and who is connected</small></p>
 <div class="win" style="width:900px;height:640px"><div class="body">${showPanel()}<div class="canvas"></div></div>
@@ -225,7 +259,7 @@ function phoneMain(tab,extra=''){
  <div class="row" style="margin:14px 0 10px"><div class="k" style="margin:0">Patterns</div><span class="sp"></span>${pl(true).replace('class="pl ','class="pl " style="flex:none;width:170px;height:30px" data-x="')}${btn('','reset','ico q')}</div>
  <div class="g3">${[['none','None'],['grid','Grid',1],['pattern-bars','Color Bars'],['black','Black']].map(([p,n,on])=>`<div class="ptile ${on?'on':''}">${pic(p,{fs:10})}${n}</div>`).join('')}</div></div>`;
  const so=`<div class="pad" style="padding-top:4px"><div class="row" style="margin-bottom:10px"><div class="k" style="margin:0">Soundboard</div><span class="sp"></span><span style="color:var(--tx2);font-size:12px">${ic('volume--up','s')} 80 %</span></div>
- <div class="snd">${[['notification','Ding',1],['notification--new','Bells',2],['bullhorn','Announcement',3,'play'],['music','Walk-in',4,'',1],['music','Applause',5],['','Empty',6,'empty']].map(([i,n,no,c,lp])=>`<div class="c ${c||''}"><span class="n">${no}</span>${lp?`<span class="lp">${ic('repeat','s')}</span>`:''}${c==='play'?eq(22):c==='empty'?ic('add','l'):ic(i,'l')}<span>${n}</span>${c==='play'?'<span style="font-size:10.5px;color:var(--tx2)">0:04 / 0:09</span>':''}</div>`).join('')}</div>
+ <div class="snd">${[['notification','Ding',1],['notification--new','Bells',2],['bullhorn','Announcement',3,'play'],['music','Walk-in',4,'',1],['music','Applause',5],['','Empty',6,'empty']].map(([i,n,no,c,lp])=>`<div class="c ${c||''}"><span class="n">${no}</span>${lp?`<span class="lp">${ic('repeat','s')}</span>`:''}${c==='play'?eq(22):c==='empty'?ic('add','l'):ic(i,'l')}${c==='play'?'<span style="font-size:10.5px;color:var(--tx2)">0:04 / 0:09</span>':''}</div>`).join('')}</div>
  <div class="row" style="margin-top:14px">${btn('Stop All','stop--filled','wide')}</div>
  <div style="font-size:11.5px;color:var(--tx3);margin-top:10px;line-height:1.45">Tap plays, tap again stops. Hold for Play, Loop and Stop. Sounds play on the computer.</div></div>`;
  const body={timer:t,media:m,masks:k,sounds:so}[tab];
@@ -261,7 +295,7 @@ R.tablet=()=>`<p class="cap">7 · Tablet, landscape <small>— pictures │ sect
   <div class="row" style="margin-top:12px;font-size:11.5px;color:var(--tx3);gap:6px">${ic('time','s')} PC clock 18:42:07 · in step (±20 ms)</div></div>
  <div style="flex:1;overflow:hidden">${showPanel({devOn:false,w:'100%'}).replace(/<div class="head">[\s\S]*?<\/div><\/div>\s*<div class="sec">/,'<div class="sec">')}</div>
  <div style="width:150px;border-left:1px solid var(--ln);background:var(--bg2);padding:12px;display:flex;flex-direction:column;gap:8px"><div class="k" style="margin:0">Sounds</div>
- ${[['notification','Ding'],['notification--new','Bells'],['bullhorn','Announce','play'],['music','Walk-in']].map(([i,n,c])=>`<div class="btn ${c?'on':''}" style="height:56px;justify-content:flex-start">${c?eq(18):ic(i)}${n}</div>`).join('')}
+ ${[['notification','Ding'],['notification--new','Bells'],['bullhorn','Announce','play'],['music','Walk-in']].map(([i,n,c])=>`<div class="btn ${c?'on':''}" style="height:56px;justify-content:center">${c?eq(18):ic(i)}</div>`).join('')}
  <div class="sp"></div>${btn('Stop All','stop--filled')}<div style="text-align:center;font-size:12px">${ic('volume--up','s')} 80 %</div></div></div></div>`;
 // 8. What a picture shows, case by case.
 R.states=()=>{const c=[['timer','Countdown running'],['warn','Near the end (orange)'],['over','Overtime (red, +)'],['paused','Paused (yellow)'],
@@ -270,5 +304,5 @@ R.states=()=>{const c=[['timer','Countdown running'],['warn','Near the end (oran
  return `<p class="cap">8 · What the pictures show <small>— drawn on the device from the state; only stills are images, and the timer is never one</small></p>
 <div style="display:grid;grid-template-columns:repeat(4,240px);gap:18px 18px">${c.map(([k,t],i)=>`<div>${pic(k,{fs:40,live:true,age:k==='desktop'||k==='mask'?'8 s':null})}<div style="font-size:11.5px;color:#c8cdd4;margin-top:6px">${t}</div></div>`).join('')}
 <div>${pic('timer',{fs:40,lost:true})}<div style="font-size:11.5px;color:#c8cdd4;margin-top:6px">Connection lost: dashed, the timer goes on by its last state, buttons off</div></div></div>`};
-document.getElementById('r').innerHTML=(R[S]||R.desk)();
+document.getElementById('r').innerHTML=(R[S]||R.app)();
 </script></body></html>

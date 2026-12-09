@@ -11,12 +11,12 @@ folder of your own when you need pictures (Node and Playwright with Chromium).
 
 | File | What it is |
 |---|---|
-| `remote.html` | **Current:** the remote control and the soundboard beside the docked Show panel ([docs/plan-remote.md](../../docs/plan-remote.md)). Screens with `?s=`; `node remote-render.js <dir>` renders them. |
+| `show.html` | **Current:** the Show panel reworked (`?s=app`, `?s=square`; [docs/plan-show-panel.md](../../docs/plan-show-panel.md)) and, for later, the remote control (the other screens; [docs/plan-remote.md](../../docs/plan-remote.md)). `node show-render.js <dir>` renders them. |
 | `v030.html` | v0.3.0 proposals ([docs/plan-v0.3.0.md](../../docs/plan-v0.3.0.md)), `?s=<screen>`; mostly built since. |
 | `seraphim.html` | The first design (v0.1–v0.2), every screen by query (below). Historical. |
 | `styles.css` | That first design's tokens and styles. `theme.rs` holds the app's. |
 | `icons.js` | IBM Carbon icon paths for `seraphim.html`. |
-| `v030-icons.js` | The app's own icons for `v030.html` and `remote.html`, built by `node v030-icons.build.js`. |
+| `v030-icons.js` | The app's own icons for `v030.html` and `show.html`, built by `node v030-icons.build.js`. |
 | `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |
 
 ## Screens of `seraphim.html` (historical)
