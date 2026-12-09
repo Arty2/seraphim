@@ -391,13 +391,19 @@ screens, Identify side by side) need a second extended screen.
       others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
       at −0.05. `state` lists `sounds` (playing, looping), `music` (playing, seed) and
       `sync_offset_ms`. `sound 0` starts the music, again stops it; `sound 0 play`,
-      `sound 0 stop`; `sound 0 loop` exits 2.
+      `sound 0 stop`; `sound 0 shuffle` fades across to a new piece (the seed in `state`
+      changes); `sound 0 loop` exits 2.
 - [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon (no loop
       circle), "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
       2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
       ding) while it plays: the music drops quickly and comes back over a second, never
-      stops. Ctrl+0 again: it fades out over 2 s. Start it again: a different piece. Right-
-      click: Play and Stop (Ctrl+0), Loop greyed out and ticked, no Replace…. Ctrl+Shift+0
+      stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
+      restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
+      fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
+      click: Play and Stop (Ctrl+0), Loop greyed out and ticked, New Piece, no Replace….
+- [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
+      it: the loop circle appears and it doesn't play; again: the circle goes. A quick
+      click still plays. The built-in three only play. Ctrl+Shift+0
       stops it and any sound. The soundboard's volume sets its level as it plays. Settings
       → Debug names the seed; `seraphim.exe --music-seed <that seed>` plays the same piece.
       Unplug the speakers while it plays: the button gets an orange outline, nothing else

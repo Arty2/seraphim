@@ -116,6 +116,9 @@ pub enum Request {
     Music {
         state: Switch,
     },
+    /// The waiting music changes to a new piece (fading across), as a long press or
+    /// Shift+click on button 0; played if it wasn't.
+    MusicShuffle,
     /// Every screen but this one fades to black (`On`), or back (`Off`); `Toggle`: back
     /// when they all are, else to black.
     BlackoutOthers {
@@ -340,13 +343,18 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             slot: None,
             action: SoundAction::Stop,
         }),
-        // Button 0, the waiting music: as Ctrl+0, or played or stopped.
+        // Button 0, the waiting music: as Ctrl+0, or played, stopped or changed.
+        ["sound", "0", "shuffle"] => Ok(Request::MusicShuffle),
         ["sound", "0", rest @ ..] => Ok(Request::Music {
             state: match rest {
                 [] => Switch::Toggle,
                 ["play"] => Switch::On,
                 ["stop"] => Switch::Off,
-                [other] => return Err(format!("{other}: button 0 (the music) plays or stops")),
+                [other] => {
+                    return Err(format!(
+                        "{other}: button 0 (the music) plays, stops or shuffles"
+                    ));
+                }
                 [_, extra, ..] => return Err(format!("{extra}: one word after the button")),
             },
         }),
@@ -512,7 +520,12 @@ mod tests {
         assert_eq!(p("sound 0"), music(Switch::Toggle));
         assert_eq!(p("sound 0 play"), music(Switch::On));
         assert_eq!(p("sound 0 stop"), music(Switch::Off));
-        assert!(p("sound 0 back").is_err() && p("sound 0 loop").is_err());
+        assert_eq!(p("sound 0 shuffle"), Ok(Request::MusicShuffle));
+        assert!(
+            p("sound 0 back").is_err()
+                && p("sound 0 loop").is_err()
+                && p("sound 0 shuffle now").is_err()
+        );
         let timer = |s: &str| match p(s) {
             Ok(Request::Timer { timer, .. }) => Some(timer),
             _ => None,

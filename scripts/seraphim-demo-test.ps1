@@ -504,6 +504,18 @@ try {
             Invoke-Cli @('sound', '4', 'loop', 'off') | Out-Null
             if (@((Get-State).sounds.looping) -contains 4) { 'still looping' } else { $true }
         }
+        # The waiting music: the demo plays no sound, so only that the words are taken.
+        Check 'sound 0 play, shuffle and stop are accepted' {
+            foreach ($w in @(@('sound', '0', 'play'), @('sound', '0', 'shuffle'), @('sound', '0', 'stop'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code)" }
+            }
+            $true
+        }
+        Check 'sound 0 loop is refused (exit 2)' {
+            $r = Invoke-Cli @('sound', '0', 'loop')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check 'sync offset -0.12, then 0' {
             Invoke-Cli @('sync', 'offset', '-0.12') | Out-Null
             if ((Get-State).sync_offset_ms -ne -120) { return "offset $((Get-State).sync_offset_ms)" }
@@ -798,6 +810,8 @@ foreach ($item in @(
     'Crossfades between patterns and pictures look smooth over the Fade Time.',
     'Video plays (mpv and Windows), loops, pauses with Space; a clock shows over it.',
     'The soundboard: each sound plays once, crossfades, at the chosen volume.',
+    'Waiting music (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
+    'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front.',

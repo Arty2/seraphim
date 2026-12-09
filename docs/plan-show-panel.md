@@ -60,15 +60,17 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
   and comes back over 1 s after it ends.
 - **The soundboard's volume** sets its level, as for the other sounds. Its right-click
   menu shows Play / Stop, and Loop greyed out and ticked (it never ends).
-- **Each start is a new piece**: a new seed, so two breaks don't sound alike. The seed
-  is in Settings → Debug (and the button's tip), so a tune someone liked can be heard
-  again (`--music-seed`).
+- **One piece until it's shuffled**: the seed is kept in the settings, so the tune
+  someone liked plays again next time; a long press or Shift+click on button 0 (or New
+  Piece in its menu, `sound 0 shuffle`) fades across to a new one. The seed is in
+  Settings → Debug and the button's tip (`--music-seed` plays a given one). The same
+  long press or Shift+click on a user's sound button turns its Loop on or off.
 - **Each piece picks its own band** (`composer::Ensemble`): the lead (flute, marimba or
   vibraphone), the chords (piano, organ, the piano with the organ held under it, or a voice
   organ: a saw through sliding vowel formants, each chord sung as a babbled syllable),
   with or without the glockenspiel, the whistle doubling and the kick, how often the
   bass walks, and how much it swings.
-- **`seraphim-cli`**: `sound 0` toggles it, `sound 0 play` / `sound 0 stop`; `sound stop
+- **`seraphim-cli`**: `sound 0` toggles it, `sound 0 play` / `sound 0 stop`, `sound 0 shuffle`; `sound stop
   all` stops everything; `state` lists `music` (playing, seed). No old forms kept.
 
 ### The music

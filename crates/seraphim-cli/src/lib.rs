@@ -57,8 +57,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   sound <n> [back|stop|loop [on|off|toggle]]
                                       Soundboard button n (1-99): play it (a playlist:
                                       the next entry), back, stop, Loop
-  sound 0 [play|stop]                 The waiting music: on or off (as Ctrl+0), or play
-                                      or stop it
+  sound 0 [play|stop|shuffle]         The waiting music: on or off (as Ctrl+0), play or
+                                      stop it, or a new piece (as holding button 0)
   sound stop all                      Stop every sound, the music too (Ctrl+Shift+0)
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)

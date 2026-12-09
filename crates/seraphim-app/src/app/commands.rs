@@ -615,6 +615,7 @@ impl SeraphimApp {
             }
             Command::ToggleMusic => self.toggle_music(),
             Command::PlayMusic => self.play_music(),
+            Command::ShuffleMusic => self.shuffle_music(),
             Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
             Command::ChooseSound(slot) => {

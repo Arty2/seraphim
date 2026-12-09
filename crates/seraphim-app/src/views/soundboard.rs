@@ -217,6 +217,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             tip.push('\n');
             tip.push_str(&app.i18n.t("sound-looping"));
         }
+        if sound.is_some() && custom {
+            tip.push('\n');
+            tip.push_str(&app.i18n.t("sound-loop-tip"));
+        }
         if let Some(entry) = app.sound_entry(i) {
             tip.push('\n');
             tip.push_str(
@@ -242,8 +246,13 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let resp = resp
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // A sound plays; an empty slot asks for a file.
-        if resp.clicked() {
+        // Long press or Shift+click: Loop on or off (the user's own sounds); else a sound
+        // plays, an empty slot asks for a file.
+        let own = sound.is_some() && custom;
+        let held = if own { long_press(ui, &resp) } else { Held::No };
+        if held == Held::Long {
+            out.push(Command::SetLooping(i, !looping));
+        } else if held == Held::No && resp.clicked() {
             out.push(if sound.is_some() {
                 Command::PlaySound(i)
             } else {
@@ -310,11 +319,15 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.clicked() {
+    // Long press or Shift+click: a new piece; a click, on or off.
+    let held = long_press(ui, &resp);
+    if held == Held::Long {
+        out.push(Command::ShuffleMusic);
+    } else if held == Held::No && resp.clicked() {
         out.push(Command::ToggleMusic);
     }
     // Right-click: Play and Stop on Ctrl+0; Loop greyed out and ticked (it never ends);
-    // no Replace….
+    // New Piece in its place as what a long press does; no Replace….
     let t = |id: &str| app.i18n.t(id);
     egui::Popup::context_menu(&resp)
         .frame(popup_frame())
@@ -332,6 +345,18 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
                 false,
                 None,
             );
+            if menu_row(
+                ui,
+                None,
+                &t("music-menu-shuffle"),
+                Some("Shift+click"),
+                true,
+            )
+            .clicked()
+            {
+                out.push(Command::ShuffleMusic);
+                ui.close();
+            }
             if menu_row(ui, None, &t("sound-menu-stop"), Some("Ctrl+0"), on).clicked() {
                 out.push(Command::StopMusic);
                 ui.close();
@@ -414,7 +439,8 @@ fn slot_menu(
             let own = i >= seraphim_core::sounds::BUILT_IN;
             let tick = looping.then_some(Icon::Checkmark);
             let tint = looping.then(theme::accent);
-            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), None, own, tint).clicked() {
+            let loop_key = own.then_some("Shift+click");
+            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), loop_key, own, tint).clicked() {
                 out.push(Command::SetLooping(i, !looping));
                 ui.close();
             }
@@ -435,6 +461,57 @@ fn slot_menu(
                 ui.close();
             }
         });
+}
+
+/// How long a button is held for its long press (Loop; on button 0 a new piece), seconds:
+/// past a quick click, under egui's longest click (0.8 s).
+const LONG_PRESS_S: f64 = 0.5;
+
+/// What a button's press did this frame, beyond a click.
+#[derive(PartialEq)]
+enum Held {
+    /// Nothing: a click is a click.
+    No,
+    /// Its long press (held [`LONG_PRESS_S`]) or Shift+click, now.
+    Long,
+    /// Let go after a long press: that's not a click.
+    Done,
+}
+
+/// Whether this button was held for its long press, or Shift+clicked, this frame.
+fn long_press(ui: &Ui, resp: &egui::Response) -> Held {
+    let id = resp.id.with("long-press");
+    let ctx = ui.ctx();
+    let fired = ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    let (now, start, down, shift) = ui.input(|i| {
+        (
+            i.time,
+            i.pointer.press_start_time(),
+            i.pointer.primary_down(),
+            i.modifiers.shift,
+        )
+    });
+    if fired {
+        if down {
+            return Held::Done;
+        }
+        // Let go: the long press is over, and the click that ends it is swallowed.
+        ctx.data_mut(|d| d.remove::<bool>(id));
+        return Held::Done;
+    }
+    if resp.clicked() && shift {
+        return Held::Long;
+    }
+    if !(down && resp.is_pointer_button_down_on()) {
+        return Held::No;
+    }
+    let held = start.map_or(0.0, |s| now - s);
+    if held >= LONG_PRESS_S {
+        ctx.data_mut(|d| d.insert_temp(id, true));
+        return Held::Long;
+    }
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(LONG_PRESS_S - held));
+    Held::No
 }
 
 /// The circle round a looping button's icon (or its moving bars), radius.

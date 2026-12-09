@@ -290,6 +290,10 @@ impl SeraphimApp {
                 );
                 Reply::ok()
             }
+            Request::MusicShuffle => {
+                self.dispatch(ctx, Command::ShuffleMusic);
+                Reply::ok()
+            }
             Request::BlackoutOthers { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,

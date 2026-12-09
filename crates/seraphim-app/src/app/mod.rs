@@ -239,10 +239,12 @@ pub enum Command {
     SoundBack(usize),
     /// Ctrl+Shift+0: fade out whatever the soundboard plays, the waiting music too.
     StopSounds,
-    /// Ctrl+0 or button 0: the waiting music plays a new piece, or fades out.
+    /// Ctrl+0 or button 0: the waiting music plays its piece, or fades out.
     ToggleMusic,
-    /// The waiting music plays a new piece (if it isn't playing).
+    /// The waiting music plays its piece (if it isn't playing).
     PlayMusic,
+    /// Long press or Shift+click on button 0: a new piece, fading across.
+    ShuffleMusic,
     /// The waiting music fades out.
     StopMusic,
     /// A soundboard button's Stop: fades it out if it plays.
@@ -539,10 +541,9 @@ pub struct SeraphimApp {
     music: Option<seraphim_win::music_stream::MusicStream>,
     /// The piece before, while it fades out under the next (or into silence).
     music_leaving: Option<seraphim_win::music_stream::MusicStream>,
-    /// The last piece's seed, shown in Settings → Debug and the button's tip.
+    /// Button 0's piece (its seed), kept until it's shuffled; shown in Settings → Debug
+    /// and the button's tip. `None` before the first.
     pub music_seed: Option<u64>,
-    /// `--music-seed <n>`: every piece from this seed, to hear one again.
-    music_seed_arg: Option<u64>,
     /// Why the music last couldn't play, on its button; cleared when it plays.
     pub music_note: Option<String>,
     /// The main window's title as last set: the app's name, with the longest overtime
@@ -794,6 +795,11 @@ impl SeraphimApp {
             loaded.history
         };
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
+        // Button 0's piece: `--music-seed`'s, else the one the settings kept (0: none yet).
+        let music_seed = music_seed_arg().or_else(|| {
+            let kept = settings.sounds.music_seed;
+            (kept > 0).then_some(u64::from(kept))
+        });
         let mut app = Self {
             saved,
             settings,
@@ -956,8 +962,7 @@ impl SeraphimApp {
             plays_sounds,
             music: None,
             music_leaving: None,
-            music_seed: None,
-            music_seed_arg: music_seed_arg(),
+            music_seed,
             music_note: None,
             profile_import: None,
             main_title: String::new(),
