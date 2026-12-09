@@ -1,6 +1,6 @@
 //! Waiting music: endless light music, made as it plays from a seed (button 0).
 //!
-//! In the spirit of console game menu and title music: upbeat, bright, a little jazzy.
+//! Walk-in music for an event: upbeat, bright and polished, straight-time pop.
 //! [`composer`] writes it a phrase at a time as notes; [`voices`] plays them. Nothing
 //! else of Seraphim's is involved, and no recording ships: [`WaitingMusic::fill`] writes
 //! 48 kHz stereo samples, its peaks under [`PEAK_LIMIT`].

@@ -1,14 +1,16 @@
 //! The band's instruments and the room they play in, synthesized (no samples).
 //!
-//! Clean, bright and dry, as console channel music: the melody on FM bells (a marimba,
-//! or a vibraphone with its tremolo) or a soft flute-like whistle; an FM piano for the
-//! chords, or a drawbar organ (a few sines, a key click and a rotary speaker's wobble);
-//! a voice organ (a saw through a vowel's formants, babbling each chord as a syllable);
-//! an FM glockenspiel for the twinkles; a pizzicato bass (a filtered saw rounded
-//! with a sine); a sine for the whistle doubling the melody; and a light kit: a kick (a
-//! falling sine), a woody rim click (a tone and a tick of noise) and a shaker (bright
-//! noise). The bass's saw is band-limited (polyBLEP). A small room reverb (Freeverb's
-//! combs and all-passes, fewer of them) sits behind it all.
+//! Clean, bright and polished, as music for walking into an event: the melody on FM
+//! bells (a marimba, or a vibraphone with its tremolo) or a soft flute-like whistle; an
+//! FM piano for the stabs, or a drawbar organ as a pad (a few sines, a key click and a
+//! rotary speaker's wobble); a voice organ (a saw through a vowel's formants, babbling
+//! each chord as a syllable); a soft synth pluck for the arpeggio (a saw whose filter
+//! closes fast); a bass (a filtered saw rounded with a sine); a sine for the whistle
+//! doubling the melody; and a kit: a kick (a falling sine), a clap (bursts of filtered
+//! noise) and closed hats (bright noise). The pad, the voice organ and the pluck duck
+//! under each kick and swell back (the "pump" of dance music). The saws are
+//! band-limited (polyBLEP). A small room reverb (Freeverb's combs and all-passes, fewer
+//! of them) sits behind it all.
 //!
 //! Each instrument's settings are the constants at the top of this file.
 
@@ -26,13 +28,13 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
         Part::Melody => (0.20, 0.1),
         Part::Whistle => (0.05, -0.3),
         Part::Keys => (0.075, -0.25),
-        Part::Organ => (0.055, 0.25),
+        Part::Organ => (0.075, 0.25),
         Part::Voice => (0.16, -0.2),
-        Part::Glock => (0.07, 0.4),
+        Part::Pluck => (0.16, 0.35),
         Part::Bass => (0.26, 0.0),
         Part::Kick => (0.3, 0.0),
-        Part::Rim => (0.2, -0.15),
-        Part::Shaker => (0.16, 0.35),
+        Part::Clap => (0.26, -0.1),
+        Part::Hat => (0.2, 0.3),
     }
 }
 
@@ -45,12 +47,12 @@ const MARIMBA_LEVEL: f32 = 0.65;
 const fn reverb_send(part: Part) -> f32 {
     match part {
         Part::Melody | Part::Whistle => 0.3,
-        Part::Keys | Part::Glock => 0.3,
+        Part::Keys | Part::Pluck => 0.3,
         Part::Organ => 0.2,
         Part::Voice => 0.3,
-        Part::Rim => 0.25,
+        Part::Clap => 0.25,
         Part::Bass | Part::Kick => 0.0,
-        Part::Shaker => 0.1,
+        Part::Hat => 0.05,
     }
 }
 
@@ -157,27 +159,33 @@ const FLUTE_VIBRATO_HZ: f32 = 5.6;
 const FLUTE_VIBRATO_DEPTH: f32 = 0.006;
 const FLUTE_VIBRATO_DELAY_S: f32 = 0.22;
 
-/// Glockenspiel: a bright FM bell (the bar's inharmonic overtone, at 5.4×) that rings a
-/// little after a quick strike.
-const GLOCK_RATIO: f32 = 5.4;
-const GLOCK_INDEX: f32 = 1.6;
-const GLOCK_INDEX_DECAY_S: f32 = 0.04;
-const GLOCK_DECAY_S: f32 = 0.7;
-const GLOCK_RELEASE_S: f32 = 0.5;
+/// Pluck: a saw through a two-pole low-pass that closes fast after the attack, and a
+/// short ring: soft, not a bell.
+const PLUCK_CUTOFF_START_HZ: f32 = 3200.0;
+const PLUCK_CUTOFF_END_HZ: f32 = 450.0;
+const PLUCK_CUTOFF_DECAY_S: f32 = 0.06;
+const PLUCK_DECAY_S: f32 = 0.3;
+const PLUCK_RELEASE_S: f32 = 0.15;
 
 /// Kick: a sine whose pitch falls from about 160 Hz to its floor in a blink.
 const KICK_FLOOR_HZ: f32 = 48.0;
 const KICK_SWEEP_HZ: f32 = 110.0;
 const KICK_SWEEP_S: f32 = 0.035;
 const KICK_DECAY_S: f32 = 0.2;
-/// Rim click: a woody tone falling fast, with a tick of noise.
-const RIM_HZ: f32 = 1650.0;
-const RIM_NOISE: f32 = 0.35;
-const RIM_DECAY_S: f32 = 0.022;
-/// Shaker: noise above 5 kHz, swelling in a little (beads, not a hat).
-const SHAKER_HZ: f32 = 5000.0;
-const SHAKER_ATTACK_S: f32 = 0.008;
-const SHAKER_DECAY_S: f32 = 0.04;
+/// Clap: noise between about 900 Hz and 3.5 kHz, in three quick bursts (hands not quite
+/// together), then a short tail.
+const CLAP_LOW_HZ: f32 = 900.0;
+const CLAP_HIGH_HZ: f32 = 3500.0;
+const CLAP_BURST_S: f32 = 0.009;
+const CLAP_BURSTS: f32 = 3.0;
+const CLAP_DECAY_S: f32 = 0.09;
+/// Hat: noise above 7 kHz, short.
+const HAT_HZ: f32 = 7000.0;
+const HAT_DECAY_S: f32 = 0.03;
+/// The pump: how far the pad, the voice organ and the pluck duck under a kick, and how
+/// fast they swell back (to 1/e).
+const PUMP_DEPTH: f32 = 0.45;
+const PUMP_RECOVER_S: f32 = 0.12;
 
 /// Every note starts this softly, so none clicks.
 const ATTACK_S: f32 = 0.003;
@@ -238,14 +246,20 @@ fn one_pole(hz: f32) -> f32 {
 #[derive(Debug)]
 struct Consts {
     tine_decay: f32,
-    shaker_hp: f32,
+    hat_hp: f32,
+    clap_hp: f32,
+    clap_lp: f32,
+    pump: f32,
 }
 
 fn consts() -> &'static Consts {
     static C: std::sync::OnceLock<Consts> = std::sync::OnceLock::new();
     C.get_or_init(|| Consts {
         tine_decay: decay(EP_TINE_DECAY_S),
-        shaker_hp: one_pole(SHAKER_HZ),
+        hat_hp: one_pole(HAT_HZ),
+        clap_hp: one_pole(CLAP_LOW_HZ),
+        clap_lp: one_pole(CLAP_HIGH_HZ),
+        pump: 1.0 - decay(PUMP_RECOVER_S),
     })
 }
 
@@ -349,6 +363,8 @@ pub struct Band {
     room: Room,
     noise_seed: u32,
     tick: u32,
+    /// The pump (1 open, lower under a kick): see [`PUMP_DEPTH`].
+    pump: f32,
     /// The voice organ's syllable: when its notes started (`tick`), and its vowels.
     syllable_at: u32,
     vowel: usize,
@@ -364,6 +380,7 @@ impl Band {
             room: Room::new(),
             noise_seed: 0x9E37_79B9,
             tick: 0,
+            pump: 1.0,
             syllable_at: 0,
             vowel: 0,
             next_vowel: 0,
@@ -383,7 +400,6 @@ impl Band {
         // The drums have pitches of their own.
         let hz = match part {
             Part::Kick => KICK_FLOOR_HZ,
-            Part::Rim => RIM_HZ,
             _ => 440.0 * 2f32.powf((pitch - 69) as f32 / 12.0),
         };
         let (level, pan) = level_and_pan(part);
@@ -411,11 +427,11 @@ impl Band {
                 ),
                 Bell::Flute => (decay(FLUTE_DECAY_S), decay(FLUTE_RELEASE_S), 0.0, 1.0),
             },
-            Part::Glock => (
-                decay(GLOCK_DECAY_S),
-                decay(GLOCK_RELEASE_S),
-                GLOCK_INDEX,
-                decay(GLOCK_INDEX_DECAY_S),
+            Part::Pluck => (
+                decay(PLUCK_DECAY_S),
+                decay(PLUCK_RELEASE_S),
+                PLUCK_CUTOFF_START_HZ - PLUCK_CUTOFF_END_HZ,
+                decay(PLUCK_CUTOFF_DECAY_S),
             ),
             Part::Keys => (
                 decay(EP_DECAY_S),
@@ -438,9 +454,12 @@ impl Band {
                 KICK_SWEEP_HZ,
                 decay(KICK_SWEEP_S),
             ),
-            Part::Rim => (decay(RIM_DECAY_S), decay(RIM_DECAY_S), 0.0, 1.0),
-            Part::Shaker => (decay(SHAKER_DECAY_S), decay(SHAKER_DECAY_S), 0.0, 1.0),
+            Part::Clap => (decay(CLAP_DECAY_S), decay(CLAP_DECAY_S), 0.0, 1.0),
+            Part::Hat => (decay(HAT_DECAY_S), decay(HAT_DECAY_S), 0.0, 1.0),
         };
+        if part == Part::Kick {
+            self.pump = 0.0;
+        }
         // A new syllable for the voice organ, unless its other notes just started: it
         // slides from the last one's vowel to a new one.
         let formants = if part == Part::Voice {
@@ -489,8 +508,15 @@ impl Band {
     pub fn next_frame(&mut self) -> (f32, f32) {
         let (mut l, mut r, mut send) = (0.0, 0.0, 0.0);
         let bell = self.bell;
+        self.pump += (1.0 - self.pump) * consts().pump;
+        let pumped = 1.0 - PUMP_DEPTH * (1.0 - self.pump);
         for v in &mut self.voices {
-            let s = v.sample(bell);
+            let s = v.sample(bell)
+                * if matches!(v.part, Part::Organ | Part::Voice | Part::Pluck) {
+                    pumped
+                } else {
+                    1.0
+                };
             l += s * v.gain_l;
             r += s * v.gain_r;
             send += s * (v.gain_l + v.gain_r) * 0.5 * v.send;
@@ -540,10 +566,14 @@ impl Voice {
                 self.phase = wrap(self.phase + self.freq * (vib - 1.0)).max(0.0);
                 s * swell
             }
-            Part::Glock => {
-                let m = sin_turns(self.mod_phase) * self.bright;
-                self.mod_phase = wrap(self.mod_phase + self.freq * GLOCK_RATIO);
-                sin_turns(self.phase + m * (1.0 / TAU))
+            Part::Pluck => {
+                let saw = saw(self.phase, self.freq);
+                // 1 − e^−x to second order, as the bass's.
+                let x = TAU * (PLUCK_CUTOFF_END_HZ + self.bright) / SAMPLE_RATE as f32;
+                let k = x - 0.5 * x * x;
+                self.lp1 += k * (saw - self.lp1);
+                self.lp2 += k * (self.lp1 - self.lp2);
+                self.lp2
             }
             Part::Melody => {
                 let ratio = match bell {
@@ -632,15 +662,25 @@ impl Voice {
                 self.phase = wrap(self.phase + self.bright * (1.0 / SAMPLE_RATE as f32));
                 s
             }
-            Part::Rim => {
+            Part::Clap => {
                 let n = self.white();
-                sin_turns(self.phase) + RIM_NOISE * n
+                // Band-passed: a low-pass, less what's under its floor.
+                self.lp1 += consts().clap_lp * (n - self.lp1);
+                self.hp += consts().clap_hp * (self.lp1 - self.hp);
+                let band = self.lp1 - self.hp;
+                // Each burst starts loud and falls; after them, the envelope's tail.
+                let bursts = if t < CLAP_BURST_S * CLAP_BURSTS {
+                    let within = t - (t * (1.0 / CLAP_BURST_S)).floor() * CLAP_BURST_S;
+                    1.0 - 0.7 * within * (1.0 / CLAP_BURST_S)
+                } else {
+                    1.0
+                };
+                2.0 * band * bursts
             }
-            Part::Shaker => {
+            Part::Hat => {
                 let n = self.white();
-                self.hp += consts().shaker_hp * (n - self.hp);
-                let swell = (t * (1.0 / SHAKER_ATTACK_S)).min(1.0);
-                (n - self.hp) * swell
+                self.hp += consts().hat_hp * (n - self.hp);
+                n - self.hp
             }
         };
         self.phase = wrap(self.phase + self.freq);
