@@ -156,15 +156,20 @@ pub fn waiting_list(app: &SeraphimApp, m: &Monitor) -> Option<String> {
 ///
 /// A pattern chosen shows whether it's on the screen or waiting (`mark`); OFF chosen is
 /// plain accent.
+/// Room under a pattern tile's picture for its name, px.
+const TILE_LABEL_H: f32 = 22.0;
+
 pub(crate) fn tile(
     ui: &mut Ui,
     p: Option<Pattern>,
     label: &str,
     selected: bool,
     mark: crate::widgets::LiveMark,
+    width: f32,
 ) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(68.0, 62.0), Sense::click());
-    let preview = Rect::from_min_size(r.min, vec2(68.0, 40.0));
+    let preview_h = width * 9.0 / 16.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(width, preview_h + TILE_LABEL_H), Sense::click());
+    let preview = Rect::from_min_size(r.min, vec2(width, preview_h));
     paint_preview(ui, preview, p);
     if selected {
         let mark = if p.is_some() {

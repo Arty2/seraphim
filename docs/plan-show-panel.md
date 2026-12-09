@@ -58,11 +58,11 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
 - **It ducks under a cue.** It plays on its own stream, so a ding, the bells or a sound
   of your own doesn't stop it: the music drops to 30 % over 0.3 s while the cue plays,
   and comes back over 1 s after it ends.
-- **The soundboard's volume** sets its level, as for the other sounds. Its right-click
-  menu shows Play / Stop, and Loop greyed out and ticked (it never ends).
+- **The soundboard's volume** sets its level, as for the other sounds. It has no
+  right-click menu (the soundboard's menus offer only Replace…, on the user's sounds).
 - **One piece until it's shuffled**: the seed is kept in the settings, so the tune
-  someone liked plays again next time; a long press or Shift+click on button 0 (or New
-  Piece in its menu, `sound 0 shuffle`) fades across to a new one. The seed is in
+  someone liked plays again next time; a long press or Shift+click on button 0 (or `sound 0
+  shuffle`) fades across to a new one. The seed is in
   Settings → Debug and the button's tip (`--music-seed` plays a given one). The same
   long press or Shift+click on a user's sound button turns its Loop on or off.
 - **Each piece picks its own band** (`composer::Ensemble`): the lead (flute, marimba or

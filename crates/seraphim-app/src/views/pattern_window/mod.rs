@@ -212,18 +212,23 @@ pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
 }
 
 /// The panel's frame: padded, except at the bottom, where the sections scroll to the
-/// edge.
+/// edge. The scroll bar's gutter is inside the right padding, so the content sits in the
+/// middle: as much room left of it as right of it (the bar's own gutter included).
 fn panel_frame() -> egui::Frame {
-    let pad = PAD as i8;
     egui::Frame::new()
         .fill(theme::BG2)
         .inner_margin(egui::Margin {
-            left: pad,
-            right: pad,
-            top: pad,
+            left: SIDE_LEFT as i8,
+            right: SIDE_RIGHT as i8,
+            top: PAD as i8,
             bottom: 0,
         })
 }
+
+/// The frame's left and right margins: equal room each side of the content, the right
+/// one holding the scroll bar's gutter.
+const SIDE_LEFT: f32 = PAD + SCROLL_GUTTER / 2.0;
+const SIDE_RIGHT: f32 = PAD - SCROLL_GUTTER / 2.0;
 
 fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
@@ -289,8 +294,9 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
     // The line under the header; the sections scroll right below it.
     // It runs edge to edge.
     let y = ui.cursor().top();
+    let edge = ui.max_rect();
     ui.painter().hline(
-        ui.max_rect().expand2(vec2(PAD, 0.0)).x_range(),
+        egui::Rangef::new(edge.left() - SIDE_LEFT, edge.right() + SIDE_RIGHT),
         y,
         egui::Stroke::new(1.0, theme::LINE),
     );

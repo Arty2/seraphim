@@ -239,7 +239,7 @@ prints what to collect:
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
+`patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -400,7 +400,7 @@ screens, Identify side by side) need a second extended screen.
       stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
       restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
       fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
-      click: Play and Stop (Ctrl+0), Loop greyed out and ticked, New Piece, no Replace….
+      click: no menu.
 - [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
       it: the loop circle appears and it doesn't play; again: the circle goes. A quick
       click still plays. The built-in three only play. Ctrl+Shift+0
@@ -409,10 +409,11 @@ screens, Identify side by side) need a second extended screen.
       Unplug the speakers while it plays: the button gets an orange outline, nothing else
       stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
       louder than the ding.
-- [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
-      Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
-      the accent color inside an accent circle, and it starts again when it ends; Stop
-      (or Ctrl+Shift+5, Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
+- [ ] **Loop**: right-click button 2 (the bells): no menu. Right-click button 5: only
+      Replace…, in a menu just wide enough for it. Hold button 5 (or Shift+click): a
+      dimmed circle round its icon. Play it: the bars move in
+      the accent color inside an accent circle, and it starts again when it ends;
+      Ctrl+Shift+5 (or Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
       playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
@@ -482,6 +483,15 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
+- [ ] **Copy**: Settings → Debug's Copy, then paste in Notepad: the report. Select a few
+      lines in its text, right-click → Copy: only those lines; Select All, then Ctrl+C.
+      The Inspector's Copy (settings, specs) pastes too. Ctrl+C / Ctrl+V in a text field.
+- [ ] **Resize grip**: dots in the main window's bottom-right corner (and the widget's):
+      drag them to resize both ways; the cursor turns diagonal over them.
+- [ ] **Checkerboard**: starts at the top-left corner with A1 (light); every square shows
+      its name, the ones cut by the right and bottom edges partly.
+- [ ] **Pattern tiles**: four across the Show panel's width, as wide as the media's
+      recent tiles.
 - [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
       its title row (the name, the number, the empty space; not ▾ or the buttons) to move
       it, also to another monitor; its top and bottom edges make it taller or shorter, not
@@ -513,8 +523,11 @@ Apply for these (see "Apply" below for that).
       rest; each shape's tip says what it's for; a shape the screen already has is greyed
       and its tip says why. Nowhere does an empty tip pop up.
 - [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
-      over it), not only an icon. The name has the size on its right (1920 × 1080); the
-      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      over it), sharp and in its own shape (not blurred or stretched), not only an
+      icon. The name has the size on its right (1920 × 1080, not 1088); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R is a
+      drag-or-type field like S (the size, labelled S): drag it (the angle applies when
+      let go), double-click for 0°, or type
       45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
       corners on the screen); −90 gives 270°. The X label sits level with its field. The
       volume is as wide as the canvas's, with its ▾.
@@ -559,7 +572,8 @@ Apply for these (see "Apply" below for that).
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
-      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
+      unpinned, other windows can cover it; docked, there's no Pin. The content has the
+      same room left and right (the scroll bar in the right margin). Scrolling the
       sections leaves the header (title bar with Black, the Preview and Live pictures,
       the switch) in place. The header's Preview takes every section off the screen (the tile
       too, and the Live picture), Live puts them back and lights; Live again: all back in

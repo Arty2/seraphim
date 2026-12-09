@@ -259,9 +259,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Command::ChooseSound(i)
             });
         }
-        // Right-click: Play, Loop, Stop and Replace…, with their keys.
-        if sound.is_some() {
-            slot_menu(&resp, app, i, looping, on, list, out);
+        // Right-click: Replace…, on the user's own sounds (the built-in ones aren't
+        // replaced here, as dropping skips them).
+        if sound.is_some() && custom {
+            slot_menu(&resp, app, i, out);
         }
         ui.add_space(6.0);
     }
@@ -326,42 +327,7 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     } else if held == Held::No && resp.clicked() {
         out.push(Command::ToggleMusic);
     }
-    // Right-click: Play and Stop on Ctrl+0; Loop greyed out and ticked (it never ends);
-    // New Piece in its place as what a long press does; no Replace….
-    let t = |id: &str| app.i18n.t(id);
-    egui::Popup::context_menu(&resp)
-        .frame(popup_frame())
-        .show(|ui| {
-            use crate::widgets::{menu_row, menu_row_tinted};
-            if menu_row(ui, None, &t("sound-menu-play"), Some("Ctrl+0"), !on).clicked() {
-                out.push(Command::PlayMusic);
-                ui.close();
-            }
-            let _ = menu_row_tinted(
-                ui,
-                Some(Icon::Checkmark),
-                &t("sound-menu-loop"),
-                None,
-                false,
-                None,
-            );
-            if menu_row(
-                ui,
-                None,
-                &t("music-menu-shuffle"),
-                Some("Shift+click"),
-                true,
-            )
-            .clicked()
-            {
-                out.push(Command::ShuffleMusic);
-                ui.close();
-            }
-            if menu_row(ui, None, &t("sound-menu-stop"), Some("Ctrl+0"), on).clicked() {
-                out.push(Command::StopMusic);
-                ui.close();
-            }
-        });
+    // No right-click menu: nothing can be put on it.
     ui.add_space(6.0);
 }
 
@@ -410,53 +376,16 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
         });
 }
 
-/// A sound button's right-click menu: Play, Loop (ticked when on), Stop and Replace…,
-/// each with its key where it has one (the first nine buttons).
-fn slot_menu(
-    resp: &egui::Response,
-    app: &SeraphimApp,
-    i: usize,
-    looping: bool,
-    playing: bool,
-    list: bool,
-    out: &mut Vec<Command>,
-) {
-    let t = |id: &str| app.i18n.t(id);
-    let keyed = i < seraphim_core::sounds::KEYED_SLOTS;
-    let play_key = keyed.then(|| format!("Ctrl+{}", key_digit(i)));
-    // A playlist's Ctrl+Shift goes back an entry rather than stopping.
-    let stop_key = (keyed && !list).then(|| format!("Ctrl+Shift+{}", key_digit(i)));
+/// A user's sound button's right-click menu: Replace… alone (playing, stopping and Loop
+/// are on the button and its keys), as wide as its one row.
+fn slot_menu(resp: &egui::Response, app: &SeraphimApp, i: usize, out: &mut Vec<Command>) {
     egui::Popup::context_menu(resp)
         .frame(popup_frame())
         .show(|ui| {
-            use crate::widgets::{menu_row, menu_row_tinted};
-            if menu_row(ui, None, &t("sound-menu-play"), play_key.as_deref(), true).clicked() {
-                out.push(Command::PlaySound(i));
-                ui.close();
-            }
-            // The built-in sounds (the ding, the bells the countdown rings, the
-            // announcement) neither loop nor get replaced here, as dropping skips them.
-            let own = i >= seraphim_core::sounds::BUILT_IN;
-            let tick = looping.then_some(Icon::Checkmark);
-            let tint = looping.then(theme::accent);
-            let loop_key = own.then_some("Shift+click");
-            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), loop_key, own, tint).clicked() {
-                out.push(Command::SetLooping(i, !looping));
-                ui.close();
-            }
-            if menu_row(
-                ui,
-                None,
-                &t("sound-menu-stop"),
-                stop_key.as_deref(),
-                playing,
-            )
-            .clicked()
+            crate::widgets::menu_begin_fit(ui);
+            if crate::widgets::menu_row(ui, None, &app.i18n.t("sound-menu-replace"), None, true)
+                .clicked()
             {
-                out.push(Command::StopSound(i));
-                ui.close();
-            }
-            if menu_row(ui, None, &t("sound-menu-replace"), None, own).clicked() {
                 out.push(Command::ChooseSound(i));
                 ui.close();
             }
