@@ -3,6 +3,7 @@
 //! Clean, bright and dry, as console channel music: the melody on FM bells (a marimba,
 //! or a vibraphone with its tremolo) or a soft flute-like whistle; an FM piano for the
 //! chords, or a drawbar organ (a few sines, a key click and a rotary speaker's wobble);
+//! a voice organ (a saw through a vowel's formants, babbling each chord as a syllable);
 //! an FM glockenspiel for the twinkles; a pizzicato bass (a filtered saw rounded
 //! with a sine); a sine for the whistle doubling the melody; and a light kit: a kick (a
 //! falling sine), a woody rim click (a tone and a tick of noise) and a shaker (bright
@@ -26,6 +27,7 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
         Part::Whistle => (0.05, -0.3),
         Part::Keys => (0.075, -0.25),
         Part::Organ => (0.055, 0.25),
+        Part::Voice => (0.1, -0.2),
         Part::Glock => (0.07, 0.4),
         Part::Bass => (0.26, 0.0),
         Part::Kick => (0.3, 0.0),
@@ -43,6 +45,7 @@ const fn reverb_send(part: Part) -> f32 {
         Part::Melody | Part::Whistle => 0.3,
         Part::Keys | Part::Glock => 0.3,
         Part::Organ => 0.2,
+        Part::Voice => 0.3,
         Part::Rim => 0.25,
         Part::Bass | Part::Kick => 0.0,
         Part::Shaker => 0.1,
@@ -90,6 +93,41 @@ const ORGAN_ROTOR_PITCH: f32 = 0.0015;
 const ORGAN_ROTOR_LEVEL: f32 = 0.12;
 const ORGAN_DECAY_S: f32 = 12.0;
 const ORGAN_RELEASE_S: f32 = 0.05;
+
+/// Voice organ: a saw (the voice's buzz) through three band-pass filters at a vowel's
+/// formants, sliding from one vowel to the next as each syllable is sung ("wah", "you")
+/// with a breath of noise as it starts: the babbling, talking-synth choir of a cosy
+/// life-sim game's villagers, singing chords. The formants sit a little higher than an
+/// adult's (a small creature's voice).
+///
+/// Vowels' formants, Hz: F1, F2, F3.
+const VOWELS: [[f32; 3]; 5] = [
+    [800.0, 1150.0, 2900.0], // a
+    [400.0, 2000.0, 2550.0], // e
+    [300.0, 2300.0, 3000.0], // i
+    [450.0, 800.0, 2830.0],  // o
+    [325.0, 700.0, 2530.0],  // u
+];
+/// The formants' levels and sharpness (Q).
+const FORMANT_GAIN: [f32; 3] = [1.0, 0.6, 0.3];
+const FORMANT_Q: [f32; 3] = [8.0, 12.0, 16.0];
+/// How much higher than an adult's the formants are.
+const VOICE_SIZE: f32 = 1.18;
+/// How long the vowel takes to slide to the next, seconds.
+const VOICE_GLIDE_S: f32 = 0.12;
+/// The breath at a syllable's start: its level and length, seconds.
+const VOICE_BREATH: f32 = 0.5;
+const VOICE_BREATH_S: f32 = 0.012;
+/// Its vibrato, coming in after a moment.
+const VOICE_VIBRATO_HZ: f32 = 5.0;
+const VOICE_VIBRATO_DEPTH: f32 = 0.005;
+const VOICE_VIBRATO_DELAY_S: f32 = 0.15;
+const VOICE_DECAY_S: f32 = 6.0;
+const VOICE_RELEASE_S: f32 = 0.06;
+/// The filters take out most of the saw: brought back up to about the other parts'.
+const VOICE_MAKEUP: f32 = 2.5;
+/// Notes starting closer together than this (samples) are one syllable, sung together.
+const SYLLABLE_SAMPLES: u32 = 480;
 
 /// Bass: a saw through a two-pole low-pass whose cutoff falls after the pluck, and a
 /// sine under it for the body.
@@ -248,6 +286,57 @@ struct Voice {
     gain_l: f32,
     gain_r: f32,
     send: f32,
+    /// The voice organ's formants (unused by other parts).
+    formants: Formants,
+}
+
+/// Three band-pass filters (state-variable, topology-preserving: stable as they move),
+/// sliding from one vowel to another.
+#[derive(Debug, Clone, Copy, Default)]
+struct Formants {
+    /// Each filter's two states.
+    state: [[f32; 2]; 3],
+    /// Each filter's `g` (its tuning) at the start and the end of the slide.
+    from: [f32; 3],
+    to: [f32; 3],
+}
+
+impl Formants {
+    /// From vowel `a` to vowel `b` ([`VOWELS`]).
+    fn new(a: usize, b: usize) -> Self {
+        let g = |hz: f32| (std::f32::consts::PI * hz * VOICE_SIZE / SAMPLE_RATE as f32).tan();
+        Self {
+            state: [[0.0; 2]; 3],
+            from: VOWELS[a].map(g),
+            to: VOWELS[b].map(g),
+        }
+    }
+
+    /// One sample of `x` through the three, `t` seconds into the syllable.
+    fn next(&mut self, x: f32, t: f32) -> f32 {
+        let along = (t * (1.0 / VOICE_GLIDE_S)).min(1.0);
+        let mut out = 0.0;
+        for f in 0..3 {
+            let g = self.from[f] + (self.to[f] - self.from[f]) * along;
+            let k = 1.0 / FORMANT_Q[f];
+            let [ic1, ic2] = &mut self.state[f];
+            let a1 = 1.0 / (1.0 + g * (g + k));
+            let v1 = a1 * (*ic1 + g * (x - *ic2));
+            let v2 = *ic2 + g * v1;
+            *ic1 = 2.0 * v1 - *ic1;
+            *ic2 = 2.0 * v2 - *ic2;
+            // Flushed before they turn denormal (slow on x86).
+            if ic1.abs() < 1e-20 {
+                *ic1 = 0.0;
+            }
+            if ic2.abs() < 1e-20 {
+                *ic2 = 0.0;
+            }
+            // Band-pass, its peak at one.
+            out += FORMANT_GAIN[f] * k * v1;
+        }
+        out
+    }
 }
 
 /// The band: whatever is sounding, and the room.
@@ -258,6 +347,10 @@ pub struct Band {
     room: Room,
     noise_seed: u32,
     tick: u32,
+    /// The voice organ's syllable: when its notes started (`tick`), and its vowels.
+    syllable_at: u32,
+    vowel: usize,
+    next_vowel: usize,
 }
 
 impl Band {
@@ -269,6 +362,9 @@ impl Band {
             room: Room::new(),
             noise_seed: 0x9E37_79B9,
             tick: 0,
+            syllable_at: 0,
+            vowel: 0,
+            next_vowel: 0,
         }
     }
 
@@ -326,6 +422,7 @@ impl Band {
                 decay(EP_INDEX_DECAY_S),
             ),
             Part::Organ => (decay(ORGAN_DECAY_S), decay(ORGAN_RELEASE_S), 0.0, 1.0),
+            Part::Voice => (decay(VOICE_DECAY_S), decay(VOICE_RELEASE_S), 0.0, 1.0),
             Part::Bass => (
                 decay(BASS_DECAY_S),
                 decay(BASS_RELEASE_S),
@@ -341,6 +438,21 @@ impl Band {
             ),
             Part::Rim => (decay(RIM_DECAY_S), decay(RIM_DECAY_S), 0.0, 1.0),
             Part::Shaker => (decay(SHAKER_DECAY_S), decay(SHAKER_DECAY_S), 0.0, 1.0),
+        };
+        // A new syllable for the voice organ, unless its other notes just started: it
+        // slides from the last one's vowel to a new one.
+        let formants = if part == Part::Voice {
+            if self.tick.wrapping_sub(self.syllable_at) > SYLLABLE_SAMPLES {
+                self.syllable_at = self.tick;
+                self.vowel = self.next_vowel;
+                // Another vowel, picked by the noise's generator: as much the seed's as
+                // the rest.
+                let step = 1 + (self.noise_seed >> 16) as usize % (VOWELS.len() - 1);
+                self.next_vowel = (self.vowel + step) % VOWELS.len();
+            }
+            Formants::new(self.vowel, self.next_vowel)
+        } else {
+            Formants::default()
         };
         self.noise_seed = self
             .noise_seed
@@ -367,6 +479,7 @@ impl Band {
             gain_l: amp * angle.cos(),
             gain_r: amp * angle.sin(),
             send: reverb_send(part),
+            formants,
         });
     }
 
@@ -458,6 +571,19 @@ impl Voice {
                 self.mod_phase = wrap(self.mod_phase + self.freq);
                 self.tine_phase = wrap(self.tine_phase + self.freq * EP_TINE_RATIO);
                 sin_turns(self.phase + (m + tine) * (1.0 / TAU))
+            }
+            Part::Voice => {
+                let vib = if t > VOICE_VIBRATO_DELAY_S {
+                    VOICE_VIBRATO_DEPTH * sin_turns(VOICE_VIBRATO_HZ * t)
+                } else {
+                    0.0
+                };
+                let mut x = saw(self.phase, self.freq);
+                if t < VOICE_BREATH_S {
+                    x += VOICE_BREATH * self.white() * (1.0 - t * (1.0 / VOICE_BREATH_S));
+                }
+                self.phase = (self.phase + self.freq * vib).max(0.0);
+                VOICE_MAKEUP * self.formants.next(x, t)
             }
             Part::Organ => {
                 let wobble = sin_turns(ORGAN_ROTOR_HZ * t);

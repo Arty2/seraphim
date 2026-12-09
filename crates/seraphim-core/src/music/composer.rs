@@ -8,7 +8,8 @@
 //! breakdown (drums and bass out) or a lift up a fourth, and then the home key again.
 //! The harmony is major with sevenths and ninths, from the turnarounds below, now and
 //! then a borrowed chord. Under the melody: staccato chords on the beat (a piano, an
-//! organ, or the piano with the organ held under it), a glockenspiel twinkling up the
+//! organ, the piano with the organ held under it, or a voice organ babbling each chord
+//! as a syllable), a glockenspiel twinkling up the
 //! chord now and then, a pizzicato bass walking into each chord or playing in two, and
 //! a light kit (a soft kick, a rim click on 2 and 4, a shaker). Who plays, and how much,
 //! is picked per piece ([`Ensemble`]): some have no glockenspiel, no whistle or no kick.
@@ -197,8 +198,13 @@ pub const DOUBLING_CHANCE: RangeInclusive<f64> = 0.2..=0.45;
 /// leans one way or the other.
 pub const WALK_CHANCE: RangeInclusive<f64> = 0.35..=0.9;
 /// What plays the chords, with their weights: the piano alone, the organ alone, or the
-/// piano with the organ held under it.
-const COMPS: &[(Comp, u32)] = &[(Comp::Piano, 4), (Comp::Organ, 3), (Comp::Both, 3)];
+/// piano with the organ held under it, or the voice organ (sung syllables).
+const COMPS: &[(Comp, u32)] = &[
+    (Comp::Piano, 4),
+    (Comp::Organ, 3),
+    (Comp::Both, 3),
+    (Comp::Voice, 3),
+];
 /// The kit, with its weights: the whole kit, or without the kick (lighter on its feet).
 const KITS: &[(Kit, u32)] = &[(Kit::Full, 7), (Kit::NoKick, 3)];
 
@@ -211,6 +217,9 @@ pub enum Comp {
     Organ,
     /// The piano, with the organ holding each chord softly under it.
     Both,
+    /// The voice organ: each chord sung as a short babbled syllable ("doo", "wah"),
+    /// a vocoder-like choir of formants.
+    Voice,
 }
 
 /// The kit.
@@ -274,6 +283,8 @@ pub enum Part {
     Keys,
     /// Chords on a drawbar organ, bouncy or held.
     Organ,
+    /// Chords sung by the voice organ (formants over a saw).
+    Voice,
     /// The chord's notes twinkling up in eighths, an FM glockenspiel.
     Glock,
     /// Pizzicato bass, a filtered saw rounded with a sine.
@@ -660,6 +671,7 @@ impl Composer {
         let swing = self.band.swing;
         let (part, short) = match self.band.comp {
             Comp::Organ => (Part::Organ, ORGAN_STAB_BEATS),
+            Comp::Voice => (Part::Voice, VOICE_STAB_BEATS),
             Comp::Piano | Comp::Both => (Part::Keys, PIANO_STAB_BEATS),
         };
         for c in chords {
@@ -879,6 +891,8 @@ fn borrow(bars: &mut [Vec<Sym>], rng: &mut Rng) {
 /// longer (it doesn't ring on by itself).
 const PIANO_STAB_BEATS: f64 = 0.22;
 const ORGAN_STAB_BEATS: f64 = 0.38;
+/// The voice organ's syllable: long enough for its vowel to be heard moving.
+const VOICE_STAB_BEATS: f64 = 0.45;
 /// The organ held under the piano, soft.
 const ORGAN_HELD_VEL: f32 = 0.45;
 
@@ -1114,7 +1128,7 @@ mod tests {
         let bands: Vec<Ensemble> = (0..40)
             .map(|seed| Composer::new(Rng::new(seed)).ensemble())
             .collect();
-        for comp in [Comp::Piano, Comp::Organ, Comp::Both] {
+        for comp in [Comp::Piano, Comp::Organ, Comp::Both, Comp::Voice] {
             assert!(bands.iter().any(|b| b.comp == comp), "no {comp:?}");
         }
         assert!(bands.iter().any(|b| b.kit == Kit::NoKick));
@@ -1149,12 +1163,17 @@ mod tests {
             );
             assert_eq!(
                 parts.contains(&Part::Organ),
-                band.comp != Comp::Piano,
+                matches!(band.comp, Comp::Organ | Comp::Both),
                 "seed {seed}"
             );
             assert_eq!(
                 parts.contains(&Part::Keys),
-                band.comp != Comp::Organ,
+                matches!(band.comp, Comp::Piano | Comp::Both),
+                "seed {seed}"
+            );
+            assert_eq!(
+                parts.contains(&Part::Voice),
+                band.comp == Comp::Voice,
                 "seed {seed}"
             );
         }

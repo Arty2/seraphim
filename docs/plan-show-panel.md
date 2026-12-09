@@ -64,7 +64,8 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
   is in Settings → Debug (and the button's tip), so a tune someone liked can be heard
   again (`--music-seed`).
 - **Each piece picks its own band** (`composer::Ensemble`): the lead (flute, marimba or
-  vibraphone), the chords (piano, organ, or the piano with the organ held under it),
+  vibraphone), the chords (piano, organ, the piano with the organ held under it, or a voice
+  organ: a saw through sliding vowel formants, each chord sung as a babbled syllable),
   with or without the glockenspiel, the whistle doubling and the kick, how often the
   bass walks, and how much it swings.
 - **`seraphim-cli`**: `sound 0` toggles it, `sound 0 play` / `sound 0 stop`; `sound stop
