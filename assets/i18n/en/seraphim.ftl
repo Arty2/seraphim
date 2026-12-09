@@ -85,15 +85,15 @@ discard-tip = Throw away all queued changes
 apply-will-change = Apply will change
 staged-empty = Nothing queued
 unstage-tip = Remove this change
-staged-position = Display { $n } → position { $x }, { $y }
-staged-primary = Display { $n } → primary display
-staged-mode = Display { $n } → { $mode }
-staged-orientation = Display { $n } → { $orientation }
-staged-scale = Display { $n } → { $scale } %
-staged-hdr-on = Display { $n } → HDR on
-staged-hdr-off = Display { $n } → HDR off
-staged-mirror = Display { $n } → duplicate of { $of }
-staged-extend = Display { $n } → extend
+staged-position = { $n } → position { $x }, { $y }
+staged-primary = { $n } → primary display
+staged-mode = { $n } → { $mode }
+staged-orientation = { $n } → { $orientation }
+staged-scale = { $n } → { $scale } %
+staged-hdr-on = { $n } → HDR on
+staged-hdr-off = { $n } → HDR off
+staged-mirror = { $n } → duplicate of { $of }
+staged-extend = { $n } → extend
 before = PREVIOUS
     POSITION
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
@@ -129,6 +129,7 @@ status-displays = { $count ->
    *[other] { $count } displays
 }
 
+sort-tip = Sort by this column (click again to reverse)
 col-name = Name
 col-mirror = Duplicate
 col-model = Model
@@ -388,6 +389,8 @@ window-apps-remove = Remove. Its windows then maximize on double-click.
 window-apps-add = Add
 window-apps-presets = Add Presets
 window-apps-presets-tip = Add back the known apps you removed. Your own keystrokes stay.
+sc-select = Select Monitor 1 … 9 (pointer off the tiles)
+sc-deselect = Clear the Selection
 sc-view = Graphical / Tabular
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive

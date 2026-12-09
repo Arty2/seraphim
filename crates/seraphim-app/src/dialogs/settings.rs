@@ -1102,8 +1102,18 @@ fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     });
 }
 
+/// A tooltip with its in-app shortcut after it ("Undo  Ctrl+Z"), from
+/// [`APP_SHORTCUTS`] so the two can't drift apart.
+pub fn tip_with_keys(tip: &str, shortcut_id: &str) -> String {
+    match APP_SHORTCUTS.iter().find(|(id, _)| *id == shortcut_id) {
+        Some((_, keys)) => format!("{tip}  {keys}"),
+        None => tip.to_owned(),
+    }
+}
+
 /// In-app shortcuts, fixed; a global one can't take them.
 const APP_SHORTCUTS: &[(&str, &str)] = &[
+    ("sc-select", "1 … 9"),
     ("sc-view", "Ctrl+T"),
     ("sc-preview", "Ctrl+P"),
     ("sc-interactive", "Ctrl+I"),
@@ -1112,6 +1122,7 @@ const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-timer-start", "Space / Enter"),
     ("sc-timer-reset", "Ctrl+Enter"),
     ("sc-timer-adjust", "↑ ↓ → ←"),
+    ("sc-deselect", "Esc"),
     ("sc-widget-esc", "Esc Esc"),
     ("sc-widget-toggle", "Ctrl+W"),
     ("sc-quit", "Ctrl+Shift+W"),

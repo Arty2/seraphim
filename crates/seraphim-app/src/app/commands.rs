@@ -258,6 +258,7 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => self.selected = Some(key),
+            Command::Deselect => self.selected = None,
             // A toggle: on until clicked again. The demo marks its tiles instead.
             Command::Identify if self.identifying() => {
                 self.identify = None;

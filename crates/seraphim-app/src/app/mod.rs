@@ -99,6 +99,8 @@ pub enum Command {
     ShowWindow,
     Quit,
     Select(MonitorKey),
+    /// Nothing selected (Esc on the canvas).
+    Deselect,
     Identify,
     /// The panic eye held: its screens fade out (or back in).
     FadePanic,

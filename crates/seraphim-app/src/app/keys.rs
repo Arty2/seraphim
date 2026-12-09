@@ -35,6 +35,10 @@ impl SeraphimApp {
             return;
         }
         let now = std::time::Instant::now();
+        // The first Esc also clears the selection; it still counts towards the pair.
+        if self.selected.is_some() {
+            out.push(Command::Deselect);
+        }
         if self.last_escape.is_some_and(|t| now - t <= WITHIN) {
             self.last_escape = None;
             out.push(Command::WidgetMode);
@@ -171,9 +175,24 @@ impl SeraphimApp {
                     }
                 });
             }
-        } else if self.typed.is_some() {
-            // Off the tiles, digits typed there are dropped (no surprise countdown later).
-            out.push(Command::Typed(None));
+        } else {
+            if self.typed.is_some() {
+                // Off the tiles, digits typed there are dropped (no surprise countdown
+                // later).
+                out.push(Command::Typed(None));
+            }
+            // Off the tiles, 1–9 select that monitor, as a click on its badge does.
+            if !ctx.egui_wants_keyboard_input() {
+                ctx.input_mut(|i| {
+                    for (n, key) in DIGIT_KEYS.iter().enumerate().skip(1) {
+                        if i.consume_key(Modifiers::NONE, *key)
+                            && let Some(m) = self.monitors().iter().find(|m| m.number == n as u32)
+                        {
+                            out.push(Command::Select(m.key.clone()));
+                        }
+                    }
+                });
+            }
         }
         let table = [
             (ctrl, Key::T, Command::ToggleView),

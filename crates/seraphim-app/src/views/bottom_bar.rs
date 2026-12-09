@@ -1,6 +1,7 @@
 //! The bottom bar (mockup `.ab`): Identify · profile · Save · + on the left, status in
 //! the middle, History · Discard · Staged · Apply on the right.
 
+use crate::dialogs::settings::tip_with_keys;
 use egui::{Align, Frame, Layout, Margin, Panel, Ui};
 
 use seraphim_core::model::MonitorKey;
@@ -42,11 +43,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let on = app.identifying();
                 let identify = Btn::new(Icon::DataReference, &labels.identify)
                     .on(on)
-                    .tip(&t(if on {
-                        "identify-off-tip"
-                    } else {
-                        "identify-tip"
-                    }))
+                    .tip(&format!(
+                        "{}  {}",
+                        t(if on {
+                            "identify-off-tip"
+                        } else {
+                            "identify-tip"
+                        }),
+                        app.settings.shortcuts.identify
+                    ))
                     .icon_only(fit.identify_icon())
                     .enabled(!app.monitors().is_empty())
                     .show(ui);
@@ -101,7 +106,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     history_list(ui, app, &history, out);
                     if Btn::icon(Icon::Redo)
-                        .tip(&t("redo-step-tip"))
+                        .tip(&tip_with_keys(&t("redo-step-tip"), "sc-redo"))
                         .enabled(app.staging.can_redo())
                         .show(ui)
                         .clicked()
@@ -110,7 +115,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     let can_undo = app.staging.can_undo() || !app.history.is_empty();
                     if Btn::icon(Icon::Undo)
-                        .tip(&t("undo-step-tip"))
+                        .tip(&tip_with_keys(&t("undo-step-tip"), "sc-undo"))
                         .enabled(can_undo)
                         .show(ui)
                         .clicked()
@@ -237,11 +242,11 @@ impl Labels {
             save: t("save"),
             profile: profile_label(app),
             apply: t("apply"),
-            apply_tip: t(if cfg!(feature = "apply") {
-                "apply-tip"
+            apply_tip: if cfg!(feature = "apply") {
+                tip_with_keys(&t("apply-tip"), "sc-apply")
             } else {
-                "apply-off-tip"
-            }),
+                t("apply-off-tip")
+            },
             staged: t("staged"),
             staged_tip: t("staged-tip"),
             discard: t("discard"),
@@ -505,10 +510,18 @@ fn staged_list(
                 });
             }
             for c in changes {
-                let (rect, _) = ui.allocate_exact_size(
+                let (rect, row) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), 30.0),
-                    egui::Sense::hover(),
+                    egui::Sense::click(),
                 );
+                // A click on the row selects its monitor (the × below takes its own).
+                if row.hovered() {
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(4), theme::HOVER);
+                }
+                if row.clicked() && app.monitors().iter().any(|m| &m.key == c.key()) {
+                    out.push(Command::Select(c.key().clone()));
+                }
                 let text = change_label(app, c);
                 let g = crate::widgets::truncated(
                     ui,
@@ -564,16 +577,16 @@ fn staged_list(
 const STAGED_MIN_W: f32 = 200.0;
 const STAGED_MAX_W: f32 = 460.0;
 
-/// "Display 2 → Portrait".
+/// "2 PD27 → Portrait": the number and name, and what changes.
 pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     use seraphim_core::model::format_hz;
     let i18n = &app.i18n;
     let monitors = app.monitors();
     let name = |k: &MonitorKey| {
-        monitors
-            .iter()
-            .find(|m| &m.key == k)
-            .map_or_else(|| k.id(), |m| m.number.to_string())
+        monitors.iter().find(|m| &m.key == k).map_or_else(
+            || k.id(),
+            |m| format!("{} {}", m.number, crate::specs::title(m)),
+        )
     };
     let n = name(c.key());
     let arg = |id: &str, args: &[(&str, String)]| {

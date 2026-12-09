@@ -62,8 +62,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 );
                 return;
             }
-            // Sideways scrolling when the columns don't fit.
-            egui::ScrollArea::horizontal()
+            // Sideways scrolling when the columns don't fit (the table doesn't scroll by
+            // itself: its own scroll area would clip the rows to the window's width).
+            egui::ScrollArea::both()
                 .id_salt("table_sideways")
                 .auto_shrink([false, false])
                 .show(ui, |ui| table(ui, app, out));
@@ -90,6 +91,18 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         })
         .collect();
     let widths = column_widths(ui, app, &staged, &fields);
+    // Rows in the clicked column's order (ID order until one is clicked; not saved).
+    let sort_id = egui::Id::unique("table_sort");
+    let sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
+    let mut order: Vec<usize> = (0..monitors.len()).collect();
+    order.sort_by_key(|&i| monitors[i].number);
+    if let Some((col, ascending)) = sort {
+        order.sort_by(|&a, &b| {
+            let o = sort_key(&staged[a], col).cmp(&sort_key(&staged[b], col));
+            if ascending { o } else { o.reverse() }
+        });
+    }
+    let mut clicked_sort = None;
 
     let headers = [
         // The number first, then the mark (primary and audience, as on the canvas), the
@@ -117,6 +130,7 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         Head::TextAndCopyAll(app.i18n.t("col-sound")),
     ];
     let mut builder = TableBuilder::new(ui)
+        .vscroll(false)
         .striped(false)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
@@ -125,23 +139,34 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .column(Column::exact(THUMB_COL))
         .column(Column::exact(34.0))
         .column(Column::exact(38.0));
-    for _ in 5..headers.len() - 1 {
-        builder = builder.column(Column::auto().at_least(36.0).clip(true));
+    for i in 5..headers.len() - 1 {
+        builder = builder.column(match i {
+            // The name gets the room; the model (often the name again) less.
+            NAME_COL => Column::auto().at_least(NAME_MIN).clip(true),
+            MODEL_COL => Column::auto().at_least(36.0).at_most(MODEL_MAX).clip(true),
+            _ => Column::auto().at_least(36.0).clip(true),
+        });
     }
     builder = builder.column(Column::remainder().at_least(56.0));
 
     builder
         .header(HEADER_H, |mut row| {
-            for h in &headers {
-                row.col(|ui| header_cell(ui, app, h, out));
+            for (i, h) in headers.iter().enumerate() {
+                row.col(|ui| {
+                    let arrow = sortable(i).then(|| sort.filter(|(c, _)| *c == i).map(|(_, a)| a));
+                    if header_cell(ui, app, h, arrow, out) {
+                        clicked_sort = Some(i);
+                    }
+                });
             }
         })
         .body(|body| {
             body.rows(ROW_H, monitors.len(), |mut row| {
-                let now = &monitors[row.index()];
-                let m = &staged[row.index()];
+                let i = order[row.index()];
+                let now = &monitors[i];
+                let m = &staged[i];
                 row.set_selected(app.selected.as_ref() == Some(&m.key));
-                let f = fields[row.index()].as_ref();
+                let f = fields[i].as_ref();
                 let edit = RowEdit {
                     fields: f,
                     widths: &widths,
@@ -152,17 +177,87 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             });
         });
+    // A click on a header sorts by it; again, the other way round.
+    if let Some(col) = clicked_sort {
+        let next = match sort {
+            Some((c, ascending)) if c == col => Some((col, !ascending)),
+            _ => Some((col, true)),
+        };
+        ui.data_mut(|d| d.insert_temp(sort_id, next));
+    }
 }
 
-fn header_cell(ui: &mut Ui, app: &SeraphimApp, h: &Head, out: &mut Vec<Command>) {
+/// The Name and Model columns (by place among the headers).
+const NAME_COL: usize = 5;
+const MODEL_COL: usize = 7;
+const NAME_MIN: f32 = 150.0;
+const MODEL_MAX: f32 = 120.0;
+
+/// The columns a click can sort by.
+fn sortable(col: usize) -> bool {
+    matches!(col, 0 | NAME_COL | MODEL_COL | 8 | 10 | 11 | 12 | 19)
+}
+
+/// What a row sorts by in column `col`: a number, else lowercase text.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SortKey {
+    Number(u64),
+    Text(String),
+}
+
+fn sort_key(m: &Monitor, col: usize) -> SortKey {
+    let text = |s: String| SortKey::Text(s.to_lowercase());
+    match col {
+        NAME_COL => text(crate::specs::title(m)),
+        MODEL_COL => text(m.model()),
+        8 => text(m.brand()),
+        10 => SortKey::Number(u64::from(m.mode.width) * u64::from(m.mode.height)),
+        11 => SortKey::Number(u64::from(m.mode.refresh_mhz)),
+        12 => SortKey::Number(u64::from(m.scale_pct.unwrap_or(0))),
+        19 => text(m.adapter_name.clone().unwrap_or_default()),
+        _ => SortKey::Number(u64::from(m.number)),
+    }
+}
+
+/// A header cell. `sort` is `Some` for a column a click sorts by, holding the direction
+/// when the rows are sorted by it (true: ascending). Returns whether it was clicked to
+/// sort.
+fn header_cell(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    h: &Head,
+    sort: Option<Option<bool>>,
+    out: &mut Vec<Command>,
+) -> bool {
+    let mut clicked = false;
     ui.add_space(7.0);
     match h {
         Head::Text(s) => {
-            ui.label(
-                egui::RichText::new(s)
+            let arrow = match sort.flatten() {
+                Some(true) => " ▲",
+                Some(false) => " ▼",
+                None => "",
+            };
+            let color = if sort.flatten().is_some() {
+                theme::TEXT
+            } else {
+                theme::TEXT3
+            };
+            let label = egui::Label::new(
+                egui::RichText::new(format!("{s}{arrow}"))
                     .font(egui::FontId::proportional(12.5))
-                    .color(theme::TEXT3),
-            );
+                    .color(color),
+            )
+            .selectable(false);
+            if sort.is_some() {
+                let resp = ui
+                    .add(label.sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(app.i18n.t("sort-tip"));
+                clicked = resp.clicked();
+            } else {
+                ui.add(label);
+            }
         }
         Head::Icon(icon, tip) => {
             let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
@@ -183,6 +278,7 @@ fn header_cell(ui: &mut Ui, app: &SeraphimApp, h: &Head, out: &mut Vec<Command>)
         Head::Blank => {}
     }
     ui.add_space(7.0);
+    clicked
 }
 
 /// Copies every monitor's specs (Text or Markdown).
