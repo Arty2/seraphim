@@ -235,7 +235,7 @@ With several, the longest overtime.
 The message field remembers the last 5 messages sent (▾ beside it; a click fills the
 field). Kept in settings, and cleared with Settings → Safety's clear-history option.
 
-## Q42 Title bar: Snap Layouts on Maximize  [NOT DONE: needs WM_NCHITTEST in the window procedure; to be built and tried on Windows]
+## Q42 Title bar: Snap Layouts on Maximize  [DONE in code: `seraphim-win/src/snap.rs` subclasses the main window; to check on Windows (test script, checks by eye)]
 Windows 11 shows the Snap Layouts flyout when the pointer is over Maximize. Seraphim draws
 its own title bar, so the flyout never appears. Answer `WM_NCHITTEST` with `HTMAXBUTTON`
 over the Maximize button's rect, from `seraphim-win`, with the rect taken from

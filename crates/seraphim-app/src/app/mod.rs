@@ -646,6 +646,8 @@ impl SeraphimApp {
         let hwnd = hwnd_of(cc);
         if let Some(hwnd) = hwnd {
             seraphim_win::shell::round_corners(hwnd);
+            let wake = ctx.clone();
+            seraphim_win::snap::install(hwnd, move || wake.request_repaint());
             // Kept out of screen capture only when Settings asks (see `capture_setting`);
             // otherwise its own previews cover its place (`canvas::self_marker`).
         }
@@ -1732,6 +1734,8 @@ impl eframe::App for SeraphimApp {
         }
 
         if self.widget.is_some() {
+            // No Maximize button in the widget: Windows' hit test is its own again.
+            seraphim_win::snap::set_maximize_rect(None);
             views::widget::show(ui, self, &mut cmds);
             // A pinned Show panel stays up beside the widget.
             if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {

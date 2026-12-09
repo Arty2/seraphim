@@ -41,6 +41,9 @@ pub struct Btn<'a> {
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
+    /// Hovered or pressed as Windows reports it (the title bar's Maximize, whose mouse
+    /// messages go to Snap Layouts instead of the UI).
+    looks: (bool, bool),
 }
 
 impl<'a> Btn<'a> {
@@ -71,6 +74,7 @@ impl<'a> Btn<'a> {
             max_width: f32::INFINITY,
             muted_label: false,
             unavailable: false,
+            looks: (false, false),
         }
     }
 
@@ -91,6 +95,12 @@ impl<'a> Btn<'a> {
     /// Active toggle: accent outline, faint accent fill, accent icon and text.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self
+    }
+
+    /// Draws it hovered and/or pressed whatever the UI's pointer says.
+    pub fn looks(mut self, hovered: bool, pressed: bool) -> Self {
+        self.looks = (hovered, pressed);
         self
     }
 
@@ -250,8 +260,8 @@ impl<'a> Btn<'a> {
         galley: Option<std::sync::Arc<egui::Galley>>,
         badge: Option<std::sync::Arc<egui::Galley>>,
     ) {
-        let hovered = self.enabled && response.hovered();
-        let pressed = self.enabled && response.is_pointer_button_down_on();
+        let hovered = self.enabled && (response.hovered() || self.looks.0);
+        let pressed = self.enabled && (response.is_pointer_button_down_on() || self.looks.1);
         let (mut fill, mut stroke, mut fg) = match (self.kind, self.on) {
             (Kind::Primary, _) => (theme::accent(), theme::accent(), Color32::WHITE),
             (Kind::Danger, _) => (theme::DANGER, theme::DANGER, Color32::WHITE),

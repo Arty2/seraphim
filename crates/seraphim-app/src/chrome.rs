@@ -402,7 +402,18 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         (Icon::SquareOutline, t("maximize"))
     };
-    if quiet(icon).tip(&tip).show(ui).clicked() {
+    // Snap Layouts: Windows is told where Maximize is, and then has its mouse messages.
+    let (hovered, pressed) = seraphim_win::snap::looks();
+    let max = quiet(icon).tip(&tip).looks(hovered, pressed).show(ui);
+    let px = ui.ctx().pixels_per_point();
+    let r = max.rect;
+    seraphim_win::snap::set_maximize_rect(Some([
+        (r.left() * px).round() as i32,
+        (r.top() * px).round() as i32,
+        (r.right() * px).round() as i32,
+        (r.bottom() * px).round() as i32,
+    ]));
+    if max.clicked() || seraphim_win::snap::take_click() {
         out.push(Command::ToggleMaximize);
     }
     // Always a way out: no minimizing onto a blacked-out screen.
