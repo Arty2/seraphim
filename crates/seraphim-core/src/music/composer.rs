@@ -7,9 +7,11 @@
 //! Every few phrases comes a turn: a bridge (new chords, a motif of its own), a
 //! breakdown (drums and bass out) or a lift up a fourth, and then the home key again.
 //! The harmony is major with sevenths and ninths, from the turnarounds below, now and
-//! then a borrowed chord. Under the melody: staccato piano chords on the beat, a
-//! glockenspiel twinkling up the chord now and then, a pizzicato bass walking into each
-//! chord, and a light kit (a soft kick, a rim click on 2 and 4, a shaker).
+//! then a borrowed chord. Under the melody: staccato chords on the beat (a piano, an
+//! organ, or the piano with the organ held under it), a glockenspiel twinkling up the
+//! chord now and then, a pizzicato bass walking into each chord or playing in two, and
+//! a light kit (a soft kick, a rim click on 2 and 4, a shaker). Who plays, and how much,
+//! is picked per piece ([`Ensemble`]): some have no glockenspiel, no whistle or no kick.
 //!
 //! The rules' numbers are the constants at the top of this file.
 
@@ -22,11 +24,8 @@ use super::Rng;
 /// The tempo's range, BPM: cheerful and bouncy, not hurried. Each piece picks one.
 pub const TEMPO_BPM: RangeInclusive<f64> = 112.0..=126.0;
 /// Where an off-beat eighth falls, as a share of the beat: 0.5 is straight, 0.667 a full
-/// triplet swing. A clear, light swing: the bounce of lounge jazz.
-pub const SWING: f64 = 0.6;
-/// How often a phrase has the glockenspiel's twinkle (always in a lift; never in the
-/// first phrase): it's a colour, not a constant.
-pub const GLOCK_CHANCE: f64 = 0.4;
+/// triplet swing. Each piece picks one: from a light lilt to the bounce of lounge jazz.
+pub const SWING: RangeInclusive<f64> = 0.56..=0.64;
 /// How often a note on an off-beat, just before a chord tone on the beat, becomes a
 /// half step under it: the chromatic approach that makes a tune sound playful.
 pub const CHROMATIC_CHANCE: f64 = 0.3;
@@ -183,8 +182,84 @@ const STEPS: &[(i32, u32)] = &[
     (5, 2),
     (7, 1),
 ];
-/// How often a phrase doubles the melody an octave up on the whistle (always in a lift).
-pub const DOUBLING_CHANCE: f64 = 0.3;
+
+// ── The band, per piece ─────────────────────────────────────────────────────────────
+
+/// How likely a piece is to have the glockenspiel at all, and then how often a phrase
+/// has its twinkle (always in a lift; never in the first phrase).
+pub const GLOCK_IN_PIECE: f64 = 0.6;
+pub const GLOCK_CHANCE: RangeInclusive<f64> = 0.3..=0.6;
+/// How likely a piece is to double its melody on the whistle at all, and then how often
+/// a phrase does (always in a lift).
+pub const WHISTLE_IN_PIECE: f64 = 0.65;
+pub const DOUBLING_CHANCE: RangeInclusive<f64> = 0.2..=0.45;
+/// How often, after the first phrase, the bass walks (else it plays in two): each piece
+/// leans one way or the other.
+pub const WALK_CHANCE: RangeInclusive<f64> = 0.35..=0.9;
+/// What plays the chords, with their weights: the piano alone, the organ alone, or the
+/// piano with the organ held under it.
+const COMPS: &[(Comp, u32)] = &[(Comp::Piano, 4), (Comp::Organ, 3), (Comp::Both, 3)];
+/// The kit, with its weights: the whole kit, or without the kick (lighter on its feet).
+const KITS: &[(Kit, u32)] = &[(Kit::Full, 7), (Kit::NoKick, 3)];
+
+/// What plays the chords.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comp {
+    /// Staccato piano on the beat.
+    Piano,
+    /// The organ, short and bouncy on the beat.
+    Organ,
+    /// The piano, with the organ holding each chord softly under it.
+    Both,
+}
+
+/// The kit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kit {
+    /// Kick, rim and shaker.
+    Full,
+    /// Rim and shaker.
+    NoKick,
+}
+
+/// Who's in the band for one piece, and how they play: so two pieces differ in sound,
+/// not only in tune.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ensemble {
+    pub comp: Comp,
+    pub kit: Kit,
+    /// How often a phrase has the glockenspiel (0: never in this piece).
+    pub glock: f64,
+    /// How often a phrase doubles the melody on the whistle (0: never in this piece).
+    pub whistle: f64,
+    /// How often the bass walks.
+    pub walk: f64,
+    /// Where an off-beat eighth falls (see [`SWING`]).
+    pub swing: f64,
+}
+
+impl Ensemble {
+    /// A band for a piece, at random.
+    fn pick(rng: &mut Rng) -> Self {
+        let mut chance_or_never = |in_piece: f64, range: &RangeInclusive<f64>| {
+            if rng.chance(in_piece) {
+                rng.range_f64(*range.start(), *range.end())
+            } else {
+                0.0
+            }
+        };
+        let glock = chance_or_never(GLOCK_IN_PIECE, &GLOCK_CHANCE);
+        let whistle = chance_or_never(WHISTLE_IN_PIECE, &DOUBLING_CHANCE);
+        Self {
+            comp: rng.weighted(COMPS),
+            kit: rng.weighted(KITS),
+            glock,
+            whistle,
+            walk: rng.range_f64(*WALK_CHANCE.start(), *WALK_CHANCE.end()),
+            swing: rng.range_f64(*SWING.start(), *SWING.end()),
+        }
+    }
+}
 
 // ── Parts ───────────────────────────────────────────────────────────────────────────
 
@@ -197,6 +272,8 @@ pub enum Part {
     Whistle,
     /// Staccato chords on the beat, a bright FM piano.
     Keys,
+    /// Chords on a drawbar organ, bouncy or held.
+    Organ,
     /// The chord's notes twinkling up in eighths, an FM glockenspiel.
     Glock,
     /// Pizzicato bass, a filtered saw rounded with a sine.
@@ -311,11 +388,13 @@ pub struct Composer {
     last_voicing: Vec<i32>,
     /// Whether the bass walks in quarters (else it plays in two, root and fifth).
     walking: bool,
+    band: Ensemble,
 }
 
 impl Composer {
     /// A new piece from `rng`.
     pub fn new(mut rng: Rng) -> Self {
+        let band = Ensemble::pick(&mut rng);
         let bpm = rng.range_f64(*TEMPO_BPM.start(), *TEMPO_BPM.end()).round();
         let tonic = rng.range_i32(*TONICS.start(), *TONICS.end());
         let motif = make_motif(&mut rng);
@@ -332,7 +411,13 @@ impl Composer {
             last_pitch: None,
             last_voicing: Vec::new(),
             walking: false,
+            band,
         }
+    }
+
+    /// Who's in the band.
+    pub fn ensemble(&self) -> Ensemble {
+        self.band
     }
 
     /// The piece's tempo.
@@ -363,7 +448,7 @@ impl Composer {
             Kind::Main
         };
         // The bass plays in two at first, then walks, mostly.
-        self.walking = self.phrases > 0 && self.rng.chance(0.75);
+        self.walking = self.phrases > 0 && self.rng.chance(self.band.walk);
         let first = self.phrases == 0;
         self.phrases += 1;
         let key = self.tonic + if kind == Kind::Lift { LIFT } else { 0 };
@@ -375,7 +460,8 @@ impl Composer {
         };
         let mut notes = Vec::with_capacity(160);
         let melody = self.melody(&motif, &chords, key);
-        let doubled = kind == Kind::Lift || (!first && self.rng.chance(DOUBLING_CHANCE));
+        let doubled = (kind == Kind::Lift && self.band.whistle > 0.0)
+            || (!first && self.rng.chance(self.band.whistle));
         for n in &melody {
             notes.push(*n);
             if doubled {
@@ -388,7 +474,10 @@ impl Composer {
             }
         }
         self.keys(&chords, kind, &mut notes);
-        if !first && (kind == Kind::Lift || self.rng.chance(GLOCK_CHANCE)) {
+        if !first
+            && self.band.glock > 0.0
+            && (kind == Kind::Lift || self.rng.chance(self.band.glock))
+        {
             self.arp(&chords, &mut notes);
         }
         if kind != Kind::Breakdown {
@@ -552,11 +641,11 @@ impl Composer {
             .map(|(n, &pitch)| {
                 let strong = n.at % 4 == 0;
                 let vel = if strong { 0.85 } else { 0.68 } + self.rng.range_f64(-0.06, 0.06);
-                let start = swung(n.at);
+                let start = swung(n.at, self.band.swing);
                 Note {
                     part: Part::Melody,
                     start,
-                    len: (swung(n.at + n.len) - start) * 0.92,
+                    len: (swung(n.at + n.len, self.band.swing) - start) * 0.92,
                     pitch,
                     vel: vel as f32,
                 }
@@ -564,9 +653,15 @@ impl Composer {
             .collect()
     }
 
-    /// The piano: close voicings led smoothly, short and bouncy on each beat (or the
-    /// Charleston now and then), held in a breakdown.
+    /// The chords: close voicings led smoothly, short and bouncy on each beat (or the
+    /// Charleston now and then), held in a breakdown; on the piano, the organ, or the
+    /// piano with the organ held under it.
     fn keys(&mut self, chords: &[ChordSpan], kind: Kind, notes: &mut Vec<Note>) {
+        let swing = self.band.swing;
+        let (part, short) = match self.band.comp {
+            Comp::Organ => (Part::Organ, ORGAN_STAB_BEATS),
+            Comp::Piano | Comp::Both => (Part::Keys, PIANO_STAB_BEATS),
+        };
         for c in chords {
             let voicing = self.voice(c);
             let beats = c.len.round() as u32;
@@ -574,14 +669,26 @@ impl Composer {
                 vec![(0.0, c.len * 0.95)]
             } else if beats == 4 && self.rng.chance(0.3) {
                 // The Charleston: on 1, and pushed to the "and" of 2.
-                vec![(0.0, 0.3), (1.0 + SWING, 0.3)]
+                vec![(0.0, short + 0.08), (1.0 + swing, short + 0.08)]
             } else {
-                (0..beats).map(|b| (f64::from(b), 0.22)).collect()
+                (0..beats).map(|b| (f64::from(b), short)).collect()
             };
+            if self.band.comp == Comp::Both && kind != Kind::Breakdown {
+                // The organ holds the chord under the piano, a little short of its end.
+                for &pitch in &voicing {
+                    notes.push(Note {
+                        part: Part::Organ,
+                        start: c.start,
+                        len: c.len - 0.1,
+                        pitch,
+                        vel: ORGAN_HELD_VEL,
+                    });
+                }
+            }
             for (at, len) in hits {
                 for (k, &pitch) in voicing.iter().enumerate() {
                     notes.push(Note {
-                        part: Part::Keys,
+                        part,
                         // A slight roll, low to high.
                         start: c.start + at + k as f64 * 0.004,
                         len,
@@ -605,7 +712,7 @@ impl Composer {
             for (k, &pitch) in run.iter().take(eighths).enumerate() {
                 notes.push(Note {
                     part: Part::Glock,
-                    start: c.start + swung(k as u32),
+                    start: c.start + swung(k as u32, self.band.swing),
                     len: 0.4,
                     pitch,
                     vel: if k == 0 { 0.8 } else { 0.62 },
@@ -700,12 +807,13 @@ impl Composer {
     /// into the next phrase. The first phrase and a breakdown keep to the shaker.
     fn drums(&mut self, kind: Kind, first: bool, notes: &mut Vec<Note>) {
         let full = !first && kind != Kind::Breakdown;
+        let swing = self.band.swing;
         for bar in 0..BARS_PER_PHRASE {
             let at = (bar * BEATS_PER_BAR) as f64;
             for e in 0..EIGHTHS_PER_BAR {
                 notes.push(Note {
                     part: Part::Shaker,
-                    start: at + swung(e),
+                    start: at + swung(e, swing),
                     len: 0.1,
                     pitch: 0,
                     vel: if e % 2 == 1 { 0.8 } else { 0.5 }
@@ -715,9 +823,12 @@ impl Composer {
             if !full {
                 continue;
             }
-            let mut kicks = vec![0.0, 2.0];
-            if self.rng.chance(0.35) {
-                kicks.push(1.0 + SWING);
+            let mut kicks = match self.band.kit {
+                Kit::Full => vec![0.0, 2.0],
+                Kit::NoKick => Vec::new(),
+            };
+            if self.band.kit == Kit::Full && self.rng.chance(0.35) {
+                kicks.push(1.0 + swing);
             }
             for k in kicks {
                 notes.push(Note {
@@ -730,7 +841,7 @@ impl Composer {
             }
             let last = bar + 1 == BARS_PER_PHRASE;
             let clicks: &[f64] = if last {
-                &[1.0, 3.0, 3.0 + SWING]
+                &[1.0, 3.0, 3.0 + swing]
             } else {
                 &[1.0, 3.0]
             };
@@ -763,6 +874,13 @@ fn borrow(bars: &mut [Vec<Sym>], rng: &mut Rng) {
         }
     }
 }
+
+/// How long a stab on the beat is held, beats: the piano's short, the organ's a little
+/// longer (it doesn't ring on by itself).
+const PIANO_STAB_BEATS: f64 = 0.22;
+const ORGAN_STAB_BEATS: f64 = 0.38;
+/// The organ held under the piano, soft.
+const ORGAN_HELD_VEL: f32 = 0.45;
 
 /// The keys' lowest note (E3): close voicings sit from here up an octave and a half.
 const KEYS_LOW: i32 = 52;
@@ -841,10 +959,10 @@ fn answer(motif: &[MotifNote], rng: &mut Rng) -> Vec<MotifNote> {
     v
 }
 
-/// The beat an eighth falls on, swung.
-fn swung(eighth: u32) -> f64 {
+/// The beat an eighth falls on, swung by `swing` (see [`SWING`]).
+fn swung(eighth: u32, swing: f64) -> f64 {
     let beat = f64::from(eighth / 2);
-    if eighth % 2 == 1 { beat + SWING } else { beat }
+    if eighth % 2 == 1 { beat + swing } else { beat }
 }
 
 fn chord_at(chords: &[ChordSpan], beat: f64) -> &ChordSpan {
@@ -989,6 +1107,57 @@ mod tests {
             a[0].notes.iter().map(|n| n.pitch).collect::<Vec<_>>(),
             b[0].notes.iter().map(|n| n.pitch).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn pieces_differ_in_their_band() {
+        let bands: Vec<Ensemble> = (0..40)
+            .map(|seed| Composer::new(Rng::new(seed)).ensemble())
+            .collect();
+        for comp in [Comp::Piano, Comp::Organ, Comp::Both] {
+            assert!(bands.iter().any(|b| b.comp == comp), "no {comp:?}");
+        }
+        assert!(bands.iter().any(|b| b.kit == Kit::NoKick));
+        assert!(bands.iter().any(|b| b.glock == 0.0) && bands.iter().any(|b| b.glock > 0.0));
+        assert!(bands.iter().any(|b| b.whistle == 0.0) && bands.iter().any(|b| b.whistle > 0.0));
+        assert!(bands.iter().all(|b| SWING.contains(&b.swing)));
+    }
+
+    #[test]
+    fn who_is_left_out_stays_out() {
+        for seed in 0..40 {
+            let mut c = Composer::new(Rng::new(seed));
+            let band = c.ensemble();
+            let parts: Vec<Part> = (0..16)
+                .flat_map(|_| c.next_phrase().notes)
+                .map(|n| n.part)
+                .collect();
+            assert_eq!(
+                parts.contains(&Part::Glock),
+                band.glock > 0.0,
+                "seed {seed}"
+            );
+            assert_eq!(
+                parts.contains(&Part::Whistle),
+                band.whistle > 0.0,
+                "seed {seed}"
+            );
+            assert_eq!(
+                parts.contains(&Part::Kick),
+                band.kit == Kit::Full,
+                "seed {seed}"
+            );
+            assert_eq!(
+                parts.contains(&Part::Organ),
+                band.comp != Comp::Piano,
+                "seed {seed}"
+            );
+            assert_eq!(
+                parts.contains(&Part::Keys),
+                band.comp != Comp::Organ,
+                "seed {seed}"
+            );
+        }
     }
 
     #[test]

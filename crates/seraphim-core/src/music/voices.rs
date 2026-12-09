@@ -2,7 +2,8 @@
 //!
 //! Clean, bright and dry, as console channel music: the melody on FM bells (a marimba,
 //! or a vibraphone with its tremolo) or a soft flute-like whistle; an FM piano for the
-//! chords; an FM glockenspiel for the twinkles; a pizzicato bass (a filtered saw rounded
+//! chords, or a drawbar organ (a few sines, a key click and a rotary speaker's wobble);
+//! an FM glockenspiel for the twinkles; a pizzicato bass (a filtered saw rounded
 //! with a sine); a sine for the whistle doubling the melody; and a light kit: a kick (a
 //! falling sine), a woody rim click (a tone and a tick of noise) and a shaker (bright
 //! noise). The bass's saw is band-limited (polyBLEP). A small room reverb (Freeverb's
@@ -24,6 +25,7 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
         Part::Melody => (0.20, 0.1),
         Part::Whistle => (0.05, -0.3),
         Part::Keys => (0.075, -0.25),
+        Part::Organ => (0.055, 0.25),
         Part::Glock => (0.07, 0.4),
         Part::Bass => (0.26, 0.0),
         Part::Kick => (0.3, 0.0),
@@ -40,6 +42,7 @@ const fn reverb_send(part: Part) -> f32 {
     match part {
         Part::Melody | Part::Whistle => 0.3,
         Part::Keys | Part::Glock => 0.3,
+        Part::Organ => 0.2,
         Part::Rim => 0.25,
         Part::Bass | Part::Kick => 0.0,
         Part::Shaker => 0.1,
@@ -73,6 +76,20 @@ const EP_TINE_INDEX: f32 = 0.8;
 const EP_TINE_DECAY_S: f32 = 0.03;
 const EP_DECAY_S: f32 = 2.0;
 const EP_RELEASE_S: f32 = 0.12;
+
+/// Organ: drawbars as the sines' levels (the pitch, its octave, the twelfth and two
+/// octaves up), a click of noise as a key closes, and a rotary speaker's slow wobble
+/// in pitch and level. It holds while the key's down.
+const ORGAN_DRAWBARS: [(f32, f32); 4] = [(1.0, 1.0), (2.0, 0.55), (3.0, 0.3), (4.0, 0.22)];
+/// One over the drawbars' sum, so a note's peak is about one.
+const ORGAN_NORM: f32 = 1.0 / (1.0 + 0.55 + 0.3 + 0.22);
+const ORGAN_CLICK: f32 = 0.25;
+const ORGAN_CLICK_S: f32 = 0.004;
+const ORGAN_ROTOR_HZ: f32 = 6.2;
+const ORGAN_ROTOR_PITCH: f32 = 0.0015;
+const ORGAN_ROTOR_LEVEL: f32 = 0.12;
+const ORGAN_DECAY_S: f32 = 12.0;
+const ORGAN_RELEASE_S: f32 = 0.05;
 
 /// Bass: a saw through a two-pole low-pass whose cutoff falls after the pluck, and a
 /// sine under it for the body.
@@ -308,6 +325,7 @@ impl Band {
                 EP_INDEX,
                 decay(EP_INDEX_DECAY_S),
             ),
+            Part::Organ => (decay(ORGAN_DECAY_S), decay(ORGAN_RELEASE_S), 0.0, 1.0),
             Part::Bass => (
                 decay(BASS_DECAY_S),
                 decay(BASS_RELEASE_S),
@@ -440,6 +458,22 @@ impl Voice {
                 self.mod_phase = wrap(self.mod_phase + self.freq);
                 self.tine_phase = wrap(self.tine_phase + self.freq * EP_TINE_RATIO);
                 sin_turns(self.phase + (m + tine) * (1.0 / TAU))
+            }
+            Part::Organ => {
+                let wobble = sin_turns(ORGAN_ROTOR_HZ * t);
+                let p = self.phase;
+                let mut s = 0.0;
+                for (h, level) in ORGAN_DRAWBARS {
+                    s += level * sin_turns(h * p);
+                }
+                // The key's click, the first few milliseconds.
+                if t < ORGAN_CLICK_S {
+                    s += ORGAN_CLICK * self.white() * (1.0 - t * (1.0 / ORGAN_CLICK_S));
+                }
+                // The rotor's pitch wobble, either way (a negative phase is fine: the
+                // step below brings it back over zero).
+                self.phase += self.freq * ORGAN_ROTOR_PITCH * wobble;
+                s * ORGAN_NORM * (1.0 - ORGAN_ROTOR_LEVEL * (0.5 + 0.5 * wobble))
             }
             Part::Bass => {
                 // A saw with its jump smoothed (polyBLEP), so the low notes don't alias.

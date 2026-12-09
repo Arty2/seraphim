@@ -1,4 +1,4 @@
-//! Waiting music: endless light music, made as it plays from a seed (button 00).
+//! Waiting music: endless light music, made as it plays from a seed (button 0).
 //!
 //! In the spirit of console game menu and title music: upbeat, bright, a little jazzy.
 //! [`composer`] writes it a phrase at a time as notes; [`voices`] plays them. Nothing
@@ -13,7 +13,7 @@ pub mod voices;
 
 use std::collections::VecDeque;
 
-use composer::{Composer, Note};
+use composer::{Composer, Ensemble, Note};
 use voices::{Band, Bell};
 
 /// Samples a second, per channel.
@@ -73,6 +73,11 @@ impl WaitingMusic {
     /// What plays its melody.
     pub fn lead(&self) -> Bell {
         self.band.bell()
+    }
+
+    /// Who's in its band.
+    pub fn ensemble(&self) -> Ensemble {
+        self.composer.ensemble()
     }
 
     /// Its tempo, BPM.
