@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Seraphim remote control: proposals</title>
+<!-- Proposals for docs/plan-remote.md. Drawn to match the app as the CI screenshots show it
+     (demo mode, --screenshots), not the older mockups. Pick a screen with ?s=<name>;
+     render with: node remote-render.js <output folder> -->
+<script src="v030-icons.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;
+ --acc:#33b1ff;--live:#ff6b72;--red:#da1e28;--org:#ff832b;--yel:#f1c21b;--grn:#42be65}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:#101318;padding:20px}
+svg.i{width:18px;height:18px;fill:currentColor;flex:none}svg.s{width:14px;height:14px}svg.l{width:22px;height:22px}svg.xl{width:28px;height:28px}
+.cap{color:#fff;font:600 13px Inter,sans-serif;margin:0 0 10px}.cap small{font-weight:400;color:#b8c0cc}
+.note{position:absolute;z-index:30;max-width:300px;background:#fde68a;color:#3a2a00;font:600 11px Inter,sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 2px 6px #0008;line-height:1.35}
+.note b{background:#3a2a00;color:#fde68a;border-radius:3px;padding:0 4px;margin-right:5px}
+.row{display:flex;align-items:center;gap:8px}.sp{flex:1}.col{display:flex;flex-direction:column}
+/* window chrome, as in the CI screenshots */
+.win{background:var(--bg);border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;position:relative;box-shadow:0 18px 50px #0009}
+.tb{height:50px;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;background:var(--bg2);border-bottom:1px solid var(--ln);flex:none}
+.brand{letter-spacing:.28em;font-weight:300;font-size:14px;display:flex;align-items:center;gap:10px}.brand small{letter-spacing:0;font:12px "DejaVu Sans Mono",monospace;color:var(--tx2)}
+.btn{height:34px;padding:0 12px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--tx);background:var(--bg3);border:1px solid var(--ln);white-space:nowrap;font-size:13px}
+.btn.ico{width:34px;padding:0}.btn.q{background:transparent;border-color:transparent;color:var(--tx2)}
+.btn.on{color:var(--acc);border-color:var(--acc);background:#33b1ff14}
+.btn.dis{opacity:.4}.btn.wide{flex:1}
+.btn.red{color:var(--live);border-color:var(--live);background:#ff6b7214}
+.body{flex:1;display:flex;min-height:0}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#2a2a2a 1px,transparent 1px) 0 0/16px 16px,var(--cv);overflow:hidden}
+.bb{height:60px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg2);border-top:1px solid var(--ln);flex:none}
+/* Show panel */
+.show{width:376px;background:var(--bg2);border-left:1px solid var(--ln);display:flex;flex-direction:column;flex:none;overflow:hidden}
+.show .head{padding:12px 14px 12px;border-bottom:1px solid var(--ln)}
+.nb{width:24px;height:24px;border:1px solid #4a4a4a;background:#3a3a3a;color:#fff;font:600 13px Inter;display:flex;align-items:center;justify-content:center;flex:none}
+.ttl{font:600 13.5px Inter,sans-serif}
+.pics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.sec{padding:14px 14px 6px}.k{font:600 11px Inter;letter-spacing:.06em;color:var(--tx3);margin-bottom:10px;text-transform:uppercase}
+.pl{display:flex;gap:0;flex:1;height:34px;border:1px solid var(--ln);border-radius:6px;background:var(--bg3)}
+.pl div{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--tx2);font-weight:500;border-radius:6px}
+.pl .pv.on{box-shadow:inset 0 0 0 1.5px var(--acc);color:var(--acc)}.pl .lv.on{box-shadow:inset 0 0 0 1.5px var(--live);color:var(--live)}
+.rg{width:11px;height:11px;border-radius:50%;border:1.4px solid currentColor;display:inline-flex;align-items:center;justify-content:center}.rg.d:after{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.field{height:34px;border:1px solid var(--ln);border-radius:6px;background:#1a1a1a;display:flex;align-items:center;padding:0 10px;color:var(--tx2);flex:1}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px}
+/* soundboard column */
+.sb{width:52px;background:var(--bg2);border-left:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:4px;flex:none}
+.sb .s{width:38px;height:38px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--tx);position:relative}
+.sb .s.play{background:#33b1ff18;color:var(--acc)}.sb .s .n{position:absolute;right:2px;bottom:1px;font:600 9px Inter;color:var(--tx3)}
+.sb .vol{margin-top:auto;font-size:12px;color:var(--tx)}
+.eq{display:flex;gap:2px;align-items:flex-end;height:16px}.eq i{width:3px;background:currentColor;border-radius:1px}
+/* inspector (abridged) */
+.insp{width:300px;background:var(--bg2);border-left:1px solid var(--ln);flex:none;padding:14px;color:var(--tx2)}
+/* screen pictures */
+.pic{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden;border:1.5px solid var(--acc)}
+.pic.live{border-color:var(--live)}.pic.lost{border-style:dashed;border-color:var(--tx3)}
+.pic .desk{position:absolute;inset:0;background:linear-gradient(160deg,#1d3b5c,#0f2236)}
+.pic .desk .w{position:absolute;background:#e9edf2;border-top:6% solid #345}
+.pic .desk .w.d{background:#252b33}
+.pic .desk .tbar{position:absolute;left:0;right:0;bottom:0;height:7%;background:#0b1520cc}
+.face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+.face .dg{font:700 1em Inter,sans-serif;letter-spacing:-.01em;line-height:1;font-variant-numeric:tabular-nums}
+.face .msg{font:500 .26em Inter;color:#ddd;margin-top:.18em}
+.face .mk{font-size:.18em;opacity:.9;margin-bottom:.15em}
+.face.warn .dg{color:var(--org)}.face.over .dg{color:var(--red)}.face.paused .dg{color:var(--yel)}
+.badge{position:absolute;display:flex;align-items:center;gap:4px;background:#000b;color:#fff;font:600 10px Inter;padding:2px 5px;border-radius:3px;white-space:nowrap}
+.prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:#ffffff30}.prog i{display:block;height:100%;background:#fff}
+.maskbar{position:absolute;background:#000}
+.stale{position:absolute;inset:0;background:repeating-linear-gradient(135deg,#0000 0 6px,#0003 6px 7px)}
+.valley{position:absolute;inset:0;background:radial-gradient(120% 60% at 30% 110%,#3aa43a 55%,#0000 56%),linear-gradient(#2d6fd6,#9fc8f5)}
+.bars{position:absolute;inset:0;display:flex}.bars i{flex:1}
+.grid{position:absolute;inset:0;background:linear-gradient(#0000 calc(100% - 1px),#2f8 0) 0 0/12.5% 16.6%,linear-gradient(90deg,#0000 calc(100% - 1px),#f3a 0) 0 0/12.5% 16.6%,#000}
+/* devices popover */
+.pop{position:absolute;background:#2a2a2a;border:1px solid var(--ln2);border-radius:8px;box-shadow:0 14px 36px #000b;z-index:20}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--acc);position:relative;flex:none}.sw:after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.off{background:#555}.sw.off:after{left:3px;right:auto}
+.qr{display:grid;background:#fff;padding:6px}
+.pin{display:flex;gap:6px}.pin span{width:34px;height:42px;border:1px solid var(--ln2);border-radius:6px;background:#1a1a1a;font:600 22px Inter;display:flex;align-items:center;justify-content:center;color:#fff}
+.dev{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:6px}.dev:hover{background:#333}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--grn);flex:none}
+/* phone and tablet */
+.phone{width:390px;height:844px;border-radius:44px;border:10px solid #0a0a0a;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 18px 50px #000c;display:flex;flex-direction:column}
+.tablet{width:1180px;height:820px;border-radius:26px;border:12px solid #0a0a0a;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 18px 50px #000c;display:flex;flex-direction:column}
+.status{height:44px;display:flex;align-items:center;padding:0 26px;font:600 14px Inter;color:#fff;flex:none}
+.rtop{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--ln);background:var(--bg2);flex:none}
+.conn{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
+.tabs{display:flex;border-top:1px solid var(--ln);background:var(--bg2);height:64px;flex:none;padding-bottom:8px}
+.tabs div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--tx3);font-size:10.5px;position:relative}
+.tabs div.on{color:var(--acc)}.tabs .lm{position:absolute;top:8px;right:22px;width:7px;height:7px;border-radius:50%;background:var(--live)}
+.scroll{flex:1;overflow:hidden}
+.pad{padding:12px}
+.big .btn{height:44px;font-size:14px;padding:0 6px;gap:6px}
+.snd{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.snd .c{height:92px;border:1px solid var(--ln);border-radius:8px;background:var(--bg3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;position:relative;font-size:12px;color:var(--tx)}
+.snd .c .n{position:absolute;left:7px;top:5px;font:600 10px Inter;color:var(--tx3)}
+.snd .c.play{border-color:var(--acc);color:var(--acc);background:#33b1ff12}
+.snd .c.empty{border-style:dashed;background:transparent;color:var(--tx3)}
+.snd .c .lp{position:absolute;right:7px;top:5px;color:var(--tx3)}
+.recent{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.recent .pic{border:1px solid var(--ln)}
+.ptile{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--tx2)}.ptile .pic{width:100%;border:1px solid var(--ln)}
+.ptile.on .pic{border:2px solid var(--live)}
+.lbl{font-size:11px;color:var(--tx2);display:flex;justify-content:space-between;margin:6px 0 10px}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#2a2a2a;border-top:1px solid var(--ln2);border-radius:14px 14px 0 0;box-shadow:0 -10px 30px #000a;z-index:20}
+.hl{outline:2px dashed #fde68a;outline-offset:3px}
+</style></head><body><div id="r"></div>
+<script>
+const P=new URLSearchParams(location.search),S=P.get('s')||'desk';
+const ic=(n,c='i')=>IC2[n]?`<svg class="${c}" viewBox="0 0 32 32">${IC2[n]}</svg>`:'';
+const note=(n,t,x,y,w)=>`<div class="note" style="left:${x}px;top:${y}px;${w?'max-width:'+w+'px':''}"><b>${n}</b>${t}</div>`;
+const btn=(t,i,c='')=>`<div class="btn ${c}">${i?ic(i):''}${t?`<span>${t}</span>`:''}</div>`;
+const pl=(live,c='')=>`<div class="pl ${c}"><div class="pv ${live?'':'on'}"><span class="rg ${live?'':'d'}"></span>Preview</div><div class="lv ${live?'on':''}"><span class="rg ${live?'d':''}"></span>Live</div></div>`;
+const plrow=(live,extra)=>`<div class="row">${pl(live)}${extra??btn('','reset','ico q')}</div>`;
+const eq=h=>`<span class="eq">${[.5,1,.7,.35].map(v=>`<i style="height:${v*h}px"></i>`).join('')}</span>`;
+// A still of the screen's desktop: a few windows, as the preview capture would show it.
+const desk=(o=1)=>`<div class="desk" style="opacity:${o}"><div class="w" style="left:8%;top:12%;width:40%;height:55%"></div><div class="w d" style="left:38%;top:22%;width:42%;height:58%"></div><div class="tbar"></div></div>`;
+// One screen picture. k: what's on it. fs: font size of the digits.
+function pic(k,{live=false,fs=34,lost=false,cls='',age}={}){
+ let x='';const f=(dg,msg,c='')=>`<div class="face ${c}" style="font-size:${fs}px">${c==='paused'?'<div class="mk" style="color:var(--yel)">PAUSED</div>':''}<div class="dg">${dg}</div>${msg?`<div class="msg">${msg}</div>`:''}</div>`;
+ const vid=(pos,len,p,state='play')=>`<div class="badge" style="left:5px;bottom:8px">${ic(state==='play'?'play':'pause','s')} ${pos} / ${len}</div><div class="badge" style="right:5px;bottom:8px">${ic('repeat','s')}</div><div class="prog"><i style="width:${p}%"></i></div>`;
+ switch(k){
+  case 'timer':x=f('12:40','Back in 15 minutes');break;
+  case 'timer-desk':x=desk(.0)+f('12:40','Back in 15 minutes');break;
+  case 'warn':x=f('0:48','Wrap up','warn');break;
+  case 'over':x=f('<span style="font-size:.6em;vertical-align:.3em">+</span>1:12','','over');break;
+  case 'paused':x=f('7:30','','paused');break;
+  case 'clock':x=f('18:42','');break;
+  case 'video':x=`<div class="valley" style="filter:saturate(.8) brightness(.9)"></div>${vid('1:23','4:10',33)}`;break;
+  case 'video-timer':x=`<div class="valley" style="filter:brightness(.7)"></div>${f('12:40','')}${vid('1:23','4:10',33)}`;break;
+  case 'video-paused':x=`<div class="valley" style="filter:grayscale(.4) brightness(.6)"></div>${vid('1:23','4:10',33,'pause')}<div class="badge" style="left:5px;top:5px;color:var(--yel)">PAUSED</div>`;break;
+  case 'picture':x=`<div class="valley"></div>`;break;
+  case 'camera':x=`<div style="position:absolute;inset:0;background:radial-gradient(40% 55% at 50% 60%,#8a6b55,#3c3633 70%)"></div><div class="badge" style="left:5px;top:5px"><span class="dot" style="background:var(--red)"></span>CAMERA</div>`;break;
+  case 'pattern-bars':x=`<div class="bars">${['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].map(c=>`<i style="background:${c}"></i>`).join('')}</div>`;break;
+  case 'grid':x=`<div class="grid"></div>`;break;
+  case 'black':x=`<div class="badge" style="left:50%;top:50%;transform:translate(-50%,-50%);background:#0000;color:#777">${ic('view--off','s')} BLACK</div>`;break;
+  case 'desktop':x=desk();break;
+  case 'mask':x=desk()+`<div class="maskbar" style="left:0;top:0;bottom:0;width:12.5%"></div><div class="maskbar" style="right:0;top:0;bottom:0;width:12.5%"></div>`+f('12:40','');break;
+  case 'none':x=`<svg viewBox="0 0 16 9" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M0 0L16 9M16 0L0 9" stroke="#555" stroke-width=".06"/></svg>`;break;
+ }
+ if(age)x+=`<div class="badge" style="right:5px;top:5px;font-weight:500;color:#ccc">${ic('screen','s')} ${age}</div>`;
+ return `<div class="pic ${live?'live':''} ${lost?'lost':''} ${cls}">${x}</div>`;
+}
+// Fake QR: three finder squares and a seeded scatter (a mockup, not a code).
+function qr(px=4,n=25){let s=7,c='';const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+ const fin=(r,q,x,y)=>(r>=y&&r<y+7&&q>=x&&q<x+7)?((r===y||r===y+6||q===x||q===x+6)||(r>=y+2&&r<=y+4&&q>=x+2&&q<=x+4)?1:0):-1;
+ for(let r=0;r<n;r++)for(let q=0;q<n;q++){let v=-1;for(const [x,y] of [[0,0],[n-7,0],[0,n-7]]){const f=fin(r,q,x,y);if(f>=0)v=f;}
+  if(v<0)v=rnd()<.48?1:0;c+=`<i style="width:${px}px;height:${px}px;background:${v?'#000':'#fff'}"></i>`;}
+ return `<div class="qr" style="grid-template-columns:repeat(${n},${px}px)">${c}</div>`;}
+// The soundboard column, as in the app (ding, bells, announcement, a user slot, +, volume).
+const sbcol=(playing=1)=>`<div class="sb">${[['notification',1],['notification--new',2],['bullhorn',3],['music',4]].map(([i,n])=>`<div class="s ${n===playing?'play':''}">${n===playing?eq(16):ic(i)}<span class="n">${n}</span></div>`).join('')}<div class="s" style="color:var(--tx3)">${ic('add--alt')}</div><div class="vol">80 %</div></div>`;
+// The Show panel: title bar (with Devices), pictures, switch, Timer and the start of Media.
+function showPanel({devOn=true,floating=false,w=376}={}){
+ return `<div class="show" style="width:${typeof w==="number"?w+"px":w};${floating?'border-left:0':''}"><div class="head">
+ <div class="row"><div class="nb">1</div><span style="color:#ddd">★</span><span class="ttl">U27 4K</span>${ic('chevron--down','s')}<span class="sp"></span>
+  <div class="btn ico ${devOn?'on':'q'}" id="devbtn" style="position:relative">${ic('devices')}${devOn?'<span style="position:absolute;right:-3px;top:-3px;min-width:15px;height:15px;border-radius:8px;background:var(--acc);color:#000;font:700 9.5px Inter;display:flex;align-items:center;justify-content:center">2</span>':''}</div>
+  ${btn('','pin','ico q')}${btn('',floating?'pop-in':'popup','ico q')}${floating?'':btn('','close','ico q')}</div>
+ <div class="pics">${pic('timer',{fs:30})}${pic('timer',{fs:30,live:true})}</div>
+ <div class="row">${pl(true)}${btn('','view--off','ico')}</div></div>
+ <div class="sec"><div class="k">Timer</div>${plrow(true)}<div style="height:8px"></div>
+ <div class="row" style="margin-bottom:8px"><div class="field">15:00</div>${btn('Clear')}</div>
+ <div class="g3">${btn('Reset','skip--back')}${btn('Timer','timer','on')}${btn('Pause','pause')}</div>
+ <div class="g4">${btn('−1')}${btn('+1')}${btn('−5')}${btn('+10')}</div>
+ <div class="g3">${btn('Heads Up','notification')}${btn("Time's Up",'notification--new','on')}${btn('Overtime','time')}</div>
+ <div class="row"><div class="field" style="color:var(--tx)">Back in 15 minutes</div>${btn('','chevron--down','ico')}${btn('Hide')}</div></div>
+ <div class="sec" style="border-top:1px solid var(--ln);margin-top:8px"><div class="k">Media</div>${plrow(true)}</div></div>`;}
+// The main window's canvas, abridged: a few tiles as in the CI screenshots.
+const canvas=()=>`<div class="canvas"><div style="position:absolute;left:30px;top:250px;width:150px">${pic('timer-desk',{fs:24,cls:'',live:false}).replace('class="pic','class="pic" style="border-color:var(--acc);border-width:2px" data-x="')}</div>
+ <div style="position:absolute;left:20px;top:220px" class="row"><div class="nb" style="background:var(--acc);border-color:var(--acc)">1</div>${ic('view','s')}</div>
+ <div style="position:absolute;left:190px;top:268px;width:120px">${pic('desktop',{fs:14}).replace('border:','')}</div>
+ <div style="position:absolute;left:190px;top:240px" class="nb">2</div>
+ <div style="position:absolute;left:12px;bottom:12px">${btn('Pixels','grid')}</div></div>`;
+const tbar=()=>`<div class="tb"><div class="brand">${ic('seraphim','l')}SERAPHIM <small>v0.4.0</small></div><span class="dot" style="background:#e05656"></span><span class="sp"></span>${btn('Graphical','container-software')}${btn('','image','ico on')}${btn('','cursor--1','ico')}${btn('','video','ico')}<span class="sp"></span>${btn('','right-panel--open','ico on')}<span class="sp"></span>${btn('','minimize','ico q')}${btn('','square--outline','ico q')}${btn('','shrink-screen','ico q')}</div>`;
+const bbar=()=>`<div class="bb">${btn('','data--reference','ico')}${btn('Desk — Docked','template')}${btn('','save','ico')}${btn('','add','ico')}<span style="color:var(--tx2);margin-left:6px">${ic('checkmark','s')} Current layout matches</span><span class="sp"></span>${btn('','undo','ico')}${btn('','redo','ico')}${btn('','recently-viewed','ico')}${btn('Apply','checkmark','dis')}</div>`;
+const insp=()=>`<div class="insp"><div class="row" style="margin-bottom:8px"><div class="nb" style="background:var(--acc);border-color:var(--acc);width:30px;height:30px">1</div><div><div class="ttl" style="color:var(--tx)">★ U27 4K</div><div style="font-size:11px">Dell U27 4K · 27"</div></div></div><div style="font-size:12px;margin-bottom:16px">Graphics Card (demo) · DisplayPort</div>${['Mode','Role','Display'].map(k=>`<div class="k" style="margin-top:14px">${k}</div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div>`).join('')}</div>`;
+
+const R={};
+// 1. Desktop, docked: the soundboard moves from the window's edge to the Show panel's right.
+R.desk=()=>`<p class="cap">1 · Docked Show panel with the soundboard on its right <small>— canvas │ Show │ soundboard │ Inspector; the window's right edge no longer has it</small></p>
+<div class="win" style="width:1240px;height:716px">${tbar()}<div class="body">${canvas()}${showPanel()}${sbcol()}${insp()}</div>${bbar()}
+${note(1,'Devices: remote control. Lit while the server runs; the badge counts connected devices.',360,92,220)}
+${note(2,'The soundboard now sits on the Show panel’s right edge, the same column as before (52 px).',650,520,200)}
+${note(3,'The soundboard stays in the main window: floating or closed panel, it is at the window’s right edge as today.',900,560,230)}</div>`;
+// 3. Devices popover.
+R.devices=()=>`<p class="cap">2 · Devices <small>— from the Show panel’s title bar: the server switch, the address, a QR code, the PIN, and who is connected</small></p>
+<div class="win" style="width:900px;height:640px"><div class="body">${showPanel()}<div class="canvas"></div></div>
+<div class="pop" style="left:230px;top:52px;width:360px;padding:14px">
+ <div class="row" style="margin-bottom:12px"><span class="ttl">Remote Control</span><span class="sp"></span><span style="color:var(--tx2);font-size:12px">On</span><span class="sw"></span></div>
+ <div class="row" style="align-items:flex-start;gap:14px">${qr(4)}<div class="col" style="gap:8px;min-width:0">
+  <div style="font-size:11px;color:var(--tx3)">On a phone or tablet on the same network, open</div>
+  <div class="row" style="gap:6px"><span style="font:600 14px Inter;color:var(--acc)">http://192.168.1.23:7420</span>${ic('copy','s')}</div>
+  <div style="font-size:11px;color:var(--tx3);margin-top:4px">and type the PIN</div><div class="pin"><span>4</span><span>8</span><span>1</span><span>7</span></div>
+  <div class="row" style="font-size:11px;color:var(--tx3);gap:4px">${ic('renew','s')} New PIN</div></div></div>
+ <div style="height:1px;background:var(--ln);margin:14px -14px 8px"></div>
+ <div class="k" style="margin:4px 0 4px">Connected · 2</div>
+ <div class="dev"><span class="dot"></span><div class="sp"><div>iPhone · Safari</div><div style="font-size:11px;color:var(--tx3)">192.168.1.41 · since 18:02</div></div>${btn('','view','ico q')}${btn('','close','ico q')}</div>
+ <div class="dev"><span class="dot"></span><div class="sp"><div>iPad · Safari</div><div style="font-size:11px;color:var(--tx3)">192.168.1.57 · since 18:10</div></div>${btn('','view','ico q')}${btn('','close','ico q')}</div>
+ <div class="dev" style="opacity:.55"><span class="dot" style="background:var(--tx3)"></span><div class="sp"><div>Android · Chrome</div><div style="font-size:11px;color:var(--tx3)">192.168.1.62 · left 17:55</div></div>${btn('','close','ico q')}</div>
+ <div style="font-size:11px;color:var(--tx3);margin-top:8px;line-height:1.4">Off when Seraphim starts. Only this network’s devices with the PIN get in. Windows may ask once to let Seraphim through its firewall.</div>
+</div>
+${note(1,'Eye: flash this device’s screen, to tell which is which (as Acari does).',600,236,200)}
+${note(2,'×: disconnect it; it needs the PIN again.',600,286,200)}
+${note(3,'Address of this PC on the private network; several adapters list each address.',600,100,220)}</div>`;
+// 4. Phone: pairing.
+const phone=(inner,{h=844}={})=>`<div class="phone" style="height:${h}px"><div class="status"><span>18:42</span><span class="sp"></span>${ic('wifi','s')}</div>${inner}</div>`;
+R['phone-pin']=()=>`<p class="cap">3 · Phone: pairing <small>— the page the address opens, before the PIN</small></p>
+<div class="row" style="gap:40px;align-items:flex-start">${phone(`<div class="col" style="flex:1;align-items:center;padding:70px 30px;gap:18px">
+ ${ic('seraphim','xl').replace('class="xl"','style="width:64px;height:64px;fill:#fff"')}<div style="letter-spacing:.3em;font-weight:300;font-size:18px">SERAPHIM</div>
+ <div style="color:var(--tx2);text-align:center;line-height:1.5;margin-top:20px">Type the PIN shown in Seraphim,<br>under Devices in the Show panel.</div>
+ <div class="pin" style="gap:10px">${['4','8','1',''].map(d=>`<span style="width:54px;height:66px;font-size:32px;${d?'':'border-color:var(--acc)'}">${d}</span>`).join('')}</div>
+ <div style="color:var(--tx3);font-size:12px">DESKTOP-7Q2 · 192.168.1.23</div></div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 10px 30px;background:#151515">${['1','2','3','4','5','6','7','8','9','','0','⌫'].map(d=>`<div style="height:52px;border-radius:8px;background:${d?'#2b2b2b':'transparent'};display:flex;align-items:center;justify-content:center;font:500 22px Inter">${d}</div>`).join('')}</div>`)}
+${phone(`<div class="col" style="flex:1;align-items:center;padding:150px 30px;gap:16px;text-align:center">${ic('warning--alt','xl').replace('class="xl"','style="width:44px;height:44px;fill:var(--org)"')}<div class="ttl" style="font-size:17px">Wrong PIN three times</div><div style="color:var(--tx2);line-height:1.5">Wait a minute and try again.<br>Seraphim shows the PIN under Devices.</div><div style="color:var(--tx3);font-size:12px;margin-top:20px">Try again in 0:48</div></div>`)}</div>`;
+// The phone's control page. tab: timer | media | masks | patterns | sounds
+function phoneMain(tab,extra=''){
+ const top=`<div class="rtop"><span class="dot"></span><div class="nb" style="margin-left:4px">1</div><span style="color:#ddd">★</span><span class="ttl">U27 4K</span>${ic('chevron--down','s')}<span class="sp"></span>${btn('','view--off','ico')}${btn('','settings','ico q')}</div>`;
+ const head=`<div class="pad" style="padding-bottom:6px"><div class="pics" style="margin-top:0">${pic(tab==='media'?'picture':'timer',{fs:30})}${pic('video-timer',{fs:30,live:true})}</div><div class="row big">${pl(true)}</div></div>`;
+ const t=`<div class="pad big" style="padding-top:4px"><div class="row" style="margin-bottom:8px"><div class="k" style="margin:0">Timer</div><span class="sp"></span>${pl(true,'').replace('class="pl ','class="pl " style="flex:none;width:170px;height:30px" data-x="')}${btn('','reset','ico q')}</div>
+ <div class="row" style="margin-bottom:8px"><div class="field" style="height:44px">15:00</div>${btn('Set')}</div>
+ <div class="g3">${btn('Reset','skip--back')}${btn('Timer','timer','on')}${btn('Pause','pause')}</div>
+ <div class="g4">${btn('−1')}${btn('+1')}${btn('−5')}${btn('+10')}</div>
+ <div class="g3">${btn('Heads Up','notification')}${btn("Time's Up",'notification--new','on')}${btn('Overtime','time')}</div>
+ <div class="row"><div class="field" style="height:44px;color:var(--tx)">Back in 15 minutes</div>${btn('Hide')}</div></div>`;
+ const m=`<div class="pad big" style="padding-top:4px"><div class="row" style="margin-bottom:8px"><div class="k" style="margin:0">Media</div><span class="sp"></span>${pl(false).replace('class="pl ','class="pl " style="flex:none;width:170px;height:30px" data-x="')}${btn('','reset','ico q')}</div>
+ <div class="g3" style="margin-bottom:10px">${btn('Folders','folder')}${btn('Link','link')}${btn('Camera','video')}</div>${pic('picture',{fs:20})}<div class="lbl"><span>demo-valley.png</span><span>1920 × 1080</span></div>
+ <div class="k">Recent</div><div class="recent" style="margin-bottom:12px">${pic('video',{fs:10})}${pic('camera',{fs:10})}${pic('none')}${pic('none')}</div>
+ <div class="k">Playing on the screen</div><div class="row" style="margin-bottom:8px">${btn('','pause','ico')}${btn('','repeat','ico on')}${btn('','volume--up','ico')}<span style="font-size:12px;color:var(--tx2);margin-left:4px">intro.mp4 · 1:23 / 4:10</span></div>
+ <div class="g3">${btn('Fit','fit-to-screen','on')}${btn('Cover','fit-to-height')}${btn('Tile','grid')}</div></div>`;
+ const k=`<div class="pad big" style="padding-top:4px"><div class="row" style="margin-bottom:10px"><div class="k" style="margin:0">Masks</div><span class="sp"></span>${pl(true).replace('class="pl ','class="pl " style="flex:none;width:170px;height:30px" data-x="')}${btn('','reset','ico q')}</div>
+ <div class="g3">${btn('16:9','','dis')}${btn('4:3','','red')}${btn('2.39:1')}${btn('1:1')}${btn('1.85:1')}${btn('','contrast','')}</div>
+ <div class="row" style="margin:14px 0 10px"><div class="k" style="margin:0">Patterns</div><span class="sp"></span>${pl(true).replace('class="pl ','class="pl " style="flex:none;width:170px;height:30px" data-x="')}${btn('','reset','ico q')}</div>
+ <div class="g3">${[['none','None'],['grid','Grid',1],['pattern-bars','Color Bars'],['black','Black']].map(([p,n,on])=>`<div class="ptile ${on?'on':''}">${pic(p,{fs:10})}${n}</div>`).join('')}</div></div>`;
+ const so=`<div class="pad" style="padding-top:4px"><div class="row" style="margin-bottom:10px"><div class="k" style="margin:0">Soundboard</div><span class="sp"></span><span style="color:var(--tx2);font-size:12px">${ic('volume--up','s')} 80 %</span></div>
+ <div class="snd">${[['notification','Ding',1],['notification--new','Bells',2],['bullhorn','Announcement',3,'play'],['music','Walk-in',4,'',1],['music','Applause',5],['','Empty',6,'empty']].map(([i,n,no,c,lp])=>`<div class="c ${c||''}"><span class="n">${no}</span>${lp?`<span class="lp">${ic('repeat','s')}</span>`:''}${c==='play'?eq(22):c==='empty'?ic('add','l'):ic(i,'l')}<span>${n}</span>${c==='play'?'<span style="font-size:10.5px;color:var(--tx2)">0:04 / 0:09</span>':''}</div>`).join('')}</div>
+ <div class="row" style="margin-top:14px">${btn('Stop All','stop--filled','wide')}</div>
+ <div style="font-size:11.5px;color:var(--tx3);margin-top:10px;line-height:1.45">Tap plays, tap again stops. Hold for Play, Loop and Stop. Sounds play on the computer.</div></div>`;
+ const body={timer:t,media:m,masks:k,sounds:so}[tab];
+ const tabs=`<div class="tabs">${[['timer','timer','Timer',1],['media','image','Media',1],['masks','crop','Masks & Patterns',1],['sounds','music','Sounds']].map(([id,i,n,l])=>`<div class="${id===tab?'on':''}">${ic(i,'l')}${n}${l?'<span class="lm"></span>':''}</div>`).join('')}</div>`;
+ return phone(top+(tab==='sounds'?`<div class="pad" style="padding-bottom:0"><div class="pics" style="margin:0">${pic('timer',{fs:30})}${pic('video-timer',{fs:30,live:true})}</div></div>`:head)+`<div class="scroll">${body}</div>`+tabs+extra);
+}
+R.phone=()=>`<p class="cap">4 · Phone: Timer and Media <small>— one section at a time, the pictures and the screen’s switch always on top</small></p>
+<div class="row" style="gap:40px;align-items:flex-start;position:relative">${phoneMain('timer')}${phoneMain('media')}
+${note(1,'Pictures: the timer is drawn on the phone from the screen’s clock, to the second. The video is a still with its state and a progress bar from its position.',400,150,230)}
+${note(2,'Red dot: that section is Live on the screen.',400,770,200)}</div>`;
+R['phone-more']=()=>`<p class="cap">5 · Phone: Masks & Patterns, and the Soundboard</p>
+<div class="row" style="gap:40px;align-items:flex-start;position:relative">${phoneMain('masks')}${phoneMain('sounds')}</div>`;
+// 6. Choosing media on the phone: Seraphim's own folders, a link, a camera. Nothing else on the PC.
+R['phone-files']=()=>{const row=(k,n,meta)=>`<div class="dev" style="padding:8px 4px"><div style="width:72px;flex:none">${pic(k,{fs:9})}</div><div class="sp"><div>${n}</div><div style="font-size:11px;color:var(--tx3)">${meta}</div></div></div>`;
+ const files=`<div class="sheet" style="height:560px;padding:14px"><div style="width:40px;height:4px;border-radius:2px;background:#555;margin:0 auto 12px"></div>
+ <div class="row" style="margin-bottom:12px"><span class="ttl" style="font-size:16px">Choose Media</span><span class="sp"></span>${btn('','close','ico q')}</div>
+ <div class="pl" style="margin-bottom:12px;height:36px"><div class="pv on">Media</div><div>Sounds</div><div>Patterns</div></div>
+ <div style="font-size:11px;color:var(--tx3);margin-bottom:6px">${ic('folder','s')} Seraphim’s media folder on DESKTOP-7Q2</div>
+ ${row('picture','demo-valley.png','Picture · 1920 × 1080')}${row('video','intro.mp4','Video · 4:10')}${row('video','sponsor-loop.mp4','Video · 0:30')}${row('pattern-bars','bars-1080.png','Picture · 1920 × 1080')}
+ <div style="font-size:11.5px;color:var(--tx3);margin-top:10px;line-height:1.45">Tap to put it in Preview. Add files on the PC: drop them on the Show panel, or into the folder.</div></div>`;
+ const link=`<div class="sheet" style="height:330px;padding:14px"><div style="width:40px;height:4px;border-radius:2px;background:#555;margin:0 auto 12px"></div>
+ <div class="row" style="margin-bottom:12px"><span class="ttl" style="font-size:16px">Link or Camera</span><span class="sp"></span>${btn('','close','ico q')}</div>
+ <div class="k">Video Link</div><div class="row big" style="margin-bottom:14px"><div class="field" style="height:44px;color:var(--tx)">https://youtu.be/…</div>${btn('Play','play')}</div>
+ <div class="k">Camera</div><div class="row big">${btn('No Camera','video--off')}${btn('USB Camera','video','on wide')}</div>
+ <div style="font-size:11.5px;color:var(--tx3);margin-top:12px">Links and cameras need mpv on the PC, as in the Show panel.</div></div>`;
+ return `<p class="cap">6 · Phone: choosing media <small>— Seraphim’s own folders, a link or a camera; the rest of the PC’s disk stays out of reach</small></p>
+<div class="row" style="gap:40px;align-items:flex-start">${phoneMain('media',files)}${phoneMain('media',link)}</div>`};
+// 7. Tablet, landscape: the panel's three columns, as on the desktop.
+R.tablet=()=>`<p class="cap">7 · Tablet, landscape <small>— pictures │ sections │ soundboard, like the docked panel</small></p>
+<div class="tablet"><div class="rtop" style="height:56px"><span class="conn"><span class="dot"></span>Connected · DESKTOP-7Q2</span><span class="sp"></span><div class="row">${[1,2,3].map(n=>`<div class="btn ${n===1?'on':''}" style="gap:6px"><div class="nb" style="width:20px;height:20px;font-size:11px;${n===1?'background:var(--acc);border-color:var(--acc)':''}">${n}</div>${['U27 4K','WIDE 34','EPSON PROJ'][n-1]}${n===1?'<span class="dot" style="background:var(--live)"></span>':''}</div>`).join('')}</div><span class="sp"></span>${btn('','settings','ico q')}</div>
+<div class="body">
+ <div style="width:440px;padding:16px;border-right:1px solid var(--ln)"><div class="k">Live</div>${pic('video-timer',{fs:62,live:true})}<div class="k" style="margin-top:14px">Preview</div>${pic('timer',{fs:62})}<div class="row" style="margin-top:14px">${pl(true)}${btn('Black','view--off')}</div>
+  <div class="row" style="margin-top:12px;font-size:11.5px;color:var(--tx3);gap:6px">${ic('time','s')} PC clock 18:42:07 · in step (±20 ms)</div></div>
+ <div style="flex:1;overflow:hidden">${showPanel({devOn:false,w:'100%'}).replace(/<div class="head">[\s\S]*?<\/div><\/div>\s*<div class="sec">/,'<div class="sec">')}</div>
+ <div style="width:150px;border-left:1px solid var(--ln);background:var(--bg2);padding:12px;display:flex;flex-direction:column;gap:8px"><div class="k" style="margin:0">Sounds</div>
+ ${[['notification','Ding'],['notification--new','Bells'],['bullhorn','Announce','play'],['music','Walk-in']].map(([i,n,c])=>`<div class="btn ${c?'on':''}" style="height:56px;justify-content:flex-start">${c?eq(18):ic(i)}${n}</div>`).join('')}
+ <div class="sp"></div>${btn('Stop All','stop--filled')}<div style="text-align:center;font-size:12px">${ic('volume--up','s')} 80 %</div></div></div></div>`;
+// 8. What a picture shows, case by case.
+R.states=()=>{const c=[['timer','Countdown running'],['warn','Near the end (orange)'],['over','Overtime (red, +)'],['paused','Paused (yellow)'],
+ ['video','Video playing: still, ▶ position / length, loop, a progress bar'],['video-paused','Video paused'],['camera','Camera: a still, a CAMERA badge'],['picture','Picture'],
+ ['grid','Pattern'],['mask','Mask over the desktop'],['black','Black'],['desktop','Desktop only: a still, its age']];
+ return `<p class="cap">8 · What the pictures show <small>— drawn on the device from the state; only stills are images, and the timer is never one</small></p>
+<div style="display:grid;grid-template-columns:repeat(4,240px);gap:18px 18px">${c.map(([k,t],i)=>`<div>${pic(k,{fs:40,live:true,age:k==='desktop'||k==='mask'?'8 s':null})}<div style="font-size:11.5px;color:#c8cdd4;margin-top:6px">${t}</div></div>`).join('')}
+<div>${pic('timer',{fs:40,lost:true})}<div style="font-size:11.5px;color:#c8cdd4;margin-top:6px">Connection lost: dashed, the timer goes on by its last state, buttons off</div></div></div>`};
+document.getElementById('r').innerHTML=(R[S]||R.desk)();
+</script></body></html>
