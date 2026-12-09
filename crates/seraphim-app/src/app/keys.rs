@@ -23,6 +23,7 @@ impl SeraphimApp {
         // The first Esc closes whatever is open; only Esc with nothing open counts.
         let busy = self.settings_open
             || self.profiles_open
+            || self.palette_open
             || self.save_as_open
             || self.exit_prompt
             || self.staged_open
@@ -59,6 +60,7 @@ impl SeraphimApp {
         // In widget mode the full window's shortcuts would act on things out of sight.
         if self.settings_open
             || self.profiles_open
+            || self.palette_open
             || self.save_as_open
             || self.exit_prompt
             || countdown
@@ -200,6 +202,7 @@ impl SeraphimApp {
             (ctrl, Key::P, Command::TogglePreview),
             (ctrl, Key::I, Command::ToggleInteractive),
             (ctrl, Key::J, Command::ToggleInspector),
+            (ctrl, Key::K, Command::OpenPalette(true)),
         ];
         ctx.input_mut(|i| {
             for (mods, key, cmd) in table {

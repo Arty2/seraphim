@@ -27,6 +27,7 @@ pub mod playlist;
 pub mod profiles;
 pub mod published;
 pub mod rate;
+pub mod search;
 pub mod settings;
 pub mod shortcut;
 pub mod show;

@@ -50,7 +50,7 @@ const GLOBAL_SHORTCUT_IDS: [&str; 5] = [
 
 /// In the order the page shows them: the app itself, then what's on the canvas, what's
 /// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
-const SECTIONS: [(Section, Icon, &str); 10] = [
+pub(crate) const SECTIONS: [(Section, Icon, &str); 10] = [
     (Section::About, Icon::Information, "nav-about"),
     (Section::Window, Icon::Application, "nav-window"),
     (Section::Preview, Icon::Image, "nav-preview"),
@@ -1124,14 +1124,23 @@ fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
 /// A tooltip with its in-app shortcut after it ("Undo  Ctrl+Z"), from
 /// [`APP_SHORTCUTS`] so the two can't drift apart.
 pub fn tip_with_keys(tip: &str, shortcut_id: &str) -> String {
-    match APP_SHORTCUTS.iter().find(|(id, _)| *id == shortcut_id) {
-        Some((_, keys)) => format!("{tip}  {keys}"),
+    match shortcut_keys(shortcut_id) {
+        Some(keys) => format!("{tip}  {keys}"),
         None => tip.to_owned(),
     }
 }
 
+/// The keys of an in-app shortcut ([`APP_SHORTCUTS`]) by its id.
+pub fn shortcut_keys(shortcut_id: &str) -> Option<&'static str> {
+    APP_SHORTCUTS
+        .iter()
+        .find(|(id, _)| *id == shortcut_id)
+        .map(|(_, keys)| *keys)
+}
+
 /// In-app shortcuts, fixed; a global one can't take them.
 const APP_SHORTCUTS: &[(&str, &str)] = &[
+    ("sc-palette", "Ctrl+K"),
     ("sc-select", "1 … 9"),
     ("sc-view", "Ctrl+T"),
     ("sc-preview", "Ctrl+P"),

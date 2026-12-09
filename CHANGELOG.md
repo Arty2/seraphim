@@ -51,6 +51,7 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
 - Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
 - Tabular: click a column header to sort by it (again to reverse)

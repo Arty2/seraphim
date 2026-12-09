@@ -463,6 +463,7 @@ impl SeraphimApp {
                 self.load_profile(&name);
             }
             Command::OpenProfiles(open) => self.profiles_open = open,
+            Command::OpenPalette(open) => self.palette_open = open,
             Command::RenameProfile { from, to } => {
                 let to = to.trim().to_owned();
                 let taken = self

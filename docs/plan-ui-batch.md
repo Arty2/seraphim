@@ -118,7 +118,7 @@ When tiles overlap at small sizes, the selected tile and its header are drawn ab
 others (15-show-preview.png: tile 3's badge and tile 1's specs).
 - `views/canvas.rs`: draw order, and hit testing in the same order.
 
-## Q22 Ctrl+K command search  [LATER]
+## Q22 Ctrl+K command search  [DONE: `dialogs/palette.rs`, matching in `seraphim_core::search`; your own patterns aren't listed]
 A small search box over the window that lists actions with their shortcuts, filtered as you
 type: load a profile, a pattern on screen N, Identify, black out a screen, open Settings, and
 so on. Enter runs, Esc closes. It's built on the same action table as Shortcuts and Q10
@@ -184,7 +184,7 @@ more than a few seconds late.
 - Check on Windows: does the countdown on the audience screen keep counting while a file
   dialog is open? The overlays run on their own thread, so it should.
 
-## Q32 One table of actions  [PARTLY: tooltips read APP_SHORTCUTS; a test checks names and clashes]
+## Q32 One table of actions  [DONE: tooltips and Ctrl+K read APP_SHORTCUTS (`shortcut_keys`); a test checks names and clashes]
 Shortcuts, the tooltips' keys (Q10), the number keys (Q8) and Ctrl+K (Q22) all read one
 table of actions: id, key, i18n name. A test checks that no two actions share a key and
 that every action's string exists. Do this before Q8, Q10 and Q22.

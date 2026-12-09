@@ -169,6 +169,8 @@ pub enum Command {
     /// Picks a profile in the bottom bar and loads it.
     SelectProfile(String),
     OpenProfiles(bool),
+    /// Opens or closes the Ctrl+K action search.
+    OpenPalette(bool),
     RenameProfile {
         from: String,
         to: String,
@@ -411,6 +413,8 @@ pub struct SeraphimApp {
     /// The Find My Mouse ring on the tile previews, while it's up.
     pub mouse_ring: Option<seraphim_core::findmouse::Ring>,
     pub profiles_open: bool,
+    /// The Ctrl+K action search is open.
+    pub palette_open: bool,
     pub save_as_open: bool,
     /// "Save before quitting?" is showing.
     pub exit_prompt: bool,
@@ -882,6 +886,7 @@ impl SeraphimApp {
             find_mouse_cfg: None,
             mouse_ring: None,
             profiles_open: false,
+            palette_open: false,
             save_as_open: false,
             exit_prompt: false,
             quit_confirmed: false,
@@ -1721,7 +1726,12 @@ impl eframe::App for SeraphimApp {
         // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
         // does, when there's something unsaved). Both in the full window and the widget,
         // unless a dialog has the keyboard.
-        if !(self.settings_open || self.profiles_open || self.save_as_open || self.exit_prompt) {
+        if !(self.settings_open
+            || self.profiles_open
+            || self.save_as_open
+            || self.exit_prompt
+            || self.palette_open)
+        {
             use egui::{Key, KeyboardShortcut, Modifiers};
             ctx.input_mut(|i| {
                 let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
@@ -1778,6 +1788,9 @@ impl eframe::App for SeraphimApp {
         }
         if self.save_as_open {
             dialogs::profiles::save_as(ui, self, &mut cmds);
+        }
+        if self.palette_open {
+            dialogs::palette::show(ui, self, &mut cmds);
         }
         if self.exit_prompt {
             dialogs::exit::show(ui, self, &mut cmds);

@@ -396,6 +396,7 @@ window-apps-remove = Remove. Its windows then maximize on double-click.
 window-apps-add = Add
 window-apps-presets = Add Presets
 window-apps-presets-tip = Add back the known apps you removed. Your own keystrokes stay.
+sc-palette = Search Actions
 sc-select = Select Monitor 1 … 9 (pointer off the tiles)
 sc-deselect = Clear the Selection
 sc-view = Graphical / Tabular
@@ -739,3 +740,16 @@ err-apply-missing = A display is no longer connected.
 err-apply-topology = This duplicate setup isn't possible. A display can't duplicate a duplicate, and there may be no free output.
 err-apply-cross-adapter = Windows can't duplicate a display across two graphics cards.
 bits-value = { $n }-bit
+
+# Ctrl+K action search
+palette-hint = Search actions: a monitor, a pattern, a profile, a setting…
+palette-none = Nothing matches
+palette-more = { $n } more: type to narrow them down
+palette-profile = Load Profile: { $name }
+palette-select = Select { $screen }
+palette-blackout = Black Out { $screen }
+palette-bring-back = Bring Back { $screen }
+palette-show-panel = Show Panel for { $screen }
+palette-pattern = { $pattern } on { $screen }
+palette-no-pattern = No Pattern on { $screen }
+palette-settings = Settings: { $section }
