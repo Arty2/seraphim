@@ -62,7 +62,7 @@
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
 - Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
 - Tabular: click a column header to sort by it (again to reverse)
-- A red dot after the version while any screen shows something; a click opens the Show panel
+- The ꙮ logo turns red while any screen shows something (the wordmark stays as it is); a click on it opens the Show panel
 - The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")
 - The message field remembers the last five messages sent (▾ beside it); Clear History on Exit clears them too
 - A picture or video dropped on the Show panel's Media section goes on that screen

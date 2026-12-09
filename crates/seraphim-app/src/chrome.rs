@@ -181,10 +181,10 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog).
+/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ turns
+/// red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-    Icon::Seraphim.paint(ui, r, theme::TEXT);
+    on_air(ui, app, out);
     ui.add_space(0.0);
 
     let mut job = LayoutJob::default();
@@ -248,28 +248,35 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             seraphim_core::settings::SettingsSection::About,
         ));
     }
-    on_air(ui, app, out);
     ui.add_space(10.0);
 }
 
-/// A red dot while any screen shows something (a pattern, media, the timer, a message,
-/// a mask or black), so it's seen with the Show panel closed. A click opens the Show panel
-/// on the first of them.
+/// The ꙮ logo: red while any screen shows something (a pattern, media, the timer, a
+/// message, a mask or black), so it's seen with the Show panel closed; then a click opens
+/// the Show panel on the first of them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let live: Vec<&seraphim_core::model::Monitor> = app
         .monitors()
         .iter()
         .filter(|m| !app.show.live(&m.key.id()).is_clear())
         .collect();
+    let sense = if live.is_empty() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), sense);
     let Some(first) = live.first() else {
+        Icon::Seraphim.paint(ui, r, theme::TEXT);
         return;
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-    ui.painter().circle_filled(
-        r.center(),
-        if resp.hovered() { 5.0 } else { 4.0 },
-        theme::LIVE_RED,
-    );
+    // Brighter while hovered, as a link.
+    let color = if resp.hovered() {
+        theme::LIVE_RED.gamma_multiply(1.15)
+    } else {
+        theme::LIVE_RED
+    };
+    Icon::Seraphim.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
