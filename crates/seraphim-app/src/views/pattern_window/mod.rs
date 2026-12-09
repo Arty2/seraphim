@@ -126,6 +126,17 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 egui::WindowLevel::Normal
             },
         );
+    // Where the system can't give it a window of its own, egui draws one in Seraphim's,
+    // in its own window colours: its frame and title bar take the panel's, so the
+    // panel is one ground from edge to edge. Put back after.
+    let ctx = ui.ctx().clone();
+    let style = ctx.embed_viewports().then(|| ctx.global_style());
+    if style.is_some() {
+        ctx.global_style_mut(|s| {
+            s.visuals.window_fill = theme::BG2;
+            s.visuals.widgets.open.weak_bg_fill = theme::BG2;
+        });
+    }
     ui.ctx().show_viewport_immediate(
         egui::ViewportId::from_hash_of("patterns"),
         builder,
@@ -139,6 +150,9 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             escape_closes(ui, out);
         },
     );
+    if let Some(style) = style {
+        ctx.set_global_style(style);
+    }
 }
 
 /// The floating panel's window title as last given to it, while it's open and floating.
