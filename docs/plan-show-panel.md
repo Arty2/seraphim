@@ -67,27 +67,29 @@ Seraphim writes its own tunes; nothing is copied, and no recording ships with it
 
 Generated a phrase at a time, from a seed, by rules (no samples):
 
-- **Form:** 8-bar phrases at 120–136 BPM, almost straight (a bounce, not a swing). A short motif is stated,
-  then repeated with small changes (a note moved, a rhythm shifted), then answered.
-  This is what makes it hummable rather than random. Every 4 to 8 phrases there's a
-  bridge, a breakdown or a lift up a fourth, then a return to the home key.
-- **Harmony:** major keys with sevenths and ninths. ii–V–I, I–vi–ii–V and IV–iii–ii–I
-  turnarounds, now and then a borrowed chord. Chords are voiced close, as off-beat stabs
-  on a soft electric piano (held in a breakdown); in most phrases an arpeggio runs up
-  the chord in sixteenths on a soft pulse wave.
+- **Form:** 8-bar phrases at 112–126 BPM, swung (a light lounge shuffle, in the
+  manner of a console's menu music; the style only, no existing tune). A short motif is
+  stated, then repeated with small changes (a note moved, a rhythm shifted), then
+  answered. This is what makes it hummable rather than random. Every 4 to 8 phrases
+  there's a bridge, a breakdown or a lift up a fourth, then a return to the home key.
+- **Harmony:** major keys with sevenths. ii–V–I, I–vi–ii–V and IV–iii–ii–I
+  turnarounds, now and then a borrowed chord. Chords are voiced close, as short
+  staccato piano chords on the beats (now and then a Charleston rhythm; held in a
+  breakdown); in some phrases a glockenspiel twinkles up the chord in swung eighths.
 - **Melody:** chord tones on strong beats, passing and neighbour notes between, mostly
-  steps with leaps that resolve, kept within an octave and a half. Played on a marimba,
-  a vibraphone (FM bells) or a soft square lead, one per piece, sometimes doubled an
-  octave up on a soft whistle-like sine.
-- **Bass:** eighths, bouncing between the root and its octave or driving on the root
-  and fifth, stepping into each chord.
-- **Drums:** a light kit: a soft kick on 1 and 3 (now and then the "and" of 2), a snare
-  on 2 and 4 with a fill at the phrase's end, closed hi-hats on the eighths (sixteenths
-  in a lift). The first phrase and a breakdown keep to the hats.
-- **Sound:** simple synthesized voices (FM bells or a filtered square, FM electric
-  piano, a filtered pulse arpeggio, filtered-saw bass, sine whistle, a sine-sweep kick,
-  tone-and-noise snare, noise hat), band-limited, a little stereo spread, and a small
-  room reverb.
+  steps with leaps that resolve, chromatic approach notes now and then, kept within
+  an octave and a half, phrases ending on the tonic or the third. Played on a flute, a
+  marimba or a vibraphone, one per piece, sometimes doubled an octave up on a soft
+  whistle-like sine.
+- **Bass:** a pizzicato bass, in two (root and fifth) or walking in quarters with a
+  chromatic step into each chord.
+- **Drums:** a light kit: a soft kick on 1 and 3 (now and then the "and" of 2), a rim
+  click on 2 and 4 with a pickup at the phrase's end, a shaker on the swung eighths.
+  The first phrase and a breakdown keep to the shaker.
+- **Sound:** simple synthesized voices (FM marimba or vibraphone or a breathy flute,
+  FM electric piano, FM glockenspiel, plucked bass with a sub, sine whistle, a
+  sine-sweep kick, tone-and-noise rim, noise shaker), band-limited, a little stereo
+  spread, and a small room reverb.
   Peaks stay under −6 dBFS, so it never clips under the soundboard's volume.
 
 ### Code: one module, edited on its own

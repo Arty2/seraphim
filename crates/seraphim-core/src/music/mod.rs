@@ -51,7 +51,7 @@ impl WaitingMusic {
         let bell = match rng.below(3) {
             0 => Bell::Marimba,
             1 => Bell::Vibes,
-            _ => Bell::Square,
+            _ => Bell::Flute,
         };
         Self {
             seed,
