@@ -124,6 +124,11 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
     });
 }
 
+/// The header's switch labels, at most.
+const HEADER_TEXT: f32 = 12.5;
+/// A section's switch labels, at most (its halves are half as wide).
+const SECTION_TEXT: f32 = 12.0;
+
 /// The header's (and each section row's) column: half the content, less half the gap.
 fn column(ui: &Ui) -> f32 {
     (WIDTH - ui.spacing().item_spacing.x) / 2.0
@@ -156,6 +161,7 @@ pub(super) fn top_row(
     let held = app.show.holds_in_preview();
     let set = Section::ALL.iter().any(|x| s.has(*x));
     let w = beside_button(ui);
+    let header_fit = fit(ui, app, w, HEADER_TEXT);
     let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
     ui.horizontal(|ui| {
         let tip = t(if preview {
@@ -176,7 +182,7 @@ pub(super) fn top_row(
             preview,
             &tip,
             Corners::All,
-            12.5,
+            header_fit,
         ) {
             edit(out, m, ScreenEdit::StageAll(true));
         }
@@ -212,7 +218,7 @@ pub(super) fn top_row(
             preview && set,
             &tip,
             Corners::All,
-            12.5,
+            header_fit,
         ) {
             edit(out, m, ScreenEdit::StageAll(live));
         }
@@ -328,6 +334,7 @@ pub(super) fn section_head(
                 egui::StrokeKind::Inside,
             );
             let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
+            let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
             let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
             let live_tip = t(if set {
                 "show-live-tip"
@@ -345,7 +352,7 @@ pub(super) fn section_head(
                 true,
                 &stage_tip,
                 Corners::Left,
-                12.0,
+                section_fit,
             ) && !staged
             {
                 edit(out, m, ScreenEdit::Stage(section, true));
@@ -360,7 +367,7 @@ pub(super) fn section_head(
                 set,
                 &live_tip,
                 Corners::Right,
-                12.0,
+                section_fit,
             ) && staged
             {
                 edit(out, m, ScreenEdit::Stage(section, false));
@@ -397,8 +404,8 @@ enum Corners {
 
 /// One half of a Preview | Live switch in `r`, with no fill: lit, it's outlined in its
 /// colour (the accent for Preview, the audience red for Live) and its ring and label take
-/// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. The ring
-/// is left out when the label alone fills the half.
+/// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. Its
+/// label's size and ring are the switch's [`Fit`], shared by both halves.
 #[expect(
     clippy::too_many_arguments,
     reason = "one drawing call, its parts named"
@@ -413,7 +420,7 @@ fn switch_half(
     usable: bool,
     tip: &str,
     corners: Corners,
-    font_size: f32,
+    fit: Fit,
 ) -> bool {
     let (icon, label, lit_color) = match half {
         Half::Preview => (Icon::RadioButton, "show-stage", theme::accent()),
@@ -470,26 +477,12 @@ fn switch_half(
             egui::StrokeKind::Inside,
         );
     }
-    // At least SIDE_ROOM either side of what's drawn: the ring and the label; else the
-    // label alone; else the label a little smaller, down to SMALLEST.
-    const RING_GAP: f32 = 6.0;
-    const SIDE_ROOM: f32 = 10.0;
-    const SMALLEST: f32 = 10.5;
-    let room = r.width() - 2.0 * SIDE_ROOM;
-    let layout = |size: f32| {
-        p.layout_no_wrap(
-            app.i18n.t(label),
-            egui::FontId::new(size, theme::semibold()),
-            color,
-        )
-    };
-    let mut text = layout(font_size);
-    let with_ring = theme::ICON_SMALL + RING_GAP + text.size().x <= room;
-    let mut size = font_size;
-    while !with_ring && text.size().x > room && size > SMALLEST {
-        size = (size - 0.5).max(SMALLEST);
-        text = layout(size);
-    }
+    let text = p.layout_no_wrap(
+        app.i18n.t(label),
+        egui::FontId::new(fit.size, theme::semibold()),
+        color,
+    );
+    let with_ring = fit.ring;
     let tw = if with_ring {
         theme::ICON_SMALL + RING_GAP + text.size().x
     } else {
@@ -516,6 +509,50 @@ fn switch_half(
     ui.painter()
         .galley(egui::pos2(x, r.center().y - ink), text, color);
     usable && resp.clicked()
+}
+
+/// Room between a switch half's edge and what it draws.
+const SIDE_ROOM: f32 = 10.0;
+/// Between a half's ring and its label.
+const RING_GAP: f32 = 6.0;
+/// The smallest a half's label gets to keep its room.
+const SMALLEST: f32 = 10.5;
+
+/// How both halves of a switch draw their labels, the same for both: the type size, and
+/// whether the rings fit.
+#[derive(Clone, Copy)]
+struct Fit {
+    size: f32,
+    ring: bool,
+}
+
+/// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the ring and
+/// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
+fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
+    let room = w - 2.0 * SIDE_ROOM;
+    let widest = |size: f32| {
+        ["show-stage", "show-live"]
+            .iter()
+            .map(|k| {
+                ui.painter()
+                    .layout_no_wrap(
+                        app.i18n.t(k),
+                        egui::FontId::new(size, theme::semibold()),
+                        theme::TEXT,
+                    )
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max)
+    };
+    if theme::ICON_SMALL + RING_GAP + widest(size) <= room {
+        return Fit { size, ring: true };
+    }
+    let mut size = size;
+    while widest(size) > room && size > SMALLEST {
+        size = (size - 0.5).max(SMALLEST);
+    }
+    Fit { size, ring: false }
 }
 
 /// The lit half's outline.
