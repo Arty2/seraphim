@@ -53,7 +53,7 @@ mod show;
 mod windows;
 
 use audio::NowPlaying;
-use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT};
+use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT};
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
@@ -382,6 +382,9 @@ pub struct SeraphimApp {
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
     /// Requests from `seraphim-cli`, with where to send each answer.
     control_rx: Option<Receiver<ControlRequest>>,
+    /// Set once requests are answered (after the first reading of the monitors): until
+    /// then the pipe waits longer for an answer ([`STARTUP_REPLY_WAIT`]).
+    control_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
@@ -729,19 +732,24 @@ impl SeraphimApp {
         let (sound_puts_tx, sound_puts_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
+        let control_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let control_rx = Some({
             let (tx, rx) = channel::<ControlRequest>();
             let wake = ctx.clone();
+            let ready = std::sync::Arc::clone(&control_ready);
             let served = seraphim_win::control::serve(demo, move |line| {
                 use seraphim_core::control::{Envelope, Reply};
                 let reply = match serde_json::from_str::<Envelope>(line) {
                     Ok(e) if e.version == seraphim_core::control::VERSION => {
                         // A screenshot is drawn and saved before its answer: more time.
+                        // Before the first reading of the monitors, requests wait for it.
                         let wait = if matches!(
                             e.request,
                             seraphim_core::control::Request::Screenshot { .. }
                         ) {
                             SCREENSHOT_REPLY_WAIT
+                        } else if !ready.load(std::sync::atomic::Ordering::Relaxed) {
+                            STARTUP_REPLY_WAIT
                         } else {
                             CONTROL_REPLY_WAIT
                         };
@@ -791,8 +799,8 @@ impl SeraphimApp {
             .inspect_err(|e| tracing::warn!(error = %e, "couldn't watch the data files"))
             .ok()
         };
-        let show = show_loaded.show;
-        keep_preview_if_held(&mut settings.ui, &show);
+        let mut show = show_loaded.show;
+        settle_preview(&mut settings.ui, &mut show);
         let history = {
             let path = startup.dirs.history_file();
             let loaded =
@@ -892,6 +900,7 @@ impl SeraphimApp {
             pattern_tx,
             pattern_rx,
             control_rx,
+            control_ready,
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
@@ -1939,14 +1948,15 @@ impl PatternWindowState {
     }
 }
 
-/// Something set waits in Preview (saved, or kept, with Preview on): Preview stays on,
-/// or the panel would hide it and the next edit would put it Live unseen.
-fn keep_preview_if_held(
-    ui: &mut seraphim_core::settings::UiState,
-    show: &seraphim_core::show::Show,
-) {
+/// Keeps Preview's switch true to the show. Something set waiting in Preview keeps
+/// Preview on, or the panel would hide it and the next edit would put it Live unseen.
+/// With Preview off, empty sections left in Preview go Live (no screen changes), so
+/// nothing set later is held out of sight.
+fn settle_preview(ui: &mut seraphim_core::settings::UiState, show: &mut seraphim_core::show::Show) {
     if show.holds_in_preview() {
         ui.show_preview = true;
+    } else if !ui.show_preview {
+        show.all_live();
     }
 }
 

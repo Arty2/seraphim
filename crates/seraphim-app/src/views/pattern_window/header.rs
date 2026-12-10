@@ -512,6 +512,9 @@ const SIDE_ROOM: f32 = 10.0;
 const RING_GAP: f32 = 6.0;
 /// The smallest a half's label gets to keep its room.
 const SMALLEST: f32 = 10.5;
+/// How much smaller a label gets at each try: half a point, fine enough that the label
+/// keeps as much size as fits; smaller only takes more tries (once per width).
+const SHRINK_STEP: f32 = 0.5;
 
 /// How both halves of a switch draw their labels, the same for both: the type size, and
 /// whether the rings fit.
@@ -551,7 +554,7 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
     } else {
         let mut size = size;
         while widest(size) > room && size > SMALLEST {
-            size = (size - 0.5).max(SMALLEST);
+            size = (size - SHRINK_STEP).max(SMALLEST);
         }
         Fit { size, ring: false }
     };

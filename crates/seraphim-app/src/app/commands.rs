@@ -333,7 +333,7 @@ impl SeraphimApp {
                 }
                 let history_size = new.safety.history_size as usize;
                 self.settings = *new;
-                super::keep_preview_if_held(&mut self.settings.ui, &self.show);
+                super::settle_preview(&mut self.settings.ui, &mut self.show);
                 seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
                 self.reapply_prefs();
                 let trimmed = history_size < self.history.len();
@@ -425,14 +425,8 @@ impl SeraphimApp {
                 };
                 tracing::info!("settings reset to defaults");
                 self.reapply_prefs();
-                // No picture is chosen any more: open patterns stop showing the old one.
                 if had_image {
-                    self.pattern_image = None;
-                    self.pattern_image_tried = false;
-                    self.pattern_video = None;
-                    self.video_paused = false;
-                    self.video_fail_told = false;
-                    self.reopen_patterns(ctx);
+                    self.forget_picture(ctx);
                 }
                 let history_size = self.settings.safety.history_size as usize;
                 let trimmed = history_size < self.history.len();

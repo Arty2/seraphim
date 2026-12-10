@@ -131,9 +131,13 @@ impl SeraphimApp {
             last_seen_version: self.settings.last_seen_version.clone(),
             ..Default::default()
         };
+        let had_image = !self.settings.test_pattern.image.is_empty();
         self.startup.settings_writable = true;
         self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
         self.saved = self.settings.clone();
+        if had_image {
+            self.forget_picture(ctx);
+        }
     }
 
     /// After the first reading of the monitors: puts back what each screen showed

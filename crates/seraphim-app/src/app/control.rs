@@ -17,6 +17,8 @@ impl SeraphimApp {
         if matches!(self.displays, super::Displays::Reading) {
             return;
         }
+        self.control_ready
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
             // A screenshot is drawn here and saved on a worker, which answers.
@@ -297,6 +299,10 @@ impl SeraphimApp {
                     Switch::Toggle => true,
                 } {
                     self.panic(ctx, false);
+                } else if state == Switch::Off && std::mem::take(&mut self.panic_muted) {
+                    // The screens came back some other way: the sound the panic muted
+                    // comes back too.
+                    self.dispatch(ctx, Command::SetMute(false));
                 }
                 Reply::ok()
             }
@@ -516,6 +522,11 @@ impl SeraphimApp {
 /// How long the control pipe waits for the UI thread's answer before telling the CLI
 /// it failed: a frame takes milliseconds; this only covers a busy or frozen UI.
 pub(super) const CONTROL_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Before the first reading of the monitors (Seraphim just started, as seraphim-cli
+/// does): requests wait for it, which can take some seconds, so the CLI isn't told it
+/// failed while the request is still carried out afterwards.
+pub(super) const STARTUP_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// For a screenshot: an 8K screen's PNG takes a few seconds to encode and write.
 pub(super) const SCREENSHOT_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);

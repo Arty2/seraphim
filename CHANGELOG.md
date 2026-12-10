@@ -103,6 +103,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- `seraphim-cli panic off` also unmutes the sound the panic muted when the screens were already brought back another way
 - Starting Seraphim with `--tray` while it already runs leaves the running one as it is (no window comes forward)
 - Preview is green, as vision mixers mark it (it was the accent); Live stays red
 - The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
