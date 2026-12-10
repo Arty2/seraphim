@@ -69,8 +69,8 @@ administrator rights.
 3. Get the code and build it (the first build takes 3–10 minutes):
 
    ```powershell
-   git clone https://github.com/Arty2/oculi
-   cd oculi
+   git clone https://github.com/Arty2/seraphim
+   cd seraphim
    cargo build -p seraphim-app
    ```
 

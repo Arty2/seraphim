@@ -1,7 +1,7 @@
 # Agent instructions
 
-Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arranges and
-tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
+Seraphim is a Windows 11 app, in Rust and egui, that shows, arranges and tunes connected
+monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
 edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
 proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
