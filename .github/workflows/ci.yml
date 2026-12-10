@@ -229,7 +229,9 @@ jobs:
 
       # Symbols for crash reports (not in the download): with seraphim.pdb next to
       # seraphim.exe, a report's backtrace shows function names and lines.
+      # Paused for now: remove `if: false` to upload them again.
       - uses: actions/upload-artifact@v6
+        if: false
         with:
           name: symbols-${{ env.name }}
           path: |
