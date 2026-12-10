@@ -1149,6 +1149,16 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
 pub fn caps_heading(ui: &mut Ui, text: &str) {
+    let g = caps_galley(ui, text);
+    ui.add_space(6.0);
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
+    ui.painter()
+        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+}
+
+/// A section label's text, laid out as [`caps_heading`] draws it.
+pub fn caps_galley(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::default();
     let font = theme::label_caps();
     job.append(
@@ -1161,12 +1171,7 @@ pub fn caps_heading(ui: &mut Ui, text: &str) {
             ..Default::default()
         },
     );
-    let g = ui.painter().layout_job(job);
-    ui.add_space(6.0);
-    let (rect, _) =
-        ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
-    ui.painter()
-        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+    ui.painter().layout_job(job)
 }
 
 /// Whether something set on a screen shows there (Live) or waits held on Stage.

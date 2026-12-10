@@ -102,7 +102,8 @@
 ### Changed
 - The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
 - A blackout shows in red, not the accent: the panic eye and the Show panel's Black turn solid red, as Mute does, and a monitor's eye turns red
-- Show panel: Preview is off by default, so every change shows at once. The Preview button in the panel's title bar turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
+- Show panel: Preview is off by default, so every change shows at once; the Preview picture is crossed out. The checkbox beside Preview, under the pictures, turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
+- Show panel: the header is two even columns, the Preview picture over Preview and its checkbox, the Live picture over Live and Black. Each section's Preview | Live switch and Reset (now the curved arrow) sit on its title's row, in the same columns; the switch is one piece, its halves square where they meet
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut

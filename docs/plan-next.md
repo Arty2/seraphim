@@ -37,10 +37,15 @@ before it is.
   Live, the dashed border).
 - The switch is remembered in settings. With Preview off, the header shows only the
   Live picture and the per-section Preview | Live switches are hidden.
-- Built: the switch is a Preview button (`radio-button`) in the title bar, left of
-  Dock. It turns off only when nothing set waits in Preview (anywhere), so turning it
-  off never shows anything new; its tip says so. With it off, the Live picture alone
-  (centered) and Black and Reset where they were.
+- Built: the header is two even columns. Left: the Preview picture over Preview and a
+  square checkbox button (`checkbox`, `checkbox--checked`) that turns Preview on or
+  off. Right: the Live picture over Live and Black. No labels on the pictures. Off, the
+  Preview picture is crossed out corner to corner and Preview is dimmed (neither does
+  anything); Live is lit. The checkbox turns Preview off only when nothing set waits in
+  Preview (anywhere), so it never shows anything new; its tip says so.
+- Each section's title row uses the same columns: the title on the left; the Preview |
+  Live switch (one piece, square where its halves meet) and Reset (`reset`) on the
+  right. With Preview off, the title and Reset only.
 
 ## 4. Canvas: click a preview to move the pointer
 

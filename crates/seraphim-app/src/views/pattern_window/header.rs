@@ -1,5 +1,6 @@
-//! The panel's header: its title bar, the Preview and Live pictures, and the
-//! Preview | Live switch with Black.
+//! The panel's header: its title bar, then a grid of two equal columns: the Preview
+//! picture over Preview and the Preview on / off checkbox, the Live picture over Live
+//! and Black. Each section's title row uses the same columns.
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
@@ -40,7 +41,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        const BUTTONS_W: f32 = 204.0;
+        const BUTTONS_W: f32 = 168.0;
         let room = (ui.available_width() - BUTTONS_W).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
@@ -78,26 +79,6 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                     .clicked()
             {
                 out.push(Command::OpenPatternWindow(None));
-            }
-            // Preview: set up out of sight, then put Live. Off, every change goes Live.
-            let preview = app.settings.ui.show_preview;
-            let held = app.show.holds_in_preview();
-            let tip = if !preview {
-                "show-preview-on-tip"
-            } else if held {
-                "show-preview-held-tip"
-            } else {
-                "show-preview-off-tip"
-            };
-            if Btn::icon(Icon::RadioButton)
-                .kind(Kind::Quiet)
-                .on(preview)
-                .enabled(!preview || !held)
-                .tip(&t(tip))
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::SetShowPreview(!preview));
             }
             // Dock beside the Inspector, or float in a window of its own.
             let (icon, tip) = if docked {
@@ -143,12 +124,24 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
     });
 }
 
-/// The whole screen's Preview | Live switch, and Black (a square button) right of it.
-/// With Preview off, only Black, where it always is.
+/// The header's (and each section row's) column: half the content, less half the gap.
+fn column(ui: &Ui) -> f32 {
+    (WIDTH - ui.spacing().item_spacing.x) / 2.0
+}
+
+/// A switch beside a square button fills the rest of its column.
+fn beside_button(ui: &Ui) -> f32 {
+    column(ui) - theme::BUTTON_H - ui.spacing().item_spacing.x
+}
+
+/// Under the pictures, in their columns: Preview and the checkbox that turns Preview on
+/// or off; Live and Black (a square button).
 ///
-/// Live is lit while anything set is Live, Preview otherwise. Preview puts every section
-/// in Preview; Live puts them all Live, and clicked again puts them all back in Preview.
-/// Black fades the screen to black, as the panic eye does for the audience's screens.
+/// Preview puts every section in Preview; Live puts them all Live, and clicked again puts
+/// them all back in Preview. With Preview off, Preview is dimmed and does nothing, Live
+/// is lit and does nothing: everything is Live. The checkbox can't turn Preview off
+/// while something set waits in Preview (anywhere). Black fades the screen to black, as
+/// the panic eye does for the audience's screens.
 pub(super) fn top_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -160,28 +153,68 @@ pub(super) fn top_row(
     let live = any_live(s);
     let black = app.is_blacked_out(&m.gdi_name);
     let preview = app.settings.ui.show_preview;
+    let held = app.show.holds_in_preview();
+    let set = Section::ALL.iter().any(|x| s.has(*x));
+    let w = beside_button(ui);
+    let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
     ui.horizontal(|ui| {
-        let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
-        if !preview {
-            // Every change is Live: no switch, Black on the right.
-            ui.add_space(w);
+        let tip = t(if preview {
+            "show-stage-all-tip"
+        } else {
+            "show-preview-off-half-tip"
+        });
+        let r = ui
+            .allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover())
+            .0;
+        if switch_half(
+            ui,
+            app,
+            id.with(0),
+            r,
+            Half::Preview,
+            preview && !live,
+            preview,
+            &tip,
+            Corners::All,
+            12.5,
+        ) {
+            edit(out, m, ScreenEdit::StageAll(true));
         }
-        let tips = [
-            t("show-stage-all-tip"),
-            t(if live {
-                "show-live-off-tip"
-            } else {
-                "show-live-all-tip"
-            }),
-        ];
-        let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
-        let set = Section::ALL.iter().any(|x| s.has(*x));
-        if preview {
-            match preview_live(ui, app, id, w, !live, set, &tips) {
-                Some(true) => edit(out, m, ScreenEdit::StageAll(true)),
-                Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
-                None => {}
-            }
+        let (icon, tip) = match (preview, held) {
+            (false, _) => (Icon::Checkbox, "show-preview-on-tip"),
+            (true, true) => (Icon::CheckboxChecked, "show-preview-held-tip"),
+            (true, false) => (Icon::CheckboxChecked, "show-preview-off-tip"),
+        };
+        if Btn::icon(icon)
+            .on(preview)
+            .enabled(!preview || !held)
+            .tip(&t(tip))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetShowPreview(!preview));
+        }
+        let tip = t(match (preview, live) {
+            (false, _) => "show-live-direct-tip",
+            (true, true) => "show-live-off-tip",
+            (true, false) => "show-live-all-tip",
+        });
+        let r = ui
+            .allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover())
+            .0;
+        if switch_half(
+            ui,
+            app,
+            id.with(1),
+            r,
+            Half::Live,
+            live || !preview,
+            preview && set,
+            &tip,
+            Corners::All,
+            12.5,
+        ) {
+            edit(out, m, ScreenEdit::StageAll(live));
         }
         // On: solid red, as the audio row's Mute when muted.
         let resp = Btn::icon(Icon::ViewOff)
@@ -201,39 +234,33 @@ pub(super) fn top_row(
     });
 }
 
-/// Preview and Live side by side, as the screen would show them: what Live shows now,
-/// and what it would show with every section Live (over the desktop, as on its tile).
-/// No labels: the outline's colour (accent, red) and the switch under them say which.
-/// With Preview off, Live alone, centered, as tall as the pair would be.
+/// Preview and Live side by side, one per column, as the screen would show them: what it
+/// would show with every section Live (over the desktop, as on its tile), and what Live
+/// shows now. No labels: the outline's colour (accent, red) and the buttons under them
+/// say which. With Preview off, the Preview picture is crossed out.
 pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
-    let gap = ui.spacing().item_spacing.x;
-    let half = (WIDTH - gap) / 2.0;
+    let w = column(ui);
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
-    let h = (half * aspect).min(half * COMPOSITE_TALLEST);
+    let h = (w * aspect).min(w * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
-    // Live alone keeps the pair's height (the header doesn't grow), at the screen's own
-    // shape: narrower than half for a tall screen, never wider.
-    let w = if preview { half } else { h / aspect };
     let everything = Screen {
         staged: seraphim_core::show::Staged::default(),
         ..s.clone()
     };
     let black = app.is_blacked_out(&m.gdi_name);
-    let live_now = s.live();
-    let pictures: &[(&Screen, bool)] = if preview {
-        &[(&everything, false), (&live_now, true)]
-    } else {
-        &[(&live_now, true)]
-    };
     ui.horizontal(|ui| {
-        if !preview {
-            ui.add_space((WIDTH - w) / 2.0);
-        }
-        for &(screen, live) in pictures {
-            ui.vertical(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
-                let p = ui.painter().with_clip_rect(r);
-                p.rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
+        for (screen, live) in [(&everything, false), (&s.live(), true)] {
+            let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+            let p = ui.painter().with_clip_rect(r);
+            p.rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
+            let color = if live {
+                theme::LIVE_RED
+            } else if preview {
+                theme::accent()
+            } else {
+                theme::TEXT3
+            };
+            if live || preview {
                 if let Some(tex) = app.previews.texture(&m.gdi_name) {
                     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     p.image(tex.id(), r, uv, egui::Color32::WHITE);
@@ -242,18 +269,18 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }
-                let color = if live {
-                    theme::LIVE_RED
-                } else {
-                    theme::accent()
-                };
-                ui.painter().rect_stroke(
-                    r,
-                    egui::CornerRadius::ZERO,
-                    egui::Stroke::new(1.0, color),
-                    egui::StrokeKind::Outside,
-                );
-            });
+            } else {
+                // Preview off: crossed out, corner to corner.
+                let stroke = egui::Stroke::new(1.0, color);
+                p.line_segment([r.left_top(), r.right_bottom()], stroke);
+                p.line_segment([r.right_top(), r.left_bottom()], stroke);
+            }
+            ui.painter().rect_stroke(
+                r,
+                egui::CornerRadius::ZERO,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Outside,
+            );
         }
     });
 }
@@ -262,41 +289,84 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
 /// screen's would push the sections far down).
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
-/// A section's Preview | Live switch, and Reset right of it (the section back as it
+/// A section's title row, on the header's columns: the title on the left; on the right
+/// its Preview | Live switch (one element, two halves) and Reset (the section back as it
 /// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, only Reset.
-pub(super) fn stage_switch(
+/// it can't go Live. With Preview off, the title and Reset only.
+pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     s: &Screen,
     section: Section,
+    title: &str,
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
     let staged = s.staged.get(section);
     let set = s.has(section);
-    let id = egui::Id::unique(("stage switch", m.gdi_name.as_str(), section as u8));
-    let tips = [
-        t("show-stage-tip"),
-        t(if set {
-            "show-live-tip"
-        } else {
-            "show-live-empty-tip"
-        }),
-    ];
     let show_preview = app.settings.ui.show_preview;
+    let id = egui::Id::unique(("stage switch", m.gdi_name.as_str(), section as u8));
+    ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
-        if !show_preview {
-            // Every change is Live: Reset alone, where it always is.
-            ui.add_space(w);
-        } else if let Some(preview) = preview_live(ui, app, id, w, staged, set, &tips)
-            && preview != staged
-        {
-            edit(out, m, ScreenEdit::Stage(section, preview));
+        let (r, _) =
+            ui.allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover());
+        let g = crate::widgets::caps_galley(ui, title);
+        ui.painter().galley(
+            egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
+            g,
+            theme::TEXT3,
+        );
+        let w = beside_button(ui);
+        let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
+        if show_preview {
+            let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+            ui.painter().rect_stroke(
+                r,
+                radius,
+                egui::Stroke::new(1.0, theme::LINE),
+                egui::StrokeKind::Inside,
+            );
+            let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
+            let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
+            let live_tip = t(if set {
+                "show-live-tip"
+            } else {
+                "show-live-empty-tip"
+            });
+            let stage_tip = t("show-stage-tip");
+            if switch_half(
+                ui,
+                app,
+                id.with(0),
+                left,
+                Half::Preview,
+                staged,
+                true,
+                &stage_tip,
+                Corners::Left,
+                12.0,
+            ) && !staged
+            {
+                edit(out, m, ScreenEdit::Stage(section, true));
+            }
+            if switch_half(
+                ui,
+                app,
+                id.with(1),
+                right,
+                Half::Live,
+                !staged,
+                set,
+                &live_tip,
+                Corners::Right,
+                12.0,
+            ) && staged
+            {
+                edit(out, m, ScreenEdit::Stage(section, false));
+            }
         }
-        if Btn::icon(Icon::ResetAlt)
+        if Btn::icon(Icon::Reset)
             .kind(Kind::Quiet)
             .enabled(set || (show_preview && !staged))
             .tip(&t("show-reset-section-tip"))
@@ -309,103 +379,136 @@ pub(super) fn stage_switch(
     ui.add_space(6.0);
 }
 
-/// A Preview | Live switch `w` wide, with no fill: the lit half is outlined all round in
-/// its color (the accent for Preview, the audience red for Live), and its ring and label
-/// take that color. Which half was clicked: `Some(true)` for Preview.
-pub(super) fn preview_live(
+/// Which half of a Preview | Live switch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Half {
+    Preview,
+    Live,
+}
+
+/// Which corners of a half are rounded: all (a button of its own), or only the outer
+/// ones (one half of a joined switch).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Corners {
+    All,
+    Left,
+    Right,
+}
+
+/// One half of a Preview | Live switch in `r`, with no fill: lit, it's outlined in its
+/// colour (the accent for Preview, the audience red for Live) and its ring and label take
+/// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. The ring
+/// is left out when the label alone fills the half.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one drawing call, its parts named"
+)]
+fn switch_half(
     ui: &mut Ui,
     app: &SeraphimApp,
     id: egui::Id,
-    w: f32,
-    preview_on: bool,
-    live_ok: bool,
-    tips: &[String; 2],
-) -> Option<bool> {
-    let t = |id: &str| app.i18n.t(id);
-    let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
-    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-    ui.painter().rect_stroke(
-        r,
-        radius,
-        egui::Stroke::new(1.0, theme::LINE),
-        egui::StrokeKind::Inside,
+    r: Rect,
+    half: Half,
+    lit: bool,
+    usable: bool,
+    tip: &str,
+    corners: Corners,
+    font_size: f32,
+) -> bool {
+    let (icon, label, lit_color) = match half {
+        Half::Preview => (Icon::RadioButton, "show-stage", theme::accent()),
+        Half::Live => (Icon::RadioButtonChecked, "show-live", theme::LIVE_RED),
+    };
+    let br = theme::BUTTON_RADIUS;
+    let radius = match corners {
+        Corners::All => egui::CornerRadius::same(br),
+        Corners::Left => egui::CornerRadius {
+            nw: br,
+            sw: br,
+            ne: 0,
+            se: 0,
+        },
+        Corners::Right => egui::CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: br,
+            se: br,
+        },
+    };
+    if corners == Corners::All {
+        ui.painter().rect_stroke(
+            r,
+            radius,
+            egui::Stroke::new(1.0, theme::LINE),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let sense = if usable {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let mut resp = ui.interact(r, id, sense).on_hover_text(tip);
+    if usable {
+        resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    let color = if lit {
+        lit_color
+    } else if !usable {
+        theme::TEXT3.gamma_multiply(DISABLED_ALPHA)
+    } else if resp.hovered() {
+        theme::TEXT2
+    } else {
+        theme::TEXT3
+    };
+    let p = ui.painter();
+    if lit {
+        p.rect_stroke(
+            r,
+            radius,
+            egui::Stroke::new(SWITCH_STROKE, lit_color),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let text = p.layout_no_wrap(
+        app.i18n.t(label),
+        egui::FontId::new(font_size, theme::semibold()),
+        color,
     );
-    let halves = [
-        (
-            Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom())),
-            true,
-            Icon::RadioButton,
-            "show-stage",
-            theme::accent(),
-        ),
-        (
-            Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max),
-            false,
-            Icon::RadioButtonChecked,
-            "show-live",
-            theme::LIVE_RED,
-        ),
-    ];
-    let mut clicked = None;
-    for (k, (half, preview, icon, label, lit)) in halves.into_iter().enumerate() {
-        let on = preview_on == preview;
-        // Live with nothing to show: shown, but it can't be clicked.
-        let usable = preview || live_ok;
-        let sense = if usable {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        };
-        let mut resp = ui.interact(half, id.with(k), sense).on_hover_text(&tips[k]);
-        if usable {
-            resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        }
-        let color = if on {
-            lit
-        } else if !usable {
-            theme::TEXT3.gamma_multiply(DISABLED_ALPHA)
-        } else if resp.hovered() {
-            theme::TEXT2
-        } else {
-            theme::TEXT3
-        };
-        let p = ui.painter();
-        if on {
-            p.rect_stroke(
-                half,
-                radius,
-                egui::Stroke::new(SWITCH_STROKE, lit),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let text = p.layout_no_wrap(t(label), egui::FontId::new(12.5, theme::semibold()), color);
-        let tw = theme::ICON_SMALL + 6.0 + text.size().x;
-        let left = half.center().x - tw / 2.0;
-        // The ring and the label on one line, centered together.
+    // The ring only when there's room for it with the label.
+    const RING_GAP: f32 = 6.0;
+    const SIDE_ROOM: f32 = 8.0;
+    let with_ring = theme::ICON_SMALL + RING_GAP + text.size().x + 2.0 * SIDE_ROOM <= r.width();
+    let tw = if with_ring {
+        theme::ICON_SMALL + RING_GAP + text.size().x
+    } else {
+        text.size().x
+    };
+    let left = r.center().x - tw / 2.0;
+    if with_ring {
         icon.paint(
             ui,
             Rect::from_center_size(
-                egui::pos2(left + theme::ICON_SMALL / 2.0, half.center().y),
+                egui::pos2(left + theme::ICON_SMALL / 2.0, r.center().y),
                 vec2(theme::ICON_SMALL, theme::ICON_SMALL),
             ),
             color,
         );
-        // Centered on what's drawn (the capitals), not the line's height.
-        let ink = text.mesh_bounds.center().y;
-        ui.painter().galley(
-            egui::pos2(left + theme::ICON_SMALL + 6.0, half.center().y - ink),
-            text,
-            color,
-        );
-        if resp.clicked() {
-            clicked = Some(preview);
-        }
     }
-    clicked
+    // Centered on what's drawn (the capitals), not the line's height.
+    let ink = text.mesh_bounds.center().y;
+    let x = if with_ring {
+        left + theme::ICON_SMALL + RING_GAP
+    } else {
+        left
+    };
+    ui.painter()
+        .galley(egui::pos2(x, r.center().y - ink), text, color);
+    usable && resp.clicked()
 }
 
 /// The lit half's outline.
 pub(super) const SWITCH_STROKE: f32 = 1.5;
 
-/// How strongly Live shows when there's nothing to put Live.
+/// How strongly a half shows when it can't be clicked.
 pub(super) const DISABLED_ALPHA: f32 = 0.5;
