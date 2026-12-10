@@ -12,9 +12,9 @@ use seraphim_core::show::{Screen, Section};
 
 use super::{WIDTH, any_live, edit};
 
-/// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
-/// floating panel stays on top), Dock / Float and, docked, Close (floating, the window's
-/// own × closes it). All of it is centered on one line.
+/// The monitor it works on (number, mark, name) with ▾ to pick another, then Dock /
+/// Float, Pin (the floating panel stays on top) and, docked, Close at the far right
+/// (floating, the window's own × closes it). All of it is centered on one line.
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.settings.ui.patterns_docked;
@@ -70,6 +70,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                     }
                 }
             });
+        // Right to left: Close (docked), Pin, Dock / Float.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if docked
                 && Btn::icon(Icon::Close)
@@ -79,21 +80,6 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                     .clicked()
             {
                 out.push(Command::OpenPatternWindow(None));
-            }
-            // Dock beside the Inspector, or float in a window of its own.
-            let (icon, tip) = if docked {
-                (Icon::Popup, t("pattern-float-tip"))
-            } else {
-                (Icon::PopIn, t("pattern-dock-tip"))
-            };
-            if Btn::icon(icon)
-                .kind(Kind::Quiet)
-                .on(docked)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::DockPatternWindow(!docked));
             }
             // Pin: the floating panel stays above other windows. Docked, it floats the
             // panel and pins it in one go.
@@ -119,6 +105,21 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                 } else {
                     out.push(Command::PinPatternWindow(!on_top));
                 }
+            }
+            // Dock beside the Inspector, or float in a window of its own.
+            let (icon, tip) = if docked {
+                (Icon::Popup, t("pattern-float-tip"))
+            } else {
+                (Icon::PopIn, t("pattern-dock-tip"))
+            };
+            if Btn::icon(icon)
+                .kind(Kind::Quiet)
+                .on(docked)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::DockPatternWindow(!docked));
             }
         });
     });

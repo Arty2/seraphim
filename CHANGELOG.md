@@ -105,6 +105,7 @@
 - Show panel: Preview is off by default, so every change shows at once; the Preview picture is crossed out. The checkbox beside Preview, under the pictures, turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
 - Show panel: the header is two even columns, the Preview picture over Preview and its checkbox, the Live picture over Live and Black. Each section's Preview | Live switch and Reset (now the curved arrow) sit on its title's row, in the same columns; the switch is one piece, its halves square where they meet
 - Show panel: no empty strip down its right side; the sections' scroll bar floats in the padding, so the header, the line and the sections line up on both sides. The section switches keep room either side of their words
+- Show panel title bar: Dock / Float, then Pin, then (docked) × at the far right
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut
