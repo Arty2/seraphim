@@ -13,7 +13,7 @@ Seraphim is being tested. For now it doesn't change display settings (arranging,
 and profiles only stage changes) and doesn't change monitor brightness over DDC/CI (both come with builds that have Apply). See
 [what works](docs/status.md).
 
-<p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk, each with a live preview, its name and its mode; the selected one's settings on the right"></p>
+<p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
 
 | Tabular view | Profiles | Widget |
 | --- | --- | --- |

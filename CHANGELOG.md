@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.1 · unreleased
+## v0.3.2 · unreleased
 
 ### Fixed
 - `seraphim-cli sound <1-3> loop` turned Loop on for a built-in sound, which the buttons refuse; it's refused (exit 4)
