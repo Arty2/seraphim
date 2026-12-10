@@ -23,9 +23,10 @@ the most useful contributions there is: [TESTING.md](TESTING.md) says how.
 - Read [AGENTS.md](AGENTS.md) first. It holds the project's rules (code style, saved
   files, the changelog, versions) for people and coding agents alike, and
   [docs/architecture.md](docs/architecture.md) says where to start for common changes.
-- Open the pull request as a **draft**. A draft runs the quick checks (format, lints for
-  Windows, tests, dependency audit). Mark it ready for review when you want it merged:
-  that also builds `seraphim.exe` on Windows, and the build has to pass.
+- Open the pull request as a **draft**. A draft runs the quick checks: the project's
+  rules (`scripts/gates.sh`), format, lints, tests and the dependency audit. Mark it
+  ready for review when you want it merged: that also builds `seraphim.exe` on Windows,
+  and the build has to pass.
 - Fill in the template: what changed, why it's that shape, and what you checked. Say
   plainly whether it ran on Windows or was only checked on Linux.
 - A change users will notice goes in `CHANGELOG.md`, and in this README or the README in
