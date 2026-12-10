@@ -284,7 +284,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
       Color and Live Color, each with Reset; they change at once everywhere.
 - [ ] **Deleted files**: with a pattern and a timer on a screen, delete `show.json`
-      from the data folder: within a second the screens clear (a blackout stays) and
+      from the data folder: within two seconds the screens clear (a blackout stays) and
       nothing crashes. Delete `seraphim.conf`: settings go back to defaults. Both files
       come back at the next change.
 

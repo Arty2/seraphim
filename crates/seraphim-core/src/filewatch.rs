@@ -2,7 +2,9 @@
 //!
 //! `show.json` or `seraphim.conf` deleted is taken as a reset to defaults. A thread of
 //! its own looks once a second whether each file is there; the UI thread only reads what
-//! it found.
+//! it found. A file missing at one look only may be being replaced (an editor saving by
+//! rename, a sync client): it counts as gone once it's missing at [`MISSES_TO_GO`] looks
+//! in a row.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,24 +16,47 @@ use std::time::Duration;
 /// few cheap file-system calls a second at most.
 pub const EVERY: Duration = Duration::from_secs(1);
 
-/// Whether one file was there and has gone: there, then missing, counts once; missing
-/// from the start (a first run) never does until the file has been seen.
+/// Looks in a row a seen file must be missing at to count as gone.
+///
+/// One miss may be a program replacing the file (rename away, then the new one in), not
+/// a delete; more only delays noticing a real delete, by [`EVERY`] each.
+pub const MISSES_TO_GO: u8 = 2;
+
+/// Whether one file was there and has gone: there, then missing at [`MISSES_TO_GO`]
+/// looks in a row, counts once; missing from the start (a first run) never does until
+/// the file has been seen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Presence {
     seen: bool,
+    misses: u8,
 }
 
 impl Presence {
     /// Starts from whether the file is there now.
     pub fn new(exists: bool) -> Self {
-        Self { seen: exists }
+        Self {
+            seen: exists,
+            misses: 0,
+        }
     }
 
-    /// The next look: true when the file was there last time and isn't now.
+    /// The next look: true when the file was seen and has now been missing at
+    /// [`MISSES_TO_GO`] looks in a row.
     pub fn step(&mut self, exists: bool) -> bool {
-        let gone = self.seen && !exists;
-        self.seen = exists;
-        gone
+        if exists {
+            self.seen = true;
+            self.misses = 0;
+            return false;
+        }
+        if !self.seen {
+            return false;
+        }
+        self.misses += 1;
+        if self.misses < MISSES_TO_GO {
+            return false;
+        }
+        *self = Self::new(false);
+        true
     }
 }
 
@@ -124,15 +149,28 @@ mod tests {
 
     #[test]
     fn a_file_counts_as_gone_once_after_it_was_seen() {
+        // Missing at `n` looks in a row, from a file that was there: gone at the last.
+        let missing =
+            |p: &mut Presence| (0..MISSES_TO_GO).map(|_| p.step(false)).collect::<Vec<_>>();
+        let gone_at_last: Vec<bool> = (1..=MISSES_TO_GO).map(|i| i == MISSES_TO_GO).collect();
         let mut first_run = Presence::new(false);
         assert!(!first_run.step(false), "never there: not gone");
         assert!(!first_run.step(true), "written");
-        assert!(first_run.step(false), "deleted");
+        assert_eq!(missing(&mut first_run), gone_at_last, "deleted");
         assert!(!first_run.step(false), "once");
         let mut p = Presence::new(true);
         assert!(!p.step(true));
-        assert!(p.step(false));
+        assert_eq!(missing(&mut p), gone_at_last);
         assert!(!p.step(true), "written again");
+    }
+
+    #[test]
+    fn a_file_missing_at_one_look_only_was_replaced_not_deleted() {
+        let mut p = Presence::new(true);
+        for _ in 0..3 {
+            assert!(!p.step(false), "renamed away");
+            assert!(!p.step(true), "the new one in");
+        }
     }
 
     #[test]

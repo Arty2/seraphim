@@ -152,8 +152,9 @@ pub enum Request {
 impl Request {
     /// Whether seraphim-cli starts Seraphim for it when it isn't running. Not for one
     /// that only asks (what's shown, a screenshot), nor one that only takes something
-    /// away (off, none, stop): with Seraphim closed nothing shows or plays, and a start
-    /// would bring the saved show back on the screens. `--start` starts it anyway.
+    /// away (off, none, stop) or acts on what runs (pause, reset, lap, back): with
+    /// Seraphim closed nothing shows or plays, and a start would bring the saved show
+    /// back on the screens. `--start` starts it anyway.
     pub fn starts_seraphim(&self) -> bool {
         use Switch::Off;
         match self {
@@ -164,10 +165,13 @@ impl Request {
             | Self::Live { state, .. } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
-            Self::Timer { timer, .. } => *timer != Timer::Off,
-            Self::Sound { action, .. } => {
-                !matches!(action, SoundAction::Stop | SoundAction::Loop(Off))
+            Self::Timer { timer, .. } => {
+                !matches!(timer, Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap)
             }
+            Self::Sound { action, .. } => !matches!(
+                action,
+                SoundAction::Stop | SoundAction::Back | SoundAction::Loop(Off)
+            ),
             Self::Audience { .. } | Self::ProfileLoad { .. } | Self::SyncOffset { .. } => true,
         }
     }
@@ -525,6 +529,10 @@ mod tests {
             "pattern 1 none",
             "media 1 off",
             "timer 1 off",
+            "timer 1 pause",
+            "timer 1 reset",
+            "timer 1 lap",
+            "sound 3 back",
             "sound stop",
             "sound 3 stop",
             "sound 3 loop off",

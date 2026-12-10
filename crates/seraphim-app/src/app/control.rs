@@ -299,6 +299,12 @@ impl SeraphimApp {
                     Switch::Toggle => true,
                 } {
                     self.panic(ctx, false);
+                } else if state == Switch::On && !self.audio_state.as_ref().is_some_and(|s| s.muted)
+                {
+                    // The screens went black some other way: the sound goes too, and comes
+                    // back with them.
+                    self.panic_muted = true;
+                    self.dispatch(ctx, Command::SetMute(true));
                 } else if state == Switch::Off && std::mem::take(&mut self.panic_muted) {
                     // The screens came back some other way: the sound the panic muted
                     // comes back too.

@@ -462,6 +462,10 @@ impl Source for Sleeping {
         self.up.set(self.start == Ok(true));
         self.start.clone()
     }
+
+    fn can_start(&self) -> bool {
+        true
+    }
 }
 
 /// A control command starts Seraphim when it isn't running, then asks again; one that

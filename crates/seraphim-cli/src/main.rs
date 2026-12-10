@@ -201,6 +201,10 @@ mod windows {
             seraphim_win::control::send(false, line)
         }
 
+        fn can_start(&self) -> bool {
+            true
+        }
+
         /// `seraphim.exe --tray` from beside this program: in the tray, no window. Waits
         /// until it serves the pipe (it may take some seconds to start).
         fn start(&self) -> Result<bool, String> {

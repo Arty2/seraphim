@@ -29,8 +29,9 @@ pub const VERSION: u32 = 1;
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
 control commands ask the running Seraphim to act, and start it in the tray (no window)
-when it isn't running. One that only asks (state, screenshot) or takes something away
-(off, none, stop) doesn't start it, as nothing shows or plays: --start starts it anyway.
+when it isn't running. One that only asks (state, screenshot), takes something away
+(off, none, stop) or acts on what runs (pause, reset, lap, back) doesn't start it, as
+nothing shows or plays: --start starts it anyway.
 
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] [--start]
                     <command>
@@ -170,6 +171,11 @@ pub trait Source {
     /// When it couldn't be started, or didn't come up in time; the message says why.
     fn start(&self) -> Result<bool, String> {
         Ok(false)
+    }
+
+    /// Whether [`Self::start`] can start Seraphim at all (not the demo's).
+    fn can_start(&self) -> bool {
+        false
     }
 }
 
@@ -357,9 +363,11 @@ fn control(
     let answer = match source.control(&line) {
         Some(answer) => answer,
         None if !start && !request.starts_seraphim() => {
-            return Err(CliError::NotFound(
-                "Seraphim isn't running (--start starts it)".into(),
-            ));
+            return Err(CliError::NotFound(if source.can_start() {
+                "Seraphim isn't running (--start starts it)".into()
+            } else {
+                "Seraphim isn't running".into()
+            }));
         }
         None => match source.start() {
             Ok(true) => source
