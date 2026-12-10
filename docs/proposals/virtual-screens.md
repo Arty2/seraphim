@@ -30,7 +30,7 @@ composed in memory, or not composed at all and described as state.
 |---|---|---|---|
 | Timer, clock, message, masks, patterns | Best: sharp at any size, bytes per second, exact to the PC's clock | OK; text blurs at low bitrate | Good |
 | Pictures | Send the file once | Fine | Fine |
-| Video file | The device plays the file itself; drift of 50–150 ms; codecs depend on the device | MJPEG: tens of Mbit/s at 1080p, too much for venue Wi-Fi; H.264 through WebCodecs needs HTTPS | Fine on a wired network |
+| Video file | The device plays the file itself; drift of 50–150 ms; codecs depend on the device | MJPEG: tens of Mbit/s at 1080p, too much for venue Wi-Fi; H.264 through WebCodecs, now that it's HTTPS | Fine on a wired network |
 | Camera, desktop, link | Not possible | Yes, 150–400 ms late | Yes, 1–3 frames late |
 | Who can watch | Any browser | Any browser | OBS, vMix, NDI Studio Monitor, switchers, some TVs |
 | Cost on the show PC | Almost nothing | Capture and encode per screen | Compose and encode (SpeedHQ, CPU) per frame |
@@ -46,16 +46,20 @@ come from Media Foundation's source reader (already used for video previews) rat
 mpv, which draws only into its own window. Audio sync on a remote device is the hard
 part and is left out at first.
 
-## Browser gotchas (plain HTTP on a local network)
+## Browser gotchas
 
-- Not a secure context: no **Screen Wake Lock** (the phone sleeps mid-talk; the
-  muted looping video trick works around it), no **WebCodecs**.
+- Served over HTTPS with Seraphim's own certificate (remote-control.md, "HTTPS"): one
+  warning per device, then **Screen Wake Lock** and **WebCodecs** are there if the
+  browser counts the page as a secure context after the warning (to check per browser;
+  a muted looping video keeps a screen awake otherwise). WebCodecs makes streamed H.264
+  (Media Foundation's encoder on the PC) an option for video and cameras.
 - **iPhone Safari can't make a page full screen** (only a video). "Add to Home
   Screen" gives a full-screen web app; whether that works over plain HTTP needs checking.
 - Smart TV browsers are old and slow; the page must be plain (no modules needed for
   the viewer, or a fallback).
-- A TV remote can't type a PIN comfortably: a view-only link token in the QR code
-  instead?
+- A TV remote can't type a PIN: the QR's join link (remote-control.md, "Joining")
+  covers phones and tablets; a TV's browser needs the link typed once, or a remembered
+  device.
 
 ## NDI: what it would take
 

@@ -5,7 +5,7 @@
 | Size | Large (new crate, web app, phases R1–R6) |
 | Depends on | The typed operations enum (PLAN.md M9 step 3) |
 | Related | [virtual-screens.md](virtual-screens.md) (shares the server, state and clock offset) |
-| Mockups | [`design/mockups/show.html`](../../design/mockups/show.html) |
+| Mockups | [`design/mockups/show.html`](../../design/mockups/show.html), [`remote-control-join.html`](../../design/mockups/remote-control-join.html) (HTTPS and joining) |
 
 Not scheduled. The app's own Show panel work is in
 [plan-show-panel.md](../plan-show-panel.md).
@@ -26,16 +26,19 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 ## Decided
 
-1. **A server inside Seraphim, std only.** HTTP/1.1 over `std::net::TcpListener`, written
-   by hand, in a new crate `seraphim-remote` that builds and tests on Linux. No HTTP, TLS
-   or WebSocket crates (the `deny.toml` rule stays). State goes to a device as
-   **Server-Sent Events** (`GET /events`, one long response); a button is a `POST`
-   with a small JSON body. Plain HTTP on the local network only.
+1. **A server inside Seraphim, std only, over HTTPS.** HTTP/1.1 over
+   `std::net::TcpListener`, written by hand, in a new crate `seraphim-remote` that builds
+   and tests on Linux. TLS comes from Windows itself (Schannel, in `seraphim-win`), not a
+   crate: no HTTP, TLS or WebSocket crates (the `deny.toml` rule stays). State goes to a
+   device as **Server-Sent Events** (`GET /events`, one long response); a button is a
+   `POST` with a small JSON body. See "HTTPS" below.
 2. **Off whenever Seraphim starts.** It is switched on under **Devices** in the Show
    panel's title bar, and stops when switched off or when Seraphim quits.
-3. **A 4-digit PIN each time.** Chosen at random when the server starts and shown under
-   Devices (New PIN makes another and drops every device). A page that loads asks for it;
-   nothing is remembered on the device beyond that page's session.
+3. **Two ways in: scan, or type.** The QR code opens a link with a join key after `#`,
+   which lets the device straight in; the address typed by hand opens a page that asks
+   for a 4-digit PIN. Both are chosen at random when the server starts and shown under
+   Devices (New PIN makes new ones and drops every device). Nothing is remembered on the
+   device beyond that page's session. See "Joining" below.
 4. **Feature parity with the Show panel and the soundboard**, in a simpler look (see the
    table below). Where something can't work from another device, the table says so.
 5. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
@@ -134,6 +137,61 @@ the PC.
   Text from the PC (names, messages, files) goes into the page through `textContent`, as
   in Acari. Its words come from the same Fluent file as the app's, so they read the same.
 
+## HTTPS
+
+**Feasible, with one catch: trust.** The TLS itself is Windows' own Schannel (SSPI:
+`AcquireCredentialsHandle`, `AcceptSecurityContext`, `EncryptMessage` /
+`DecryptMessage`), behind a safe stream type in `seraphim-win`; the `windows` crate is
+already a dependency, so nothing new enters `deny.toml`. `seraphim-remote` serves any
+`Read + Write` stream, so its tests run on Linux over plain sockets, and the TLS layer is
+tested on Windows.
+
+The catch is the certificate. A phone trusts a certificate only from a public authority,
+for a public name, and those can't be had for `192.168.1.20`. The ways round it:
+
+| | No warning on the phone | Works with no internet | Costs |
+|---|---|---|---|
+| **A. Seraphim's own certificate** (self-signed) | No: one "not private" page per device and address, then it's remembered | Yes | Nothing to run; a warning to explain |
+| B. A local authority installed on each phone | Yes | Yes | Installing and trusting a profile in the phone's settings; a key on the PC that could sign any site unless name-constrained |
+| C. A public name per PC with a real certificate (as Plex's `plex.direct`) | Yes | **No**: the PC needs internet to get and renew it, the phone to look the name up | A DNS service and certificate issuing run by the project; outgoing traffic Seraphim doesn't make today; routers that block public names for private addresses (DNS rebinding protection) |
+
+**Decided: A.** The certificate is made once per install (`CertCreateSelfSignCertificate`,
+ECDSA P-256, kept in the user's certificate store, not a file), for the PC's
+`<name>.local` and its current private addresses; a new address adds itself the next
+time the server starts. Devices shows its fingerprint (short, in groups) for anyone who
+wants to compare. C stays open for later, if the project ever runs a service.
+
+- **One port.** A plain-HTTP request on 7420 (its first byte isn't a TLS handshake's
+  0x16) gets a redirect to `https://` and nothing else, so a typed address without
+  `https://` still lands.
+- **What HTTPS buys besides privacy:** a secure context, so the page can keep the
+  screen awake (Screen Wake Lock), use WebCrypto, and, for virtual screens, decode video
+  with WebCodecs. Whether a page whose certificate warning was clicked through counts as
+  a secure context differs by browser: check Chrome on Android, Safari on iPhone and
+  iPad, and Firefox in R2 before relying on any of these (fallbacks: a muted looping
+  video keeps a screen awake).
+
+## Joining
+
+The QR code, and the link Devices copies, read
+`https://192.168.1.20:7420/#k=Xq3v…` (the address, then a join key of 128 random bits,
+22 characters). The address alone, typed, opens the PIN page.
+
+- **Why after `#`:** a browser never sends the part after `#` in a request, so the key
+  is in no request line, log or `Referer`. The page reads it, sends it in a `POST` body
+  (inside TLS) for a session cookie, then removes it from the address
+  (`history.replaceState`), so it isn't left in the history, a bookmark or a synced tab.
+- **Why a long key and not the PIN itself:** a link travels further than a typed PIN
+  (a photo of the QR, a message, a synced history), and four digits can be guessed. The
+  key is used once: when a device joins with it, Devices shows a new QR at once, so a
+  photo of an old one opens only the PIN page. The PIN stays for typing, with the
+  attempt limits above.
+- **Over plain HTTP the `#` wouldn't help:** the page would still have to send the
+  secret to the PC, where anyone on the network could read it. It's HTTPS that protects
+  it; the `#` keeps it out of logs and history.
+- The QR code is drawn by core (as planned for R5) and shown only on the PC's own
+  screen, under Devices, never on an output screen.
+
 ## Security
 
 - Off by default; listening only while switched on. Port 7420 (changeable in Settings)
@@ -144,16 +202,16 @@ the PC.
 - Every command is checked as a CLI request is: bounded size, known screens only, paths
   only inside Seraphim's folders. Changing the display setup (Apply) isn't offered. Every
   command is logged in Settings → Debug, without personal data.
-- Plain HTTP: someone on the same network could read the traffic. That's stated under
-  Devices. HTTPS would need a certificate the phone trusts, which a local server can't
-  get easily; left for later.
+- HTTPS only (below): the PIN, the join key, the session cookie and the show's state
+  can't be read or changed by others on the network. The cookie is `Secure; HttpOnly;
+  SameSite=Strict`.
 
 ## Phases
 
 | | What | Checked by |
 |---|---|---|
 | R1 | The typed operations enum (M9 step 3), the UI and the CLI moved onto it | core and CLI tests |
-| R2 | `seraphim-remote`: HTTP, SSE, PIN, sessions, limits | Linux tests over sockets |
+| R2 | `seraphim-remote`: HTTP, SSE, PIN and join key, sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
 | R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
 | R4 | The web app (phone, tablet), stills and badges | Playwright against R2 on Linux, fed by a demo show |
 | R5 | Devices in the app: switch, address, QR (core draws it), PIN, devices list, flash | `--demo`, Windows test pass |
@@ -161,6 +219,10 @@ the PC.
 
 ## Still open
 
+- The certificate warning's wording on each phone, and a short "what you'll see" note
+  under Devices with a picture of it.
+- Whether a remembered device (a stage tablet used every week) may keep a long-lived
+  token, so it skips the join after the first time.
 - Whether a device can follow the PC's selected screen (a "Follow" choice beside the
   picker), for one operator moving between the PC and a tablet.
 - A per-device read-only mode, for a stage manager who only watches.

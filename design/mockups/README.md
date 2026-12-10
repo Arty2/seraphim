@@ -12,6 +12,7 @@ folder of your own when you need pictures (Node and Playwright with Chromium).
 | File | What it is |
 |---|---|
 | `show.html` | **Current:** the Show panel reworked (`?s=app`, `?s=square`; [docs/plan-show-panel.md](../../docs/plan-show-panel.md)) and, for later, the remote control (the other screens; [docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)). `node show-render.js <dir>` renders them. |
+| `remote-control-join.html` | Sketches for the remote's HTTPS and joining: Devices with the QR code and PIN, and a phone scanning or typing ([docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)). Self-contained. |
 | `virtual-screens.html` | Sketches for a proposal: screens with no monitor, sent to a browser or as NDI ([docs/proposals/virtual-screens.md](../../docs/proposals/virtual-screens.md)). Self-contained; open it in a browser. |
 | `v030.html` | v0.3.0 proposals ([docs/plan-v0.3.0.md](../../docs/plan-v0.3.0.md)), `?s=<screen>`; mostly built since. |
 | `seraphim.html` | The first design (v0.1–v0.2), every screen by query (below). Historical. |
