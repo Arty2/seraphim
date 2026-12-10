@@ -324,7 +324,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    a reason, so the UI and the CLI share one definition and can't drift apart.
 4. **Parity with the app.** Every operation reachable from the CLI, plus `state` (what each
    screen shows) and `screenshot <monitor> <file>` (a screen as composed), which the
-   automated Windows test (NEXT_UPDATE_NOTES.md) uses.
+   automated Windows test (docs/archive/NEXT_UPDATE_NOTES.md) uses.
 5. **Limits.** Local only (a pipe that refuses remote clients), bounded request size, no
    file access except paths the user gave, applying display changes stays behind the
    keep-or-revert countdown in the UI, every write logged in Settings → Debug. Versioned

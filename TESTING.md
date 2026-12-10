@@ -737,7 +737,7 @@ Win+P → PC screen only, or Win+Ctrl+Shift+B (restarts the graphics driver). Se
       monitor (its own menu agrees); a laptop screen or TV says "Not available".
 
 ### New in v0.2.0 (test these first)
-What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
+What changed for v0.2.0 (docs/archive/plan-v0.2.0.md), in rough order of risk. Each item says
 where in the rest of the checklist its details are.
 - [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
       in the widget keeps the widget on top. Black out a monitor, click another app on it:

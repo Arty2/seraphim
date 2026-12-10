@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Seraphim Show panel and remote control: proposals</title>
-<!-- Proposals for docs/plan-show-panel.md (app, screens app and square) and docs/proposals/remote-control.md (later: the remote). Drawn to match the app as the CI screenshots show it
+<!-- Proposals for docs/archive/plan-show-panel.md (app, screens app and square) and docs/proposals/remote-control.md (later: the remote). Drawn to match the app as the CI screenshots show it
      (demo mode, --screenshots), not the older mockups. Pick a screen with ?s=<name>;
      render with: node show-render.js <output folder> -->
 <script src="v030-icons.js"></script>
@@ -169,7 +169,7 @@ const bbar=()=>`<div class="bb">${btn('','data--reference','ico')}${btn('Desk �
 const insp=()=>`<div class="insp"><div class="row" style="margin-bottom:8px"><div class="nb" style="background:var(--acc);border-color:var(--acc);width:30px;height:30px">1</div><div><div class="ttl" style="color:var(--tx)">★ U27 4K</div><div style="font-size:11px">Dell U27 4K · 27"</div></div></div><div style="font-size:12px;margin-bottom:16px">Graphics Card (demo) · DisplayPort</div>${['Mode','Role','Display'].map(k=>`<div class="k" style="margin-top:14px">${k}</div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div><div style="height:26px;border-bottom:1px solid #2e2e2e"></div>`).join('')}</div>`;
 
 const R={};
-// ── The app's Show panel, proposed (docs/plan-show-panel.md) ──
+// ── The app's Show panel, proposed (docs/archive/plan-show-panel.md) ──
 // A section's heading row: its name, then Preview | Live and Reset on the right.
 const sechead=(name,live,empty)=>`<div class="row" style="margin-bottom:10px"><div class="k" style="margin:0">${name}</div><span class="sp"></span>${pl(live).replace('class="pl ',`class="pl " style="flex:none;width:176px;height:30px;${empty?'opacity:.5':''}" data-x="`)}${btn('','reset','ico q')}</div>`;
 // The square on a tile's header: a miniature of what the screen shows, or, blank, the
