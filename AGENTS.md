@@ -44,7 +44,11 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
 - UI changes: check them in `--demo` or the CI screenshots, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
-- Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
+- `CHANGELOG.md` is shown in the app and written for its users: under `### New` and
+  `### Fixed`, what's new, the fixes that matter (crashes, lost work, something that
+  didn't work at all) and `seraphim-cli` changes scripts depend on. One line groups
+  related changes; at most 15 lines a release (`scripts/gates.sh` checks). Other fixes
+  stay in git. Plain text and `code` only: the app doesn't render Markdown.
 - Every new build bumps the patch version first (0.3.1 → 0.3.2). That includes a pull
   request given the `build` label, each push to a labelled one, Actions → Run workflow,
   and a tag. Change `version` in the root `Cargo.toml` and its two workspace dependency
