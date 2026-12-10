@@ -24,7 +24,7 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 .list{border-top:1px solid var(--ln);padding-top:6px}
 .dev{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12.5px}
 .dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;flex:none}.dot.off{background:#555}
-.dn{color:var(--tx)}.st{color:var(--tx3);font-size:11px}.seen{margin-left:auto;color:var(--tx3);font-size:11px}
+.dn{color:var(--tx)}.st{color:var(--tx3);font-size:11px}/*unused*/.seen0{margin-left:auto;color:var(--tx3);font-size:11px}
 .x{width:26px;height:26px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}.x:hover{background:var(--bg3)}
 .warnline{border-top:1px solid var(--ln);padding-top:9px;margin-top:4px;font-size:11px;color:var(--tx3);line-height:1.45}
 .phone{width:230px;height:470px;border-radius:28px;background:#111;border:8px solid #222;position:relative;overflow:hidden;color:#eee;flex:none}
@@ -43,10 +43,14 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 .col{display:flex;flex-direction:column;gap:6px;align-items:center}.lbl{color:#e8e8f0;font-size:11.5px;max-width:230px;text-align:center}
 .menu{position:absolute;right:10px;top:74px;width:180px;background:#2c2c2e;border-radius:10px;padding:4px 0;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .menu div{padding:9px 12px;display:flex;align-items:center;gap:8px}.menu div+div{border-top:1px solid #3a3a3c}
+.sp{flex:1}.dn{line-height:1.3}
+.seg{display:flex;height:24px;border:1px solid var(--ln);border-radius:5px;overflow:hidden;font-size:11px}
+.seg span{padding:0 8px;display:flex;align-items:center;color:var(--tx3)}.seg span.on{background:#383838;color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+.scr{height:24px;min-width:42px;padding:0 7px;border:1px solid var(--ln);border-radius:5px;display:flex;align-items:center;font-size:11px;color:var(--tx2)}
 </style></head><body>
 
 <div>
-<p class="cap">E · Devices, on the PC <small>— the QR code; beside it the address and the PIN; then every device, connected or remembered</small></p>
+<p class="cap">E · Devices, on the PC <small>— the QR code; beside it the address and the PIN; then every device, connected or remembered, with its role</small></p>
 <div class="row">
 <div class="pop">
  <h3>Devices <span class="sw"></span></h3>
@@ -55,13 +59,13 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
   <div class="pinrow"><span class="pin">4817</span><span class="ib" title="New PIN: the old PIN and QR code stop working"><svg class="ic" viewBox="0 0 32 32"><path d="M12,10H6.78A11,11,0,0,1,27,16h2A13,13,0,0,0,6,7.68V4H4v8h8Z"/><path d="M20,22h5.22A11,11,0,0,1,5,16H3a13,13,0,0,0,23,8.32V28h2V20H20Z"/></svg></span></div>
  </div></div>
  <div class="list">
-  <div class="dev"><span class="dot"></span><span class="dn">Lectern iPad</span><span class="st">Remembered</span><span class="seen">now</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
-  <div class="dev"><span class="dot"></span><span class="dn">iPhone</span><span class="st"></span><span class="seen">now</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
-  <div class="dev"><span class="dot off"></span><span class="dn">Green room TV</span><span class="st">Remembered</span><span class="seen">3 days ago</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+<div class="dev"><span class="dot"></span><span class="dn">Lectern iPad <span class="st">Remembered</span><br><span class="st">now</span></span><span class="sp"></span><span class="seg"><span class="on">Watch</span><span class="">Control</span></span><span class="scr">V1 ▾</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+<div class="dev"><span class="dot"></span><span class="dn">iPhone<br><span class="st">now</span></span><span class="sp"></span><span class="seg"><span class="">Watch</span><span class="on">Control</span></span><span class="scr" style="visibility:hidden">2 ▾</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+<div class="dev"><span class="dot off"></span><span class="dn">Green room TV <span class="st">Remembered</span><br><span class="st">3 days ago</span></span><span class="sp"></span><span class="seg"><span class="on">Watch</span><span class="">Control</span></span><span class="scr">2 ▾</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
  </div>
  <div class="warnline" title="Certificate fingerprint: 4F A2 9C 11 E0 7B 3D 58">Browsers show a security warning the first time they connect, because Seraphim uses its own certificate.</div>
 </div>
-<div class="note"><b>The address</b> copies the link with the PIN in it (the QR code's link).<br><br><b>New PIN</b> (the arrows): the old PIN and QR code stop working; devices already in stay in.<br><br><b>×</b> disconnects a device and forgets it if it was remembered. A grey dot: remembered, not connected now.<br><br>The warning line's tooltip gives the certificate's fingerprint.</div>
+<div class="note"><b>The address</b> copies the link with the PIN in it (the QR code's link).<br><br><b>New PIN</b> (the arrows): the old PIN and QR code stop working; devices already in stay in.<br><br><b>Watch | Control:</b> every device starts as Watch, showing the screen picked beside it (a real one, or a virtual V1, V2…). Control gives it the Show panel and soundboard.<br><br><b>×</b> disconnects a device and forgets it if it was remembered. A grey dot: remembered, not connected now.<br><br>The warning line's tooltip gives the certificate's fingerprint.</div>
 </div></div>
 
 <div>

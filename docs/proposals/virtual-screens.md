@@ -81,10 +81,13 @@ part and is left out at first.
 
 1. **Virtual screens in core** (a `Screen` with no monitor, its own size; "own show" or
    "follows screen N") and on the canvas (a dashed tile, V1, V2…).
-2. **Browser viewer, drawn from state:** the remote's server and state, a view-only
-   page. Timer, clock, message, masks, patterns, pictures.
+2. **The viewer is the remote's Watch role** (remote-control.md, decision 5): a Watch
+   device shows the screen chosen for it under Devices, real or virtual. This proposal
+   adds the virtual screens to that choice, not a viewer of its own. Drawn from state:
+   timer, clock, message, masks, patterns, pictures.
 3. **Video by file** on the viewer, with good-enough sync.
-4. **NDI out**, opt-in, once the licence question is settled.
+4. **NDI out: decided later.** Kept here with the licence question open until someone
+   needs it for OBS or vMix (OBS can show a Watch page as a Browser Source meanwhile).
 5. **Streamed pixels** only if someone needs a camera or the desktop on a phone.
 
 A cheap step 0 worth considering: a setting that leaves one output window *capturable*,
@@ -100,7 +103,6 @@ so OBS's own window capture (and its NDI plugin) works today, with no network co
 - Audio: the waiting music and soundboard on a remote screen, or never?
 - Sizes: fixed (1920 × 1080) or follow the device that watches? Two devices of
   different shapes on one virtual screen?
-- Read-only by link, or the PIN as the remote? Can one device be both remote and viewer?
 - Is a hardware answer enough for most (a long HDMI cable, an HDMI-over-IP kit, a
   Chromecast of a real screen)? If so, the browser viewer is about phones and tablets
   only, and NDI is about OBS only.

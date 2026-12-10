@@ -32,8 +32,11 @@ directly on the local network, so no discovery, signalling or relay is needed.
    crate: no HTTP, TLS or WebSocket crates (the `deny.toml` rule stays). State goes to a
    device as **Server-Sent Events** (`GET /events`, one long response); a button is a
    `POST` with a small JSON body. See "HTTPS" below.
-2. **Off whenever Seraphim starts.** It is switched on under **Devices** in the Show
-   panel's title bar, and stops when switched off or when Seraphim quits.
+2. **Switched on under Devices; at start, as it was.** The switch is in **Devices**, in
+   the Show panel's title bar; the server stops when switched off or when Seraphim
+   quits. Settings → Remote, **At Start**: Last State (the default: on again if it was on
+   when Seraphim quit, so a remembered tablet reconnects by itself), Off or On. A dot
+   on the Devices button shows it's listening.
 3. **A 4-digit PIN, scanned or typed.** Chosen at random when the server starts and
    shown under Devices, where New PIN (Carbon `renew`) replaces it: the old PIN and QR
    code stop working, and devices already in stay in. The QR code opens the address
@@ -46,15 +49,23 @@ directly on the local network, so no discovery, signalling or relay is needed.
    in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
    or remembered, each with a Disconnect button (Carbon `close`), which ends its session
    and forgets it. See "Remembered devices" below.
-5. **Feature parity with the Show panel and the soundboard**, in a simpler look (see the
-   table below). Where something can't work from another device, the table says so.
-6. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
+5. **Watch or Control, per device, set on the PC.** Every device joins with the same
+   PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
+   one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
+   controls. **Control** is switched on per device under Devices; it gets the Show panel
+   and the soundboard. A remembered device keeps its role and screen.
+6. **First release: the timer, Black and the soundboard.** Control covers the timer
+   (timer, clock, stopwatch, adjustments, warnings), the message, Black, each section's
+   Preview | Live and the soundboard. Media, files, masks and patterns come in a second
+   release, to parity with the Show panel (see the table below; where something can't
+   work from another device, it says so).
+7. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
    recent media and browse Seraphim's media, sounds and patterns folders, play a video
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
-7. **The soundboard stays at the main window's right edge**, as today (see
+8. **The soundboard stays at the main window's right edge**, as today (see
    plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
-8. **No video streaming.** The pictures are drawn on the device from the screen's state:
+9. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.
 
@@ -142,8 +153,9 @@ the PC.
   changes (not every frame), and runs the commands it gets through the same typed
   operations the UI and `seraphim-cli` use (PLAN.md M9 step 3: build that enum first).
   No blocking on the UI thread: the server talks to the app over channels.
-- `seraphim-win`: the PC's addresses on the private network, and nothing else. Windows
-  asks once whether to let Seraphim through its firewall, the first time it listens.
+- `seraphim-win`: the PC's network addresses, and nothing else. Windows asks once
+  whether to let Seraphim through its firewall, the first time it listens; both Private
+  and Public need ticking there, since the server listens on any network.
 - **The web app:** plain HTML, CSS and ES modules embedded in the exe. No build step, no
   framework, nothing loaded from another host. Its CSP allows scripts from Seraphim only.
   Text from the PC (names, messages, files) goes into the page through `textContent`, as
@@ -193,8 +205,9 @@ The QR code, and the link Devices copies, read `https://192.168.1.20:7420/#4817`
 address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 - **Assumed: a fairly private network** (the venue's or the team's own Wi-Fi, not a
-  public hotspot). Four digits are enough there, with the attempt limits below; the
-  remote isn't meant for open networks, and Devices says so.
+  public hotspot), whatever Windows calls it: venues' networks are usually marked
+  Public, so the server doesn't go by that. Four digits are enough there, with the
+  attempt limits below.
 - **Why after `#`:** a browser never sends the part after `#` in a request, so the PIN
   is in no request line, log or `Referer`. The page reads it, sends it in a `POST` body
   (inside TLS) for a session cookie, then removes it from the address
@@ -224,8 +237,10 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 ## Security
 
-- Off by default; listening only while switched on. Port 7420 (changeable in Settings)
-  on the addresses of private networks; never on a network Windows calls public.
+- Listening only while switched on (see decision 2). Port 7420 (changeable in
+  Settings), on every network the PC is on, whether Windows calls it Private or Public;
+  the PIN and HTTPS are the protection. A new device can only watch until it's given
+  Control on the PC.
 - The PIN gets a device a random session token (a cookie), kept until the page closes
   or the device is disconnected; with Remember This Device, as above. Three wrong PINs
   from one address: a minute's wait, then it doubles. 10,000 PINs can't be tried in a show's length.
@@ -243,13 +258,14 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 | R1 | The typed operations enum (M9 step 3), the UI and the CLI moved onto it | core and CLI tests |
 | R2 | `seraphim-remote`: HTTP, SSE, PIN (typed or from the link), sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
 | R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
-| R4 | The web app (phone, tablet), stills and badges | Playwright against R2 on Linux, fed by a demo show |
-| R5 | Devices in the app: switch, address, QR (core draws it), PIN, devices list, flash | `--demo`, Windows test pass |
-| R6 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep) | a person on Windows |
+| R4 | The web app: Watch (one screen full size) and Control (timer, message, Black, Preview \| Live, soundboard) | Playwright against R2 on Linux, fed by a demo show |
+| R5 | Devices in the app: switch, address, QR (core draws it), PIN and New PIN, devices with Watch / Control and their screen, remembered devices, Disconnect, flash; Settings → Remote, At Start | `--demo`, Windows test pass |
+| R6 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep); **first release** | a person on Windows |
+| R7 | Second release: media (stills and badges), files, masks, patterns, to parity | as R4–R6 |
 
 ## Still open
 
 - Whether a device can follow the PC's selected screen (a "Follow" choice beside the
   picker), for one operator moving between the PC and a tablet.
-- A per-device read-only mode, for a stage manager who only watches.
+- Whether a Watch device may switch screens itself (a swipe), or only the PC chooses.
 - The desktop still's rate (5 s) and size, once it is measured on a 4-screen PC.
