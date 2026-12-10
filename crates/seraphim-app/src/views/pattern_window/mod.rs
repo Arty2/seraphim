@@ -27,8 +27,9 @@ use timer::{clock_section, timer_keys};
 /// The content's width: four pattern tiles across. The panel is always this wide.
 const WIDTH: f32 = 4.0 * 84.0;
 
-/// The panel's width, with its padding and the scroll bar's gutter.
-const PANEL_W: f32 = WIDTH + 2.0 * PAD + SCROLL_GUTTER;
+/// The panel's width, with its padding. The sections' scroll bar floats in the right
+/// padding, so everything lines up on both sides.
+const PANEL_W: f32 = WIDTH + 2.0 * PAD;
 
 /// Whether a section's content is on the screen, waiting on Stage, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
@@ -46,9 +47,6 @@ type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>)
 
 /// Padding around it.
 const PAD: f32 = 14.0;
-
-/// Room for the scroll bar beside the content, so it never covers or clips it.
-const SCROLL_GUTTER: f32 = 12.0;
 
 /// The monitor it works on, and its title: the number as a keycap and the nickname (or
 /// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
@@ -235,14 +233,21 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
     ui.add_space(1.0);
     let gap = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
-        .id_salt(scroll_id)
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = gap;
-            ui.add_space(PAD);
-            body(ui, app, m, &screen, out);
-        });
+    // The scroll area reaches into the right padding, where its floating bar is drawn,
+    // clear of the sections.
+    let r = ui.available_rect_before_wrap();
+    let wide = Rect::from_min_max(r.min, egui::pos2(r.max.x + PAD, r.max.y));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| {
+        ui.set_clip_rect(wide.intersect(ui.ctx().content_rect()));
+        egui::ScrollArea::vertical()
+            .id_salt(scroll_id)
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = gap;
+                ui.add_space(PAD);
+                body(ui, app, m, &screen, out);
+            });
+    });
 }
 
 /// Whether anything set on the screen is Live.

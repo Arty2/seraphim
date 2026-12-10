@@ -470,15 +470,26 @@ fn switch_half(
             egui::StrokeKind::Inside,
         );
     }
-    let text = p.layout_no_wrap(
-        app.i18n.t(label),
-        egui::FontId::new(font_size, theme::semibold()),
-        color,
-    );
-    // The ring only when there's room for it with the label.
+    // At least SIDE_ROOM either side of what's drawn: the ring and the label; else the
+    // label alone; else the label a little smaller, down to SMALLEST.
     const RING_GAP: f32 = 6.0;
-    const SIDE_ROOM: f32 = 8.0;
-    let with_ring = theme::ICON_SMALL + RING_GAP + text.size().x + 2.0 * SIDE_ROOM <= r.width();
+    const SIDE_ROOM: f32 = 10.0;
+    const SMALLEST: f32 = 10.5;
+    let room = r.width() - 2.0 * SIDE_ROOM;
+    let layout = |size: f32| {
+        p.layout_no_wrap(
+            app.i18n.t(label),
+            egui::FontId::new(size, theme::semibold()),
+            color,
+        )
+    };
+    let mut text = layout(font_size);
+    let with_ring = theme::ICON_SMALL + RING_GAP + text.size().x <= room;
+    let mut size = font_size;
+    while !with_ring && text.size().x > room && size > SMALLEST {
+        size = (size - 0.5).max(SMALLEST);
+        text = layout(size);
+    }
     let tw = if with_ring {
         theme::ICON_SMALL + RING_GAP + text.size().x
     } else {
