@@ -29,9 +29,11 @@ pub const VERSION: u32 = 1;
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
 control commands ask the running Seraphim to act, and start it in the tray (no window)
-when it isn't running (state and screenshot only ask: they don't start it).
+when it isn't running. One that only asks (state, screenshot) or takes something away
+(off, none, stop) doesn't start it, as nothing shows or plays: --start starts it anyway.
 
-Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
+Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] [--start]
+                    <command>
 
 Commands:
   monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
@@ -75,6 +77,8 @@ Options:
   --data <dir>  Folder holding seraphim.conf and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
   --format      json (default) or table, for people at a terminal
+  --start       A control command that only asks or takes something away starts
+                Seraphim too (in the tray) when it isn't running
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
 
@@ -221,8 +225,12 @@ pub enum Command {
     Validate(String),
     Edid(String),
     /// Ask the running app to act (`panic`, `blackout`, `pattern`, `audience`, `timer`,
-    /// `profile load`).
-    Control(seraphim_core::control::Request),
+    /// `profile load`). `start`: start Seraphim for it when it isn't running, even for a
+    /// request that only asks or takes something away.
+    Control {
+        request: seraphim_core::control::Request,
+        start: bool,
+    },
 }
 
 impl Args {
@@ -233,6 +241,7 @@ impl Args {
         let mut format = Format::Json;
         let mut ddc = false;
         let mut replace = false;
+        let mut start = false;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -241,6 +250,7 @@ impl Args {
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
+                "--start" => start = true,
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -290,7 +300,7 @@ impl Args {
                     *path = absolute(path)?;
                     *r = replace;
                 }
-                Command::Control(request)
+                Command::Control { request, start }
             }
             Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
@@ -300,9 +310,17 @@ impl Args {
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with monitors".into()));
         }
+        if start && !matches!(command, Command::Control { .. }) {
+            return Err(CliError::Usage(
+                "--start goes with a control command".into(),
+            ));
+        }
         let is_screenshot = matches!(
             command,
-            Command::Control(seraphim_core::control::Request::Screenshot { .. })
+            Command::Control {
+                request: seraphim_core::control::Request::Screenshot { .. },
+                ..
+            }
         );
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
@@ -328,6 +346,7 @@ fn absolute(path: &str) -> Result<String, CliError> {
 fn control(
     source: &dyn Source,
     request: &seraphim_core::control::Request,
+    start: bool,
 ) -> Result<Value, CliError> {
     use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
     let line = serde_json::to_string(&Envelope {
@@ -337,8 +356,10 @@ fn control(
     .map_err(|e| CliError::Failed(e.to_string()))?;
     let answer = match source.control(&line) {
         Some(answer) => answer,
-        None if request.only_asks() => {
-            return Err(CliError::NotFound("Seraphim isn't running".into()));
+        None if !start && !request.starts_seraphim() => {
+            return Err(CliError::NotFound(
+                "Seraphim isn't running (--start starts it)".into(),
+            ));
         }
         None => match source.start() {
             Ok(true) => source
@@ -454,7 +475,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                 "valid": true,
             }))
         }
-        Command::Control(request) => control(source, request),
+        Command::Control { request, start } => control(source, request, *start),
         Command::Edid(which) => {
             let monitors = monitors(source, &settings)?;
             let m = monitors

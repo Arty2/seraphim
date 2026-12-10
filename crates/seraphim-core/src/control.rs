@@ -150,10 +150,26 @@ pub enum Request {
 }
 
 impl Request {
-    /// Whether it only asks (what's shown, a screenshot) and changes nothing. Such a
-    /// request doesn't start Seraphim: a start brings the saved show back on the screens.
-    pub fn only_asks(&self) -> bool {
-        matches!(self, Self::State | Self::Screenshot { .. })
+    /// Whether seraphim-cli starts Seraphim for it when it isn't running. Not for one
+    /// that only asks (what's shown, a screenshot), nor one that only takes something
+    /// away (off, none, stop): with Seraphim closed nothing shows or plays, and a start
+    /// would bring the saved show back on the screens. `--start` starts it anyway.
+    pub fn starts_seraphim(&self) -> bool {
+        use Switch::Off;
+        match self {
+            Self::State | Self::Screenshot { .. } => false,
+            Self::Blackout { state, .. }
+            | Self::BlackoutOthers { state, .. }
+            | Self::Panic { state }
+            | Self::Live { state, .. } => *state != Off,
+            Self::Pattern { pattern, .. } => pattern.is_some(),
+            Self::Media { recent, .. } => recent.is_some(),
+            Self::Timer { timer, .. } => *timer != Timer::Off,
+            Self::Sound { action, .. } => {
+                !matches!(action, SoundAction::Stop | SoundAction::Loop(Off))
+            }
+            Self::Audience { .. } | Self::ProfileLoad { .. } | Self::SyncOffset { .. } => true,
+        }
     }
 }
 
@@ -482,6 +498,43 @@ pub fn save_screenshot(path: &std::path::Path, png: &[u8], replace: bool) -> std
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_what_shows_or_plays_something_starts_seraphim() {
+        let starts = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            parse(&words).unwrap().starts_seraphim()
+        };
+        for on in [
+            "panic on",
+            "panic toggle",
+            "blackout 1 on",
+            "pattern 1 grid",
+            "media 1 2",
+            "timer 1 start 15m",
+            "sound 3",
+            "audience 1 off",
+            "profile load Desk",
+            "sync offset 0.1",
+        ] {
+            assert!(starts(on), "{on}");
+        }
+        for off in [
+            "panic off",
+            "blackout 1 off",
+            "blackout others 1 off",
+            "pattern 1 none",
+            "media 1 off",
+            "timer 1 off",
+            "sound stop",
+            "sound 3 stop",
+            "sound 3 loop off",
+            "live 1 all off",
+            "state",
+        ] {
+            assert!(!starts(off), "{off}");
+        }
+    }
+
     #[test]
     fn sounds_and_short_timers_from_words() {
         let p = |s: &str| parse(&s.split(' ').map(str::to_owned).collect::<Vec<_>>());

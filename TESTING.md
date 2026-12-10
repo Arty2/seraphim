@@ -275,6 +275,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
       the tray (no window, no widget, no Show panel) and the screens go black; with it
       already running, the command doesn't start a second one or bring its window forward.
+      With it closed, `seraphim-cli panic off` says it isn't running and starts nothing;
+      `seraphim-cli --start panic off` starts it.
 - [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
       back; muted before, it stays muted. On: solid red, as Mute.
 - [ ] **Interactive**: a click on a preview moves the pointer there (scaled and rotated

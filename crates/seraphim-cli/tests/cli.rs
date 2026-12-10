@@ -431,7 +431,7 @@ fn control_commands_reach_the_app_and_map_its_answers() {
     );
     assert!(matches!(
         args(&["profile", "load", "Desk"]).unwrap().command,
-        Command::Control(_)
+        Command::Control { .. }
     ));
 }
 
@@ -479,11 +479,23 @@ fn control_commands_start_seraphim() {
     assert_eq!(run(&panic, &app, None).unwrap()["ok"], true);
     assert_eq!(app.sent.get(), 2);
 
-    // Only asking doesn't start it.
-    let app = asleep(Ok(true));
-    let e = run(&args(&["state"]).unwrap().command, &app, None).unwrap_err();
-    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
-    assert!(!app.up.get());
+    // Only asking, or taking something away, doesn't start it; --start does.
+    let unstarted = CliError::NotFound("Seraphim isn't running (--start starts it)".into());
+    for words in [&["state"][..], &["panic", "off"], &["sound", "stop"]] {
+        let app = asleep(Ok(true));
+        let e = run(&args(words).unwrap().command, &app, None).unwrap_err();
+        assert_eq!(e, unstarted, "{words:?}");
+        assert!(!app.up.get());
+        let mut with_start = words.to_vec();
+        with_start.push("--start");
+        let app = asleep(Ok(true));
+        assert_eq!(
+            run(&args(&with_start).unwrap().command, &app, None).unwrap()["ok"],
+            true
+        );
+    }
+    // --start goes with control commands only.
+    assert_eq!(args(&["monitors", "--start"]).unwrap_err().exit_code(), 2);
 
     let app = asleep(Ok(false));
     let e = run(&panic, &app, None).unwrap_err();
@@ -511,7 +523,10 @@ fn state_and_screenshot() {
     assert_eq!(sent["command"], "state");
 
     let a = args(&["screenshot", "2", "shot.png"]).unwrap();
-    let Command::Control(seraphim_core::control::Request::Screenshot { path, .. }) = &a.command
+    let Command::Control {
+        request: seraphim_core::control::Request::Screenshot { path, .. },
+        ..
+    } = &a.command
     else {
         panic!("not a screenshot request: {:?}", a.command);
     };
@@ -521,7 +536,10 @@ fn state_and_screenshot() {
 
     // Not replacing unless asked; --replace anywhere on the line asks, and only there.
     let replace_of = |a: &[&str]| match args(a).unwrap().command {
-        Command::Control(seraphim_core::control::Request::Screenshot { replace, .. }) => replace,
+        Command::Control {
+            request: seraphim_core::control::Request::Screenshot { replace, .. },
+            ..
+        } => replace,
         other => panic!("not a screenshot request: {other:?}"),
     };
     assert!(!replace_of(&["screenshot", "2", "shot.png"]));

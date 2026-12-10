@@ -60,7 +60,7 @@
 - Inspector, Duplicate: warnings for a duplicate that may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape)
 - Inspector, Color: a note when the signal is YCbCr, often sent in the limited range (washed-out blacks), and where to set RGB Full
 - `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
-- `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. `state` and `screenshot` only ask, so they don't start it, nor is the demo started this way
+- `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. One that only asks (`state`, `screenshot`) or takes something away (off, none, stop) doesn't, since nothing shows or plays: `--start` starts it for those too. The demo is never started this way
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
 - Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
