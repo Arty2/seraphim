@@ -211,12 +211,9 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
     let h = (half * aspect).min(half * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
-    // Live alone keeps the pair's height (the header doesn't grow), wider by its shape.
-    let w = if preview {
-        half
-    } else {
-        (h / aspect).min(WIDTH)
-    };
+    // Live alone keeps the pair's height (the header doesn't grow), at the screen's own
+    // shape: narrower than half for a tall screen, never wider.
+    let w = if preview { half } else { h / aspect };
     let everything = Screen {
         staged: seraphim_core::show::Staged::default(),
         ..s.clone()

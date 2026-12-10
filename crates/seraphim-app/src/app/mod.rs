@@ -770,6 +770,11 @@ impl SeraphimApp {
         }
         let show_writable = show_loaded.writable;
         let show = show_loaded.show;
+        // Something set waits in Preview (saved with Preview on): keep Preview on, or the
+        // panel would hide it and the next edit would put it Live.
+        if show.holds_in_preview() {
+            settings.ui.show_preview = true;
+        }
         let history = {
             let path = startup.dirs.history_file();
             let loaded =

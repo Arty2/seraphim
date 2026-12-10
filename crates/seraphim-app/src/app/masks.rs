@@ -185,7 +185,9 @@ impl SeraphimApp {
             // Back: unmuted only if the panic muted it.
             std::mem::take(&mut self.panic_muted).then_some(false)
         } else {
-            self.panic_muted = !muted;
+            // Still set when the screens came back some other way, the sound still muted
+            // by the last panic: this one brings it back too.
+            self.panic_muted = self.panic_muted || !muted;
             (!muted).then_some(true)
         };
         if let Some(m) = mute {

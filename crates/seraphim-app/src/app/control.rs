@@ -155,6 +155,10 @@ impl SeraphimApp {
                 section,
                 state,
             } => {
+                // Preview off: everything is Live, nothing can be held in Preview.
+                if !self.settings.ui.show_preview && state != Switch::On {
+                    return Reply::failed("Preview is off in the Show panel: everything is Live");
+                }
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,

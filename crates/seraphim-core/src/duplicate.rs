@@ -7,12 +7,12 @@ use crate::model::Monitor;
 /// One reason a duplicate may not work, or may look worse than either screen alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    /// The two are on different graphics cards: Windows usually can't duplicate across
-    /// them.
-    OtherAdapter,
     /// One is behind a USB display adapter or dock (DisplayLink and the like), which
     /// often can't duplicate a screen on the graphics card.
     ThroughUsb,
+    /// The two are on different graphics cards: Windows usually can't duplicate across
+    /// them.
+    OtherAdapter,
     /// Their refresh rates differ: both run at one rate, or one drops frames.
     Refresh,
     /// One has HDR on and the other not: one of them loses it, or shows it tone-mapped.
@@ -33,11 +33,12 @@ const SAME_SHAPE: f64 = 0.01;
 /// nothing known would.
 pub fn problems(source: &Monitor, dup: &Monitor) -> Vec<Problem> {
     let mut out = Vec::new();
-    if source.target.adapter_luid != dup.target.adapter_luid {
-        out.push(Problem::OtherAdapter);
-    }
-    if source.via_usb.is_some() || dup.via_usb.is_some() {
+    // A USB display adapter is an adapter of its own: one warning, the USB one.
+    let usb = source.via_usb.is_some() || dup.via_usb.is_some();
+    if usb {
         out.push(Problem::ThroughUsb);
+    } else if source.target.adapter_luid != dup.target.adapter_luid {
+        out.push(Problem::OtherAdapter);
     }
     if source.mode.refresh_mhz.abs_diff(dup.mode.refresh_mhz) >= SAME_RATE_MHZ {
         out.push(Problem::Refresh);
@@ -105,7 +106,6 @@ mod tests {
     fn each_difference_is_named() {
         let (a, mut b) = pair();
         b.target.adapter_luid ^= 1;
-        b.via_usb = Some("dock".into());
         b.mode.refresh_mhz = a.mode.refresh_mhz + 84_000;
         b.color.hdr_enabled = !a.color.hdr_enabled;
         // A 4:3 panel beside the 16:9 one, at the same active mode.
@@ -118,12 +118,19 @@ mod tests {
             problems(&a, &b),
             [
                 Problem::OtherAdapter,
-                Problem::ThroughUsb,
                 Problem::Refresh,
                 Problem::Hdr,
                 Problem::Shape
             ]
         );
+    }
+
+    #[test]
+    fn a_usb_adapter_is_named_once() {
+        let (a, mut b) = pair();
+        b.target.adapter_luid ^= 1;
+        b.via_usb = Some("dock".into());
+        assert_eq!(problems(&a, &b), [Problem::ThroughUsb]);
     }
 
     #[test]
