@@ -60,16 +60,21 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   audience <monitor> [on|off|toggle]
   timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
-  sound <n> [back|stop|loop [on|off|toggle]] | sound stop
+  sound <n> [back|stop|loop [on|off|toggle]]
                                       Soundboard button n (1-99): play it (a playlist:
-                                      the next entry), back, stop, Loop; or stop every sound
+                                      the next entry), back, stop, Loop
+  sound 0 [play|stop|shuffle]         The waiting music: on or off (as Ctrl+0), play or
+                                      stop it, or a new piece (as holding button 0)
+  sound stop all                      Stop every sound, the music too (Ctrl+Shift+0)
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
-  state                               What every screen shows (layers, clock, media), what
-                                      the soundboard plays and loops, the Sync offset
+  state                               What every screen shows (layers, clock, media;
+                                      sections in Preview: `preview`, those holding
+                                      something: `waiting`), what the soundboard plays and
+                                      loops, the music, the Sync offset
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 
@@ -272,7 +277,8 @@ impl Args {
                 }
                 "-h" | "--help" => words = vec!["help".to_owned()],
                 "-V" | "--version" => words = vec!["version".to_owned()],
-                s if s.starts_with('-') => {
+                // A negative number (`sync offset -0.12`) is a word, not an option.
+                s if s.starts_with('-') && s.parse::<f64>().is_err() => {
                     return Err(CliError::Usage(format!("unknown option {s}")));
                 }
                 _ => words.push(a),

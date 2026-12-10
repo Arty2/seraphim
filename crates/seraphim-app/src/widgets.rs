@@ -494,6 +494,17 @@ pub fn menu_begin(ui: &mut Ui) {
     ui.set_width(w.clamp(MENU_MIN_W, MENU_MAX_W));
 }
 
+/// As [`menu_begin`], for a short menu: as wide as its widest row, however narrow.
+pub fn menu_begin_fit(ui: &mut Ui) {
+    let key = ui.scope_id().with("menu width");
+    let w = ui
+        .ctx()
+        .data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<f32>(key), 0.0));
+    if w > 0.0 {
+        ui.set_width(w.min(MENU_MAX_W));
+    }
+}
+
 /// A row asks for `need` wide; the menu takes the widest next time ([`menu_begin`]).
 fn menu_need(ui: &Ui, need: f32) {
     let key = ui.scope_id().with("menu width");
@@ -1179,7 +1190,8 @@ pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
     .on_hover_text(tip);
 }
 
-/// A section label's text, laid out as [`caps_heading`] draws it.
+/// `text` in the headings' capitals, spaced a little apart, laid out as [`caps_heading`]
+/// draws it.
 pub fn caps_galley(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::default();
     let font = theme::label_caps();

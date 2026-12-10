@@ -166,6 +166,11 @@ fn arguments() {
         Some(PathBuf::from("x"))
     );
     assert_eq!(args(&[]).unwrap().command, Command::Help);
+    // A negative number is a word, not an unknown option.
+    assert!(matches!(
+        args(&["sync", "offset", "-0.12"]).unwrap().command,
+        Command::Control { .. }
+    ));
     for bad in [
         &["stage"][..],
         &["monitors", "x"],
@@ -485,7 +490,7 @@ fn control_commands_start_seraphim() {
 
     // Only asking, or taking something away, doesn't start it; --start does.
     let unstarted = CliError::NotFound("Seraphim isn't running (--start starts it)".into());
-    for words in [&["state"][..], &["panic", "off"], &["sound", "stop"]] {
+    for words in [&["state"][..], &["panic", "off"], &["sound", "stop", "all"]] {
         let app = asleep(Ok(true));
         let e = run(&args(words).unwrap().command, &app, None).unwrap_err();
         assert_eq!(e, unstarted, "{words:?}");

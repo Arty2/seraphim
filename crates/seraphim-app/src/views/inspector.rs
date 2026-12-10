@@ -30,76 +30,92 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .resizable(false)
         .frame(Frame::new().fill(theme::BG2))
         .show(ui, |ui| {
-            let Some(m) = app.selected_monitor() else {
-                let rect = ui.max_rect();
-                ui.painter().text(
-                    pos2(rect.center().x, rect.top() + 60.0),
-                    Align2::CENTER_CENTER,
-                    app.i18n.t("inspector-empty"),
-                    theme::body(),
-                    theme::TEXT3,
-                );
-                return;
-            };
-            header(ui, app, m, out);
-            tabs(ui, app, m, out);
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                Frame::new()
-                    .inner_margin(Margin {
-                        left: 14,
-                        right: 14,
-                        top: 4,
-                        bottom: 14,
-                    })
-                    .show(ui, |ui| {
-                        let sections = match app.settings.ui.inspector_tab {
-                            InspectorTab::Settings => {
-                                specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
-                            }
-                            InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
-                        };
-                        for s in &sections {
-                            let title = caps_heading(ui, &s.title);
-                            let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
-                            if s.id == "sec-physical-size" {
-                                physical_size(ui, app, m, out);
-                            } else if editing && s.id == "sec-mode" {
-                                // Duplicate and Join first, then the monitor's role.
-                                mode_rows(ui, app, m, out);
-                                ui.add_space(8.0);
-                                role_rows(ui, app, m, out);
-                            } else if editing && s.id == "sec-display" {
-                                display_editor(ui, app, m, out);
-                            } else if editing && s.id == "sec-color" {
-                                if let Some(note) = ycbcr_note(app, m) {
-                                    warning_mark(ui, title, &note);
-                                }
-                                for (i, (k, v)) in s.rows.iter().enumerate() {
-                                    if i == 0 && m.color.hdr_supported {
-                                        hdr_row(ui, app, m, k, out);
-                                    } else {
-                                        kv_row(ui, k, v);
-                                    }
-                                }
-                            } else {
-                                for (k, v) in &s.rows {
-                                    kv_row(ui, k, v);
-                                }
-                            }
-                            ui.add_space(8.0);
-                        }
-                        if app.settings.ui.inspector_tab == InspectorTab::Settings {
-                            monitor_hardware(ui, app, m, out);
-                        }
-                        if app.settings.ui.inspector_tab == InspectorTab::Specs {
-                            raw_edid(ui, app, m, out);
-                        }
-                    });
-            });
+            // Laid out in a child that can't widen the panel: a right panel wider than
+            // its size keeps its right edge and moves left over the soundboard (egui), so
+            // anything too wide is cut off here instead.
+            let area = ui.max_rect();
+            let mut inner = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            inner.shrink_clip_rect(area);
+            contents(&mut inner, app, out);
+            ui.allocate_rect(area, Sense::hover());
         });
     let rect = shown.response.rect;
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(RECT_KEY), rect));
+}
+
+/// The Inspector's header, tabs and sections.
+fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let Some(m) = app.selected_monitor() else {
+        let rect = ui.max_rect();
+        ui.painter().text(
+            pos2(rect.center().x, rect.top() + 60.0),
+            Align2::CENTER_CENTER,
+            app.i18n.t("inspector-empty"),
+            theme::body(),
+            theme::TEXT3,
+        );
+        return;
+    };
+    header(ui, app, m, out);
+    tabs(ui, app, m, out);
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        Frame::new()
+            .inner_margin(Margin {
+                left: 14,
+                right: 14,
+                top: 4,
+                bottom: 14,
+            })
+            .show(ui, |ui| {
+                let sections = match app.settings.ui.inspector_tab {
+                    InspectorTab::Settings => {
+                        specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
+                    }
+                    InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
+                };
+                for s in &sections {
+                    let title = caps_heading(ui, &s.title);
+                    let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
+                    if s.id == "sec-physical-size" {
+                        physical_size(ui, app, m, out);
+                    } else if editing && s.id == "sec-mode" {
+                        // Duplicate and Join first, then the monitor's role.
+                        mode_rows(ui, app, m, out);
+                        ui.add_space(8.0);
+                        role_rows(ui, app, m, out);
+                    } else if editing && s.id == "sec-display" {
+                        display_editor(ui, app, m, out);
+                    } else if editing && s.id == "sec-color" {
+                        if let Some(note) = ycbcr_note(app, m) {
+                            warning_mark(ui, title, &note);
+                        }
+                        for (i, (k, v)) in s.rows.iter().enumerate() {
+                            if i == 0 && m.color.hdr_supported {
+                                hdr_row(ui, app, m, k, out);
+                            } else {
+                                kv_row(ui, k, v);
+                            }
+                        }
+                    } else {
+                        for (k, v) in &s.rows {
+                            kv_row(ui, k, v);
+                        }
+                    }
+                    ui.add_space(8.0);
+                }
+                if app.settings.ui.inspector_tab == InspectorTab::Settings {
+                    monitor_hardware(ui, app, m, out);
+                }
+                if app.settings.ui.inspector_tab == InspectorTab::Specs {
+                    raw_edid(ui, app, m, out);
+                }
+            });
+    });
 }
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`).

@@ -19,6 +19,9 @@
 .PARAMETER Yes
     Kept for older command lines; the run never asks.
 
+.PARAMETER NoPause
+    Don't wait for Enter at the end when a check failed.
+
 .EXAMPLE
     .\seraphim-real-test.ps1
 #>
@@ -26,13 +29,15 @@
 param(
     [string]$Bin,
     [string]$Out,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$NoPause
 )
 
 $forward = @{ Mode = 'Real' }
 if ($Bin) { $forward.Bin = $Bin }
 if ($Out) { $forward.Out = $Out }
 if ($Yes) { $forward.Yes = $true }
+if ($NoPause) { $forward.NoPause = $true }
 & (Join-Path $PSScriptRoot 'seraphim-demo-test.ps1') @forward
 # The run never fails as a whole; results.md says what did.
 exit 0

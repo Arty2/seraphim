@@ -18,8 +18,9 @@ use windows::Win32::Graphics::Imaging::{
     WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_PD_DURATION, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
+    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes,
     MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown,
     MFStartup, MFVideoFormat_RGB32,
@@ -389,6 +390,13 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
         let picture = bgrx_to_rgba(bytes, w, h, stride);
         let _ = buffer.Unlock();
         let picture = picture.ok_or(MediaError::NoVideo)?;
+        // Decoders pad a frame to whole 16-pixel blocks (1080 becoming 1088); the part
+        // meant to be seen is its display aperture, when the type gives one.
+        let mut area = [0u8; 16];
+        let picture = match ty.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None) {
+            Ok(()) => crop_to_aperture(picture, &area),
+            Err(_) => picture,
+        };
         Ok(shrink(picture, max_side))
     }
 }
@@ -429,6 +437,36 @@ fn bgrx_to_rgba(bytes: &[u8], w: u32, h: u32, stride: i32) -> Option<Picture> {
         height: h,
         rgba,
     })
+}
+
+/// `p` cut to an `MFVideoArea` (as its 16 bytes: x and y offsets as a fraction and a
+/// whole part, then width and height); left whole when the area doesn't fit in it.
+fn crop_to_aperture(p: Picture, area: &[u8; 16]) -> Picture {
+    let int = |at: usize| i32::from_le_bytes([area[at], area[at + 1], area[at + 2], area[at + 3]]);
+    let whole = |at: usize| i16::from_le_bytes([area[at + 2], area[at + 3]]);
+    let (x, y) = (i64::from(whole(0)), i64::from(whole(4)));
+    let (w, h) = (i64::from(int(8)), i64::from(int(12)));
+    let fits = x >= 0
+        && y >= 0
+        && w > 0
+        && h > 0
+        && x + w <= i64::from(p.width)
+        && y + h <= i64::from(p.height);
+    if !fits || (w, h) == (i64::from(p.width), i64::from(p.height)) {
+        return p;
+    }
+    // In range by `fits`, so these can't wrap.
+    let (x, y, w, h) = (x as u32, y as u32, w as u32, h as u32);
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in y..y + h {
+        let start = ((row * p.width + x) * 4) as usize;
+        rgba.extend_from_slice(&p.rgba[start..start + (w * 4) as usize]);
+    }
+    Picture {
+        width: w,
+        height: h,
+        rgba,
+    }
 }
 
 /// Scales a picture down (nearest neighbour; it's a thumbnail or a still) to at most

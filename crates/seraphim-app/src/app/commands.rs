@@ -624,9 +624,13 @@ impl SeraphimApp {
             Command::StopSounds => self.stop_sounds(),
             Command::StopSound(i) => {
                 if self.sound_playing() == Some(i) {
-                    self.stop_sounds();
+                    self.stop_sound();
                 }
             }
+            Command::ToggleMusic => self.toggle_music(),
+            Command::PlayMusic => self.play_music(),
+            Command::ShuffleMusic => self.shuffle_music(),
+            Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
             Command::ChooseSound(slot) => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -657,6 +661,9 @@ impl SeraphimApp {
                 self.settings.sounds.volume_pct = pct.min(100);
                 if let Some(s) = &self.sounds {
                     s.set_volume(pct.min(100) as f32 / 100.0);
+                }
+                for m in [&self.music, &self.music_leaving].into_iter().flatten() {
+                    m.set_volume(pct.min(100) as f32 / 100.0);
                 }
             }
             Command::RevealMedia => {

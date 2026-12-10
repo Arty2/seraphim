@@ -3,8 +3,8 @@
 Every request from the feedback sessions after PR #8 was opened, grouped by area, each
 with how it reads and what it changes. Items marked **?** need an answer before they're
 built (questions at the end). UI changes are mocked up first in
-[`design/mockups/v030.html`](../design/mockups/v030.html) (screens in
-`design/mockups/png/v030-*.png`); nothing here is built until the mockups are agreed.
+[`design/mockups/v030.html`](../design/mockups/v030.html) (open with `?s=<screen>`;
+the rendered PNGs were removed); nothing here is built until the mockups are agreed.
 
 Numbers are for reference in review (they say nothing about order).
 

@@ -28,8 +28,10 @@
       screen-*.png    the screens as Seraphim drew them
       app-*.png       Seraphim's own window; views\ its views (demo)
       app-logs\       Seraphim's own log files from this run
-    The zip is named seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip (the version tested
-    and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
+    The zip is named seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip (the
+    version tested, the mode and when the run started). With a failed check, the window
+    waits for Enter at the end, so the screens and the report can be looked at first
+    (-NoPause: it doesn't). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
     Nothing fails the run as a whole: a failed check, a missing seraphim.exe or an app
@@ -51,6 +53,9 @@
 .PARAMETER Yes
     Kept for older command lines; the run never asks.
 
+.PARAMETER NoPause
+    Don't wait for Enter at the end when a check failed (for unattended runs).
+
 .EXAMPLE
     .\seraphim-demo-test.ps1
     .\seraphim-demo-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
@@ -62,7 +67,8 @@ param(
     [string]$Mode = 'Demo',
     [string]$Bin,
     [string]$Out,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$NoPause
 )
 
 Set-StrictMode -Version 3
@@ -129,7 +135,32 @@ function Invoke-Cli {
         try { $json = $stdout | ConvertFrom-Json } catch { $json = $null }
     }
     Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim())
-    return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim() }
+    return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim(); Out = $stdout }
+}
+
+# Runs seraphim-cli for a command that keeps going (`watch`): its first line of output
+# within $Seconds, then it's stopped. Returns the line ($null if none came).
+function Invoke-CliFirstLine {
+    param([string[]]$Words, [int]$Seconds)
+    if (-not $Cli) { return $null }
+    $all = @()
+    if ($Demo) { $all += '--demo' }
+    $all += $Words
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Cli
+    $psi.Arguments = $all -join ' '
+    $psi.RedirectStandardOutput = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $read = $p.StandardOutput.ReadLineAsync()
+        $line = if ($read.Wait($Seconds * 1000)) { $read.Result } else { $null }
+    } finally {
+        if (-not $p.HasExited) { $p.Kill() }
+    }
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line)
+    return $line
 }
 
 # The app's `state`, or $null when it doesn't answer.
@@ -160,9 +191,17 @@ function Check {
     } catch {
         $why = $_.Exception.Message
     }
-    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Why = $why; Shot = $Shot })
+    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Skipped = $false; Why = $why; Shot = $Shot })
     $mark = if ($ok) { 'PASS' } else { 'FAIL' }
     Write-Host ("[{0}] {1}{2}" -f $mark, $Name, $(if ($why) { " - $why" } else { '' }))
+}
+
+# A check left out on purpose (it would change what someone set up): in the report as
+# skipped, with why, and not counted as failed.
+function Skip {
+    param([string]$Name, [string]$Why)
+    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $false; Skipped = $true; Why = $Why; Shot = $null })
+    Write-Host ("[SKIP] {0} - {1}" -f $Name, $Why)
 }
 
 # A screen saved through the CLI, as Seraphim draws it.
@@ -173,7 +212,7 @@ function Save-ScreenShot {
     if (Test-Path $file) { Remove-Item $file }
     $r = Invoke-Cli @('screenshot', "$Number", $file)
     if ($r.Code -ne 0) {
-        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
+        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Skipped = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
         Write-Host "[FAIL] screenshot of screen $Number ($Name) - exit $($r.Code)"
         return $null
     }
@@ -343,9 +382,15 @@ $A = 0
 $B = 0
 $AHeld = $false
 if ($CanRun) {
-    # Sections in Preview (switched off the screen) count double: the checks would
-    # replace what waits there, or put the switch back to Live.
-    $heldOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
+    # Sections in Preview holding something (`waiting`; an older Seraphim's `state` has
+    # only `preview`, every section switched to Preview) count double: the checks would
+    # replace what waits there. An empty one in Preview only has its switch put back.
+    $heldOf = {
+        param($x)
+        $list = if ($x.PSObject.Properties['waiting']) { $x.waiting } else { $x.preview }
+        @($(if ($list) { $list } else { @() }) | Where-Object { $_ })
+    }
+    $previewOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
     $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.message + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
@@ -378,9 +423,10 @@ function Restore-Screens {
         if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
         if (-not $was.message -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'message') | Out-Null }
         # Where the Preview / Live checks ran, what they left in Preview goes Live: after the
-        # changes above, so nothing they set shows on the way. Then those held before go back.
+        # changes above, so nothing they set shows on the way. Then every section that was
+        # in Preview before (holding something or empty) goes back to it.
         if ($n -eq $A -and -not $AHeld) { Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null }
-        foreach ($section in $held) {
+        foreach ($section in @(& $previewOf $was)) {
             Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
         }
     }
@@ -402,6 +448,78 @@ try {
     Check 'state says which mode it is' {
         if ([bool]$Before.demo -eq $Demo) { $true } else { "demo is $($Before.demo)" }
     }
+    Check 'state has every field scripts read (screens, sounds, music, waiting)' {
+        $missing = @('screens', 'sounds', 'music', 'sync_offset_ms', 'media') | Where-Object { -not $Before.PSObject.Properties[$_] }
+        $s = @($Before.screens)[0]
+        $missing += @('preview', 'waiting', 'blackout', 'pattern', 'clock', 'message', 'mask', 'audience') | Where-Object { -not $s.PSObject.Properties[$_] }
+        if ($missing) { "missing: $($missing -join ', ')" } else { $true }
+    }
+
+    # The CLI on its own (reads only; nothing changes).
+    Check 'help lists every command' {
+        $psiOut = (Invoke-Cli @('help')).Out
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
+    }
+    Check 'monitors as a table: a line per monitor' {
+        $r = Invoke-Cli @('--format', 'table', 'monitors')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $rows = @($r.Out -split "`r?`n" | Where-Object { $_.Trim() })
+        # A header line, then a line per monitor (at least).
+        if ($rows.Count -gt @($Before.screens).Count) { $true } else { "$($rows.Count) lines for $(@($Before.screens).Count) monitors" }
+    }
+    Check "edid $A: decoded, checksum right, the same by number and by id" {
+        $byNumber = Invoke-Cli @('edid', "$A")
+        if ($byNumber.Code -ne 0) { return "exit $($byNumber.Code): $($byNumber.Error)" }
+        if (-not $byNumber.Json.decoded) { return 'nothing decoded' }
+        if (-not $byNumber.Json.decoded.checksum_ok) { return 'checksum wrong' }
+        $byId = Invoke-Cli @('edid', (Get-Screen $Before $A).id)
+        if ($byId.Json.hex -ne $byNumber.Json.hex) { return 'by id differs' }
+        $true
+    }
+    Check 'edid of an unknown monitor is not found (exit 3)' {
+        $r = Invoke-Cli @('edid', '99')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'profiles lists the saved profiles' {
+        $r = Invoke-Cli @('profiles')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+        if ($null -eq $r.Json.PSObject.Properties['profiles']) { return 'no profiles field' }
+        $true
+    }
+    $firstProfile = @((Invoke-Cli @('profiles')).Json.profiles) | Select-Object -First 1
+    if ($firstProfile) {
+        $pname = $firstProfile.name
+        Check "queue '$pname' says what loading it would change" {
+            $r = Invoke-Cli @('queue', $pname)
+            if ($r.Code -eq 0) { $true } else { "exit $($r.Code): $($r.Error)" }
+        }
+        Check "validate '$pname': Windows answers (0 accepted, 5 refused)" {
+            $r = Invoke-Cli @('validate', $pname)
+            if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
+        }
+    } else {
+        Skip 'queue and validate a profile' 'no profiles saved; save one in Manage Profiles to run them'
+    }
+    Check 'queue of an unknown profile is not found (exit 3)' {
+        $r = Invoke-Cli @('queue', 'no such profile here')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'watch reports the displays at once' {
+        $line = Invoke-CliFirstLine @('watch') 15
+        if (-not $line) { return 'no line within 15 s' }
+        $j = $line | ConvertFrom-Json
+        if ($j.event -ne 'displays') { return "event '$($j.event)'" }
+        if (@($j.monitors).Count -lt @($Before.screens).Count) { return 'fewer monitors than screens' }
+        $true
+    }
+    if (-not $Demo) {
+        Check 'monitors --ddc answers (brightness and contrast where DDC/CI works)' {
+            $r = Invoke-Cli @('monitors', '--ddc')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $true
+        }
+    }
     if ($Demo) { $null = Save-AppShot $AppProcess '01-start' }
 
     # Blackout.
@@ -412,13 +530,19 @@ try {
     }
     $shot = Save-ScreenShot $A 'blackout'
     Check "screen $A is black while blacked out" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+    Check "blackout $A toggled on, then off" {
+        Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
+        if (-not (Get-Screen (Get-State) $A).blackout) { return 'not black after a toggle' }
+        Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
+        if ((Get-Screen (Get-State) $A).blackout) { 'still black after a second toggle' } else { $true }
+    }
     Check "blackout $A off" {
         Invoke-Cli @('blackout', "$A", 'off') | Out-Null
         if (-not (Get-Screen (Get-State) $A).blackout) { $true } else { 'still blacked out' }
     }
 
     if ($AHeld) {
-        Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
+        Skip "patterns on $A" "screen $A has something waiting in Preview ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
         foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard') {
@@ -442,11 +566,13 @@ try {
             }
             $true
         } $shot
-        # Checkerboard: its squares meet at the middle, 80 % gray right of it and 50 % left.
+        # Checkerboard: its squares start at the top-left corner, A1 80 % gray, A2 50 %.
         $shot = Get-ChildItem -Path $Out -Filter '*pattern-checkerboard*.png' | Select-Object -First 1 -ExpandProperty FullName
-        Check 'checkerboard squares meet at the middle' {
+        Check 'checkerboard squares start at the top left' {
             if (-not $shot) { return 'no screenshot' }
-            foreach ($t in @(@(0.505, 0.505, 204, 204, 204), @(0.495, 0.505, 128, 128, 128))) {
+            # A1 (light) in the corner, A2 (dark) beside it: a square is 1/15 of the
+            # height on 16:9, 1/24 of the width on 16:10 and narrower screens.
+            foreach ($t in @(@(0.01, 0.01, 204, 204, 204), @(0.045, 0.01, 128, 128, 128))) {
                 $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
                 if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
             }
@@ -489,6 +615,14 @@ try {
             $r = Invoke-Cli @('live', "$A", 'clock', 'on')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
+        foreach ($sec in 'timer', 'media', 'mask', 'pattern') {
+            Check "live $A $sec off puts it in Preview, toggle puts it back" {
+                Invoke-Cli @('live', "$A", $sec, 'off') | Out-Null
+                if (@((Get-Screen (Get-State) $A).preview) -notcontains $sec) { return 'not in Preview' }
+                Invoke-Cli @('live', "$A", $sec, 'toggle') | Out-Null
+                if (@((Get-Screen (Get-State) $A).preview) -contains $sec) { 'still in Preview' } else { $true }
+            }
+        }
         Check "pattern none on $A" {
             Invoke-Cli @('pattern', "$A", 'none') | Out-Null
             if (-not (Get-Screen (Get-State) $A).pattern) { $true } else { 'pattern still on' }
@@ -498,11 +632,25 @@ try {
     # The soundboard's Loop and the Sync offset, from the CLI, read back in `state` (demo
     # only: on real screens they're someone's settings).
     if ($Demo) {
-        Check 'sound 4 loop on, then off' {
-            Invoke-Cli @('sound', '4', 'loop', 'on') | Out-Null
+        Check 'sound 4 loop on, then off (refused while button 4 is empty)' {
+            $r = Invoke-Cli @('sound', '4', 'loop', 'on')
+            # The demo's own sounds folder may have nothing on button 4: then it's refused.
+            if ($r.Code -eq 3) { return $true }
             if (@((Get-State).sounds.looping) -notcontains 4) { return 'not looping' }
             Invoke-Cli @('sound', '4', 'loop', 'off') | Out-Null
             if (@((Get-State).sounds.looping) -contains 4) { 'still looping' } else { $true }
+        }
+        # The waiting music: the demo plays no sound, so only that the words are taken.
+        Check 'sound 0 play, shuffle and stop are accepted' {
+            foreach ($w in @(@('sound', '0', 'play'), @('sound', '0', 'shuffle'), @('sound', '0', 'stop'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code)" }
+            }
+            $true
+        }
+        Check 'sound 0 loop is refused (exit 2)' {
+            $r = Invoke-Cli @('sound', '0', 'loop')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
         Check 'sync offset -0.12, then 0' {
             Invoke-Cli @('sync', 'offset', '-0.12') | Out-Null
@@ -565,7 +713,7 @@ try {
     # Timers. A countdown or message already on the screen can't be put back as it was
     # (where it had got to), so its timer checks are left out.
     if ((Get-Screen $Before $A).clock -or (Get-Screen $Before $A).message -or $AHeld) {
-        Check "timers on $A" { "not run: screen $A has a countdown or message of its own, or a section in Preview" }
+        Skip "timers on $A" "screen $A has a countdown or message of its own, or something waiting in Preview; clear it in the Show panel to run them"
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')
@@ -640,6 +788,29 @@ try {
             Invoke-Cli @('timer', "$A", 'clock') | Out-Null
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
+        Check 'typed lengths: 7m30 is seven and a half minutes' {
+            Invoke-Cli @('timer', "$A", '7m30') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if ($c.mode.kind -ne 'minutes') { return "mode $($c.mode.kind)" }
+            if ($c.digits -match '^0?7:30$') { $true } else { "shows $($c.digits)" }
+        }
+        Check 'start 2m runs at once; pause and start again' {
+            Invoke-Cli @('timer', "$A", 'start', '2m') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).clock.running) { return 'not running' }
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { return 'still running after pause' }
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { $true } else { 'pause again did not restart it' }
+        }
+        Check 'stopwatch (the word) starts a stopwatch' {
+            Invoke-Cli @('timer', "$A", 'stopwatch') | Out-Null
+            $kind = (Get-Screen (Get-State) $A).clock.mode.kind
+            if ($kind -eq 'stopwatch') { $true } else { "mode $kind" }
+        }
+        Check 'a timer that makes no sense is a usage error (exit 2)' {
+            $r = Invoke-Cli @('timer', "$A", 'soon')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check "timer off on $A" {
             Invoke-Cli @('timer', "$A", 'off') | Out-Null
             if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
@@ -655,6 +826,78 @@ try {
         }
     }
     if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
+
+    # The soundboard and the waiting music, from the CLI. They play aloud for a few
+    # seconds. On real screens, left out while something of the user's already plays.
+    $soundsBefore = if ($Before.PSObject.Properties['sounds']) { $Before.sounds.playing } else { $null }
+    $musicBefore = $Before.PSObject.Properties['music'] -and $Before.music.playing
+    if (-not $Demo -and ($soundsBefore -or $musicBefore)) {
+        Skip 'the soundboard and the waiting music' 'something already plays on the soundboard; stop it to run them'
+    } else {
+        Write-Host 'Playing the announcement and the waiting music for a few seconds.'
+        Check 'sound 3 (the announcement) plays; sound 3 stop fades it out' {
+            $r = Invoke-Cli @('sound', '3')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            Start-Sleep -Milliseconds 400
+            $now = (Get-State).sounds.playing
+            if ($now -ne 3) { return "playing '$now' (is a sound device connected?)" }
+            Invoke-Cli @('sound', '3', 'stop') | Out-Null
+            Start-Sleep -Seconds 2
+            $now = (Get-State).sounds.playing
+            if ($null -eq $now) { $true } else { "still playing $now" }
+        }
+        Check 'sound 1 loop on is refused: built-in sounds do not loop (exit 4)' {
+            $r = Invoke-Cli @('sound', '1', 'loop', 'on')
+            if ($r.Code -ne 4) { return "exit $($r.Code)" }
+            if (@((Get-State).sounds.looping) -contains 1) { 'looping anyway' } else { $true }
+        }
+        Check 'sound 50 (an empty button) is not found (exit 3)' {
+            $r = Invoke-Cli @('sound', '50')
+            if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'sound 0 play: the waiting music plays, with its piece' {
+            Invoke-Cli @('sound', '0', 'play') | Out-Null
+            Start-Sleep -Milliseconds 500
+            $m = (Get-State).music
+            if (-not $m.playing) { return 'not playing (is a sound device connected?)' }
+            if ($null -eq $m.seed) { 'no seed' } else { $true }
+        }
+        # On real screens a new piece would replace the one the user keeps.
+        if ($Demo) {
+            Check 'sound 0 shuffle: a new piece, still playing' {
+                $was = (Get-State).music.seed
+                Invoke-Cli @('sound', '0', 'shuffle') | Out-Null
+                Start-Sleep -Milliseconds 300
+                $m = (Get-State).music
+                if (-not $m.playing) { return 'stopped' }
+                if ($m.seed -eq $was) { 'the same piece' } else { $true }
+            }
+        }
+        Check 'sound 0 toggles it off, then on with the same piece' {
+            $was = (Get-State).music.seed
+            Invoke-Cli @('sound', '0') | Out-Null
+            if ((Get-State).music.playing) { return 'still playing after a toggle' }
+            Start-Sleep -Milliseconds 500
+            Invoke-Cli @('sound', '0') | Out-Null
+            Start-Sleep -Milliseconds 300
+            $m = (Get-State).music
+            if (-not $m.playing) { return 'not playing after a second toggle' }
+            if ($m.seed -ne $was) { "piece $($m.seed), was $was" } else { $true }
+        }
+        Check 'a sound while the music plays: both, then sound stop all stops both' {
+            Invoke-Cli @('sound', '1') | Out-Null
+            Start-Sleep -Milliseconds 200
+            $st = Get-State
+            if (-not $st.music.playing) { return 'the music stopped for the sound (it should only duck)' }
+            Invoke-Cli @('sound', 'stop', 'all') | Out-Null
+            $st = Get-State
+            if ($st.music.playing) { 'the music still plays' } else { $true }
+        }
+        Check 'sound 0 stop after stop all is fine (exit 0)' {
+            $r = Invoke-Cli @('sound', '0', 'stop')
+            if ($r.Code -eq 0) { $true } else { "exit $($r.Code)" }
+        }
+    }
 
     # Refusals.
     Check 'an unknown monitor is not found (exit 3)' {
@@ -698,7 +941,7 @@ try {
     }
 } catch {
     # Something outside a check went wrong: noted, and the run carries on to its report.
-    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Why = $_.Exception.Message; Shot = $null })
+    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Skipped = $false; Why = $_.Exception.Message; Shot = $null })
     Write-Host "[FAIL] the checks ran to the end - $($_.Exception.Message)"
 } finally {
     Restore-Screens
@@ -718,7 +961,10 @@ Check 'every screen touched is back as it was' {
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
         $heldWas = (@(& $heldOf $was) | Sort-Object) -join ','
         $heldNow = (@(& $heldOf $now) | Sort-Object) -join ','
-        if ($heldWas -ne $heldNow) { return "screen $n in Preview was '$heldWas', is '$heldNow'" }
+        if ($heldWas -ne $heldNow) { return "screen $n waiting in Preview was '$heldWas', is '$heldNow'" }
+        $switchWas = (@(& $previewOf $was) | Sort-Object) -join ','
+        $switchNow = (@(& $previewOf $now) | Sort-Object) -join ','
+        if ($switchWas -ne $switchNow) { return "screen $n sections in Preview were '$switchWas', are '$switchNow'" }
     }
     $true
 }
@@ -771,19 +1017,20 @@ foreach ($src in $logSources) {
 
 # --- The report -------------------------------------------------------------------------
 
-$failed = @($Results | Where-Object { -not $_.Ok })
+$failed = @($Results | Where-Object { -not $_.Ok -and -not $_.Skipped })
+$skipped = @($Results | Where-Object { $_.Skipped })
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Seraphim test ($Mode)")
 [void]$md.AppendLine('')
 # A middle dot made from its code: Windows PowerShell 5.1 reads a script without a BOM as
 # ANSI, so non-ASCII text in this file would come out garbled. Keep the file ASCII.
 $dot = [char]0xB7
-[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
+[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed, {4} skipped" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count - $skipped.Count), ($Results.Count - $skipped.Count), $skipped.Count))
 [void]$md.AppendLine('')
 [void]$md.AppendLine('| | Check | Note | Screenshot |')
 [void]$md.AppendLine('| --- | --- | --- | --- |')
 foreach ($r in $Results) {
-    $mark = if ($r.Ok) { 'pass' } else { '**FAIL**' }
+    $mark = if ($r.Ok) { 'pass' } elseif ($r.Skipped) { 'skipped' } else { '**FAIL**' }
     $shot = if ($r.Shot) { "[$(Split-Path $r.Shot -Leaf)]($(Split-Path $r.Shot -Leaf))" } else { '' }
     [void]$md.AppendLine("| $mark | $($r.Name) | $($r.Why -replace '\|', '/') | $shot |")
 }
@@ -798,6 +1045,8 @@ foreach ($item in @(
     'Crossfades between patterns and pictures look smooth over the Fade Time.',
     'Video plays (mpv and Windows), loops, pauses with Space; a clock shows over it.',
     'The soundboard: each sound plays once, crossfades, at the chosen volume.',
+    'Waiting music (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
+    'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front.',
@@ -806,7 +1055,22 @@ foreach ($item in @(
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
     'Profiles (real mode): save a profile, change a monitor''s brightness in the Inspector, then load the profile. The brightness and contrast go back to what was saved.',
     'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
-    'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.'
+    'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
+    'Floating Show panel (Pin it off the Inspector): no Windows title bar; drag it by its header (not by the screen menu or the buttons); its top and bottom edges resize it; x closes it; the taskbar shows its title. Docked, it has no Pin button.',
+    'The Show panel looks centred: the same space left and right of its contents, the scrollbar included.',
+    'The main window and the floating Show panel each have a resize grip (six dots) at the bottom right that resizes them.',
+    'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
+    'A video in Recent media: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
+    'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
+    'The patterns list fills the panel width, four to a row, like the media tiles.',
+    'Media rotation (R) works like the scale (S): drag it, type a number, double-click for 0. The scale has an S before it.',
+    'Right-click a soundboard button: only your own sounds have a menu, with only Replace..., no wider than it needs.',
+    'With nothing on a screen, the square above its tiles has no fill: it blends into the canvas and the Inspector.',
+    'The walk-in music button has no circle around it.',
+    'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
+    'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Preview looks like Live.',
+    'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
+    'The logo at the top-left turns red while something is Live on a screen.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')
@@ -815,10 +1079,10 @@ foreach ($item in @(
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
 # Everything in one file to send, named for the version tested and when:
-# seraphim_v0.2.1_2026-11-24_14-05.zip, in this script's folder.
+# seraphim_v0.2.1_demo_2026-11-24_14-05.zip (or _real_), in this script's folder.
 $version = (Invoke-Cli @('version')).Json
 $version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
-$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
+$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}_{2}.zip" -f $version, $Mode.ToLower(), $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
 } catch {
@@ -826,7 +1090,7 @@ try {
 }
 
 Write-Host ''
-Write-Host ("{0} of {1} checks passed." -f ($Results.Count - $failed.Count), $Results.Count)
+Write-Host ("{0} of {1} checks passed, {2} skipped." -f ($Results.Count - $failed.Count - $skipped.Count), ($Results.Count - $skipped.Count), $skipped.Count)
 Write-Host ''
 Write-Host "Everything from this run is in: $Out"
 Write-Host '  results.md      the report (start here)'
@@ -845,6 +1109,12 @@ if ($Zip) {
 Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
 if ($failed.Count -gt 0) {
     Write-Host ("{0} check(s) failed; they're marked in results.md. The run itself finished." -f $failed.Count)
+    # Kept open (a double-clicked script's window would close), so what failed can be
+    # looked at on the screens and in the report first. The zip is already made.
+    if (-not $NoPause -and [Environment]::UserInteractive) {
+        Write-Host ''
+        Read-Host 'Press Enter to close' | Out-Null
+    }
 }
 # Failed checks are in the report, not the exit code: the run finished.
 exit 0

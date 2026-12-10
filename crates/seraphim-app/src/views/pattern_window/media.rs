@@ -343,10 +343,9 @@ pub(super) fn media_section(
             }
         }
     });
-    // X, Y, R and the % size, on one row, centered on it. X / Y: moved from the centre,
-    // screen pixels (double-click: centered); R: turned clockwise, any angle typed (Enter
-    // or leaving the field applies it); %: the size on top of its fit (double-click:
-    // 100 %).
+    // X, Y, R and S, on one row. X / Y: moved from the centre, screen pixels (double-click:
+    // centered); R: turned clockwise, degrees (double-click: 0°); S: the size on top of
+    // its fit, % (double-click: 100 %). Each is dragged or typed.
     let line = vec2(WIDTH, theme::BUTTON_H);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let tp = &app.settings.test_pattern;
@@ -377,30 +376,37 @@ pub(super) fn media_section(
         } else if changed {
             out.push(Command::SetMediaOffset(x, y));
         }
+        // R: the same drag-or-type field as the size, in degrees. A drag shows the angle
+        // as it goes and applies it when let go: each new angle reopens the media.
         label(ui, "R");
-        let deg = tp.rotation_deg % 360;
+        let deg = i64::from(tp.rotation_deg % 360);
         let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
-        let mut typed: String = ui
-            .data(|d| d.get_temp(key))
-            .unwrap_or_else(|| format!("{deg}°"));
-        let resp = ui
-            .add(
-                crate::widgets::field(&mut typed)
-                    .desired_width(ROTATION_W)
-                    .align(egui::Align2::CENTER_CENTER),
+        let mut v: i64 = ui.data(|d| d.get_temp(key)).unwrap_or(deg);
+        let r = ui
+            .add_sized(
+                vec2(ROTATION_W, theme::BUTTON_H),
+                egui::DragValue::new(&mut v)
+                    .range(ROTATION_TYPED)
+                    .speed(1.0)
+                    .suffix("°"),
             )
             .on_hover_text(t("pw-rotate-tip"));
-        if resp.lost_focus() {
-            // Only a new angle: the same one would reopen every screen's media for nothing.
-            if let Some(v) = parse_degrees(&typed)
-                && v != deg
-            {
-                out.push(Command::SetMediaRotation(v));
+        let turn = |v: i64| u32::try_from(v.rem_euclid(360)).unwrap_or(0);
+        if r.double_clicked() {
+            ui.data_mut(|d| d.remove::<i64>(key));
+            if deg != 0 {
+                out.push(Command::SetMediaRotation(0));
             }
-            ui.data_mut(|d| d.remove::<String>(key));
-        } else if resp.has_focus() {
-            ui.data_mut(|d| d.insert_temp(key, typed));
+        } else if r.dragged() {
+            ui.data_mut(|d| d.insert_temp(key, v));
+        } else if r.drag_stopped() || r.changed() {
+            ui.data_mut(|d| d.remove::<i64>(key));
+            // Only a new angle: the same one would reopen every screen's media for nothing.
+            if i64::from(turn(v)) != deg {
+                out.push(Command::SetMediaRotation(turn(v)));
+            }
         }
+        label(ui, "S");
         let mut pct = tp.scale_pct;
         let r = ui
             .add_sized(
@@ -628,7 +634,7 @@ pub(super) fn mute_button(
         let time = ui.input(|i| i.time);
         crate::views::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     } else {
         Icon::VolumeUp.paint(ui, icon, theme::TEXT2.gamma_multiply(a));
     }
@@ -651,25 +657,9 @@ pub(super) fn file_name(name: &str) -> String {
 /// The camera size button's width: room for `3840 × 2160` and its ▾.
 pub(super) const CAMERA_SIZE_W: f32 = 118.0;
 
-/// The rotation field's width: room for `359°`.
-pub(super) const ROTATION_W: f32 = 48.0;
+/// The rotation field's width, as the offsets': room for `359°`.
+pub(super) const ROTATION_W: f32 = 60.0;
 
-/// An angle typed in the rotation field (`45`, `45°`, `-90`) as degrees clockwise, 0–359.
-pub(super) fn parse_degrees(typed: &str) -> Option<u32> {
-    let v: i64 = typed.trim().trim_end_matches('°').trim().parse().ok()?;
-    u32::try_from(v.rem_euclid(360)).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_degrees;
-
-    #[test]
-    fn typed_angles_wrap_into_a_turn() {
-        assert_eq!(parse_degrees("45"), Some(45));
-        assert_eq!(parse_degrees(" 90° "), Some(90));
-        assert_eq!(parse_degrees("-90"), Some(270));
-        assert_eq!(parse_degrees("720"), Some(0));
-        assert_eq!(parse_degrees("abc"), None);
-    }
-}
+/// The angles the rotation field takes (typed or dragged), wrapped into a turn after:
+/// `-90` is 270°.
+const ROTATION_TYPED: std::ops::RangeInclusive<i64> = -359..=719;

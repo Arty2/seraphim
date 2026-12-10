@@ -49,4 +49,7 @@ allow = [
     "MPL-2.0",
     "Unlicense",
     "0BSD",
+    # The Boost licence (clipboard-win, error-code: Windows' clipboard for copy and paste),
+    # GPL-compatible per the FSF.
+    "BSL-1.0",
 ]

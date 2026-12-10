@@ -476,19 +476,31 @@ fn arc(pts: &mut Vec<Pos2>, c: Pos2, r: f32, sx: f32, first: bool) {
     }
 }
 
-/// Four bars growing and shrinking from their middle while something plays; flat dots
-/// when silent. Decorative: not real levels.
+/// How often the moving bars are drawn again while something plays: smooth enough for
+/// decoration, half the redraws of 30 fps.
+pub const EQUALIZER_FRAME: std::time::Duration = std::time::Duration::from_millis(66);
+
+/// Six thin bars growing and shrinking from their middle while something plays, a wave
+/// passing across them left to right; flat dots when silent. Decorative, not real
+/// levels: one sine per bar.
 pub fn equalizer(p: &egui::Painter, center: Pos2, color: Color32, playing: bool, time: f64) {
-    const W: f32 = 3.5;
-    const GAP: f32 = 3.0;
+    /// Bars, their width and the gap between them: 23 px across, as the four wider
+    /// bars before.
+    const BARS: usize = 6;
+    const W: f32 = 2.0;
+    const GAP: f32 = 2.2;
+    /// The tallest a bar gets, px; the shortest is [`LOW`] of it.
     const MAX: f32 = 18.0;
-    const PERIODS: [f64; 4] = [0.7, 1.1, 0.8, 1.0];
-    const PHASES: [f64; 4] = [0.0, 0.3, 0.5, 0.15];
-    let total = 4.0 * W + 3.0 * GAP;
-    for (i, (period, phase)) in PERIODS.iter().zip(PHASES).enumerate() {
+    const LOW: f32 = 0.3;
+    /// One wave's time, seconds, and how far behind its left neighbour each bar is
+    /// (a share of the wave): the ripple moves left to right.
+    const PERIOD: f64 = 1.1;
+    const STEP: f64 = 0.14;
+    let total = BARS as f32 * W + (BARS - 1) as f32 * GAP;
+    for i in 0..BARS {
         let h = if playing {
-            let s = ((time / period + phase) * std::f64::consts::TAU).sin() * 0.5 + 0.5;
-            MAX * (0.35 + 0.65 * s as f32)
+            let s = ((time / PERIOD - i as f64 * STEP) * std::f64::consts::TAU).sin() * 0.5 + 0.5;
+            MAX * (LOW + (1.0 - LOW) * s as f32)
         } else {
             W
         };

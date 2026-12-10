@@ -216,6 +216,22 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: main after the Show panel rework and the waiting music (PRs #11 and #12)
+Nothing from either is tried on Windows beyond the runs of 2026-12-09 and 12-10 (builds
+before the last fixes). One pass, in this order, on the main build (`seraphim-dev-<sha>`
+from the Actions run of main's latest commit):
+1. **Scripts.** `.\seraphim-demo-test.ps1`, then `.\seraphim-real-test.ps1`, with the
+   speakers on (sounds and the waiting music play for a few seconds). If a check fails,
+   the window waits for Enter: look at the screens first. Send both zips.
+2. **Checks by eye** in each run's `results.md`: they now list this round's changes
+   (floating panel, grip, Copy, video preview, checkerboard, R / S, soundboard menu,
+   blank square, levels, red tint, Find My Mouse).
+3. **By hand**, below: in "New since 65f7ca6", Copy through Timer Set / Clear (the Show
+   panel's layout, Preview / Live, double-click, masks, media, the screen's square); in
+   "New in v0.3.0", Waiting music, Loop by hand, Loop and CLI sounds and timers (the
+   music by ear: fades, the duck, a minute without clicks; unplugging the speakers).
+Report each item fine or what's wrong; the rest of the lists can wait.
+
 ### Automated run (first)
 `scripts\seraphim-demo-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
 saves screenshots of what needs a look, and writes `results.md`:
@@ -230,22 +246,34 @@ folder, or `-Out <folder>`): the report, a log of every CLI call, the state befo
 after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
 fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
 answer is a failed line in the report, the rest still runs, and the report and zip are
-always made (exit code 0). At the end it zips
-the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
-prints what to collect:
+always made (exit code 0). A check left out on purpose (on a real screen with something
+waiting in Preview, which it would replace) is marked skipped, not failed. At the end it
+zips the folder as `seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip` in the
+script's folder and prints what to collect; if a check failed, the window then waits for
+Enter, so the screens can be looked at first (`-NoPause` skips that):
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
-`version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
+`version`, `monitors` and `state` agree, and `state` has every field; the CLI on its own:
+`help` lists every command, `monitors` as a table, `edid` (decoded, checksum right, the
+same by number and by id; an unknown monitor refused), `profiles`, `queue` and `validate`
+of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
+line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
+`patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
-(demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
+(demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
+forms (`7m30`, `start 2m`, `pause` twice, `stopwatch`, a nonsense one refused); the
+soundboard and the waiting music, aloud for a few seconds (skipped on real screens while
+something already plays): sound 3 plays and stops, Loop on a built-in sound refused, an
+empty button not found, `sound 0 play` with its piece, `shuffle` (demo only: on real
+screens it would replace the piece kept), `sound 0` off and on with the same piece, a
+sound over the music (both play) and `sound stop all` stopping both; a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
 the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back (Preview included; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
+screen touched is put back (Preview included, each section's switch too; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)
@@ -408,21 +436,41 @@ screens, Identify side by side) need a second extended screen.
       the button is Clear again. The mode button goes Timer → Clock →
       Stopwatch → Timer (Home over a tile too).
 - [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
-      fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
+      fades button 4, `sound stop all` stops any (the music too); `sound 50` with no file there exits 3.
       `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` (or
       `stopwatch`) a stopwatch. `sound 4 loop on`: button 4 shows its loop circle.
       `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
       others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
-      at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
-- [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
-      Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
-      the accent color inside an accent circle, and it starts again when it ends; Stop
-      (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
+      at −0.05. `state` lists `sounds` (playing, looping), `music` (playing, seed) and
+      `sync_offset_ms`. `sound 0` starts the music, again stops it; `sound 0 play`,
+      `sound 0 stop`; `sound 0 shuffle` fades across to a new piece (the seed in `state`
+      changes); `sound 0 loop` exits 2.
+- [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon (no loop
+      circle), "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
+      2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
+      ding) while it plays: the music drops quickly and comes back over a second, never
+      stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
+      restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
+      fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
+      click: no menu.
+- [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
+      it: the loop circle appears and it doesn't play; again: the circle goes. A quick
+      click still plays. The built-in three only play. Ctrl+Shift+0
+      stops it and any sound. The soundboard's volume sets its level as it plays. Settings
+      → Debug names the seed; `seraphim.exe --music-seed <that seed>` plays the same piece.
+      Unplug the speakers while it plays: the button gets an orange outline, nothing else
+      stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
+      louder than the ding.
+- [ ] **Loop**: right-click button 2 (the bells): no menu. Right-click button 5: only
+      Replace…, in a menu just wide enough for it. Hold button 5 (or Shift+click): a
+      dimmed circle round its icon. Play it: the bars move in
+      the accent color inside an accent circle, and it starts again when it ends;
+      Ctrl+Shift+5 (or Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
       playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
-      plays on into the next and stops after the last; the tip shows what plays. Ctrl+0
+      plays on into the next and stops after the last; the tip shows what plays. Ctrl+Shift+0
       fades it out over a second. A playlist with an internet radio address: Ctrl+N
       plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
       gets an orange outline and its tip says the stream stopped, nothing else stops.
@@ -487,9 +535,26 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
-- [ ] **Show panel layout**: float it: it can be made taller or shorter but not wider;
-      the buttons all fit (Mute and the volume, the size field, the mask color). One ×
-      (the window's own; docked, the panel's own). A line runs under the header; the
+- [ ] **Copy**: Settings → Debug's Copy, then paste in Notepad: the report. Select a few
+      lines in its text, right-click → Copy: only those lines; Select All, then Ctrl+C.
+      The Inspector's Copy (settings, specs) pastes too. Ctrl+C / Ctrl+V in a text field.
+- [ ] **Resize grip**: dots in the main window's bottom-right corner (and the widget's):
+      drag them to resize both ways; the cursor turns diagonal over them.
+- [ ] **Checkerboard**: starts at the top-left corner with A1 (light); every square shows
+      its name, the ones cut by the right and bottom edges partly.
+- [ ] **Pattern tiles**: four across the Show panel's width, as wide as the media's
+      recent tiles.
+- [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
+      its title row (the name, the number, the empty space; not ▾ or the buttons) to move
+      it, also to another monitor; its top and bottom edges make it taller or shorter, not
+      wider. The taskbar still names it (the timer first while one runs). The buttons all
+      fit (Mute and the volume, the size field, the mask color). Its own × in the title
+      row closes it. Docked in the Graphical view, no ×: the canvas's Show button
+      (lit while it's open) or Esc closes it; docked in the Tabular view, the panel's
+      own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
+      pictures, the screen's Preview | Live runs the full width on its own. Each
+      section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
+      Reset (a curved arrow) on the right of the same row. A line runs under the header; the
       sections scroll right under it, down to the window's bottom edge with no gap. The
       ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
       the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
@@ -510,8 +575,11 @@ Apply for these (see "Apply" below for that).
       rest; each shape's tip says what it's for; a shape the screen already has is greyed
       and its tip says why. Nowhere does an empty tip pop up.
 - [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
-      over it), not only an icon. The name has the size on its right (1920 × 1080); the
-      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      over it), sharp and in its own shape (not blurred or stretched), not only an
+      icon. The name has the size on its right (1920 × 1080, not 1088); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R is a
+      drag-or-type field like S (the size, labelled S): drag it (the angle applies when
+      let go), double-click for 0°, or type
       45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
       corners on the screen); −90 gives 270°. The X label sits level with its field. The
       volume is as wide as the canvas's, with its ▾.
@@ -521,8 +589,12 @@ Apply for these (see "Apply" below for that).
 - [ ] **Download a link** (mpv and yt-dlp): paste a YouTube link, click the download
       arrow: it plays at once, "Downloading 1 video…" shows; when done the file is in
       `images\` and joins the recent pictures (what plays doesn't change).
-- [ ] **Black out all others from the Show panel**: right-click Black in the panel's top
+- [ ] **Black out all others from the Show panel**: right-click Black in the panel's title
       row: the same menu as the eye's, only as wide as its words (the eye's too).
+- [ ] **The screen's square** (tile header and Inspector header): nothing on the
+      screen: no fill (the canvas or Inspector shows through), two thin grey corners, top right and bottom left, no cross. A
+      timer, clock or stopwatch Live: its icon, white, almost filling the square. A
+      pattern or picture: as before. The Patterns section's None tile keeps its cross.
 - [ ] **Tile header**: the ☐ / ★ mark's top is level with the number square's top (as in
       the Inspector); the title is centered on the mark.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
@@ -552,9 +624,10 @@ Apply for these (see "Apply" below for that).
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
-      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
-      sections leaves the header (title bar, the Preview and Live pictures, the switch and
-      Black) in place. The header's Preview takes every section off the screen (the tile
+      unpinned, other windows can cover it; docked, there's no Pin. The content has the
+      same room left and right (the scroll bar in the right margin). Scrolling the
+      sections leaves the header (title bar with Black, the Preview and Live pictures,
+      the switch) in place. The header's Preview takes every section off the screen (the tile
       too, and the Live picture), Live puts them back and lights; Live again: all back in
       Preview; each section's own Preview | Live switch does the same for it alone; editing a
       staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
@@ -793,9 +866,11 @@ request #3, in rough order of risk.
 - [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
 - [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
+- [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
+      short line under it; the sound buttons start below the line and scroll under it.
+      The toolbar has the window buttons alone at its right end.
 - [ ] Narrow the window: button labels collapse to icons before anything overlaps (the
-      buttons never run under the inspector toggle or the window buttons); widen it and
-      the labels come back.
+      buttons never run under the window buttons); widen it and the labels come back.
 - [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
 - [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
@@ -1005,6 +1080,9 @@ request #3, in rough order of risk.
       real pointer and follows it; a click or key ends it, or it fades after you stop
       moving. With On the Screen → Never, nothing appears while hidden. It never shows in
       Seraphim's own previews.
+- [ ] Settings → Mouse → On the Screen reads Always (an older settings file that said
+      When Seraphim Is Hidden is moved to Always once). With Seraphim in front, tap Ctrl
+      twice: a ring round the real pointer too, as well as on the previews.
 - [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
       feature off it does nothing.
 - [ ] Turn it off: nothing shows it.

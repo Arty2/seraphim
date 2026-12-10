@@ -105,7 +105,7 @@ pub enum Request {
         state: Switch,
     },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
-    /// slot, every sound stopped.
+    /// slot, every sound stopped, the waiting music too.
     Sound {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         slot: Option<usize>,
@@ -117,6 +117,14 @@ pub enum Request {
     Panic {
         state: Switch,
     },
+    /// The waiting music (button 0): `On` plays a new piece (fading in), `Off` fades it
+    /// out, `Toggle` one or the other, as Ctrl+0.
+    Music {
+        state: Switch,
+    },
+    /// The waiting music changes to a new piece (fading across), as a long press or
+    /// Shift+click on button 0; played if it wasn't.
+    MusicShuffle,
     /// Every screen but this one fades to black (`On`), or back (`Off`); `Toggle`: back
     /// when they all are, else to black.
     BlackoutOthers {
@@ -162,6 +170,7 @@ impl Request {
             Self::Blackout { state, .. }
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
+            | Self::Music { state }
             | Self::Live { state, .. } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
@@ -172,7 +181,10 @@ impl Request {
                 action,
                 SoundAction::Stop | SoundAction::Back | SoundAction::Loop(Off)
             ),
-            Self::Audience { .. } | Self::ProfileLoad { .. } | Self::SyncOffset { .. } => true,
+            Self::Audience { .. }
+            | Self::ProfileLoad { .. }
+            | Self::SyncOffset { .. }
+            | Self::MusicShuffle => true,
         }
     }
 }
@@ -368,9 +380,24 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: (*name).to_owned(),
         }),
         ["state"] => Ok(Request::State),
-        ["sound", "stop"] => Ok(Request::Sound {
+        ["sound", "stop", "all"] => Ok(Request::Sound {
             slot: None,
             action: SoundAction::Stop,
+        }),
+        // Button 0, the waiting music: as Ctrl+0, or played, stopped or changed.
+        ["sound", "0", "shuffle"] => Ok(Request::MusicShuffle),
+        ["sound", "0", rest @ ..] => Ok(Request::Music {
+            state: match rest {
+                [] => Switch::Toggle,
+                ["play"] => Switch::On,
+                ["stop"] => Switch::Off,
+                [other] => {
+                    return Err(format!(
+                        "{other}: button 0 (the music) plays, stops or shuffles"
+                    ));
+                }
+                [_, extra, ..] => return Err(format!("{extra}: one word after the button")),
+            },
         }),
         ["sound", n, rest @ ..] if rest.len() <= 2 => {
             let slot = n
@@ -378,7 +405,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 .ok()
                 .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
                 .ok_or_else(|| {
-                    format!("{n}: a button number, 1 to {}", crate::sounds::MAX_SLOTS)
+                    format!(
+                        "{n}: a button number, 0 to {}, or stop all",
+                        crate::sounds::MAX_SLOTS
+                    )
                 })?
                 - 1;
             let action = match rest {
@@ -516,6 +546,9 @@ mod tests {
             "media 1 2",
             "timer 1 start 15m",
             "sound 3",
+            "sound 0",
+            "sound 0 shuffle",
+            "sound 0 play",
             "audience 1 off",
             "profile load Desk",
             "sync offset 0.1",
@@ -533,9 +566,10 @@ mod tests {
             "timer 1 reset",
             "timer 1 lap",
             "sound 3 back",
-            "sound stop",
+            "sound stop all",
             "sound 3 stop",
             "sound 3 loop off",
+            "sound 0 stop",
             "live 1 all off",
             "state",
         ] {
@@ -561,13 +595,23 @@ mod tests {
             })
         );
         assert_eq!(
-            p("sound stop"),
+            p("sound stop all"),
             Ok(Request::Sound {
                 slot: None,
                 action: SoundAction::Stop
             })
         );
-        assert!(p("sound 0").is_err() && p("sound 3 loud").is_err());
+        assert!(p("sound stop").is_err() && p("sound 3 loud").is_err());
+        let music = |state| Ok(Request::Music { state });
+        assert_eq!(p("sound 0"), music(Switch::Toggle));
+        assert_eq!(p("sound 0 play"), music(Switch::On));
+        assert_eq!(p("sound 0 stop"), music(Switch::Off));
+        assert_eq!(p("sound 0 shuffle"), Ok(Request::MusicShuffle));
+        assert!(
+            p("sound 0 back").is_err()
+                && p("sound 0 loop").is_err()
+                && p("sound 0 shuffle now").is_err()
+        );
         let timer = |s: &str| match p(s) {
             Ok(Request::Timer { timer, .. }) => Some(timer),
             _ => None,

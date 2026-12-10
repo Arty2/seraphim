@@ -1,8 +1,15 @@
 # Changelog
 
-## v0.3.0 · unreleased
+## v0.3.1 · unreleased
 
 ### Fixed
+- `seraphim-cli sound <1-3> loop` turned Loop on for a built-in sound, which the buttons refuse; it's refused (exit 4)
+- Find My Mouse rang only on the previews while Seraphim was in front: settings saved before now move from On the Screen: When Seraphim Is Hidden to Always, once (settings schema 2; Always was already the default)
+- A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
+- Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
+- A video's picture in the Show panel was blurred and stretched: its preview is made at the panel's size, in the video's own shape, and the decoder's padding is cut off (1920 × 1088 is 1920 × 1080)
+- `seraphim-cli sync offset -0.12` was refused as an unknown option; a negative number is a value
+- A picture dropped on the Show panel's Media section was taken twice
 - Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
 - Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
 - Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
@@ -61,12 +68,24 @@
 - Inspector, Color: a yellow warning sign beside Color when the signal is YCbCr, often sent in limited range (washed-out blacks); its tooltip says where to set RGB, full range
 - `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
 - `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. One that only asks (`state`, `screenshot`) takes something away (off, none, stop) or acts on what runs (timer pause, reset, lap; sound back) doesn't, since nothing shows or plays: `--start` starts it for those too. The demo is never started this way
+- Waiting music on soundboard button 0: upbeat event walk-in music (straight pop: four-chord loops, a kick on the beat, a pluck arpeggio), made by Seraphim as it plays (no recording ships) and never quite the same twice; each piece has its own tune, tempo and band (flute, marimba or vibraphone; piano stabs and / or an organ pad, or a voice organ that babbles each chord as a syllable; with or without the pluck and the whistle; four on the floor or a pop beat). A click or Ctrl+0 fades it in over 2 s, again fades it out; it plays the same piece (kept in the settings) until a long press or Shift+click on it, fades across to a new one; it ducks to 30 % while another sound plays and comes back after. Its seed is in the button's tip and Settings → Debug; `seraphim.exe --music-seed <n>` plays that piece again
+- Hold one of your own sound buttons half a second, or Shift+click it, to turn its Loop on or off. Its right-click menu has only Replace… (the built-in sounds and button 0 have none)
+- `seraphim-cli state` lists, per screen, `waiting`: the sections in Preview that hold something (`preview` lists every section switched to Preview, empty ones too)
+- The test scripts check more: the CLI on its own (`help`, a table, `edid`, `profiles`, `queue`, `validate`, `watch`, `monitors --ddc` on real screens), `blackout toggle`, each section's Preview switch, the timer's typed forms, the soundboard and the waiting music aloud, and each section's switch put back; the report's checks by eye cover this release's changes
+- The test scripts: checks left out on purpose are "skipped", not failed (and only when something waits in Preview, not for an empty section switched to Preview); after a failed check the window waits for Enter; the zip's name says demo or real
+- `seraphim-cli sound 0` turns the music on or off, `sound 0 play` / `sound 0 stop`, `sound 0 shuffle` (a new piece); `state` lists `music` (playing, seed)
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
 - Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
 - Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
 - Tabular: click a column header to sort by it (again to reverse)
-- A red dot after the version while any screen shows something; a click opens the Show panel
+- The moving bars (a playing sound, a video's tile, the volume button) are six thin bars in the same space, centred, a wave passing across them; drawn at 15 fps rather than 30, so less work while sound plays
+- A resize grip (dots) in the bottom-right corner of the main window and the widget
+- The Checkerboard starts at the top-left corner (A1) instead of the middle, and every square has its name, cut ones partly
+- The Show panel's pattern tiles use its width, four across, as the media's recent tiles
+- Media: R (rotation) is a drag-or-type field like the size, now labelled S; double-click R for 0°
+- The floating Show panel has no Windows title bar: its title row moves it (not ▾ or its buttons), its own × closes it, its top and bottom edges make it taller or shorter, and a thin line goes round it; the taskbar still names it, the timer first while one runs
+- The ꙮ logo turns red while any screen shows something (the wordmark stays as it is); a click on it opens the Show panel
 - The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")
 - The message field remembers the last five messages sent (▾ beside it); Clear History on Exit clears them too
 - A picture or video dropped on the Show panel's Media section goes on that screen
@@ -111,7 +130,12 @@
 - Show panel: Preview is off by default, so every change shows at once; the Preview picture is crossed out. The checkbox beside Preview, under the pictures, turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
 - Show panel: the header is two even columns, the Preview picture over Preview and its checkbox, the Live picture over Live and Black. Each section's Preview | Live switch and Reset (now the curved arrow) sit on its title's row, in the same columns; the switch is one piece, its halves square where they meet
 - Show panel: no empty strip down its right side; the sections' scroll bar floats in the padding, so the header, the line and the sections line up on both sides. The section switches keep room either side of their words
-- Show panel title bar: Dock / Float, then Pin, then (docked) × at the far right
+- Show panel title bar: Dock / Float, then Pin, then × at the far right (floating, or docked in the Tabular view). Black moves from the title row to beside Live, under the Live picture
+- Stop every sound is Ctrl+Shift+0 (was Ctrl+0, now the waiting music), and stops the music too; `seraphim-cli sound stop` is now `sound stop all`
+- Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
+- A screen's square (tile and Inspector header) with nothing on it shows two thin corners on the canvas's or Inspector's own ground (no black fill), as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
+- The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end
+- Soundboard: its buttons sit in the middle of the bar. The Inspector was 6 px too wide and covered the bar's left edge; it keeps to its width now, so the panels beside it no longer overlap it either
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut

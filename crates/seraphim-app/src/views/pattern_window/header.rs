@@ -13,13 +13,31 @@ use seraphim_core::show::{Screen, Section};
 use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Dock /
-/// Float, Pin (the floating panel stays on top) and, docked, Close at the far right
-/// (floating, the window's own × closes it). All of it is centered on one line.
+/// Float, Pin (the floating panel stays on top) and Close at the far right: floating,
+/// or docked in the Tabular view (docked in the Graphical view, the canvas's Show button
+/// and Esc close it). Floating, the rest of the line moves the window (it has no title
+/// bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.settings.ui.patterns_docked;
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
+    // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
+    let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
+    // Floating in a window of its own: the line moves it, except where its buttons and
+    // ▾ are (they're added after, so they take the pointer first).
+    if !docked && !ui.ctx().embed_viewports() {
+        let rect = Rect::from_min_size(ui.cursor().min, line);
+        let grab = ui.interact(
+            rect,
+            egui::Id::unique("patterns-move-window"),
+            egui::Sense::drag(),
+        );
+        // This window's own, not Seraphim's: sent here rather than as a Command.
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
         crate::widgets::number_badge(
@@ -41,8 +59,9 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        const BUTTONS_W: f32 = 168.0;
-        let room = (ui.available_width() - BUTTONS_W).max(40.0);
+        // ▾, Dock and Pin; Close when floating or in the Tabular view.
+        let buttons = 3.0 + f32::from(u8::from(close));
+        let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
             ui.add(
@@ -51,6 +70,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                         .font(egui::FontId::new(13.5, theme::semibold()))
                         .color(theme::TEXT),
                 )
+                // Not selectable: a drag on it moves the floating window.
+                .selectable(false)
                 .truncate(),
             );
         });
@@ -70,9 +91,9 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                     }
                 }
             });
-        // Right to left: Close (docked), Pin, Dock / Float.
+        // Right to left: Close, Pin, Dock / Float.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if docked
+            if close
                 && Btn::icon(Icon::Close)
                     .kind(Kind::Quiet)
                     .tip(&t("close"))

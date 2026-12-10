@@ -15,9 +15,8 @@ use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
-/// The inspector's content inset from its left edge: the toolbar's inspector toggle
-/// starts there, over the inspector's number badge.
-const INSPECTOR_INSET: f32 = 14.0;
+/// Room the window buttons take at the toolbar's right end, with its margin.
+const WINDOW_BUTTONS_W: f32 = 3.0 * (theme::BUTTON_H + 8.0) + 8.0;
 
 pub fn toolbar(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::top("toolbar")
@@ -43,9 +42,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let s = &app.settings.ui;
     let table = s.view == View::Tabular;
 
-    // The right group starts where the inspector does (left of the soundboard), so its
-    // toggle never moves and lines up with the inspector's content.
-    let right_w = theme::INSPECTOR_W + 1.0 + crate::views::soundboard::WIDTH;
+    // The window buttons keep the right end; the rest is the left group's.
+    let right_w = WINDOW_BUTTONS_W;
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.right() - right_w, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
 
@@ -124,8 +122,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             };
             if table {
-                // Tabular │ Preview · ⚙: Interactive, frame rate and the inspector toggle
-                // don't apply here, so they're hidden rather than greyed.
+                // Tabular │ Preview · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
                 ui.add_space(GEAR_SPACE);
                 settings_button(ui, out);
                 crate::views::usage::in_row(ui, app);
@@ -178,38 +175,16 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(
-                right_rect
-                    .with_min_x(right_rect.left() + INSPECTOR_INSET)
-                    .with_max_x(right_rect.right() - 8.0),
-            )
-            .layout(Layout::left_to_right(Align::Center)),
-        |ui| {
-            if !table {
-                let r = Btn::icon(Icon::RightPanelOpen)
-                    .kind(if s.inspector {
-                        Kind::Normal
-                    } else {
-                        Kind::Quiet
-                    })
-                    .on(s.inspector)
-                    .tip(&t("inspector-tip"))
-                    .show(ui);
-                if r.clicked() {
-                    out.push(Command::ToggleInspector);
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                window_controls(ui, app, out)
-            });
-        },
+            .max_rect(right_rect.with_max_x(right_rect.right() - 8.0))
+            .layout(Layout::right_to_left(Align::Center)),
+        |ui| window_controls(ui, app, out),
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog).
+/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ turns
+/// red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-    Icon::Seraphim.paint(ui, r, theme::TEXT);
+    on_air(ui, app, out);
     ui.add_space(0.0);
 
     let mut job = LayoutJob::default();
@@ -273,28 +248,35 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             seraphim_core::settings::SettingsSection::About,
         ));
     }
-    on_air(ui, app, out);
     ui.add_space(10.0);
 }
 
-/// A red dot while any screen shows something (a pattern, media, the timer, a message,
-/// a mask or black), so it's seen with the Show panel closed. A click opens the Show panel
-/// on the first of them.
+/// The ꙮ logo: red while any screen shows something (a pattern, media, the timer, a
+/// message, a mask or black), so it's seen with the Show panel closed; then a click opens
+/// the Show panel on the first of them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let live: Vec<&seraphim_core::model::Monitor> = app
         .monitors()
         .iter()
         .filter(|m| !app.show.live(&m.key.id()).is_clear())
         .collect();
+    let sense = if live.is_empty() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), sense);
     let Some(first) = live.first() else {
+        Icon::Seraphim.paint(ui, r, theme::TEXT);
         return;
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-    ui.painter().circle_filled(
-        r.center(),
-        if resp.hovered() { 5.0 } else { 4.0 },
-        theme::live(),
-    );
+    // Brighter while hovered, as a link.
+    let color = if resp.hovered() {
+        theme::live().gamma_multiply(1.15)
+    } else {
+        theme::live()
+    };
+    Icon::Seraphim.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -454,14 +436,55 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// The bottom-right grip: drawn above everything, it takes a drag before what's under it.
+fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
+    let zone = Rect::from_min_max(r.right_bottom() - Vec2::splat(GRIP), r.right_bottom());
+    let resp = ui.interact(zone, Id::unique("resize-grip"), Sense::drag());
+    if resp.hovered() || resp.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeNorthWest);
+    }
+    if resp.drag_started() {
+        out.push(Command::BeginResize(ResizeDirection::SouthEast));
+    }
+    let color = if resp.hovered() || resp.dragged() {
+        theme::TEXT2
+    } else {
+        theme::TEXT3
+    };
+    let p = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::unique("resize-grip-paint"),
+    ));
+    // Rows of 1, 2, 3 dots from the top, right-aligned: a triangle in the corner.
+    let origin = r.right_bottom() - Vec2::splat(GRIP_STEP / 2.0 + 1.0);
+    for row in 0..3_u8 {
+        for col in 0..=row {
+            let at = origin - vec2(f32::from(col) * GRIP_STEP, f32::from(2 - row) * GRIP_STEP);
+            p.rect_filled(
+                Rect::from_center_size(at, Vec2::splat(GRIP_DOT)),
+                0.0,
+                color,
+            );
+        }
+    }
+}
+
 /// How far in from the window's edges it can be resized from.
 const RESIZE_EDGE: f32 = 5.0;
 
-/// Invisible grab zones along the window edges for resizing a borderless window.
+/// The resize grip's side, bottom right: three rows of dots, as Windows' own size grip.
+const GRIP: f32 = 14.0;
+/// The grip's dots: their size and the step between them.
+const GRIP_DOT: f32 = 2.0;
+const GRIP_STEP: f32 = 4.0;
+
+/// Grab zones along the window edges for resizing a borderless window, and a grip
+/// drawn in its bottom-right corner (dots in a triangle) that resizes both ways.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     const EDGE: f32 = RESIZE_EDGE;
     const CORNER: f32 = 12.0;
     let r = ui.ctx().content_rect();
+    resize_grip(ui, r, out);
     use ResizeDirection as D;
     let zones = [
         (
