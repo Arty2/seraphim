@@ -56,9 +56,9 @@
 ### Added
 - Settings → Window & Tray: Preview Color and Live Color (each with Reset), and a Custom accent color of your own
 - Deleting `show.json` while Seraphim runs resets the show within two seconds (every screen cleared; a blackout stays). Deleting `seraphim.conf` resets the settings to their defaults. Both are written again at the next change
-- Interactive mode: a click on a preview also moves the pointer to that spot on the screen (and still brings the window there forward); not in the demo
-- Inspector, Duplicate: warnings for a duplicate that may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape)
-- Inspector, Color: a note when the signal is YCbCr, often sent in the limited range (washed-out blacks), and where to set RGB Full
+- Interactive mode: right-click a preview for Move Pointer Here, which puts the mouse pointer on that spot on the screen, above the window's own menu. A click still only brings the window forward, so the pointer doesn't appear on an audience screen. Not in the demo
+- Inspector, Duplicate: a yellow warning sign beside Duplicate when it may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape); its tooltip explains
+- Inspector, Color: a yellow warning sign beside Color when the signal is YCbCr, often sent in limited range (washed-out blacks); its tooltip says where to set RGB, full range
 - `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
 - `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. One that only asks (`state`, `screenshot`) takes something away (off, none, stop) or acts on what runs (timer pause, reset, lap; sound back) doesn't, since nothing shows or plays: `--start` starts it for those too. The demo is never started this way
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")

@@ -1148,13 +1148,35 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
-pub fn caps_heading(ui: &mut Ui, text: &str) {
+pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
     let g = caps_galley(ui, text);
     ui.add_space(6.0);
     let (rect, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
-    ui.painter()
-        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+    let at = pos2(rect.left(), rect.top());
+    let drawn = Rect::from_min_size(at, g.size());
+    ui.painter().galley(at, g, theme::TEXT3);
+    drawn
+}
+
+/// A yellow warning sign just right of a title drawn at `title`; what's wrong shows when
+/// hovered.
+pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
+    const GAP: f32 = 6.0;
+    let r = Rect::from_center_size(
+        pos2(
+            title.right() + GAP + theme::ICON_SMALL / 2.0,
+            title.center().y,
+        ),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
+    Icon::WarningAlt.paint(ui, r, theme::WARNING);
+    ui.interact(
+        r.expand(3.0),
+        ui.scope_id().with(("warning", tip)),
+        Sense::hover(),
+    )
+    .on_hover_text(tip);
 }
 
 /// A section label's text, laid out as [`caps_heading`] draws it.

@@ -1384,18 +1384,18 @@ fn to_canvas(t: Rect, m: IRect, r: IRect) -> Option<Rect> {
     ))
 }
 
-/// An Interactive click waiting to be told from a double-click: the desktop point it
-/// landed on, and the window there, if any.
-type Clicked = ((i32, i32), Option<isize>);
+/// An Interactive right-click's menu: the desktop point it landed on (Move Pointer Here),
+/// and the window there, if any (its own menu below).
+type PointerMenu = ((i32, i32), Option<isize>);
 
 fn contains(r: &IRect, (x, y): (i32, i32)) -> bool {
     (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y)
 }
 
 /// Interactive mode over one preview (PLAN.md §1, mockup 01): hover outlines the window
-/// under the pointer and names it, click moves the pointer to that spot on the screen and
-/// focuses the window there, double-click maximizes or restores it, drag moves it (to
-/// another monitor too).
+/// under the pointer and names it, click focuses it, double-click maximizes or restores
+/// it, drag moves it (to another monitor too), right-click offers Move Pointer Here and
+/// the window's menu.
 pub(crate) fn interactive(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -1431,10 +1431,11 @@ pub(crate) fn interactive(
         Id::unique(("interactive", &now.key)),
         Sense::click_and_drag(),
     );
-    // A click (once it's clearly not a double-click) moves the pointer to that spot on
-    // the screen and brings the window there forward; a double-click runs that window's
-    // double-click action without either.
+    // A click brings the window under it forward (once it's clearly not a double-click);
+    // a double-click runs that window's double-click action without bringing it forward.
+    // The pointer stays where it is: on a screen the audience sees it would show.
     let clicked_id = Id::unique(("clicked_window", &now.key));
+    let at = resp.interact_pointer_pos().and_then(|p| to_desktop(map, p));
     // The window under a point on the desktop.
     let under = |at: (i32, i32)| {
         app.windows
@@ -1443,55 +1444,56 @@ pub(crate) fn interactive(
             .map(|w| w.hwnd)
     };
     if resp.clicked()
-        && let Some(at) = resp.interact_pointer_pos().and_then(|p| to_desktop(map, p))
+        && let Some(h) = at.and_then(under)
     {
-        let h = under(at);
-        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, (at, h)));
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, h));
     }
     match crate::widgets::single_or_double(ui, &resp) {
         Some(crate::widgets::Clicks::Double) => {
-            ui.ctx().data_mut(|d| d.remove::<Clicked>(clicked_id));
-            if let Some(h) = resp
-                .interact_pointer_pos()
-                .and_then(|p| to_desktop(map, p))
-                .and_then(under)
-            {
+            ui.ctx().data_mut(|d| d.remove::<isize>(clicked_id));
+            if let Some(h) = at.and_then(under) {
                 out.push(Command::RunPreferred(h));
             }
         }
         Some(crate::widgets::Clicks::Single) => {
-            if let Some(((x, y), h)) = ui.ctx().data_mut(|d| d.remove_temp::<Clicked>(clicked_id)) {
-                if let Some(h) = h {
-                    out.push(Command::FocusWindow(h));
-                }
-                out.push(Command::MovePointer(x, y));
+            if let Some(h) = ui.ctx().data_mut(|d| d.remove_temp::<isize>(clicked_id)) {
+                out.push(Command::FocusWindow(h));
             }
         }
         None => {}
     }
-    // Right-click a window: its menu, for the window under the pointer at the click (the
-    // pointer then moves onto the menu).
+    // Right-click: Move Pointer Here, then the menu of the window there, if any (for the
+    // spot and window at the click; the pointer then moves onto the menu).
     let menu_id = Id::unique(("window_menu", &now.key));
-    if resp.secondary_clicked() {
-        let hit = resp
-            .interact_pointer_pos()
-            .and_then(|p| to_desktop(map, p))
-            .and_then(|at| app.windows.iter().find(|w| contains(&w.rect, at)))
-            .map(|w| w.hwnd);
-        ui.ctx().data_mut(|d| match hit {
-            Some(h) => {
-                d.insert_temp(menu_id, h);
-            }
-            None => d.remove::<isize>(menu_id),
-        });
+    if resp.secondary_clicked()
+        && let Some(at) = at
+    {
+        let hit: PointerMenu = (at, under(at));
+        ui.ctx().data_mut(|d| d.insert_temp(menu_id, hit));
     }
-    if let Some(hwnd) = ui.ctx().data(|d| d.get_temp::<isize>(menu_id)) {
-        let shown = resp.context_menu(|ui| match app.windows.iter().find(|w| w.hwnd == hwnd) {
-            Some(w) => window_menu(ui, app, w, out),
-            None => ui.close(),
+    if let Some((spot, hwnd)) = ui.ctx().data(|d| d.get_temp::<PointerMenu>(menu_id)) {
+        let shown = resp.context_menu(|ui| {
+            crate::widgets::menu_begin(ui);
+            if crate::widgets::menu_row(
+                ui,
+                Some(Icon::Cursor1),
+                &app.i18n.t("pointer-here"),
+                None,
+                !app.is_demo(),
+            )
+            .on_hover_text(app.i18n.t("pointer-here-tip"))
+            .clicked()
+            {
+                out.push(Command::MovePointer(spot.0, spot.1));
+                ui.close();
+            }
+            if let Some(w) = hwnd.and_then(|h| app.windows.iter().find(|w| w.hwnd == h)) {
+                crate::widgets::menu_separator(ui);
+                window_menu(ui, app, w, out);
+            }
         });
         if shown.is_none() {
-            ui.ctx().data_mut(|d| d.remove::<isize>(menu_id));
+            ui.ctx().data_mut(|d| d.remove::<PointerMenu>(menu_id));
         }
     }
     let drag: Option<WinDrag> = ui.ctx().data(|d| d.get_temp(win_drag_id()));
@@ -1571,11 +1573,10 @@ fn window_menu(
     w: &seraphim_win::winlist::TopWindow,
     out: &mut Vec<Command>,
 ) {
-    use crate::widgets::{menu_begin, menu_check_row, menu_row, menu_separator};
+    use crate::widgets::{menu_check_row, menu_row, menu_separator};
     use seraphim_core::winactions::Preferred;
     use seraphim_win::winlist::WindowCommand;
     let t = |id: &str| app.i18n.t(id);
-    menu_begin(ui);
     let act = |ui: &mut Ui, out: &mut Vec<Command>, cmd: WindowCommand| {
         out.push(Command::Window(w.hwnd, cmd));
         ui.close();

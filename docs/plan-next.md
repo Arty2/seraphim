@@ -47,10 +47,11 @@ before it is.
   Live switch (one piece, square where its halves meet) and Reset (`reset`) on the
   right. With Preview off, the title and Reset only.
 
-## 4. Canvas: click a preview to move the pointer
+## 4. Canvas: move the pointer from a preview
 
-- In **Interactive** mode only, a click on a tile's live preview moves the mouse pointer
-  to the same spot on that screen (as PowerToys' Mouse Jump). Outside Interactive,
+- In **Interactive** mode only, right-click on a tile's live preview → **Move Pointer
+  Here** moves the mouse pointer to the same spot on that screen (as PowerToys' Mouse
+  Jump). Not on a plain click: the pointer would show on the audience's screen each time. Outside Interactive,
   clicks select and drag tiles as now.
 - Works for duplicates (the source's spot) and rotated or scaled screens; not on a
   duplicate staged to extend (dimmed and not interactive until Apply).

@@ -279,8 +279,12 @@ screens, Identify side by side) need a second extended screen.
       `seraphim-cli --start panic off` starts it.
 - [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
       back; muted before, it stays muted. On: solid red, as Mute.
-- [ ] **Interactive**: a click on a preview moves the pointer there (scaled and rotated
-      screens too).
+- [ ] **Interactive**: a click on a preview brings the window forward and leaves the
+      pointer where it is; right-click → Move Pointer Here moves it to that spot (scaled
+      and rotated screens too), above the window's menu (none over the bare desktop).
+- [ ] **Inspector warnings**: a duplicate on another card, with another refresh rate or
+      shape: a yellow sign beside Duplicate, the reasons in its tooltip. A YCbCr signal:
+      the sign beside Color.
 - [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
       Color and Live Color, each with Reset; they change at once everywhere.
 - [ ] **Deleted files**: with a pattern and a timer on a screen, delete `show.json`
