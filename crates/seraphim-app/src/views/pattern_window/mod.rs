@@ -2,7 +2,9 @@
 //! Patterns), each in Preview or Live, under a header that stays put. Floating, it's a
 //! window of its own beside Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
 //! works on the selected monitor (its title bar picks another); pinned, it stays on top.
-//! It closes with × or Esc, and stays open while you work elsewhere.
+//! Floating, it has no title bar: its header's title row moves it, and its × closes it.
+//! It closes with Esc, the canvas's Show button or, floating or docked in the Tabular
+//! view, its own ×; it stays open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
@@ -114,9 +116,9 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_min_inner_size([PANEL_W, 240.0])
         .with_max_inner_size([PANEL_W, f32::INFINITY])
         .with_resizable(true)
-        // Only close: the pane's own header has Dock (and Pin).
-        .with_minimize_button(false)
-        .with_maximize_button(false)
+        // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
+        // title still names it on the taskbar (the timer first while one runs).
+        .with_decorations(false)
         // Pinned, or while an overlay covers a screen: never under the overlays.
         .with_window_level(
             if app.pattern_window.as_ref().is_some_and(|w| w.on_top) || app.overlays_up() {
@@ -125,6 +127,17 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 egui::WindowLevel::Normal
             },
         );
+    // Where the system can't give it a window of its own, egui draws one in Seraphim's,
+    // in its own window colours: its frame and title bar take the panel's, so the
+    // panel is one ground from edge to edge. Put back after.
+    let ctx = ui.ctx().clone();
+    let style = ctx.embed_viewports().then(|| ctx.global_style());
+    if style.is_some() {
+        ctx.global_style_mut(|s| {
+            s.visuals.window_fill = theme::BG2;
+            s.visuals.widgets.open.weak_bg_fill = theme::BG2;
+        });
+    }
     ui.ctx().show_viewport_immediate(
         egui::ViewportId::from_hash_of("patterns"),
         builder,
@@ -132,12 +145,61 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::CentralPanel::default()
                 .frame(panel_frame())
                 .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
+            // A window of its own has no edge or shadow without a title bar: a line round
+            // it, and its top and bottom edges to make it taller or shorter. (Drawn by
+            // egui inside Seraphim's window, egui's own window has both.)
+            if !ui.ctx().embed_viewports() {
+                let r = ui.ctx().content_rect();
+                ui.painter().rect_stroke(
+                    r,
+                    0.0,
+                    egui::Stroke::new(1.0, theme::LINE2),
+                    egui::StrokeKind::Inside,
+                );
+                height_edges(ui);
+            }
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
             }
             escape_closes(ui, out);
         },
     );
+    if let Some(style) = style {
+        ctx.set_global_style(style);
+    }
+}
+
+/// The floating panel's top and bottom edges: dragged, it gets taller or shorter (its
+/// width is fixed).
+fn height_edges(ui: &mut Ui) {
+    /// How far in from the edge a drag resizes, in points.
+    const EDGE: f32 = 5.0;
+    let r = ui.ctx().content_rect();
+    let zones = [
+        (
+            egui::ResizeDirection::North,
+            Rect::from_min_max(r.left_top(), egui::pos2(r.right(), r.top() + EDGE)),
+            egui::CursorIcon::ResizeNorth,
+        ),
+        (
+            egui::ResizeDirection::South,
+            Rect::from_min_max(egui::pos2(r.left(), r.bottom() - EDGE), r.right_bottom()),
+            egui::CursorIcon::ResizeSouth,
+        ),
+    ];
+    for (dir, zone, cursor) in zones {
+        let id = egui::Id::unique(("patterns-resize", dir as u8));
+        let resp = ui.interact(zone, id, egui::Sense::drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        // This window's own, not Seraphim's: sent here rather than as a Command, which
+        // the main window carries out.
+        if resp.drag_started() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+        }
+    }
 }
 
 /// The floating panel's window title as last given to it, while it's open and floating.
@@ -150,18 +212,23 @@ pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
 }
 
 /// The panel's frame: padded, except at the bottom, where the sections scroll to the
-/// edge.
+/// edge. The scroll bar's gutter is inside the right padding, so the content sits in the
+/// middle: as much room left of it as right of it (the bar's own gutter included).
 fn panel_frame() -> egui::Frame {
-    let pad = PAD as i8;
     egui::Frame::new()
         .fill(theme::BG2)
         .inner_margin(egui::Margin {
-            left: pad,
-            right: pad,
-            top: pad,
+            left: SIDE_LEFT as i8,
+            right: SIDE_RIGHT as i8,
+            top: PAD as i8,
             bottom: 0,
         })
 }
+
+/// The frame's left and right margins: equal room each side of the content, the right
+/// one holding the scroll bar's gutter.
+const SIDE_LEFT: f32 = PAD + SCROLL_GUTTER / 2.0;
+const SIDE_RIGHT: f32 = PAD - SCROLL_GUTTER / 2.0;
 
 fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
@@ -171,8 +238,8 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The panel: its header, which stays put (the title bar, Preview and Live side by side,
-/// the Preview | Live switch and Black) and a line, over the four sections, which scroll
+/// The panel: its header, which stays put (the title bar with Black, Preview and Live
+/// side by side, the whole screen's Preview | Live switch) and a line, over the four sections, which scroll
 /// just under the line. With the pointer over it (and no field typed in), the timer keys
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
@@ -227,8 +294,9 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
     // The line under the header; the sections scroll right below it.
     // It runs edge to edge.
     let y = ui.cursor().top();
+    let edge = ui.max_rect();
     ui.painter().hline(
-        ui.max_rect().expand2(vec2(PAD, 0.0)).x_range(),
+        egui::Rangef::new(edge.left() - SIDE_LEFT, edge.right() + SIDE_RIGHT),
         y,
         egui::Stroke::new(1.0, theme::LINE),
     );
@@ -270,27 +338,6 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             ui.scroll_to_rect(r, Some(egui::Align::TOP));
         }
         areas.push((r, which));
-    }
-    // A picture or video dropped on the Media section: into this screen's Preview media.
-    if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
-        if app.settings.ui.patterns_docked {
-            // Docked, the drop also reaches the main window's own handling: it leaves
-            // this one alone.
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(media_drop_id(), *media));
-        }
-        let dropped = ui.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .find(|p| crate::app::media::is_media_file(p))
-        });
-        if let Some(path) = dropped
-            && crate::app::media::file_drag_pos(ui.ctx()).is_some_and(|p| media.contains(p))
-        {
-            out.push(Command::DropMedia(m.gdi_name.clone(), path));
-        }
     }
     // A picture or video dropped on the Media section: into this screen's Preview media.
     if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {

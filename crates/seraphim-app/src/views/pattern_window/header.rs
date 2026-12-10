@@ -1,5 +1,5 @@
-//! The panel's header: its title bar, the Preview and Live pictures, and the
-//! Preview | Live switch with Black.
+//! The panel's header: its title bar (with Black), the Preview and Live pictures, and
+//! the whole screen's Preview | Live switch; and each section's heading row.
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
@@ -11,14 +11,32 @@ use seraphim_core::show::{Screen, Section};
 
 use super::{WIDTH, any_live, edit};
 
-/// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
-/// floating panel stays on top), Dock / Float and, docked, Close (floating, the window's
-/// own × closes it). All of it is centered on one line.
+/// The monitor it works on (number, mark, name) with ▾ to pick another, then Black,
+/// Pin (floating only: it stays on top) and Dock / Float, on one line. Docked in the
+/// Tabular view or floating, Close too; docked in the Graphical view, the canvas's Show
+/// button and Esc close it. Floating, the rest of the line moves the window (it has no
+/// title bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.settings.ui.patterns_docked;
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
+    // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
+    let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
+    // Floating in a window of its own: the line moves it, except where its buttons and
+    // ▾ are (they're added after, so they take the pointer first).
+    if !docked && !ui.ctx().embed_viewports() {
+        let rect = Rect::from_min_size(ui.cursor().min, line);
+        let grab = ui.interact(
+            rect,
+            egui::Id::unique("patterns-move-window"),
+            egui::Sense::drag(),
+        );
+        // This window's own, not Seraphim's: sent here rather than as a Command.
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
         crate::widgets::number_badge(
@@ -40,8 +58,9 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        const BUTTONS_W: f32 = 168.0;
-        let room = (ui.available_width() - BUTTONS_W).max(40.0);
+        // ▾, Black and Dock; Pin when floating; Close when floating or in the Tabular view.
+        let buttons = 3.0 + f32::from(u8::from(!docked)) + f32::from(u8::from(close));
+        let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
             ui.add(
@@ -50,6 +69,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                         .font(egui::FontId::new(13.5, theme::semibold()))
                         .color(theme::TEXT),
                 )
+                // Not selectable: a drag on it moves the floating window.
+                .selectable(false)
                 .truncate(),
             );
         });
@@ -70,7 +91,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                 }
             });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if docked
+            if close
                 && Btn::icon(Icon::Close)
                     .kind(Kind::Quiet)
                     .tip(&t("close"))
@@ -94,40 +115,53 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             {
                 out.push(Command::DockPatternWindow(!docked));
             }
-            // Pin: the floating panel stays above other windows. Docked, it floats the
-            // panel and pins it in one go.
-            let pinned = on_top && !docked;
-            let icon = if pinned { Icon::PinFilled } else { Icon::Pin };
-            let tip = if docked {
-                "pattern-pin-docked-tip"
-            } else if pinned {
-                "pattern-unpin-tip"
-            } else {
-                "pattern-pin-tip"
-            };
-            if Btn::icon(icon)
-                .kind(Kind::Quiet)
-                .on(pinned)
-                .tip(&t(tip))
-                .show(ui)
-                .clicked()
-            {
-                if docked {
-                    out.push(Command::DockPatternWindow(false));
-                    out.push(Command::PinPatternWindow(true));
+            // Pin, floating only: the panel stays above other windows.
+            if !docked {
+                let icon = if on_top { Icon::PinFilled } else { Icon::Pin };
+                let tip = if on_top {
+                    "pattern-unpin-tip"
                 } else {
+                    "pattern-pin-tip"
+                };
+                if Btn::icon(icon)
+                    .kind(Kind::Quiet)
+                    .on(on_top)
+                    .tip(&t(tip))
+                    .show(ui)
+                    .clicked()
+                {
                     out.push(Command::PinPatternWindow(!on_top));
                 }
             }
+            black_button(ui, app, m, out);
         });
     });
 }
 
-/// The whole screen's Preview | Live switch, and Black (a square button) right of it.
+/// Black: fades the screen to black, as the panic eye does for the audience's screens;
+/// right-click blacks out every other screen.
+fn black_button(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let black = app.is_blacked_out(&m.gdi_name);
+    let resp = Btn::icon(Icon::ViewOff)
+        .on(black)
+        .tip(&t(if black {
+            "show-black-on-tip"
+        } else {
+            "show-black-tip"
+        }))
+        .show(ui);
+    if resp.clicked() {
+        out.push(Command::FadeBlackout(m.gdi_name.clone()));
+    }
+    let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
+    crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
+}
+
+/// The whole screen's Preview | Live switch, full width.
 ///
 /// Live is lit while anything set is Live, Preview otherwise. Preview puts every section
 /// in Preview; Live puts them all Live, and clicked again puts them all back in Preview.
-/// Black fades the screen to black, as the panic eye does for the audience's screens.
 pub(super) fn top_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -137,39 +171,21 @@ pub(super) fn top_row(
 ) {
     let t = |id: &str| app.i18n.t(id);
     let live = any_live(s);
-    let black = app.is_blacked_out(&m.gdi_name);
-    ui.horizontal(|ui| {
-        let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
-        let tips = [
-            t("show-stage-all-tip"),
-            t(if live {
-                "show-live-off-tip"
-            } else {
-                "show-live-all-tip"
-            }),
-        ];
-        let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
-        let set = Section::ALL.iter().any(|x| s.has(*x));
-        match preview_live(ui, app, id, w, !live, set, &tips) {
-            Some(true) => edit(out, m, ScreenEdit::StageAll(true)),
-            Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
-            None => {}
-        }
-        let resp = Btn::icon(Icon::ViewOff)
-            .on(black)
-            .tip(&t(if black {
-                "show-black-on-tip"
-            } else {
-                "show-black-tip"
-            }))
-            .show(ui);
-        if resp.clicked() {
-            out.push(Command::FadeBlackout(m.gdi_name.clone()));
-        }
-        // Right-click: every other screen to black, as the eye's.
-        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
-        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
-    });
+    let tips = [
+        t("show-stage-all-tip"),
+        t(if live {
+            "show-live-off-tip"
+        } else {
+            "show-live-all-tip"
+        }),
+    ];
+    let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
+    let set = Section::ALL.iter().any(|x| s.has(*x));
+    match preview_live(ui, app, id, vec2(WIDTH, theme::BUTTON_H), !live, set, &tips) {
+        Some(true) => edit(out, m, ScreenEdit::StageAll(true)),
+        Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
+        None => {}
+    }
 }
 
 /// Preview and Live side by side, as the screen would show them: what Live shows now,
@@ -219,15 +235,16 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
 /// screen's would push the sections far down).
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
-/// A section's Preview | Live switch, and Reset right of it (the section back as it
-/// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live.
-pub(super) fn stage_switch(
+/// A section's heading row: its name on the left, then its Preview | Live switch and
+/// Reset (the section back as it started, in Preview) on the right. Editing a section
+/// never changes the switch; with nothing set, it can't go Live.
+pub(super) fn section_heading(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     s: &Screen,
     section: Section,
+    name: &str,
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
@@ -242,40 +259,61 @@ pub(super) fn stage_switch(
             "show-live-empty-tip"
         }),
     ];
-    ui.horizontal(|ui| {
-        let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
-        if let Some(preview) = preview_live(ui, app, id, w, staged, set, &tips)
-            && preview != staged
-        {
-            edit(out, m, ScreenEdit::Stage(section, preview));
-        }
-        if Btn::icon(Icon::ResetAlt)
-            .kind(Kind::Quiet)
-            .enabled(set || !staged)
-            .tip(&t("show-reset-section-tip"))
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::Clear(section));
-        }
+    ui.add_space(6.0);
+    let line = vec2(WIDTH, theme::BUTTON_H);
+    ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
+        crate::widgets::caps_label(ui, name);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if Btn::icon(Icon::Reset)
+                .kind(Kind::Quiet)
+                .enabled(set || !staged)
+                .tip(&t("show-reset-section-tip"))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::Clear(section));
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                // Pushed right: the switch ends where Reset begins.
+                let gap = ui.available_width() - SECTION_SWITCH_W;
+                ui.add_space(gap.max(0.0));
+                if let Some(preview) = preview_live(
+                    ui,
+                    app,
+                    id,
+                    vec2(SECTION_SWITCH_W, SECTION_SWITCH_H),
+                    staged,
+                    set,
+                    &tips,
+                ) && preview != staged
+                {
+                    edit(out, m, ScreenEdit::Stage(section, preview));
+                }
+            });
+        });
     });
     ui.add_space(6.0);
 }
 
-/// A Preview | Live switch `w` wide, with no fill: the lit half is outlined all round in
+/// A section's switch, narrower and lower than the whole screen's, so the section's
+/// name fits left of it (the mockup's 176 × 30).
+const SECTION_SWITCH_W: f32 = 176.0;
+const SECTION_SWITCH_H: f32 = 30.0;
+
+/// A Preview | Live switch of `size`, with no fill: the lit half is outlined all round in
 /// its color (the accent for Preview, the audience red for Live), and its ring and label
 /// take that color. Which half was clicked: `Some(true)` for Preview.
 pub(super) fn preview_live(
     ui: &mut Ui,
     app: &SeraphimApp,
     id: egui::Id,
-    w: f32,
+    size: egui::Vec2,
     preview_on: bool,
     live_ok: bool,
     tips: &[String; 2],
 ) -> Option<bool> {
     let t = |id: &str| app.i18n.t(id);
-    let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
     ui.painter().rect_stroke(
         r,

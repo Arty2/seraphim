@@ -166,6 +166,11 @@ fn arguments() {
         Some(PathBuf::from("x"))
     );
     assert_eq!(args(&[]).unwrap().command, Command::Help);
+    // A negative number is a word, not an unknown option.
+    assert!(matches!(
+        args(&["sync", "offset", "-0.12"]).unwrap().command,
+        Command::Control(_)
+    ));
     for bad in [
         &["stage"][..],
         &["monitors", "x"],

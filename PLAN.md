@@ -6,7 +6,8 @@ lets you arrange, tune, black out and save display setups; put clocks, countdown
 masks, pictures and test patterns on screens; drive other apps' windows through the
 previews; and play cues from a soundboard.
 
-The UI is specified by the mockups in [`design/mockups/`](design/mockups/README.md).
+The UI as built is what the CI screenshots show (`seraphim.exe --screenshots`); new UI is proposed in
+[`design/mockups/`](design/mockups/README.md) before it's built.
 This document covers how to build it.
 
 ---
@@ -363,16 +364,20 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 | **Other always-on-top apps** fight Seraphim or the overlays | Overlay could cover Seraphim | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
 | **GPU / CPU cost of previews** | Battery drain | Frame-rate presets, background slowdown, pause when hidden, GPU downscale before readback |
 | **Hot-plug during the countdown** | Revert targets a missing monitor | Revert applies the snapshot with `SDC_ALLOW_CHANGES`. If it fails, fall back to `SDC_TOPOLOGY_EXTEND` and tell the user. |
-| **egui looks different from the mockups** (typography, AA) | Visual drift | Theme tokens in one module. Compare screenshots against `design/mockups/png/`. |
+| **egui looks different from the mockups** (typography, AA) | Visual drift | Theme tokens in one module. Compare the CI screenshots against the agreed proposals. |
 
 ---
 
 ## 11. Decisions
 
-1. **Network: the update check only.** Seraphim's one network request asks GitHub's API
+1. **Network: the update check, and the remote control's local server.** Seraphim's one
+   outgoing request asks GitHub's API
    for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
    Window & Tray turns it off). No telemetry or crash upload. Links open in the user's browser. CI
    still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
+   The remote control ([docs/plan-remote.md](docs/plan-remote.md)) listens on the local
+   network only while switched on (off at every start), behind a PIN; its server is
+   hand-written on `std::net`, so the no-network-crates rule stands.
 2. **Licence: GNU GPL v3 only** (`LICENSE`, SPDX `GPL-3.0-only`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info
@@ -409,8 +414,8 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 
 Everything needed is in this repository:
 
-- **Design reference:** `design/mockups/` — open `seraphim.html` with the query strings in its
-  README, or look at `png/`. `styles.css` holds the theme tokens to port into `theme.rs`.
+- **Design reference:** the CI screenshots for what is built (Build job, `screenshots-<sha>`
+  artifact); `design/mockups/` for proposals. `theme.rs` holds the theme tokens.
 - **Icons:** `assets/icons/carbon/` (every Carbon SVG the UI uses, plus licence) and the ꙮ app
   icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
 - **Decisions:** section 11 above, and the feature notes in section 1.

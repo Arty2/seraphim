@@ -3,12 +3,12 @@
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, caps_heading, chosen_outline};
+use crate::widgets::{Btn, chosen_outline};
 use egui::Ui;
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{MASK_PRESETS, Mask, Screen, Section};
 
-use super::header::stage_switch;
+use super::header::section_heading;
 use super::{edit, mark_of};
 
 /// Off, the mask presets and a shape of your own; a mask stays on with the clock, media
@@ -21,8 +21,7 @@ pub(super) fn mask_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-masks"));
-    stage_switch(ui, app, m, s, Section::Mask, out);
+    section_heading(ui, app, m, s, Section::Mask, &t("pw-masks"), out);
     let (sw, sh) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
     // The presets, each as wide as its label, a field for your own in the rest of the
     // row, then the bars' color (a square button); a lit preset, clicked, takes the mask

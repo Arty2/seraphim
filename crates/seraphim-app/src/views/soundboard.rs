@@ -4,8 +4,9 @@
 //! slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift: stop; Ctrl+0
 //! stops all); a playlist plays its entries, the key going to the next, Ctrl+Shift back.
 //! A sound or playlist file dropped on a slot loads it.
-//! The playing one shows an equalizer. The volume menu sits at the bottom; the buttons
-//! scroll above it when the window is short.
+//! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
+//! view only), with a short line under it; the volume menu at the bottom; the buttons
+//! scroll between them when the window is short.
 
 use egui::{Align2, CornerRadius, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
@@ -34,14 +35,22 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .frame(
             Frame::new()
                 .fill(theme::BG2)
-                .inner_margin(Margin::symmetric(((WIDTH - BUTTON) / 2.0) as i8, 10)),
+                // No side margins: everything is centred on the bar's own width, so it
+                // sits in the middle of what shows between its line and the window's edge.
+                .inner_margin(Margin::symmetric(0, 10)),
         )
         .show(ui, |ui| {
             // The volume keeps the bottom; the buttons scroll above it when the window is
             // too short for all of them.
             let full = ui.max_rect();
-            let buttons =
-                Rect::from_min_max(full.min, pos2(full.right(), full.bottom() - VOLUME_H - 6.0));
+            let mut top = full.top();
+            if app.settings.ui.view == seraphim_core::settings::View::Graphical {
+                top = inspector_toggle(ui, app, full, out);
+            }
+            let buttons = Rect::from_min_max(
+                pos2(full.left(), top),
+                pos2(full.right(), full.bottom() - VOLUME_H - 6.0),
+            );
             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("soundboard_scroll")
@@ -49,7 +58,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
-                    .show(ui, |ui| slots_column(ui, app, out));
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                            slots_column(ui, app, out);
+                        });
+                    });
             });
             let at = Rect::from_min_size(
                 pos2(
@@ -61,6 +74,47 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             volume(ui, app, at, out);
         });
 }
+
+/// The Inspector's toggle, centred at the top of the bar, and a short line under it.
+/// Where the buttons below may start.
+fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
+    let on = app.settings.ui.inspector;
+    let at = Rect::from_center_size(
+        pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let r = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            crate::widgets::Btn::icon(Icon::RightPanelOpen)
+                .kind(if on {
+                    crate::widgets::Kind::Normal
+                } else {
+                    crate::widgets::Kind::Quiet
+                })
+                .on(on)
+                .tip(&app.i18n.t("inspector-tip"))
+                .show(ui)
+        })
+        .inner;
+    if r.clicked() {
+        out.push(Command::ToggleInspector);
+    }
+    let y = at.bottom() + TOGGLE_LINE_GAP;
+    ui.painter().hline(
+        egui::Rangef::new(
+            full.center().x - TOGGLE_LINE_W / 2.0,
+            full.center().x + TOGGLE_LINE_W / 2.0,
+        ),
+        y,
+        Stroke::new(1.0, theme::LINE),
+    );
+    y + TOGGLE_LINE_GAP
+}
+
+/// The line under the Inspector's toggle: its length (a short rule, well inside the
+/// buttons' width) and the space above and below it.
+const TOGGLE_LINE_W: f32 = 18.0;
+const TOGGLE_LINE_GAP: f32 = 6.0;
 
 /// One button per sound: no fill or outline, only a fill while hovered; an empty slot (and
 /// every user slot while a file is dragged) shows a dashed outline only then.
@@ -203,7 +257,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .data_mut(|d| d.insert_temp(Id::unique(SLOT_RECTS_KEY), rects));
     if playing.is_some() {
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     }
 }
 

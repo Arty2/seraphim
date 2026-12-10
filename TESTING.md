@@ -239,7 +239,7 @@ prints what to collect:
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
 `version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; the Checkerboard's two grays meeting at the middle; Black all black; `red`, not a pattern,
+`patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -463,9 +463,26 @@ Apply for these (see "Apply" below for that).
       much later; ↓ back to 0: the green ghost goes. Restart: the offset is kept. Through the computer's own speakers with a laptop
       screen, the ghost should sit within a few hundredths of 0. Two Sync screens flash
       together, with one beep. Change the pattern: no beep left playing.
-- [ ] **Show panel layout**: float it: it can be made taller or shorter but not wider;
-      the buttons all fit (Mute and the volume, the size field, the mask color). One ×
-      (the window's own; docked, the panel's own). A line runs under the header; the
+- [ ] **Copy**: Settings → Debug's Copy, then paste in Notepad: the report. Select a few
+      lines in its text, right-click → Copy: only those lines; Select All, then Ctrl+C.
+      The Inspector's Copy (settings, specs) pastes too. Ctrl+C / Ctrl+V in a text field.
+- [ ] **Resize grip**: dots in the main window's bottom-right corner (and the widget's):
+      drag them to resize both ways; the cursor turns diagonal over them.
+- [ ] **Checkerboard**: starts at the top-left corner with A1 (light); every square shows
+      its name, the ones cut by the right and bottom edges partly.
+- [ ] **Pattern tiles**: four across the Show panel's width, as wide as the media's
+      recent tiles.
+- [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
+      its title row (the name, the number, the empty space; not ▾ or the buttons) to move
+      it, also to another monitor; its top and bottom edges make it taller or shorter, not
+      wider. The taskbar still names it (the timer first while one runs). The buttons all
+      fit (Mute and the volume, the size field, the mask color). Its own × in the title
+      row closes it. Docked in the Graphical view, no ×: the canvas's Show button
+      (lit while it's open) or Esc closes it; docked in the Tabular view, the panel's
+      own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
+      pictures, the screen's Preview | Live runs the full width on its own. Each
+      section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
+      Reset (a curved arrow) on the right of the same row. A line runs under the header; the
       sections scroll right under it, down to the window's bottom edge with no gap. The
       ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
       the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
@@ -486,8 +503,11 @@ Apply for these (see "Apply" below for that).
       rest; each shape's tip says what it's for; a shape the screen already has is greyed
       and its tip says why. Nowhere does an empty tip pop up.
 - [ ] **Media**: a video as media: the big picture shows its frame (with the play mark
-      over it), not only an icon. The name has the size on its right (1920 × 1080); the
-      recent pictures' tips give the name and size. Tile is greyed for a video. R: type
+      over it), sharp and in its own shape (not blurred or stretched), not only an
+      icon. The name has the size on its right (1920 × 1080, not 1088); the
+      recent pictures' tips give the name and size. Tile is greyed for a video. R is a
+      drag-or-type field like S (the size, labelled S): drag it (the angle applies when
+      let go), double-click for 0°, or type
       45 and Enter: the picture turns 45° on the screen, the tile and the panel (black
       corners on the screen); −90 gives 270°. The X label sits level with its field. The
       volume is as wide as the canvas's, with its ▾.
@@ -497,8 +517,12 @@ Apply for these (see "Apply" below for that).
 - [ ] **Download a link** (mpv and yt-dlp): paste a YouTube link, click the download
       arrow: it plays at once, "Downloading 1 video…" shows; when done the file is in
       `images\` and joins the recent pictures (what plays doesn't change).
-- [ ] **Black out all others from the Show panel**: right-click Black in the panel's top
+- [ ] **Black out all others from the Show panel**: right-click Black in the panel's title
       row: the same menu as the eye's, only as wide as its words (the eye's too).
+- [ ] **The screen's square** (tile header and Inspector header): nothing on the
+      screen: no fill (the canvas or Inspector shows through), two thin grey corners, top right and bottom left, no cross. A
+      timer, clock or stopwatch Live: its icon, white, almost filling the square. A
+      pattern or picture: as before. The Patterns section's None tile keeps its cross.
 - [ ] **Tile header**: the ☐ / ★ mark's top is level with the number square's top (as in
       the Inspector); the title is centered on the mark.
 - [ ] **Timer Set / Clear**: type 5, Set: the field greys out and counts down, Set reads
@@ -528,9 +552,10 @@ Apply for these (see "Apply" below for that).
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
-      unpinned, other windows can cover it; docked, Pin floats it pinned. Scrolling the
-      sections leaves the header (title bar, the Preview and Live pictures, the switch and
-      Black) in place. The header's Preview takes every section off the screen (the tile
+      unpinned, other windows can cover it; docked, there's no Pin. The content has the
+      same room left and right (the scroll bar in the right margin). Scrolling the
+      sections leaves the header (title bar with Black, the Preview and Live pictures,
+      the switch) in place. The header's Preview takes every section off the screen (the tile
       too, and the Live picture), Live puts them back and lights; Live again: all back in
       Preview; each section's own Preview | Live switch does the same for it alone; editing a
       staged section (a new pattern, a mask) doesn't show it until it's Live. Black fades
@@ -769,9 +794,11 @@ request #3, in rough order of risk.
 - [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
 - [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
+- [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
+      short line under it; the sound buttons start below the line and scroll under it.
+      The toolbar has the window buttons alone at its right end.
 - [ ] Narrow the window: button labels collapse to icons before anything overlaps (the
-      buttons never run under the inspector toggle or the window buttons); widen it and
-      the labels come back.
+      buttons never run under the window buttons); widen it and the labels come back.
 - [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
 - [ ] While the session has logged problems, a yellow warning sign replaces the gear; it

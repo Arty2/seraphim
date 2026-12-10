@@ -3,8 +3,9 @@
 Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arranges and
 tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
-edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is specified by
-[`design/mockups/`](design/mockups/README.md).
+edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md). The UI as built is what the CI
+screenshots show (`--screenshots`, the Build job's `screenshots-<sha>` artifact); new UI is
+proposed in [`design/mockups/`](design/mockups/README.md) first.
 
 ## Boundaries
 
@@ -13,8 +14,9 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
 - `seraphim-app`: egui UI; owns `AppState` on the UI thread, never blocks on I/O.
 - Nothing changes the user's displays unless built with the app's `apply` feature
   (off by default). Don't switch it on by default.
-- The only network request is the update check (WinHTTP). No HTTP/TLS crates
-  (`deny.toml`). No telemetry.
+- The only outgoing request is the update check (WinHTTP). The remote control's server
+  (docs/plan-remote.md, not built yet) listens on the local network only while switched
+  on. No HTTP/TLS crates (`deny.toml`). No telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 
 ## Data
@@ -37,7 +39,7 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); the UI is spe
   English on purpose (bug reports), and so is `seraphim-cli` (help, error messages):
   its users are scripts and agents reading JSON. Visual tokens come from
   `theme.rs`, shared controls from `widgets.rs`.
-- UI changes: check them in `--demo` (or the CI screenshots) against the mockups.
+- UI changes: check them in `--demo` or the CI screenshots, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).

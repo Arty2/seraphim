@@ -3,12 +3,12 @@
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, caps_heading};
+use crate::widgets::Btn;
 use egui::{RichText, Ui};
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{ClockMode, Screen, Section};
 
-use super::header::stage_switch;
+use super::header::section_heading;
 use super::{WIDTH, edit};
 
 /// The typed countdown's longest entry: a length with units (`100m30s`).
@@ -32,8 +32,7 @@ pub(super) fn clock_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    caps_heading(ui, &t("pw-clock"));
-    stage_switch(ui, app, m, s, Section::Timer, out);
+    section_heading(ui, app, m, s, Section::Timer, &t("pw-clock"), out);
     let clock = s.clock.as_ref();
     let mode = clock.map(|c| c.mode);
     let countdown = mode.filter(|m| m.counts_down());

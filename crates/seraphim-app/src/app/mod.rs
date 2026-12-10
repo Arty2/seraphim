@@ -1641,7 +1641,7 @@ impl eframe::App for SeraphimApp {
         }
         if equalizer && self.audio_state.as_ref().is_some_and(|s| s.playing) {
             // The activity equalizer animates.
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            ctx.request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
         }
         if self.is_demo() {
             // Still pictures, no capture; Seraphim's own window stands in the middle of

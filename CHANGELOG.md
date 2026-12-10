@@ -3,6 +3,11 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
+- Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
+- A video's picture in the Show panel was blurred and stretched: its preview is made at the panel's size, in the video's own shape, and the decoder's padding is cut off (1920 × 1088 is 1920 × 1080)
+- `seraphim-cli sync offset -0.12` was refused as an unknown option; a negative number is a value
+- A picture dropped on the Show panel's Media section was taken twice
 - Inspector: the ☐ / ★ beside the monitor's name sat low; it's centered on the name's capitals, as on the canvas
 - Bottom bar: Apply ran 8 px past the Inspector's right edge; Queue and Apply now line up with both of its edges
 - Loading a profile sets the brightness and contrast it saved, over DDC/CI, at once (like joins; they were saved but never set). The input source is saved but not switched. Load Profile stays available when only brightness or contrast differ
@@ -59,7 +64,13 @@
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
 - Number keys 1–9 select that monitor (with the pointer off the tiles); Esc clears the selection
 - Tabular: click a column header to sort by it (again to reverse)
-- A red dot after the version while any screen shows something; a click opens the Show panel
+- The moving bars (a playing sound, a video's tile, the volume button) are six thin bars in the same space, centred, a wave passing across them; drawn at 15 fps rather than 30, so less work while sound plays
+- A resize grip (dots) in the bottom-right corner of the main window and the widget
+- The Checkerboard starts at the top-left corner (A1) instead of the middle, and every square has its name, cut ones partly
+- The Show panel's pattern tiles use its width, four across, as the media's recent tiles; its content sits in the middle (the scroll bar's room is in the right margin); Pin shows only when it floats
+- Media: R (rotation) is a drag-or-type field like the size, now labelled S; double-click R for 0°
+- The floating Show panel has no Windows title bar: its title row moves it (not ▾ or its buttons), its own × closes it, its top and bottom edges make it taller or shorter, and a thin line goes round it; the taskbar still names it, the timer first while one runs
+- The ꙮ logo turns red while any screen shows something (the wordmark stays as it is); a click on it opens the Show panel
 - The window's title (and its taskbar button) leads with the longest overtime, as "+2:14 · Seraphim"; the floating Show panel's title leads with its screen's Live timer ("12:34 · 1⃣ Name")
 - The message field remembers the last five messages sent (▾ beside it); Clear History on Exit clears them too
 - A picture or video dropped on the Show panel's Media section goes on that screen
@@ -96,6 +107,11 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Show panel: Black sits in the title row (number, ★, name, ▾ … Black, Pin, Float); the screen's Preview | Live runs the full width under the pictures; each section's Preview | Live and Reset sit in its heading row, right of its name; Reset is a curved arrow
+- Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
+- A screen's square (tile and Inspector header) with nothing on it shows two thin corners on the canvas's or Inspector's own ground (no black fill), as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
+- The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end
+- Soundboard: its buttons sit in the middle of the bar. The Inspector was 6 px too wide and covered the bar's left edge; it keeps to its width now, so the panels beside it no longer overlap it either
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut
