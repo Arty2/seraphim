@@ -54,6 +54,8 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Settings → Window & Tray: Preview Color and Live Color (each with Reset), and a Custom accent color of your own
+- Deleting `show.json` while Seraphim runs resets the show within a second (every screen cleared; a blackout stays). Deleting `seraphim.conf` resets the settings to their defaults. Both are written again at the next change
 - Interactive mode: a click on a preview also moves the pointer to that spot on the screen (and still brings the window there forward); not in the demo
 - Inspector, Duplicate: warnings for a duplicate that may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape)
 - Inspector, Color: a note when the signal is YCbCr, often sent in the limited range (washed-out blacks), and where to set RGB Full
@@ -100,6 +102,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Preview is green, as vision mixers mark it (it was the accent); Live stays red
 - The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
 - A blackout shows in red, not the accent: the panic eye and the Show panel's Black turn solid red, as Mute does, and a monitor's eye turns red
 - Show panel: Preview is off by default, so every change shows at once; the Preview picture is crossed out. The checkbox beside Preview, under the pictures, turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview

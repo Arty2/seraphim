@@ -32,6 +32,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 crates/
 ├─ seraphim-core/src/
 │  ├─ model.rs      Monitor, MonitorKey, Mode, Rotation, mirrors, derived names/sizes
+│  ├─ filewatch.rs  a data file deleted while running (show.json, seraphim.conf) → reset
 │  ├─ edid.rs       EDID parser (base block, CTA-861 HDR, colorimetry, VRR)
 │  ├─ vendors.rs    PNP vendor ids          gamut.rs   sRGB/P3 coverage
 │  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)

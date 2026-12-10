@@ -268,6 +268,21 @@ screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
 
+#### This branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
+- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
+      beside Preview turns it on; Preview green, Live red; each section's Preview | Live
+      on its title row; no empty strip on the panel's right side.
+- [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
+      back; muted before, it stays muted. On: solid red, as Mute.
+- [ ] **Interactive**: a click on a preview moves the pointer there (scaled and rotated
+      screens too).
+- [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
+      Color and Live Color, each with Reset; they change at once everywhere.
+- [ ] **Deleted files**: with a pattern and a timer on a screen, delete `show.json`
+      from the data folder: within a second the screens clear (a blackout stays) and
+      nothing crashes. Delete `seraphim.conf`: settings go back to defaults. Both files
+      come back at the next change.
+
 #### The rest of the v0.3.0 plan (built, not yet tried on Windows)
 - [ ] **Accent**: cyan everywhere; Settings → Window & Tray → Accent Color: Windows shows
       Windows' own accent (Settings → Personalization → Colors).
