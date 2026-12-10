@@ -44,7 +44,8 @@ pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 fn main() {
     // `--demo`: made-up monitors in a throwaway settings folder; `--screenshots <dir>`
-    // (implies --demo) saves a PNG of each main view there and quits.
+    // (implies --demo) saves a PNG of each main view there and quits; with `--scene
+    // <name>`, only that one.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let screenshots = args
         .iter()
@@ -53,8 +54,15 @@ fn main() {
         // `--screenshots --demo` names no folder: don't save into one called "--demo".
         .filter(|a| !a.starts_with("--"))
         .map(PathBuf::from);
+    // `--scene <name>`: save only that one.
+    let scene = args
+        .iter()
+        .position(|a| a == "--scene")
+        .and_then(|i| args.get(i + 1))
+        .filter(|a| !a.starts_with("--"))
+        .cloned();
     let demo = (screenshots.is_some() || args.iter().any(|a| a == "--demo"))
-        .then_some(demo::DemoRun { screenshots });
+        .then_some(demo::DemoRun { screenshots, scene });
     let dirs = if demo.is_some() {
         demo_dirs()
     } else {

@@ -33,7 +33,7 @@ What the build can and can't change on your PC:
      `SHA256SUMS.txt`.
 2. Under **Artifacts** at the bottom of the run, download
    `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
-   inside it). Also worth a look: `screenshots-<commit>`, the demo-mode views CI took.
+   inside it). Also worth a look: `screenshots-<commit>`, the README's picture as CI took it.
    (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
 3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
    `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
@@ -56,7 +56,8 @@ laptop panel and a projector mirroring the 4K), drawn desktops instead of live p
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
-each main view there and quits (CI does this; see the run's `screenshots-…` artifact):
+each main view there and quits (`--scene 15-show-preview` saves only that one, as CI does
+for the README's picture; see the run's `screenshots-…` artifact):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
 

@@ -2,9 +2,9 @@
 
 HTML/CSS proposals for the Seraphim GUI, made for design review before a change is built.
 They are not shipped code, and they are not the reference for what is built: the app has
-moved on since most of them were drawn. **What is built is what the CI screenshots show**
-(`seraphim.exe --demo --screenshots <dir>`; the Build job uploads them as
-`screenshots-<sha>`). Start a new proposal from those.
+moved on since most of them were drawn. **What is built is what the demo's screenshots show**
+(`seraphim.exe --demo --screenshots <dir>`, one PNG per view; CI's Build job takes only
+the README's picture, as `screenshots-<sha>`). Start a new proposal from those.
 
 Rendered PNGs aren't kept here: they went stale as the app changed. Render a page into a
 folder of your own when you need pictures (Node and Playwright with Chromium).
