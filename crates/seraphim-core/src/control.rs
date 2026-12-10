@@ -149,6 +149,14 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// Whether it only asks (what's shown, a screenshot) and changes nothing. Such a
+    /// request doesn't start Seraphim: a start brings the saved show back on the screens.
+    pub fn only_asks(&self) -> bool {
+        matches!(self, Self::State | Self::Screenshot { .. })
+    }
+}
+
 /// The request as sent: the contract's version and the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Envelope {

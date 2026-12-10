@@ -5,6 +5,10 @@ use seraphim_core::model::{IRect, Monitor, MonitorKey};
 
 use super::SeraphimApp;
 
+/// The watched data files' places in the file watch's list.
+pub(super) const WATCH_SHOW: usize = 0;
+pub(super) const WATCH_SETTINGS: usize = 1;
+
 impl SeraphimApp {
     /// Changes one screen's layers, then brings its windows in line.
     pub(crate) fn edit_screen(
@@ -97,8 +101,9 @@ impl SeraphimApp {
         };
         for i in gone {
             match i {
-                0 => self.reset_show(ctx),
-                _ => self.reset_settings(ctx),
+                WATCH_SHOW => self.reset_show(ctx),
+                WATCH_SETTINGS => self.reset_settings(ctx),
+                _ => {}
             }
         }
     }
@@ -108,22 +113,10 @@ impl SeraphimApp {
         tracing::info!("show.json deleted: the show is reset");
         let screens: Vec<String> = self.monitors().iter().map(|m| m.gdi_name.clone()).collect();
         for g in screens {
-            self.edit_screen(ctx, &g, |s| {
-                *s = seraphim_core::show::Screen {
-                    blackout: s.blackout,
-                    ..Default::default()
-                };
-            });
+            self.edit_screen(ctx, &g, seraphim_core::show::Screen::keep_only_blackout);
         }
-        self.show.audience.clear();
-        // Screens not connected now keep only their blackout too.
-        self.show.screens.retain(|_, s| s.blackout);
-        for s in self.show.screens.values_mut() {
-            *s = seraphim_core::show::Screen {
-                blackout: true,
-                ..Default::default()
-            };
-        }
+        // Screens not connected now too, and the audience.
+        self.show.keep_only_blackouts();
         // The file is gone: nothing left to protect, and nothing written until a change.
         self.show_writable = true;
         self.show_saved = self.show.clone();
@@ -140,11 +133,6 @@ impl SeraphimApp {
         };
         self.startup.settings_writable = true;
         self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
-        // Something set waits in Preview: Preview stays on, or the next edit would put
-        // it Live unseen (as at start).
-        if self.show.holds_in_preview() {
-            self.settings.ui.show_preview = true;
-        }
         self.saved = self.settings.clone();
     }
 

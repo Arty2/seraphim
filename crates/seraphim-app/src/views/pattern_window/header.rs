@@ -483,14 +483,13 @@ fn switch_half(
         egui::FontId::new(fit.size, theme::semibold()),
         color,
     );
-    let with_ring = fit.ring;
-    let tw = if with_ring {
-        theme::ICON_SMALL + RING_GAP + text.size().x
+    let ring = if fit.ring {
+        theme::ICON_SMALL + RING_GAP
     } else {
-        text.size().x
+        0.0
     };
-    let left = r.center().x - tw / 2.0;
-    if with_ring {
+    let left = r.center().x - (ring + text.size().x) / 2.0;
+    if fit.ring {
         icon.paint(
             ui,
             Rect::from_center_size(
@@ -502,13 +501,8 @@ fn switch_half(
     }
     // Centered on what's drawn (the capitals), not the line's height.
     let ink = text.mesh_bounds.center().y;
-    let x = if with_ring {
-        left + theme::ICON_SMALL + RING_GAP
-    } else {
-        left
-    };
     ui.painter()
-        .galley(egui::pos2(x, r.center().y - ink), text, color);
+        .galley(egui::pos2(left + ring, r.center().y - ink), text, color);
     usable && resp.clicked()
 }
 
@@ -529,15 +523,21 @@ struct Fit {
 
 /// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the ring and
 /// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
+/// Kept between frames: it changes only with the width, the size or the language.
 fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
+    let labels = [app.i18n.t("show-stage"), app.i18n.t("show-live")];
+    let key = egui::Id::unique(("switch fit", w.to_bits(), size.to_bits(), &labels));
+    if let Some(fit) = ui.ctx().data(|d| d.get_temp::<Fit>(key)) {
+        return fit;
+    }
     let room = w - 2.0 * SIDE_ROOM;
     let widest = |size: f32| {
-        ["show-stage", "show-live"]
+        labels
             .iter()
-            .map(|k| {
+            .map(|label| {
                 ui.painter()
                     .layout_no_wrap(
-                        app.i18n.t(k),
+                        label.clone(),
                         egui::FontId::new(size, theme::semibold()),
                         theme::TEXT,
                     )
@@ -546,14 +546,17 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
             })
             .fold(0.0, f32::max)
     };
-    if theme::ICON_SMALL + RING_GAP + widest(size) <= room {
-        return Fit { size, ring: true };
-    }
-    let mut size = size;
-    while widest(size) > room && size > SMALLEST {
-        size = (size - 0.5).max(SMALLEST);
-    }
-    Fit { size, ring: false }
+    let fit = if theme::ICON_SMALL + RING_GAP + widest(size) <= room {
+        Fit { size, ring: true }
+    } else {
+        let mut size = size;
+        while widest(size) > room && size > SMALLEST {
+            size = (size - 0.5).max(SMALLEST);
+        }
+        Fit { size, ring: false }
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(key, fit));
+    fit
 }
 
 /// The lit half's outline.

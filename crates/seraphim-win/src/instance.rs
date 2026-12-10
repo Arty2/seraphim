@@ -52,10 +52,7 @@ impl SingleInstance {
     /// means the check itself failed: carry on without it.
     pub fn acquire(come_forward: bool) -> windows::core::Result<Option<Self>> {
         if let Some(mutex) = take_mutex()? {
-            return Ok(Some(Self {
-                mutex,
-                listener: None,
-            }));
+            return Ok(Some(Self::holding(mutex)));
         }
         if !come_forward {
             // The other copy may be closing (seraphim-cli starts one when its pipe has
@@ -63,10 +60,7 @@ impl SingleInstance {
             for _ in 0..CLOSING_TRIES {
                 std::thread::sleep(CLOSING_STEP);
                 if let Some(mutex) = take_mutex()? {
-                    return Ok(Some(Self {
-                        mutex,
-                        listener: None,
-                    }));
+                    return Ok(Some(Self::holding(mutex)));
                 }
             }
             return Ok(None);
@@ -76,10 +70,14 @@ impl SingleInstance {
         }
         // Nobody answered: the other copy may have quit, or given single instance up.
         // Try once more before quitting with nothing to show.
-        Ok(take_mutex()?.map(|mutex| Self {
+        Ok(take_mutex()?.map(Self::holding))
+    }
+
+    fn holding(mutex: HANDLE) -> Self {
+        Self {
             mutex,
             listener: None,
-        }))
+        }
     }
 
     /// Listens for later launches; `on_show` runs on the listener thread for each.

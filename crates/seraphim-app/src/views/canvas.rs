@@ -1435,21 +1435,27 @@ pub(crate) fn interactive(
     // the screen and brings the window there forward; a double-click runs that window's
     // double-click action without either.
     let clicked_id = Id::unique(("clicked_window", &now.key));
-    let under = |p: Option<egui::Pos2>| {
-        p.and_then(|p| to_desktop(map, p))
-            .and_then(|at| app.windows.iter().find(|w| contains(&w.rect, at)))
+    // The window under a point on the desktop.
+    let under = |at: (i32, i32)| {
+        app.windows
+            .iter()
+            .find(|w| contains(&w.rect, at))
             .map(|w| w.hwnd)
     };
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().and_then(|p| to_desktop(map, p))
     {
-        let h = under(resp.interact_pointer_pos());
+        let h = under(at);
         ui.ctx().data_mut(|d| d.insert_temp(clicked_id, (at, h)));
     }
     match crate::widgets::single_or_double(ui, &resp) {
         Some(crate::widgets::Clicks::Double) => {
             ui.ctx().data_mut(|d| d.remove::<Clicked>(clicked_id));
-            if let Some(h) = under(resp.interact_pointer_pos()) {
+            if let Some(h) = resp
+                .interact_pointer_pos()
+                .and_then(|p| to_desktop(map, p))
+                .and_then(under)
+            {
                 out.push(Command::RunPreferred(h));
             }
         }

@@ -333,6 +333,7 @@ impl SeraphimApp {
                 }
                 let history_size = new.safety.history_size as usize;
                 self.settings = *new;
+                super::keep_preview_if_held(&mut self.settings.ui, &self.show);
                 seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
                 self.reapply_prefs();
                 let trimmed = history_size < self.history.len();

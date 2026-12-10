@@ -783,6 +783,19 @@ impl Screen {
         }
     }
 
+    /// Clear but for its blackout.
+    pub fn keep_only_blackout(&mut self) {
+        *self = Screen {
+            blackout: self.blackout,
+            ..Screen::default()
+        };
+    }
+
+    /// Whether the show keeps it: anything set, or the mask's white.
+    fn worth_keeping(&self) -> bool {
+        !self.is_clear() || self.mask_white
+    }
+
     /// Whether something set is held in Preview: putting the screen all Live would show
     /// something new.
     pub fn holds_in_preview(&self) -> bool {
@@ -900,7 +913,7 @@ impl Show {
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
-        if s.is_clear() && !s.mask_white {
+        if !s.worth_keeping() {
             self.screens.remove(id);
         } else {
             self.screens.insert(id.to_owned(), s);
@@ -922,8 +935,18 @@ impl Show {
         for s in self.screens.values_mut() {
             s.staged = Staged::default();
         }
-        self.screens.retain(|_, s| !s.is_clear() || s.mask_white);
+        self.screens.retain(|_, s| s.worth_keeping());
         true
+    }
+
+    /// The show reset (its file deleted): no audience, and every screen clear but for
+    /// its blackout.
+    pub fn keep_only_blackouts(&mut self) {
+        self.audience.clear();
+        self.screens.retain(|_, s| s.blackout);
+        for s in self.screens.values_mut() {
+            s.keep_only_blackout();
+        }
     }
 
     /// Whether the audience sees screen `id`.
@@ -2131,6 +2154,28 @@ mod tests {
         let before = show.clone();
         assert!(!show.all_live());
         assert_eq!(show, before);
+    }
+
+    #[test]
+    fn a_reset_keeps_only_blackouts() {
+        let mut show = Show::default();
+        show.update("dark", |s| {
+            s.blackout = true;
+            s.pattern = Some(Pattern::Grid);
+            s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        });
+        show.update("lit", |s| s.pattern = Some(Pattern::Grid));
+        show.set_audience("lit", true);
+        show.keep_only_blackouts();
+        assert!(show.audience.is_empty());
+        assert!(!show.screens.contains_key("lit"));
+        assert_eq!(
+            show.screen("dark"),
+            Screen {
+                blackout: true,
+                ..Screen::default()
+            }
+        );
     }
 
     #[test]

@@ -780,8 +780,11 @@ impl SeraphimApp {
             None
         } else {
             let wake = ctx.clone();
+            let mut files = vec![PathBuf::new(); 2];
+            files[show::WATCH_SHOW] = startup.dirs.show_file();
+            files[show::WATCH_SETTINGS] = settings_path.clone();
             seraphim_core::filewatch::FileWatch::spawn(
-                vec![startup.dirs.show_file(), settings_path.clone()],
+                files,
                 seraphim_core::filewatch::EVERY,
                 move || wake.request_repaint(),
             )
@@ -789,11 +792,7 @@ impl SeraphimApp {
             .ok()
         };
         let show = show_loaded.show;
-        // Something set waits in Preview (saved with Preview on): keep Preview on, or the
-        // panel would hide it and the next edit would put it Live.
-        if show.holds_in_preview() {
-            settings.ui.show_preview = true;
-        }
+        keep_preview_if_held(&mut settings.ui, &show);
         let history = {
             let path = startup.dirs.history_file();
             let loaded =
@@ -1119,17 +1118,14 @@ impl SeraphimApp {
         if self.accent_applied == Some(want) {
             return;
         }
-        let rgb = |c: seraphim_core::settings::Rgb| {
-            let [r, g, b] = c.0;
-            egui::Color32::from_rgb(r, g, b)
-        };
+        let rgb = theme::rgb;
         let accent = match w.accent {
             Accent::Cyan => theme::CYAN,
             Accent::Custom => rgb(w.accent_custom),
             Accent::Windows => (!self.is_demo())
                 .then(seraphim_win::os::accent_rgb)
                 .flatten()
-                .map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
+                .map_or(theme::CYAN, |c| rgb(seraphim_core::settings::Rgb(c))),
         };
         theme::set_accent(accent);
         theme::set_show_colors(rgb(w.preview_color), rgb(w.live_color));
@@ -1940,6 +1936,17 @@ impl PatternWindowState {
     /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
         selected.or(self.last.as_ref())
+    }
+}
+
+/// Something set waits in Preview (saved, or kept, with Preview on): Preview stays on,
+/// or the panel would hide it and the next edit would put it Live unseen.
+fn keep_preview_if_held(
+    ui: &mut seraphim_core::settings::UiState,
+    show: &seraphim_core::show::Show,
+) {
+    if show.holds_in_preview() {
+        ui.show_preview = true;
     }
 }
 

@@ -46,7 +46,8 @@ pub fn problems(source: &Monitor, dup: &Monitor) -> Vec<Problem> {
     if source.color.hdr_enabled != dup.color.hdr_enabled {
         out.push(Problem::Hdr);
     }
-    if (shape(source) - shape(dup)).abs() / shape(source) > SAME_SHAPE {
+    let theirs = shape(source);
+    if (theirs - shape(dup)).abs() / theirs > SAME_SHAPE {
         out.push(Problem::Shape);
     }
     out

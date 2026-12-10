@@ -2,6 +2,7 @@
 //! from them. Change colours and sizes here, nowhere else.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, Style, Visuals};
+use seraphim_core::settings::Rgb;
 
 // Backgrounds
 pub const BG: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
@@ -24,8 +25,14 @@ pub const TEXT2: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
 /// Dim text (hints, subtitles): 4.5:1 on the window and panel backgrounds (WCAG AA).
 pub const TEXT3: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
 
-/// Seraphim's own accent: Carbon Cyan 40.
-pub const CYAN: Color32 = Color32::from_rgb(0x33, 0xb1, 0xff);
+/// Seraphim's own accent: Carbon Cyan 40 (the default kept with the settings).
+pub const CYAN: Color32 = rgb(Rgb::CYAN);
+
+/// A colour as Settings keeps it, to draw with.
+pub const fn rgb(c: Rgb) -> Color32 {
+    let [r, g, b] = c.0;
+    Color32::from_rgb(r, g, b)
+}
 
 /// The accent now, packed RGB: [`CYAN`], or Windows' own when Settings asks for it.
 static ACCENT_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x33b1ff);
@@ -75,9 +82,9 @@ fn unpack(v: u32) -> Color32 {
 /// Destructive actions waiting for confirmation (Carbon's red 60).
 pub const DANGER: Color32 = Color32::from_rgb(0xda, 0x1e, 0x28);
 /// Live by default: what the screen shows, as the audience red, light to read on dark.
-pub const LIVE_RED: Color32 = Color32::from_rgb(0xff, 0x6b, 0x72);
+pub const LIVE_RED: Color32 = rgb(Rgb::LIVE_RED);
 /// Preview by default: Carbon's Green 40, light to read on dark.
-pub const PREVIEW_GREEN: Color32 = Color32::from_rgb(0x42, 0xbe, 0x65);
+pub const PREVIEW_GREEN: Color32 = rgb(Rgb::PREVIEW_GREEN);
 /// Sound sent to a monitor without speakers (Carbon's orange 40).
 pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
 /// Warnings: unsaved changes, session problems.

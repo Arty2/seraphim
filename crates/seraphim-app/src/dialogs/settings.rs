@@ -1108,8 +1108,7 @@ const COLOR_W: f32 = 48.0;
 
 /// A colour swatch that opens egui's colour picker.
 fn color_button(ui: &mut Ui, c: &mut seraphim_core::settings::Rgb) {
-    let [r, g, b] = c.0;
-    let mut col = egui::Color32::from_rgb(r, g, b);
+    let mut col = theme::rgb(*c);
     ui.scope(|ui| {
         ui.spacing_mut().interact_size = egui::vec2(COLOR_W, theme::BUTTON_H);
         if egui::color_picker::color_edit_button_srgba(

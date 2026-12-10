@@ -329,9 +329,7 @@ fn control(
     source: &dyn Source,
     request: &seraphim_core::control::Request,
 ) -> Result<Value, CliError> {
-    use seraphim_core::control::{Envelope, Reply, Request, VERSION as WIRE};
-    // Asking is no reason to start it: a start brings the saved show back on the screens.
-    let only_asks = matches!(request, Request::State | Request::Screenshot { .. });
+    use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
     let line = serde_json::to_string(&Envelope {
         version: WIRE,
         request: request.clone(),
@@ -339,7 +337,9 @@ fn control(
     .map_err(|e| CliError::Failed(e.to_string()))?;
     let answer = match source.control(&line) {
         Some(answer) => answer,
-        None if only_asks => return Err(CliError::NotFound("Seraphim isn't running".into())),
+        None if request.only_asks() => {
+            return Err(CliError::NotFound("Seraphim isn't running".into()));
+        }
         None => match source.start() {
             Ok(true) => source
                 .control(&line)
