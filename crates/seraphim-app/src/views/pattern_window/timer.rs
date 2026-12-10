@@ -379,20 +379,29 @@ pub(super) fn message_row(
         .unwrap_or_else(|| shown.to_owned());
     let showing = !shown.is_empty() && typed.trim() == shown;
     let earlier = app.settings.test_pattern.recent_messages();
+    let (label, tip) = if showing {
+        (t("pw-message-hide"), t("pw-message-hide-tip"))
+    } else {
+        (t("pw-message-send"), t("pw-message-send-tip"))
+    };
+    let list_tip = t("pw-message-earlier-tip");
     ui.horizontal(|ui| {
-        let button_w = 72.0;
         let gap = ui.spacing().item_spacing.x;
+        // Both buttons measured, so the row ends where the panel's grid does.
+        let send = Btn::text(&label)
+            .min_width(72.0)
+            .enabled(showing || !typed.trim().is_empty())
+            .tip(&tip);
         // ▾ beside the field: the messages sent before (a click fills the field).
-        let list_w = if earlier.is_empty() { 0.0 } else { 28.0 + gap };
+        let list = (!earlier.is_empty()).then(|| Btn::icon(Icon::ChevronDown).tip(&list_tip));
+        let list_w = list.as_ref().map_or(0.0, |b| b.width(ui) + gap);
         let resp = ui.add(
             crate::widgets::field(&mut typed)
                 .hint_text(t("pw-message-hint"))
-                .desired_width(WIDTH - button_w - gap - list_w),
+                .desired_width(WIDTH - send.width(ui) - gap - list_w),
         );
-        if !earlier.is_empty() {
-            let list = Btn::icon(Icon::ChevronDown)
-                .tip(&t("pw-message-earlier-tip"))
-                .show(ui);
+        if let Some(list) = list {
+            let list = list.show(ui);
             egui::Popup::menu(&list)
                 .frame(crate::widgets::popup_frame())
                 .align(egui::RectAlign::BOTTOM_END)
@@ -408,17 +417,7 @@ pub(super) fn message_row(
                 });
         }
         let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let (label, tip) = if showing {
-            (t("pw-message-hide"), t("pw-message-hide-tip"))
-        } else {
-            (t("pw-message-send"), t("pw-message-send-tip"))
-        };
-        let clicked = Btn::text(&label)
-            .min_width(button_w)
-            .enabled(showing || !typed.trim().is_empty())
-            .tip(&tip)
-            .show(ui)
-            .clicked();
+        let clicked = send.show(ui).clicked();
         if clicked && showing {
             edit(out, m, ScreenEdit::Message(String::new()));
             typed.clear();

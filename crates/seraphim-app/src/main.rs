@@ -248,6 +248,18 @@ fn run(
         }
     }
 
+    // The screenshots' size, whatever was saved: room for the canvas beside the docked
+    // Show panel and the Inspector.
+    if startup
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.screenshots.is_some())
+    {
+        viewport = viewport
+            .with_inner_size(demo::SHOT_SIZE)
+            .with_maximized(false);
+    }
+
     let options = eframe::NativeOptions {
         viewport,
         // eframe's centring overrides any position, so only centre when none was restored.

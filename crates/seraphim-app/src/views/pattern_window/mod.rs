@@ -33,6 +33,9 @@ const WIDTH: f32 = 4.0 * 84.0;
 /// padding, so everything lines up on both sides.
 const PANEL_W: f32 = WIDTH + 2.0 * PAD;
 
+/// Docked, egui's line between the panel and the canvas takes a point of its width too.
+const DOCKED_W: f32 = PANEL_W + 1.0;
+
 /// Whether a section's content is on the screen, waiting on Stage, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
     if !s.has(section) {
@@ -88,7 +91,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         return;
     };
     egui::Panel::right("patterns_dock")
-        .exact_size(PANEL_W)
+        .exact_size(DOCKED_W)
         .resizable(false)
         .frame(panel_frame())
         .show(ui, |ui| panel(ui, app, &m, "patterns_dock_scroll", out));
@@ -297,19 +300,21 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
     ui.spacing_mut().item_spacing.y = 0.0;
     // The scroll area reaches into the right padding, where its floating bar is drawn,
     // clear of the sections.
+    // A child the panel doesn't grow to hold: counted as content, the padding it reaches
+    // into would push the docked panel's edge right, under the canvas.
     let r = ui.available_rect_before_wrap();
     let wide = Rect::from_min_max(r.min, egui::pos2(r.max.x + PAD, r.max.y));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| {
-        ui.set_clip_rect(wide.intersect(ui.ctx().content_rect()));
-        egui::ScrollArea::vertical()
-            .id_salt(scroll_id)
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = gap;
-                ui.add_space(PAD);
-                body(ui, app, m, &screen, out);
-            });
-    });
+    let mut scroll = ui.new_child(egui::UiBuilder::new().max_rect(wide));
+    scroll.set_clip_rect(wide.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical()
+        .id_salt(scroll_id)
+        .auto_shrink(false)
+        .show(&mut scroll, |ui| {
+            ui.spacing_mut().item_spacing.y = gap;
+            ui.add_space(PAD);
+            body(ui, app, m, &screen, out);
+        });
+    ui.advance_cursor_after_rect(r);
 }
 
 /// Whether anything set on the screen is Live.

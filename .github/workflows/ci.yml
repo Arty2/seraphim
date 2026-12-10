@@ -121,6 +121,10 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
+          # The runner's screen is 1024 × 768, smaller than the demo's window: Windows
+          # would shrink it to fit. Full HD holds it.
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop }
+          catch { Write-Warning "display resolution: $_" }
           $out = Join-Path $PWD "screenshots"
           $exe = "target/${{ matrix.target }}/release/seraphim.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"" -PassThru

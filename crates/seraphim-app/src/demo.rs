@@ -962,6 +962,11 @@ pub struct Shots {
     waited: u32,
 }
 
+/// The window's size for `--screenshots`, in points: wide enough that the canvas has
+/// room beside the docked Show panel and the Inspector. CI's screen is set to 1920 × 1080
+/// to hold it.
+pub const SHOT_SIZE: [f32; 2] = [1600.0, 900.0];
+
 /// Frames to let a scene settle (animations, popups, window resizes) before capturing.
 const SETTLE: u32 = 24;
 
