@@ -30,6 +30,13 @@ To look around without real screens, run `seraphim.exe --demo`.
 Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
 versions, and this can be turned off.
 
+**Remote control (planned, not built yet).** Phones and tablets on the same network
+will be able to run the Show panel from a web browser, by scanning a QR code or typing
+an address and a PIN. The connection is encrypted with a certificate that Seraphim
+creates itself rather than one issued by a certificate authority, so a browser shows a
+security warning the first time it connects. The warning is expected; continue to the
+page to connect. See [the proposal](docs/proposals/remote-control.md).
+
 ## Build it yourself
 
 You need this to run the hardware tests ([TESTING.md](TESTING.md), section 2) or to

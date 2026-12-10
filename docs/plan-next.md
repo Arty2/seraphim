@@ -21,7 +21,7 @@ moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it starte
 
 ## 2. Remote control: the Show panel on another device
 
-Worked out in [plan-remote.md](plan-remote.md) (decisions and designs), kept for later;
+Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs), kept for later;
 the notes below are the starting point it answered.
 
 - A web app that copies the Show panel's look, for a phone or tablet on the same Wi-Fi

@@ -3,9 +3,11 @@
 Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arranges and
 tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
-edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md). The UI as built is what
-`seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI saves only the README's
-picture, in the Build job's `screenshots-<sha>` artifact); new UI is proposed in [`design/mockups/`](design/mockups/README.md) first.
+edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
+proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
+what `seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI saves only the
+README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is proposed in
+[`design/mockups/`](design/mockups/README.md) first.
 
 ## Boundaries
 
@@ -15,7 +17,7 @@ picture, in the Build job's `screenshots-<sha>` artifact); new UI is proposed in
 - Nothing changes the user's displays unless built with the app's `apply` feature
   (off by default). Don't switch it on by default.
 - The only outgoing request is the update check (WinHTTP). The remote control's server
-  (docs/plan-remote.md, not built yet) listens on the local network only while switched
+  (docs/proposals/remote-control.md, not built yet) listens on the local network only while switched
   on. No HTTP/TLS crates (`deny.toml`). No telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 
