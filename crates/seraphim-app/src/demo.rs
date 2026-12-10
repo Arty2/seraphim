@@ -1116,8 +1116,10 @@ const SCENES: &[Scene] = &[
         if frame != 0 {
             return;
         }
-        // Every section set and held in Preview: the countdown and message from the
-        // scene before, a picture, a 4:3 mask and the Grid.
+        // Preview on (the scene before shows it off, the default). Every section set
+        // and held in Preview: the countdown and message from the scene before, a
+        // picture, a 4:3 mask and the Grid.
+        app.settings.ui.show_preview = true;
         use crate::app::ScreenEdit;
         load_picture(app, ctx);
         screen_1(app, ctx, ScreenEdit::Media(true));

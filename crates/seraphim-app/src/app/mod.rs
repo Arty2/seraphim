@@ -104,6 +104,11 @@ pub enum Command {
     Identify,
     /// The panic eye held: its screens fade out (or back in).
     FadePanic,
+    /// Interactive mode's click on a preview: the pointer to that spot on the desktop.
+    MovePointer(i32, i32),
+    /// The Show panel's Preview on, or off (every change goes Live at once). Off only
+    /// when nothing set is held in Preview.
+    SetShowPreview(bool),
     /// Opens a URL or folder with the shell.
     Open(String),
     CopyText(String),

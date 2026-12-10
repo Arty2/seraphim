@@ -40,7 +40,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        const BUTTONS_W: f32 = 168.0;
+        const BUTTONS_W: f32 = 204.0;
         let room = (ui.available_width() - BUTTONS_W).max(40.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
@@ -78,6 +78,26 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                     .clicked()
             {
                 out.push(Command::OpenPatternWindow(None));
+            }
+            // Preview: set up out of sight, then put Live. Off, every change goes Live.
+            let preview = app.settings.ui.show_preview;
+            let held = app.show.holds_in_preview();
+            let tip = if !preview {
+                "show-preview-on-tip"
+            } else if held {
+                "show-preview-held-tip"
+            } else {
+                "show-preview-off-tip"
+            };
+            if Btn::icon(Icon::RadioButton)
+                .kind(Kind::Quiet)
+                .on(preview)
+                .enabled(!preview || !held)
+                .tip(&t(tip))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::SetShowPreview(!preview));
             }
             // Dock beside the Inspector, or float in a window of its own.
             let (icon, tip) = if docked {
@@ -124,6 +144,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
 }
 
 /// The whole screen's Preview | Live switch, and Black (a square button) right of it.
+/// With Preview off, only Black, where it always is.
 ///
 /// Live is lit while anything set is Live, Preview otherwise. Preview puts every section
 /// in Preview; Live puts them all Live, and clicked again puts them all back in Preview.
@@ -138,8 +159,13 @@ pub(super) fn top_row(
     let t = |id: &str| app.i18n.t(id);
     let live = any_live(s);
     let black = app.is_blacked_out(&m.gdi_name);
+    let preview = app.settings.ui.show_preview;
     ui.horizontal(|ui| {
         let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
+        if !preview {
+            // Every change is Live: no switch, Black on the right.
+            ui.add_space(w);
+        }
         let tips = [
             t("show-stage-all-tip"),
             t(if live {
@@ -150,10 +176,12 @@ pub(super) fn top_row(
         ];
         let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
         let set = Section::ALL.iter().any(|x| s.has(*x));
-        match preview_live(ui, app, id, w, !live, set, &tips) {
-            Some(true) => edit(out, m, ScreenEdit::StageAll(true)),
-            Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
-            None => {}
+        if preview {
+            match preview_live(ui, app, id, w, !live, set, &tips) {
+                Some(true) => edit(out, m, ScreenEdit::StageAll(true)),
+                Some(false) => edit(out, m, ScreenEdit::StageAll(live)),
+                None => {}
+            }
         }
         let resp = Btn::icon(Icon::ViewOff)
             .on(black)
@@ -175,18 +203,35 @@ pub(super) fn top_row(
 /// Preview and Live side by side, as the screen would show them: what Live shows now,
 /// and what it would show with every section Live (over the desktop, as on its tile).
 /// No labels: the outline's colour (accent, red) and the switch under them say which.
+/// With Preview off, Live alone, centered, as tall as the pair would be.
 pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
     let gap = ui.spacing().item_spacing.x;
-    let w = (WIDTH - gap) / 2.0;
+    let half = (WIDTH - gap) / 2.0;
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
-    let h = (w * aspect).min(w * COMPOSITE_TALLEST);
+    let h = (half * aspect).min(half * COMPOSITE_TALLEST);
+    let preview = app.settings.ui.show_preview;
+    // Live alone keeps the pair's height (the header doesn't grow), wider by its shape.
+    let w = if preview {
+        half
+    } else {
+        (h / aspect).min(WIDTH)
+    };
     let everything = Screen {
         staged: seraphim_core::show::Staged::default(),
         ..s.clone()
     };
     let black = app.is_blacked_out(&m.gdi_name);
+    let live_now = s.live();
+    let pictures: &[(&Screen, bool)] = if preview {
+        &[(&everything, false), (&live_now, true)]
+    } else {
+        &[(&live_now, true)]
+    };
     ui.horizontal(|ui| {
-        for (screen, live) in [(&everything, false), (&s.live(), true)] {
+        if !preview {
+            ui.add_space((WIDTH - w) / 2.0);
+        }
+        for &(screen, live) in pictures {
             ui.vertical(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
                 let p = ui.painter().with_clip_rect(r);
@@ -221,7 +266,7 @@ pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
 /// A section's Preview | Live switch, and Reset right of it (the section back as it
 /// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live.
+/// it can't go Live. With Preview off, only Reset.
 pub(super) fn stage_switch(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -242,16 +287,20 @@ pub(super) fn stage_switch(
             "show-live-empty-tip"
         }),
     ];
+    let show_preview = app.settings.ui.show_preview;
     ui.horizontal(|ui| {
         let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
-        if let Some(preview) = preview_live(ui, app, id, w, staged, set, &tips)
+        if !show_preview {
+            // Every change is Live: Reset alone, where it always is.
+            ui.add_space(w);
+        } else if let Some(preview) = preview_live(ui, app, id, w, staged, set, &tips)
             && preview != staged
         {
             edit(out, m, ScreenEdit::Stage(section, preview));
         }
         if Btn::icon(Icon::ResetAlt)
             .kind(Kind::Quiet)
-            .enabled(set || !staged)
+            .enabled(set || (show_preview && !staged))
             .tip(&t("show-reset-section-tip"))
             .show(ui)
             .clicked()

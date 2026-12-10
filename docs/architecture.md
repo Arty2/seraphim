@@ -36,6 +36,7 @@ crates/
 │  ├─ vendors.rs    PNP vendor ids          gamut.rs   sRGB/P3 coverage
 │  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)
 │  ├─ staging.rs    Staging (target per monitor) → Change list, per-change revert
+│  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
 │  │                work area, crop
 │  ├─ history.rs    undo entries; history.json

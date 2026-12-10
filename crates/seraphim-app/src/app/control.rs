@@ -279,6 +279,17 @@ impl SeraphimApp {
                 self.dispatch(ctx, command);
                 Reply::ok()
             }
+            Request::Panic { state } => {
+                let on = self.panic_on();
+                if match state {
+                    Switch::On => !on,
+                    Switch::Off => on,
+                    Switch::Toggle => true,
+                } {
+                    self.panic(ctx, false);
+                }
+                Reply::ok()
+            }
             Request::BlackoutOthers { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,

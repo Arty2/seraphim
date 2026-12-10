@@ -37,8 +37,10 @@ before it is.
   Live, the dashed border).
 - The switch is remembered in settings. With Preview off, the header shows only the
   Live picture and the per-section Preview | Live switches are hidden.
-- Open: whether turning Preview off with something staged puts it Live or drops it
-  (asked, or a rule), and the switch's icon and place in the header.
+- Built: the switch is a Preview button (`radio-button`) in the title bar, left of
+  Dock. It turns off only when nothing set waits in Preview (anywhere), so turning it
+  off never shows anything new; its tip says so. With it off, the Live picture alone
+  (centered) and Black and Reset where they were.
 
 ## 4. Canvas: click a preview to move the pointer
 
@@ -47,7 +49,8 @@ before it is.
   clicks select and drag tiles as now.
 - Works for duplicates (the source's spot) and rotated or scaled screens; not on a
   duplicate staged to extend (dimmed and not interactive until Apply).
-- Open: whether the widget's previews do the same when it's Interactive.
+- Built: the click also still brings the window there forward. The widget does the
+  same over a window (elsewhere its clicks drag the widget, as before).
 
 ## 5. Panic: the canvas's eye also silences sound
 
@@ -56,8 +59,8 @@ before it is.
   fades, a double-click switches at once) and also fades out every sound, as Ctrl+0.
 - Its tooltip and the Shortcuts list say so; `seraphim-cli` gets the same in one
   command.
-- Open: whether clicking it again brings sounds back (paused, then resumed) or leaves
-  them stopped, and whether a video's sound follows the screens or the sounds.
+- Built: clicking it again brings the screens back; the sounds stay stopped. A video's
+  own sound isn't touched (open). `seraphim-cli panic [on|off|toggle]`.
 
 ## 6. Duplicates: scaling, and warnings before staging
 
@@ -73,8 +76,12 @@ Ideas from the NVIDIA and AMD control panels, for screens that duplicate another
 - **Warn on Limited RGB range** (read-only): when a screen gets Limited (16–235) or
   YCbCr output, the usual cause of washed-out projectors, say so in the Inspector and
   where to change it (the NVIDIA or AMD panel); Seraphim doesn't change it.
-- Open: whether Windows reports the output's color format for every driver (else show
-  nothing rather than guess), and the warning's place (Inspector, tile, or both).
+- Built: the warnings under the Inspector's Duplicate row (core `duplicate`), shown
+  once a duplicate is picked, before Apply. Windows reports the encoding (RGB or
+  YCbCr) but not whether RGB is sent limited, so the note shows for YCbCr only.
+- Not built yet: the scaling mode. CCD has one scaling setting per path (identity,
+  centered, stretched, aspect ratio); whether the card or the screen scales is the
+  driver's, so that part may stay in the NVIDIA / AMD panel.
 
 Decided against: a software mirror (an output showing another screen's live capture);
 duplicating stays Windows' own, staged through Apply.

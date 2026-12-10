@@ -9,6 +9,7 @@ pub mod control;
 pub mod crash;
 pub mod ddc;
 pub mod demo;
+pub mod duplicate;
 pub mod edges;
 pub mod edid;
 pub mod filetype;

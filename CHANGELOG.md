@@ -54,6 +54,10 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Interactive mode: a click on a preview also moves the pointer to that spot on the screen (and still brings the window there forward); not in the demo
+- Inspector, Duplicate: warnings for a duplicate that may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape)
+- Inspector, Color: a note when the signal is YCbCr, often sent in the limited range (washed-out blacks), and where to set RGB Full
+- `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
 - Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
@@ -96,6 +100,8 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- The panic eye (top left of the canvas, and its shortcut) also fades out every sound as it blacks out the screens; the sounds stay stopped when the screens come back
+- Show panel: Preview is off by default, so every change shows at once. The Preview button in the panel's title bar turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it
 - Undo, Redo, Apply and Identify tips show their shortcut

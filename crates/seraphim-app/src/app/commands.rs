@@ -76,6 +76,12 @@ impl SeraphimApp {
                     self.fade_blackout(ctx, g);
                 }
             }
+            // In the demo the previews show no real desktop: the pointer stays put.
+            Command::MovePointer(x, y) => {
+                if !self.is_demo() {
+                    seraphim_win::winlist::move_pointer(x, y);
+                }
+            }
             Command::FocusWindow(hwnd) => {
                 if self.is_demo() {
                     // Bring it to the front of the made-up list.
@@ -531,7 +537,20 @@ impl SeraphimApp {
                     self.settings.test_pattern.remember_message(text);
                 }
                 let now = seraphim_win::os::now();
-                self.edit_screen(ctx, &gdi, |s| edit.apply(s, now));
+                // Preview off: whatever the edit set goes Live.
+                let direct = !self.settings.ui.show_preview;
+                self.edit_screen(ctx, &gdi, |s| {
+                    edit.apply(s, now);
+                    if direct {
+                        s.staged = seraphim_core::show::Staged::default();
+                    }
+                });
+            }
+            Command::SetShowPreview(on) => {
+                // Off: only empty sections were in Preview, so no screen changes.
+                if on || self.show.all_live() {
+                    self.settings.ui.show_preview = on;
+                }
             }
             Command::ToggleAudience(key) => {
                 let id = key.id();

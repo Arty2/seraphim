@@ -635,6 +635,9 @@ pub struct UiState {
     pub fps_adaptive: bool,
     /// The pattern window docked beside the Inspector (otherwise floating, the default).
     pub patterns_docked: bool,
+    /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
+    /// (the default), every change in the panel goes Live at once.
+    pub show_preview: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -691,6 +694,7 @@ impl Default for Settings {
                 pinned: false,
                 fps_adaptive: true,
                 patterns_docked: false,
+                show_preview: false,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -828,6 +832,7 @@ impl Settings {
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "patterns_docked", &mut u.patterns_docked);
+        v.bool("ui", "show_preview", &mut u.show_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -1909,6 +1914,7 @@ mod tests {
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
+        s.ui.show_preview = true;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Windows;

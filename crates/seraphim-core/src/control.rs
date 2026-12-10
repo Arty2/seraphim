@@ -111,6 +111,12 @@ pub enum Request {
         slot: Option<usize>,
         action: SoundAction,
     },
+    /// The panic eye: the audience screens (every screen when none is marked) to black
+    /// and every sound faded out (`On`), or the screens back (`Off`); `Toggle`: back
+    /// when they all are, else to black.
+    Panic {
+        state: Switch,
+    },
     /// Every screen but this one fades to black (`On`), or back (`Off`); `Toggle`: back
     /// when they all are, else to black.
     BlackoutOthers {
@@ -275,6 +281,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
         }),
+        ["panic", rest @ ..] if rest.len() <= 1 => Ok(Request::Panic {
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["blackout", t, rest @ ..] if rest.len() <= 1 => Ok(Request::Blackout {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
@@ -413,7 +422,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
+            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
                 .into(),
         ),
     }
@@ -609,6 +618,17 @@ mod tests {
                 state: Switch::On
             })
         );
+        assert_eq!(
+            parse(&words("panic")),
+            Ok(Request::Panic {
+                state: Switch::Toggle
+            })
+        );
+        assert_eq!(
+            parse(&words("panic off")),
+            Ok(Request::Panic { state: Switch::Off })
+        );
+        parse(&words("panic 2 on")).unwrap_err();
         assert_eq!(
             parse(&words("blackout audience")),
             Ok(Request::Blackout {

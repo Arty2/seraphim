@@ -44,6 +44,8 @@ Commands:
   help               This text
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
+  panic [on|off|toggle]               The panic eye: the audience screens (all when none
+                                      is marked) to black and every sound faded out
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back
@@ -206,7 +208,7 @@ pub enum Command {
     Stage(String),
     Validate(String),
     Edid(String),
-    /// Ask the running app to act (`blackout`, `pattern`, `audience`, `timer`,
+    /// Ask the running app to act (`panic`, `blackout`, `pattern`, `audience`, `timer`,
     /// `profile load`).
     Control(seraphim_core::control::Request),
 }
@@ -264,8 +266,8 @@ impl Args {
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
-                | "screenshot" | "sound" | "media" | "sync",
+                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
+                | "state" | "screenshot" | "sound" | "media" | "sync",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.

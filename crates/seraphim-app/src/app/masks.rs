@@ -159,9 +159,10 @@ impl SeraphimApp {
         ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms) + 50));
     }
 
-    /// Blacks out the audience screens, or every screen when none is marked; all back if
-    /// they're all out already (the panic eye, top left of the canvas). `fade`: they fade
-    /// out or in instead of at once.
+    /// Blacks out the audience screens, or every screen when none is marked, and fades out
+    /// every sound; the screens all back if they're all out already (the panic eye, top
+    /// left of the canvas). The sounds stay stopped. `fade`: the screens fade out or in
+    /// instead of at once.
     pub(super) fn panic(&mut self, ctx: &Context, fade: bool) {
         let audience: Vec<String> = self
             .monitors()
@@ -179,6 +180,9 @@ impl SeraphimApp {
             audience
         };
         let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
+        if !all_out {
+            self.stop_sounds();
+        }
         for g in targets {
             if all_out == self.blackouts.contains_key(&g) {
                 if fade {

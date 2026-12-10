@@ -1370,13 +1370,18 @@ fn to_canvas(t: Rect, m: IRect, r: IRect) -> Option<Rect> {
     ))
 }
 
+/// An Interactive click waiting to be told from a double-click: the desktop point it
+/// landed on, and the window there, if any.
+type Clicked = ((i32, i32), Option<isize>);
+
 fn contains(r: &IRect, (x, y): (i32, i32)) -> bool {
     (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y)
 }
 
 /// Interactive mode over one preview (PLAN.md §1, mockup 01): hover outlines the window
-/// under the pointer and names it, click focuses it, double-click maximizes or restores
-/// it, drag moves it (to another monitor too).
+/// under the pointer and names it, click moves the pointer to that spot on the screen and
+/// focuses the window there, double-click maximizes or restores it, drag moves it (to
+/// another monitor too).
 pub(crate) fn interactive(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -1412,8 +1417,9 @@ pub(crate) fn interactive(
         Id::unique(("interactive", &now.key)),
         Sense::click_and_drag(),
     );
-    // A click brings the window under it forward (once it's clearly not a double-click);
-    // a double-click runs that window's double-click action without bringing it forward.
+    // A click (once it's clearly not a double-click) moves the pointer to that spot on
+    // the screen and brings the window there forward; a double-click runs that window's
+    // double-click action without either.
     let clicked_id = Id::unique(("clicked_window", &now.key));
     let under = |p: Option<egui::Pos2>| {
         p.and_then(|p| to_desktop(map, p))
@@ -1421,20 +1427,24 @@ pub(crate) fn interactive(
             .map(|w| w.hwnd)
     };
     if resp.clicked()
-        && let Some(h) = under(resp.interact_pointer_pos())
+        && let Some(at) = resp.interact_pointer_pos().and_then(|p| to_desktop(map, p))
     {
-        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, h));
+        let h = under(resp.interact_pointer_pos());
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_id, (at, h)));
     }
     match crate::widgets::single_or_double(ui, &resp) {
         Some(crate::widgets::Clicks::Double) => {
-            ui.ctx().data_mut(|d| d.remove::<isize>(clicked_id));
+            ui.ctx().data_mut(|d| d.remove::<Clicked>(clicked_id));
             if let Some(h) = under(resp.interact_pointer_pos()) {
                 out.push(Command::RunPreferred(h));
             }
         }
         Some(crate::widgets::Clicks::Single) => {
-            if let Some(h) = ui.ctx().data_mut(|d| d.remove_temp::<isize>(clicked_id)) {
-                out.push(Command::FocusWindow(h));
+            if let Some(((x, y), h)) = ui.ctx().data_mut(|d| d.remove_temp::<Clicked>(clicked_id)) {
+                if let Some(h) = h {
+                    out.push(Command::FocusWindow(h));
+                }
+                out.push(Command::MovePointer(x, y));
             }
         }
         None => {}

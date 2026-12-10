@@ -76,6 +76,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                                         kv_row(ui, k, v);
                                     }
                                 }
+                                ycbcr_note(ui, app, m);
                             } else {
                                 for (k, v) in &s.rows {
                                     kv_row(ui, k, v);
@@ -590,6 +591,40 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
     }
 }
 
+/// A warning under a row: the warning sign and a line or two of text, in the warning
+/// colour.
+fn warning_note(ui: &mut Ui, text: &str) {
+    ui.horizontal_top(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, 18.0), Sense::hover());
+        Icon::WarningAlt.paint(
+            ui,
+            Rect::from_center_size(r.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+            theme::WARNING,
+        );
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .font(theme::body())
+                    .color(theme::TEXT2),
+            )
+            .wrap(),
+        );
+    });
+}
+
+/// The signal is YCbCr: often sent in the limited range (16–235), the usual cause of
+/// washed-out projectors. Windows doesn't say whether RGB is sent limited, so an RGB
+/// signal gets no note.
+fn ycbcr_note(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
+    use seraphim_core::model::ColorEncoding;
+    if matches!(
+        m.color.encoding,
+        Some(ColorEncoding::YCbCr444 | ColorEncoding::YCbCr422 | ColorEncoding::YCbCr420)
+    ) {
+        warning_note(ui, &app.i18n.t("color-ycbcr-note"));
+    }
+}
+
 /// A settings row with a control at the right; the label turns accent when staged.
 fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
@@ -630,6 +665,24 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
             out.push(edit::stage_mirror(&f, m, pick));
         }
     });
+    // What may go wrong with the duplicate picked (staged or applied), before Apply.
+    if let Some(source) = t
+        .mirror_of
+        .as_ref()
+        .and_then(|k| app.monitors().iter().find(|o| &o.key == k))
+    {
+        use seraphim_core::duplicate::Problem;
+        for p in seraphim_core::duplicate::problems(source, m) {
+            let id = match p {
+                Problem::OtherAdapter => "dup-other-adapter",
+                Problem::ThroughUsb => "dup-through-usb",
+                Problem::Refresh => "dup-refresh",
+                Problem::Hdr => "dup-hdr",
+                Problem::Shape => "dup-shape",
+            };
+            warning_note(ui, &i18n.t(id));
+        }
+    }
     // Join With: None, and the monitors that touch this one along a whole edge (by their
     // display numbers, as Duplicate lists them).
     let partner = join::join_of(&app.joins, &m.key)
