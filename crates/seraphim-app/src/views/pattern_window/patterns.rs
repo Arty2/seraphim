@@ -7,7 +7,7 @@ use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 use seraphim_core::show::{Screen, Section};
 
-use super::header::section_heading;
+use super::header::section_head;
 use super::{edit, mark_of};
 
 /// Pattern tiles across the section.
@@ -23,7 +23,7 @@ pub(super) fn pattern_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    section_heading(ui, app, m, s, Section::Pattern, &t("pw-patterns"), out);
+    section_head(ui, app, m, s, Section::Pattern, &t("pw-patterns"), out);
     // None first: takes the pattern away.
     let choices: Vec<Option<Pattern>> = std::iter::once(None)
         .chain(Pattern::ALL.into_iter().map(Some))

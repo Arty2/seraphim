@@ -4,9 +4,10 @@ Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arran
 tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
 edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
-proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is what the CI
-screenshots show (`--screenshots`, the Build job's `screenshots-<sha>` artifact); new UI is
-proposed in [`design/mockups/`](design/mockups/README.md) first.
+proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
+what `seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI saves only the
+README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is proposed in
+[`design/mockups/`](design/mockups/README.md) first.
 
 ## Boundaries
 
@@ -44,6 +45,12 @@ proposed in [`design/mockups/`](design/mockups/README.md) first.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
 - Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
+- Every new build bumps the patch version first (0.3.1 → 0.3.2). That includes a pull
+  request given the `build` label, each push to a labelled one, Actions → Run workflow,
+  and a tag. Change `version` in the root `Cargo.toml` and its two workspace dependency
+  lines, run `cargo update -w` so `Cargo.lock` follows, and rename the top
+  `CHANGELOG.md` heading to the new version (`## v0.3.2 · unreleased`). Unreleased changes
+  stay in that one section; a release gives it its date.
 
 ## Rust style
 

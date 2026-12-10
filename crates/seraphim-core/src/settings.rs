@@ -105,9 +105,51 @@ choice!(
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
-    /// Settings → Window & Tray → Accent Color: Seraphim's cyan or Windows' own accent.
-    Accent { Cyan = "cyan", Windows = "windows" } default Cyan
+    /// Settings → Window & Tray → Accent Color: Seraphim's cyan, Windows' own accent, or
+    /// one of your own ([`WindowSettings::accent_custom`]).
+    Accent { Cyan = "cyan", Windows = "windows", Custom = "custom" } default Cyan
 );
+
+/// A colour, as `#rrggbb` in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rgb(pub [u8; 3]);
+
+impl Rgb {
+    /// Seraphim's own accent, Carbon's Cyan 40.
+    pub const CYAN: Rgb = Rgb([0x33, 0xb1, 0xff]);
+    /// Preview, as vision mixers mark it: green (Carbon's Green 40, light to read on dark).
+    pub const PREVIEW_GREEN: Rgb = Rgb([0x42, 0xbe, 0x65]);
+    /// Live, as vision mixers mark Program: red, light to read on dark.
+    pub const LIVE_RED: Rgb = Rgb([0xff, 0x6b, 0x72]);
+}
+
+impl std::fmt::Display for Rgb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [r, g, b] = self.0;
+        write!(f, "#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
+/// Text that isn't a colour like `#42be65`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("not a colour like #42be65")]
+pub struct RgbError;
+
+impl std::str::FromStr for Rgb {
+    type Err = RgbError;
+
+    /// `#rrggbb` or `rrggbb`, either case.
+    fn from_str(s: &str) -> Result<Self, RgbError> {
+        let s = s.trim();
+        let hex = s.strip_prefix('#').unwrap_or(s);
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(RgbError);
+        }
+        // Every digit is hex: each pair parses.
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok().ok_or(RgbError);
+        Ok(Rgb([byte(0)?, byte(2)?, byte(4)?]))
+    }
+}
 choice!(
     /// Settings → Profiles → Match Monitors By.
     MatchBy { ModelAndSerial = "model_and_serial", ModelOnly = "model_only" } default ModelAndSerial
@@ -558,6 +600,12 @@ pub struct WindowSettings {
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
     pub accent: Accent,
+    /// The accent when [`Accent::Custom`].
+    pub accent_custom: Rgb,
+    /// What waits in Preview: its switch, picture and outlines.
+    pub preview_color: Rgb,
+    /// What's Live (on the screen): its switch, picture and outlines.
+    pub live_color: Rgb,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews.
@@ -644,6 +692,9 @@ pub struct UiState {
     pub fps_adaptive: bool,
     /// The pattern window docked beside the Inspector (otherwise floating, the default).
     pub patterns_docked: bool,
+    /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
+    /// (the default), every change in the panel goes Live at once.
+    pub show_preview: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -678,6 +729,9 @@ impl Default for Settings {
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
+                accent_custom: Rgb::CYAN,
+                preview_color: Rgb::PREVIEW_GREEN,
+                live_color: Rgb::LIVE_RED,
                 geometry: None,
                 hide_from_capture: false,
             },
@@ -700,6 +754,7 @@ impl Default for Settings {
                 pinned: false,
                 fps_adaptive: true,
                 patterns_docked: false,
+                show_preview: false,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -799,6 +854,9 @@ impl Settings {
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
+        v.color("window", "accent_custom", &mut w.accent_custom);
+        v.color("window", "preview_color", &mut w.preview_color);
+        v.color("window", "live_color", &mut w.live_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
 
@@ -837,6 +895,7 @@ impl Settings {
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "patterns_docked", &mut u.patterns_docked);
+        v.bool("ui", "show_preview", &mut u.show_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -1457,6 +1516,8 @@ trait Visitor {
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
     fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut);
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String);
+    /// A colour, `#rrggbb`.
+    fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb);
     fn geometry(
         &mut self,
         section: &'static str,
@@ -1634,6 +1695,22 @@ impl Visitor for Reader<'_> {
         }
     }
 
+    fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb) {
+        let found = match self.get(section, key) {
+            None => return,
+            Some(Value::String(s)) => s.parse::<Rgb>().map_err(|RgbError| format!("{s:?}")),
+            Some(other) => Err(other.type_str().to_owned()),
+        };
+        match found {
+            Ok(c) => *v = c,
+            Err(what) => self.fix(
+                section,
+                key,
+                format!("expected a colour like \"#42be65\", found {what}; using default"),
+            ),
+        }
+    }
+
     fn geometry(
         &mut self,
         section: &'static str,
@@ -1743,6 +1820,10 @@ impl Visitor for Writer {
 
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
         self.put(section, key, Value::String(v.clone()));
+    }
+
+    fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb) {
+        self.put(section, key, Value::String(v.to_string()));
     }
 
     fn geometry(
@@ -1928,14 +2009,37 @@ mod tests {
     }
 
     #[test]
+    fn colours_read_as_hex_and_bad_ones_fall_back() {
+        assert_eq!("#42BE65".parse::<Rgb>(), Ok(Rgb::PREVIEW_GREEN));
+        assert_eq!("ff6b72".parse::<Rgb>(), Ok(Rgb::LIVE_RED));
+        assert_eq!(Rgb::CYAN.to_string(), "#33b1ff");
+        for bad in [
+            "#12345", "#1234567", "#gggggg", "#ééé", "", "+1+2+3", "##123456",
+        ] {
+            assert!(bad.parse::<Rgb>().is_err(), "{bad}");
+        }
+        let (s, fixes) = read(
+            "schema_version = 1\n[window]\npreview_color = \"#00ff00\"\nlive_color = \"red\"\naccent_custom = 3\n",
+        );
+        assert_eq!(s.window.preview_color, Rgb([0, 0xff, 0]));
+        assert_eq!(s.window.live_color, Rgb::LIVE_RED);
+        assert_eq!(s.window.accent_custom, Rgb::CYAN);
+        assert_eq!(fixes.len(), 2, "{fixes:?}");
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
+        s.ui.show_preview = true;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
-        s.window.accent = Accent::Windows;
+        s.window.accent = Accent::Custom;
+        s.window.accent_custom = Rgb([0x12, 0xab, 0xef]);
+        s.window.preview_color = Rgb([0, 0xff, 0]);
+        s.window.live_color = Rgb([0xee, 0, 0x10]);
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;

@@ -1,8 +1,11 @@
 # Changelog
 
-## v0.3.0 · unreleased
+## v0.3.5 · unreleased
 
 ### Fixed
+- Show panel, docked: its left padding was missing (the canvas covered it, as the Sections' scroll area counted as content 14 px wider than the panel); and its Hide / Send row ran past the grid's right edge
+- Screenshots (`--screenshots`) are 1600 × 900, so the canvas has room beside the Show panel and the Inspector; CI's runner gets a 1920 × 1080 screen for them (it was 1024 × 768)
+- CI takes one screenshot, the README's (`--screenshots <dir> --scene 15-show-preview`: the scenes before it set up, uncaptured), not all 24; and stops uploading the symbols (`.pdb`) until they're wanted again
 - `seraphim-cli sound <1-3> loop` turned Loop on for a built-in sound, which the buttons refuse; it's refused (exit 4)
 - Find My Mouse rang only on the previews while Seraphim was in front: settings saved before now move from On the Screen: When Seraphim Is Hidden to Always, once (settings schema 2; Always was already the default)
 - A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
@@ -61,6 +64,13 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Settings → Window & Tray: Preview Color and Live Color (each with Reset), and a Custom accent color of your own
+- Deleting `show.json` while Seraphim runs resets the show within two seconds (every screen cleared; a blackout stays). Deleting `seraphim.conf` resets the settings to their defaults. Both are written again at the next change
+- Interactive mode: right-click a preview for Move Pointer Here, which puts the mouse pointer on that spot on the screen, above the window's own menu. A click still only brings the window forward, so the pointer doesn't appear on an audience screen. Not in the demo
+- Inspector, Duplicate: a yellow warning sign beside Duplicate when it may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape); its tooltip explains
+- Inspector, Color: a yellow warning sign beside Color when the signal is YCbCr, often sent in limited range (washed-out blacks); its tooltip says where to set RGB, full range
+- `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
+- `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. One that only asks (`state`, `screenshot`) takes something away (off, none, stop) or acts on what runs (timer pause, reset, lap; sound back) doesn't, since nothing shows or plays: `--start` starts it for those too. The demo is never started this way
 - Waiting music on soundboard button 0: upbeat event walk-in music (straight pop: four-chord loops, a kick on the beat, a pluck arpeggio), made by Seraphim as it plays (no recording ships) and never quite the same twice; each piece has its own tune, tempo and band (flute, marimba or vibraphone; piano stabs and / or an organ pad, or a voice organ that babbles each chord as a syllable; with or without the pluck and the whistle; four on the floor or a pop beat). A click or Ctrl+0 fades it in over 2 s, again fades it out; it plays the same piece (kept in the settings) until a long press or Shift+click on it, fades across to a new one; it ducks to 30 % while another sound plays and comes back after. Its seed is in the button's tip and Settings → Debug; `seraphim.exe --music-seed <n>` plays that piece again
 - Hold one of your own sound buttons half a second, or Shift+click it, to turn its Loop on or off. Its right-click menu has only Replace… (the built-in sounds and button 0 have none)
 - `seraphim-cli state` lists, per screen, `waiting`: the sections in Preview that hold something (`preview` lists every section switched to Preview, empty ones too)
@@ -75,7 +85,7 @@
 - The moving bars (a playing sound, a video's tile, the volume button) are six thin bars in the same space, centred, a wave passing across them; drawn at 15 fps rather than 30, so less work while sound plays
 - A resize grip (dots) in the bottom-right corner of the main window and the widget
 - The Checkerboard starts at the top-left corner (A1) instead of the middle, and every square has its name, cut ones partly
-- The Show panel's pattern tiles use its width, four across, as the media's recent tiles; its content sits in the middle (the scroll bar's room is in the right margin); Pin shows only when it floats
+- The Show panel's pattern tiles use its width, four across, as the media's recent tiles
 - Media: R (rotation) is a drag-or-type field like the size, now labelled S; double-click R for 0°
 - The floating Show panel has no Windows title bar: its title row moves it (not ▾ or its buttons), its own × closes it, its top and bottom edges make it taller or shorter, and a thin line goes round it; the taskbar still names it, the timer first while one runs
 - The ꙮ logo turns red while any screen shows something (the wordmark stays as it is); a click on it opens the Show panel
@@ -115,8 +125,16 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- `seraphim-cli panic off` also unmutes the sound the panic muted when the screens were already brought back another way; `panic on` mutes it when the screens were already black
+- Starting Seraphim with `--tray` while it already runs leaves the running one as it is (no window comes forward)
+- Preview is green, as vision mixers mark it (it was the accent); Live stays red
+- The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
+- A blackout shows in red, not the accent: the panic eye and the Show panel's Black turn solid red, as Mute does, and a monitor's eye turns red
+- Show panel: Preview is off by default, so every change shows at once; the Preview picture is crossed out. The checkbox beside Preview, under the pictures, turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
+- Show panel: the header is two even columns, the Preview picture over Preview and its checkbox, the Live picture over Live and Black. Each section's Preview | Live switch and Reset (now the curved arrow) sit on its title's row, in the same columns; the switch is one piece, its halves square where they meet
+- Show panel: no empty strip down its right side; the sections' scroll bar floats in the padding, so the header, the line and the sections line up on both sides. The section switches keep room either side of their words
+- Show panel title bar: Dock / Float, then Pin, then × at the far right (floating, or docked in the Tabular view). Black moves from the title row to beside Live, under the Live picture
 - Stop every sound is Ctrl+Shift+0 (was Ctrl+0, now the waiting music), and stops the music too; `seraphim-cli sound stop` is now `sound stop all`
-- Show panel: Black sits in the title row (number, ★, name, ▾ … Black, Pin, Float); the screen's Preview | Live runs the full width under the pictures; each section's Preview | Live and Reset sit in its heading row, right of its name; Reset is a curved arrow
 - Show panel: docked in the Graphical view it has no ×; the canvas's Show button (lit while it's open) or Esc closes it. Docked in the Tabular view it keeps its ×
 - A screen's square (tile and Inspector header) with nothing on it shows two thin corners on the canvas's or Inspector's own ground (no black fill), as the Show button does, in place of a cross; a timer, clock or stopwatch shows its icon large, in white
 - The Inspector's toggle sits at the top of the soundboard column, with a line under it; the toolbar keeps only the window buttons at its right end

@@ -76,6 +76,12 @@ impl SeraphimApp {
                     self.fade_blackout(ctx, g);
                 }
             }
+            // In the demo the previews show no real desktop: the pointer stays put.
+            Command::MovePointer(x, y) => {
+                if !self.is_demo() {
+                    seraphim_win::winlist::move_pointer(x, y);
+                }
+            }
             Command::FocusWindow(hwnd) => {
                 if self.is_demo() {
                     // Bring it to the front of the made-up list.
@@ -327,6 +333,7 @@ impl SeraphimApp {
                 }
                 let history_size = new.safety.history_size as usize;
                 self.settings = *new;
+                super::settle_preview(&mut self.settings.ui, &mut self.show);
                 seraphim_win::sync_audio::set_offset_ms(self.settings.test_pattern.sync_offset_ms);
                 self.reapply_prefs();
                 let trimmed = history_size < self.history.len();
@@ -418,14 +425,8 @@ impl SeraphimApp {
                 };
                 tracing::info!("settings reset to defaults");
                 self.reapply_prefs();
-                // No picture is chosen any more: open patterns stop showing the old one.
                 if had_image {
-                    self.pattern_image = None;
-                    self.pattern_image_tried = false;
-                    self.pattern_video = None;
-                    self.video_paused = false;
-                    self.video_fail_told = false;
-                    self.reopen_patterns(ctx);
+                    self.forget_picture(ctx);
                 }
                 let history_size = self.settings.safety.history_size as usize;
                 let trimmed = history_size < self.history.len();
@@ -531,7 +532,20 @@ impl SeraphimApp {
                     self.settings.test_pattern.remember_message(text);
                 }
                 let now = seraphim_win::os::now();
-                self.edit_screen(ctx, &gdi, |s| edit.apply(s, now));
+                // Preview off: whatever the edit set goes Live.
+                let direct = !self.settings.ui.show_preview;
+                self.edit_screen(ctx, &gdi, |s| {
+                    edit.apply(s, now);
+                    if direct {
+                        s.staged = seraphim_core::show::Staged::default();
+                    }
+                });
+            }
+            Command::SetShowPreview(on) => {
+                // Off: only empty sections were in Preview, so no screen changes.
+                if on || self.show.all_live() {
+                    self.settings.ui.show_preview = on;
+                }
             }
             Command::ToggleAudience(key) => {
                 let id = key.id();

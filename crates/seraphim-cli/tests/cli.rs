@@ -169,7 +169,7 @@ fn arguments() {
     // A negative number is a word, not an unknown option.
     assert!(matches!(
         args(&["sync", "offset", "-0.12"]).unwrap().command,
-        Command::Control(_)
+        Command::Control { .. }
     ));
     for bad in [
         &["stage"][..],
@@ -436,8 +436,86 @@ fn control_commands_reach_the_app_and_map_its_answers() {
     );
     assert!(matches!(
         args(&["profile", "load", "Desk"]).unwrap().command,
-        Command::Control(_)
+        Command::Control { .. }
     ));
+}
+
+/// Not running until started: `start` answers as the Windows launcher would.
+struct Sleeping {
+    start: Result<bool, String>,
+    up: std::cell::Cell<bool>,
+    sent: std::cell::Cell<u32>,
+}
+
+impl Source for Sleeping {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Ok(seraphim_core::demo::monitors())
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Ok(())
+    }
+
+    fn control(&self, _: &str) -> Option<String> {
+        self.sent.set(self.sent.get() + 1);
+        self.up
+            .get()
+            .then(|| r#"{"version":1,"ok":true}"#.to_owned())
+    }
+
+    fn start(&self) -> Result<bool, String> {
+        self.up.set(self.start == Ok(true));
+        self.start.clone()
+    }
+
+    fn can_start(&self) -> bool {
+        true
+    }
+}
+
+/// A control command starts Seraphim when it isn't running, then asks again; one that
+/// is running but didn't answer is never asked twice.
+#[test]
+fn control_commands_start_seraphim() {
+    let panic = args(&["panic", "on"]).unwrap().command;
+    let asleep = |start| Sleeping {
+        start,
+        up: std::cell::Cell::new(false),
+        sent: std::cell::Cell::new(0),
+    };
+
+    let app = asleep(Ok(true));
+    assert_eq!(run(&panic, &app, None).unwrap()["ok"], true);
+    assert_eq!(app.sent.get(), 2);
+
+    // Only asking, or taking something away, doesn't start it; --start does.
+    let unstarted = CliError::NotFound("Seraphim isn't running (--start starts it)".into());
+    for words in [&["state"][..], &["panic", "off"], &["sound", "stop", "all"]] {
+        let app = asleep(Ok(true));
+        let e = run(&args(words).unwrap().command, &app, None).unwrap_err();
+        assert_eq!(e, unstarted, "{words:?}");
+        assert!(!app.up.get());
+        let mut with_start = words.to_vec();
+        with_start.push("--start");
+        let app = asleep(Ok(true));
+        assert_eq!(
+            run(&args(&with_start).unwrap().command, &app, None).unwrap()["ok"],
+            true
+        );
+    }
+    // --start goes with control commands only.
+    assert_eq!(args(&["monitors", "--start"]).unwrap_err().exit_code(), 2);
+
+    let app = asleep(Ok(false));
+    let e = run(&panic, &app, None).unwrap_err();
+    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
+    assert_eq!(app.sent.get(), 1);
+
+    let app = asleep(Err("seraphim.exe isn't beside seraphim-cli.exe".into()));
+    let e = run(&panic, &app, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    assert!(e.to_json().to_string().contains("couldn't be started"));
+    assert_eq!(app.sent.get(), 1);
 }
 
 /// `state` passes the app's data through; `screenshot` sends a whole path, so the app
@@ -454,7 +532,10 @@ fn state_and_screenshot() {
     assert_eq!(sent["command"], "state");
 
     let a = args(&["screenshot", "2", "shot.png"]).unwrap();
-    let Command::Control(seraphim_core::control::Request::Screenshot { path, .. }) = &a.command
+    let Command::Control {
+        request: seraphim_core::control::Request::Screenshot { path, .. },
+        ..
+    } = &a.command
     else {
         panic!("not a screenshot request: {:?}", a.command);
     };
@@ -464,7 +545,10 @@ fn state_and_screenshot() {
 
     // Not replacing unless asked; --replace anywhere on the line asks, and only there.
     let replace_of = |a: &[&str]| match args(a).unwrap().command {
-        Command::Control(seraphim_core::control::Request::Screenshot { replace, .. }) => replace,
+        Command::Control {
+            request: seraphim_core::control::Request::Screenshot { replace, .. },
+            ..
+        } => replace,
         other => panic!("not a screenshot request: {other:?}"),
     };
     assert!(!replace_of(&["screenshot", "2", "shot.png"]));

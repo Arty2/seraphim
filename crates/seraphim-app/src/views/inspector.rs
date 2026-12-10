@@ -11,7 +11,9 @@ use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
-use crate::widgets::{Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated};
+use crate::widgets::{
+    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated, warning_mark,
+};
 use crate::{specs, theme};
 
 /// Where the Inspector was drawn last frame (screen points), for the bottom bar's Queue
@@ -77,7 +79,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
                 };
                 for s in &sections {
-                    caps_heading(ui, &s.title);
+                    let title = caps_heading(ui, &s.title);
                     let editing = app.settings.ui.inspector_tab == InspectorTab::Settings;
                     if s.id == "sec-physical-size" {
                         physical_size(ui, app, m, out);
@@ -89,6 +91,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     } else if editing && s.id == "sec-display" {
                         display_editor(ui, app, m, out);
                     } else if editing && s.id == "sec-color" {
+                        if let Some(note) = ycbcr_note(app, m) {
+                            warning_mark(ui, title, &note);
+                        }
                         for (i, (k, v)) in s.rows.iter().enumerate() {
                             if i == 0 && m.color.hdr_supported {
                                 hdr_row(ui, app, m, k, out);
@@ -606,15 +611,28 @@ fn physical_size(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
     }
 }
 
+/// The signal is YCbCr: often sent in the limited range (16–235), the usual cause of
+/// washed-out projectors. Windows doesn't say whether RGB is sent limited, so an RGB
+/// signal gets no note.
+fn ycbcr_note(app: &SeraphimApp, m: &Monitor) -> Option<String> {
+    use seraphim_core::model::ColorEncoding;
+    matches!(
+        m.color.encoding,
+        Some(ColorEncoding::YCbCr444 | ColorEncoding::YCbCr422 | ColorEncoding::YCbCr420)
+    )
+    .then(|| app.i18n.t("color-ycbcr-note"))
+}
+
 /// A settings row with a control at the right; the label turns accent when staged.
-fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
+/// Where its label was drawn.
+fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let color = if changed {
         theme::accent()
     } else {
         theme::TEXT2
     };
-    ui.painter().text(
+    let label = ui.painter().text(
         pos2(rect.left(), rect.center().y),
         Align2::LEFT_CENTER,
         key,
@@ -628,6 +646,7 @@ fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) {
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
         add,
     );
+    label
 }
 
 /// Mode: Duplicate (staged, applied with Apply) and Join With (Seraphim's own, at once),
@@ -641,11 +660,35 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     };
     const W: f32 = crate::widgets::VALUE_W;
     let f = edit::fields(app, m, t);
-    edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
+    let label = edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
         if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
             out.push(edit::stage_mirror(&f, m, pick));
         }
     });
+    // What may go wrong with the duplicate picked (staged or applied), before Apply: a
+    // warning sign by Duplicate, each problem a paragraph of its tooltip.
+    if let Some(source) = t
+        .mirror_of
+        .as_ref()
+        .and_then(|k| app.monitors().iter().find(|o| &o.key == k))
+    {
+        use seraphim_core::duplicate::Problem;
+        let problems: Vec<String> = seraphim_core::duplicate::problems(source, m)
+            .into_iter()
+            .map(|p| {
+                i18n.t(match p {
+                    Problem::OtherAdapter => "dup-other-adapter",
+                    Problem::ThroughUsb => "dup-through-usb",
+                    Problem::Refresh => "dup-refresh",
+                    Problem::Hdr => "dup-hdr",
+                    Problem::Shape => "dup-shape",
+                })
+            })
+            .collect();
+        if !problems.is_empty() {
+            warning_mark(ui, label, &problems.join("\n\n"));
+        }
+    }
     // Join With: None, and the monitors that touch this one along a whole edge (by their
     // display numbers, as Duplicate lists them).
     let partner = join::join_of(&app.joins, &m.key)

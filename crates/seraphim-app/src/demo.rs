@@ -4,7 +4,9 @@
 //! to a throwaway folder.
 //!
 //! `--screenshots <dir>` also walks through the main views, saves a PNG of each from
-//! inside the app (egui's screenshot command, no screen capture), and quits. CI runs it.
+//! inside the app (egui's screenshot command, no screen capture), and quits. With
+//! `--scene <name>` (as `15-show-preview`) it saves only that one: the scenes before it
+//! still set up what it shows, uncaptured. CI runs it for the README's picture.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +22,8 @@ use crate::app::{Command, SeraphimApp};
 /// What `--demo` was asked for.
 pub struct DemoRun {
     pub screenshots: Option<PathBuf>,
+    /// `--scene <name>`: save only this scene.
+    pub scene: Option<String>,
 }
 
 /// Puts the demo data in place, and starts the screenshot walk if asked.
@@ -30,16 +34,21 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     app.windows = windows(&monitors);
     app.set_demo_state(monitors, audio, ddc);
     redraw(app, ctx);
-    let dir = app
+    let walk = app
         .startup
         .demo
         .as_ref()
-        .and_then(|d| d.screenshots.clone());
-    if let Some(dir) = dir {
+        .and_then(|d| Some((d.screenshots.clone()?, d.scene.clone())));
+    if let Some((dir, only)) = walk {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::error!("screenshots folder {}: {e}", dir.display());
         }
-        app.shots = Some(Shots::new(dir));
+        if let Some(name) = only.as_deref()
+            && !SCENES.iter().any(|(n, _)| *n == name)
+        {
+            tracing::error!("no scene called {name}; saving none");
+        }
+        app.shots = Some(Shots::new(dir, only));
     }
     tracing::info!("demo mode");
 }
@@ -955,12 +964,22 @@ fn screen_1(app: &mut SeraphimApp, ctx: &Context, e: crate::app::ScreenEdit) {
 /// The screenshot walk: set up a view, let it settle, save it, next.
 pub struct Shots {
     dir: PathBuf,
+    /// `--scene`: the only one saved; the walk ends after it.
+    only: Option<String>,
     scene: usize,
     frame: u32,
     /// 0 idle, 1 waiting for the picture, 2 saved.
     state: Arc<AtomicU8>,
     waited: u32,
 }
+
+/// The window's size for `--screenshots`, in points: wide enough that the canvas has
+/// room beside the docked Show panel and the Inspector. CI's screen is set to 1920 × 1080
+/// to hold it.
+pub const SHOT_SIZE: [f32; 2] = [1600.0, 900.0];
+
+/// Frames a scene that isn't saved gets: enough for its setup (one acts on frame 2).
+const SKIP_FRAMES: u32 = 3;
 
 /// Frames to let a scene settle (animations, popups, window resizes) before capturing.
 const SETTLE: u32 = 24;
@@ -1116,8 +1135,10 @@ const SCENES: &[Scene] = &[
         if frame != 0 {
             return;
         }
-        // Every section set and held in Preview: the countdown and message from the
-        // scene before, a picture, a 4:3 mask and the Grid.
+        // Preview on (the scene before shows it off, the default). Every section set
+        // and held in Preview: the countdown and message from the scene before, a
+        // picture, a 4:3 mask and the Grid.
+        app.settings.ui.show_preview = true;
         use crate::app::ScreenEdit;
         load_picture(app, ctx);
         screen_1(app, ctx, ScreenEdit::Media(true));
@@ -1224,9 +1245,10 @@ const SCENES: &[Scene] = &[
 ];
 
 impl Shots {
-    fn new(dir: PathBuf) -> Self {
+    fn new(dir: PathBuf, only: Option<String>) -> Self {
         Self {
             dir,
+            only,
             scene: 0,
             frame: 0,
             state: Arc::default(),
@@ -1242,6 +1264,16 @@ impl Shots {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return true;
         };
+        let saved = self.only.as_deref().is_none_or(|n| n == name);
+        if !saved {
+            if self.frame < SKIP_FRAMES {
+                setup(app, ctx, self.frame);
+                self.frame += 1;
+            } else {
+                self.next();
+            }
+            return false;
+        }
         match self.state.load(Ordering::Acquire) {
             0 if self.frame < SETTLE => {
                 setup(app, ctx, self.frame);
@@ -1281,7 +1313,13 @@ impl Shots {
     }
 
     fn next(&mut self) {
-        self.scene += 1;
+        // With `--scene`, done once it's saved.
+        let only = self.only.as_deref();
+        self.scene = if only.is_some_and(|n| SCENES.get(self.scene).is_some_and(|s| s.0 == n)) {
+            SCENES.len()
+        } else {
+            self.scene + 1
+        };
         self.frame = 0;
         self.waited = 0;
         self.state.store(0, Ordering::Release);

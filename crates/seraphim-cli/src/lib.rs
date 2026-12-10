@@ -28,9 +28,13 @@ pub const VERSION: u32 = 1;
 
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
-control commands ask the running Seraphim to act.
+control commands ask the running Seraphim to act, and start it in the tray (no window)
+when it isn't running. One that only asks (state, screenshot), takes something away
+(off, none, stop) or acts on what runs (pause, reset, lap, back) doesn't start it, as
+nothing shows or plays: --start starts it anyway.
 
-Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
+Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] [--start]
+                    <command>
 
 Commands:
   monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
@@ -44,6 +48,8 @@ Commands:
   help               This text
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
+  panic [on|off|toggle]               The panic eye: the audience screens (all when none
+                                      is marked) to black and the sound muted
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back
@@ -77,6 +83,8 @@ Options:
   --data <dir>  Folder holding seraphim.conf and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
   --format      json (default) or table, for people at a terminal
+  --start       A control command that only asks or takes something away starts
+                Seraphim too (in the tray) when it isn't running
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
 
@@ -158,6 +166,22 @@ pub trait Source {
         let _ = line;
         None
     }
+
+    /// Starts Seraphim in the tray (no window) when it isn't running, and waits until it
+    /// takes requests. `Ok(true)`: started, ask again; `Ok(false)`: it's running but
+    /// didn't answer, or there's nothing to start (demo and other systems): don't ask
+    /// again, a request may have arrived already.
+    ///
+    /// # Errors
+    /// When it couldn't be started, or didn't come up in time; the message says why.
+    fn start(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Whether [`Self::start`] can start Seraphim at all (not the demo's).
+    fn can_start(&self) -> bool {
+        false
+    }
 }
 
 /// `--demo`: the app's made-up monitors; `validate` always agrees.
@@ -211,9 +235,13 @@ pub enum Command {
     Stage(String),
     Validate(String),
     Edid(String),
-    /// Ask the running app to act (`blackout`, `pattern`, `audience`, `timer`,
-    /// `profile load`).
-    Control(seraphim_core::control::Request),
+    /// Ask the running app to act (`panic`, `blackout`, `pattern`, `audience`, `timer`,
+    /// `profile load`). `start`: start Seraphim for it when it isn't running, even for a
+    /// request that only asks or takes something away.
+    Control {
+        request: seraphim_core::control::Request,
+        start: bool,
+    },
 }
 
 impl Args {
@@ -224,6 +252,7 @@ impl Args {
         let mut format = Format::Json;
         let mut ddc = false;
         let mut replace = false;
+        let mut start = false;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -232,6 +261,7 @@ impl Args {
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
+                "--start" => start = true,
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -270,8 +300,8 @@ impl Args {
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "blackout" | "pattern" | "audience" | "timer" | "live" | "profile" | "state"
-                | "screenshot" | "sound" | "media" | "sync",
+                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
+                | "state" | "screenshot" | "sound" | "media" | "sync",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -282,7 +312,7 @@ impl Args {
                     *path = absolute(path)?;
                     *r = replace;
                 }
-                Command::Control(request)
+                Command::Control { request, start }
             }
             Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
@@ -292,9 +322,17 @@ impl Args {
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with monitors".into()));
         }
+        if start && !matches!(command, Command::Control { .. }) {
+            return Err(CliError::Usage(
+                "--start goes with a control command".into(),
+            ));
+        }
         let is_screenshot = matches!(
             command,
-            Command::Control(seraphim_core::control::Request::Screenshot { .. })
+            Command::Control {
+                request: seraphim_core::control::Request::Screenshot { .. },
+                ..
+            }
         );
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
@@ -320,6 +358,7 @@ fn absolute(path: &str) -> Result<String, CliError> {
 fn control(
     source: &dyn Source,
     request: &seraphim_core::control::Request,
+    start: bool,
 ) -> Result<Value, CliError> {
     use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
     let line = serde_json::to_string(&Envelope {
@@ -327,9 +366,27 @@ fn control(
         request: request.clone(),
     })
     .map_err(|e| CliError::Failed(e.to_string()))?;
-    let answer = source
-        .control(&line)
-        .ok_or_else(|| CliError::NotFound("Seraphim isn't running".into()))?;
+    let answer = match source.control(&line) {
+        Some(answer) => answer,
+        None if !start && !request.starts_seraphim() => {
+            return Err(CliError::NotFound(if source.can_start() {
+                "Seraphim isn't running (--start starts it)".into()
+            } else {
+                "Seraphim isn't running".into()
+            }));
+        }
+        None => match source.start() {
+            Ok(true) => source
+                .control(&line)
+                .ok_or_else(|| CliError::Failed("Seraphim started but didn't answer".into()))?,
+            Ok(false) => return Err(CliError::NotFound("Seraphim isn't running".into())),
+            Err(e) => {
+                return Err(CliError::NotFound(format!(
+                    "Seraphim isn't running and couldn't be started: {e}"
+                )));
+            }
+        },
+    };
     let reply: Reply = serde_json::from_str(&answer)
         .map_err(|e| CliError::Failed(format!("unexpected answer: {e}")))?;
     match reply.error {
@@ -432,7 +489,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                 "valid": true,
             }))
         }
-        Command::Control(request) => control(source, request),
+        Command::Control { request, start } => control(source, request, *start),
         Command::Edid(which) => {
             let monitors = monitors(source, &settings)?;
             let m = monitors

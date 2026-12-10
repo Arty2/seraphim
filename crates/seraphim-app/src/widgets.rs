@@ -1020,9 +1020,9 @@ pub fn blackout_eye(
     // Senses drags too: egui hands a press held past its click time to a drag, and the
     // tile under the eye drags, which would end the long press before it's done.
     let resp = ui.interact(rect, id, Sense::click_and_drag());
-    // No background on hover: the eye itself lights.
+    // No background on hover: the eye itself lights; blacked out, in the Live red.
     let (icon, color) = if on {
-        (Icon::ViewOff, theme::accent())
+        (Icon::ViewOff, theme::live())
     } else if resp.hovered() {
         (Icon::View, theme::TEXT)
     } else {
@@ -1159,25 +1159,40 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
-pub fn caps_heading(ui: &mut Ui, text: &str) {
+pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
     let g = caps_galley(ui, text);
     ui.add_space(6.0);
     let (rect, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 6.0), Sense::hover());
-    ui.painter()
-        .galley(pos2(rect.left(), rect.top()), g, theme::TEXT3);
+    let at = pos2(rect.left(), rect.top());
+    let drawn = Rect::from_min_size(at, g.size());
+    ui.painter().galley(at, g, theme::TEXT3);
+    drawn
 }
 
-/// A section's name in capitals, as [`caps_heading`]'s, only as wide as itself: for a
-/// heading row with controls beside it.
-pub fn caps_label(ui: &mut Ui, text: &str) {
-    let g = caps_galley(ui, text);
-    let (rect, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-    ui.painter().galley(rect.min, g, theme::TEXT3);
+/// A yellow warning sign just right of a title drawn at `title`; what's wrong shows when
+/// hovered.
+pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
+    const GAP: f32 = 6.0;
+    let r = Rect::from_center_size(
+        pos2(
+            title.right() + GAP + theme::ICON_SMALL / 2.0,
+            title.center().y,
+        ),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
+    Icon::WarningAlt.paint(ui, r, theme::WARNING);
+    ui.interact(
+        r.expand(3.0),
+        ui.scope_id().with(("warning", tip)),
+        Sense::hover(),
+    )
+    .on_hover_text(tip);
 }
 
-/// `text` in the headings' capitals, spaced a little apart.
-fn caps_galley(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
+/// `text` in the headings' capitals, spaced a little apart, laid out as [`caps_heading`]
+/// draws it.
+pub fn caps_galley(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::default();
     let font = theme::label_caps();
     job.append(
@@ -1215,7 +1230,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             p.rect_stroke(
                 r,
                 CornerRadius::same(radius),
-                Stroke::new(2.0, theme::LIVE_RED),
+                Stroke::new(2.0, theme::live()),
                 kind,
             );
         }
@@ -1225,7 +1240,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             p.rect_stroke(
                 r,
                 CornerRadius::same(radius),
-                Stroke::new(2.0, theme::accent().gamma_multiply(WAITING_GAP_ALPHA)),
+                Stroke::new(2.0, theme::preview().gamma_multiply(WAITING_GAP_ALPHA)),
                 kind,
             );
             let r = if kind == StrokeKind::Outside {
@@ -1235,7 +1250,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             };
             p.extend(egui::Shape::dashed_line(
                 &rounded_path(r, f32::from(radius)),
-                Stroke::new(2.0, theme::accent()),
+                Stroke::new(2.0, theme::preview()),
                 5.0,
                 3.0,
             ));

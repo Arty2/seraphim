@@ -5,6 +5,10 @@ use seraphim_core::model::{IRect, Monitor, MonitorKey};
 
 use super::SeraphimApp;
 
+/// The watched data files' places in the file watch's list.
+pub(super) const WATCH_SHOW: usize = 0;
+pub(super) const WATCH_SETTINGS: usize = 1;
+
 impl SeraphimApp {
     /// Changes one screen's layers, then brings its windows in line.
     pub(crate) fn edit_screen(
@@ -80,6 +84,59 @@ impl SeraphimApp {
                 // Don't try again every frame.
                 self.show_saved = self.show.clone();
             }
+        }
+    }
+
+    /// A data file deleted while Seraphim runs is a reset: `show.json` clears every
+    /// screen (patterns, media, timers, masks, audience marks; a blackout stays, for
+    /// safety); `seraphim.conf` puts every setting back to its default. Either is written
+    /// again, fresh, at the next change.
+    pub(super) fn files_gone(&mut self, ctx: &Context) {
+        let Some(gone) = self
+            .file_watch
+            .as_ref()
+            .map(seraphim_core::filewatch::FileWatch::take_gone)
+        else {
+            return;
+        };
+        for i in gone {
+            match i {
+                WATCH_SHOW => self.reset_show(ctx),
+                WATCH_SETTINGS => self.reset_settings(ctx),
+                _ => {}
+            }
+        }
+    }
+
+    /// `show.json` was deleted: every screen cleared but for its blackout.
+    fn reset_show(&mut self, ctx: &Context) {
+        tracing::info!("show.json deleted: the show is reset");
+        let screens: Vec<String> = self.monitors().iter().map(|m| m.gdi_name.clone()).collect();
+        for g in screens {
+            self.edit_screen(ctx, &g, seraphim_core::show::Screen::keep_only_blackout);
+        }
+        // Screens not connected now too, and the audience.
+        self.show.keep_only_blackouts();
+        // The file is gone: nothing left to protect, and nothing written until a change.
+        self.show_writable = true;
+        self.show_saved = self.show.clone();
+    }
+
+    /// `seraphim.conf` was deleted: every setting back to its default, applied as if
+    /// chosen in Settings. The window stays where it is.
+    fn reset_settings(&mut self, ctx: &Context) {
+        tracing::info!("seraphim.conf deleted: settings are reset to their defaults");
+        // Not news: the What's New dot stays as it was.
+        let defaults = seraphim_core::settings::Settings {
+            last_seen_version: self.settings.last_seen_version.clone(),
+            ..Default::default()
+        };
+        let had_image = !self.settings.test_pattern.image.is_empty();
+        self.startup.settings_writable = true;
+        self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
+        self.saved = self.settings.clone();
+        if had_image {
+            self.forget_picture(ctx);
         }
     }
 

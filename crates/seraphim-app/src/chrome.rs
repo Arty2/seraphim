@@ -272,9 +272,9 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     };
     // Brighter while hovered, as a link.
     let color = if resp.hovered() {
-        theme::LIVE_RED.gamma_multiply(1.15)
+        theme::live().gamma_multiply(1.15)
     } else {
-        theme::LIVE_RED
+        theme::live()
     };
     Icon::Seraphim.paint(ui, r, color);
     let resp = resp

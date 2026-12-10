@@ -344,6 +344,17 @@ impl SeraphimApp {
         self.restack_if_changed(ctx, &before, &pid);
     }
 
+    /// No picture is chosen any more (settings reset): open patterns stop showing the
+    /// old one.
+    pub(super) fn forget_picture(&mut self, ctx: &Context) {
+        self.pattern_image = None;
+        self.pattern_image_tried = false;
+        self.pattern_video = None;
+        self.video_paused = false;
+        self.video_fail_told = false;
+        self.reopen_patterns(ctx);
+    }
+
     /// Open output windows pick up a new picture or fit.
     pub(super) fn reopen_patterns(&mut self, ctx: &Context) {
         let open: Vec<String> = self.outputs.keys().cloned().collect();

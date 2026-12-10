@@ -5,8 +5,8 @@
 //! default security lets only this user (and administrators) write to it. No network.
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError,
-    HANDLE,
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
+    GENERIC_WRITE, GetLastError, HANDLE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, FlushFileBuffers, OPEN_EXISTING,
@@ -126,6 +126,14 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) -> bool {
         let _ = FlushFileBuffers(pipe);
     }
     true
+}
+
+/// Whether a Seraphim (`demo`: the one started with `--demo`) serves the pipe now. The
+/// pipe stays up between requests, so only a missing one means it isn't running.
+pub fn serving(demo: bool) -> bool {
+    let name = pipe_name(demo);
+    // SAFETY: plain calls on a name that outlives them.
+    unsafe { WaitNamedPipeW(&name, 1).as_bool() || GetLastError() != ERROR_FILE_NOT_FOUND }
 }
 
 /// Sends one request line to the running app and returns its reply line; `None` when

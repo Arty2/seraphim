@@ -404,11 +404,51 @@ fn page(
                     let opts = [
                         (Accent::Cyan, t("accent-cyan")),
                         (Accent::Windows, t("accent-windows")),
+                        (Accent::Custom, t("accent-custom")),
                     ];
-                    if let Some(v) = dropdown(ui, s.window.accent, &opts, CONTROL_W) {
+                    // Your own: its colour beside the list.
+                    let custom = s.window.accent == Accent::Custom;
+                    let w = if custom {
+                        CONTROL_W - COLOR_W - ui.spacing().item_spacing.x
+                    } else {
+                        CONTROL_W
+                    };
+                    if custom {
+                        color_button(ui, &mut s.window.accent_custom);
+                    }
+                    if let Some(v) = dropdown(ui, s.window.accent, &opts, w) {
                         s.window.accent = v;
                     }
                 });
+                // Preview and Live, each with Reset to its default.
+                use seraphim_core::settings::Rgb;
+                for (label, sub, value, default) in [
+                    (
+                        "set-preview-color",
+                        "set-preview-color-sub",
+                        &mut s.window.preview_color,
+                        Rgb::PREVIEW_GREEN,
+                    ),
+                    (
+                        "set-live-color",
+                        "set-live-color-sub",
+                        &mut s.window.live_color,
+                        Rgb::LIVE_RED,
+                    ),
+                ] {
+                    row(ui, &t(label), Some(&t(sub)), |ui| {
+                        if Btn::icon(Icon::Reset)
+                            .kind(Kind::Quiet)
+                            .enabled(*value != default)
+                            .tip(&t("color-reset-tip"))
+                            .show(ui)
+                            .clicked()
+                        {
+                            *value = default;
+                        }
+                        color_button(ui, value);
+                    });
+                }
 
                 heading(ui, Section::Preview, "nav-preview");
                 row(
@@ -1061,6 +1101,26 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     });
     ui.ctx().data_mut(|d| d.insert_temp(new_id, (exe, keys)));
     ui.add_space(8.0);
+}
+
+/// A colour swatch's width in a settings row.
+const COLOR_W: f32 = 48.0;
+
+/// A colour swatch that opens egui's colour picker.
+fn color_button(ui: &mut Ui, c: &mut seraphim_core::settings::Rgb) {
+    let mut col = theme::rgb(*c);
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size = egui::vec2(COLOR_W, theme::BUTTON_H);
+        if egui::color_picker::color_edit_button_srgba(
+            ui,
+            &mut col,
+            egui::color_picker::Alpha::Opaque,
+        )
+        .changed()
+        {
+            *c = seraphim_core::settings::Rgb([col.r(), col.g(), col.b()]);
+        }
+    });
 }
 
 /// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,

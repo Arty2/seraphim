@@ -53,7 +53,7 @@ mod show;
 mod windows;
 
 use audio::NowPlaying;
-use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT};
+use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT};
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
@@ -104,6 +104,11 @@ pub enum Command {
     Identify,
     /// The panic eye held: its screens fade out (or back in).
     FadePanic,
+    /// Interactive mode's click on a preview: the pointer to that spot on the desktop.
+    MovePointer(i32, i32),
+    /// The Show panel's Preview on, or off (every change goes Live at once). Off only
+    /// when nothing set is held in Preview.
+    SetShowPreview(bool),
     /// Opens a URL or folder with the shell.
     Open(String),
     CopyText(String),
@@ -385,6 +390,9 @@ pub struct SeraphimApp {
     pattern_rx: Receiver<seraphim_win::pattern::PatternEvent>,
     /// Requests from `seraphim-cli`, with where to send each answer.
     control_rx: Option<Receiver<ControlRequest>>,
+    /// Set once requests are answered (after the first reading of the monitors): until
+    /// then the pipe waits longer for an answer ([`STARTUP_REPLY_WAIT`]).
+    control_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
     pattern_image_tried: bool,
@@ -496,6 +504,9 @@ pub struct SeraphimApp {
     show_restored: bool,
     /// `show.json` may be written (false when one is there that couldn't be read).
     show_writable: bool,
+    /// Watches `show.json` and `seraphim.conf`: one deleted while Seraphim runs resets
+    /// to defaults ([`Self::files_gone`]). None in the demo, or when it couldn't start.
+    file_watch: Option<seraphim_core::filewatch::FileWatch>,
     /// Displays changed: each screen's output window and mask bars are put back over
     /// its new area.
     relayer: bool,
@@ -586,12 +597,18 @@ pub struct SeraphimApp {
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
-    accent_applied: Option<seraphim_core::settings::Accent>,
+    accent_applied: Option<(
+        seraphim_core::settings::Accent,
+        [seraphim_core::settings::Rgb; 3],
+    )>,
     /// Output windows fading out before they close, and when they're done.
     closing_outputs: Vec<(std::time::Instant, Output)>,
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
+    /// The panic eye muted the sound (it wasn't muted before): bringing the screens back
+    /// unmutes it.
+    panic_muted: bool,
     /// The level an unmute fades back to.
     unmute_to: Option<f32>,
     /// Set while the mute fade itself changes the sound (so that isn't taken as the user
@@ -734,19 +751,24 @@ impl SeraphimApp {
         let (sound_puts_tx, sound_puts_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
+        let control_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let control_rx = Some({
             let (tx, rx) = channel::<ControlRequest>();
             let wake = ctx.clone();
+            let ready = std::sync::Arc::clone(&control_ready);
             let served = seraphim_win::control::serve(demo, move |line| {
                 use seraphim_core::control::{Envelope, Reply};
                 let reply = match serde_json::from_str::<Envelope>(line) {
                     Ok(e) if e.version == seraphim_core::control::VERSION => {
                         // A screenshot is drawn and saved before its answer: more time.
+                        // Before the first reading of the monitors, requests wait for it.
                         let wait = if matches!(
                             e.request,
                             seraphim_core::control::Request::Screenshot { .. }
                         ) {
                             SCREENSHOT_REPLY_WAIT
+                        } else if !ready.load(std::sync::atomic::Ordering::Relaxed) {
+                            STARTUP_REPLY_WAIT
                         } else {
                             CONTROL_REPLY_WAIT
                         };
@@ -780,7 +802,24 @@ impl SeraphimApp {
             tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
         }
         let show_writable = show_loaded.writable;
-        let show = show_loaded.show;
+        // The demo writes no files, so there's nothing to watch.
+        let file_watch = if startup.demo.is_some() {
+            None
+        } else {
+            let wake = ctx.clone();
+            let mut files = vec![PathBuf::new(); 2];
+            files[show::WATCH_SHOW] = startup.dirs.show_file();
+            files[show::WATCH_SETTINGS] = settings_path.clone();
+            seraphim_core::filewatch::FileWatch::spawn(
+                files,
+                seraphim_core::filewatch::EVERY,
+                move || wake.request_repaint(),
+            )
+            .inspect_err(|e| tracing::warn!(error = %e, "couldn't watch the data files"))
+            .ok()
+        };
+        let mut show = show_loaded.show;
+        settle_preview(&mut settings.ui, &mut show);
         let history = {
             let path = startup.dirs.history_file();
             let loaded =
@@ -829,6 +868,7 @@ impl SeraphimApp {
             accent_applied: None,
             closing_outputs: Vec::new(),
             mute_after: None,
+            panic_muted: false,
             unmute_to: None,
             mute_fading_step: false,
             unmuting: None,
@@ -884,6 +924,7 @@ impl SeraphimApp {
             pattern_tx,
             pattern_rx,
             control_rx,
+            control_ready,
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
@@ -943,6 +984,7 @@ impl SeraphimApp {
             show,
             show_restored: false,
             show_writable,
+            file_watch,
             relayer: false,
             undo_into_history: 0,
             pattern_window: None,
@@ -1104,20 +1146,27 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
-    /// or Windows' own (cyan when it can't be read, and in demo mode).
+    /// Applies Settings → Window & Tray → Accent, Preview and Live Color when they
+    /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
+    /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
         use seraphim_core::settings::Accent;
-        let want = self.settings.window.accent;
+        let w = &self.settings.window;
+        let want = (w.accent, [w.accent_custom, w.preview_color, w.live_color]);
         if self.accent_applied == Some(want) {
             return;
         }
-        let windows = (want == Accent::Windows && !self.is_demo())
-            .then(seraphim_win::os::accent_rgb)
-            .flatten();
-        theme::set_accent(
-            windows.map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
-        );
+        let rgb = theme::rgb;
+        let accent = match w.accent {
+            Accent::Cyan => theme::CYAN,
+            Accent::Custom => rgb(w.accent_custom),
+            Accent::Windows => (!self.is_demo())
+                .then(seraphim_win::os::accent_rgb)
+                .flatten()
+                .map_or(theme::CYAN, |c| rgb(seraphim_core::settings::Rgb(c))),
+        };
+        theme::set_accent(accent);
+        theme::set_show_colors(rgb(w.preview_color), rgb(w.live_color));
         theme::apply(ctx);
         self.accent_applied = Some(want);
     }
@@ -1463,6 +1512,7 @@ impl eframe::App for SeraphimApp {
                 self.i18n.t("toggle-off"),
             );
         }
+        self.files_gone(ctx);
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);
@@ -1927,6 +1977,18 @@ impl PatternWindowState {
     /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
         selected.or(self.last.as_ref())
+    }
+}
+
+/// Keeps Preview's switch true to the show. Something set waiting in Preview keeps
+/// Preview on, or the panel would hide it and the next edit would put it Live unseen.
+/// With Preview off, empty sections left in Preview go Live (no screen changes), so
+/// nothing set later is held out of sight.
+fn settle_preview(ui: &mut seraphim_core::settings::UiState, show: &mut seraphim_core::show::Show) {
+    if show.holds_in_preview() {
+        ui.show_preview = true;
+    } else if !ui.show_preview {
+        show.all_live();
     }
 }
 

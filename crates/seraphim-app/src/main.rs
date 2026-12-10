@@ -44,7 +44,8 @@ pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 fn main() {
     // `--demo`: made-up monitors in a throwaway settings folder; `--screenshots <dir>`
-    // (implies --demo) saves a PNG of each main view there and quits.
+    // (implies --demo) saves a PNG of each main view there and quits; with `--scene
+    // <name>`, only that one.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let screenshots = args
         .iter()
@@ -53,8 +54,15 @@ fn main() {
         // `--screenshots --demo` names no folder: don't save into one called "--demo".
         .filter(|a| !a.starts_with("--"))
         .map(PathBuf::from);
+    // `--scene <name>`: save only that one.
+    let scene = args
+        .iter()
+        .position(|a| a == "--scene")
+        .and_then(|i| args.get(i + 1))
+        .filter(|a| !a.starts_with("--"))
+        .cloned();
     let demo = (screenshots.is_some() || args.iter().any(|a| a == "--demo"))
-        .then_some(demo::DemoRun { screenshots });
+        .then_some(demo::DemoRun { screenshots, scene });
     let dirs = if demo.is_some() {
         demo_dirs()
     } else {
@@ -80,15 +88,17 @@ fn main() {
         std::process::exit(1);
     }
 
-    // One Seraphim at a time: a second launch brings the first forward and quits. The
+    // One Seraphim at a time: a second launch brings the first forward and quits (a
+    // second `--tray` start, as Start with Windows or seraphim-cli make, just quits). The
     // demo runs on its own data, so it may run beside the real one.
     let instance = if demo.is_some() {
         None
     } else {
-        match seraphim_win::instance::SingleInstance::acquire() {
+        let come_forward = !std::env::args().any(|a| a == "--tray");
+        match seraphim_win::instance::SingleInstance::acquire(come_forward) {
             Ok(Some(i)) => Some(i),
             Ok(None) => {
-                tracing::info!("already running; asked it to come forward");
+                tracing::info!("already running; left it as it is or asked it forward");
                 return;
             }
             Err(e) => {
@@ -244,6 +254,18 @@ fn run(
             viewport = viewport.with_position([g.x as f32, g.y as f32]);
             restored_position = true;
         }
+    }
+
+    // The screenshots' size, whatever was saved: room for the canvas beside the docked
+    // Show panel and the Inspector.
+    if startup
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.screenshots.is_some())
+    {
+        viewport = viewport
+            .with_inner_size(demo::SHOT_SIZE)
+            .with_maximized(false);
     }
 
     let options = eframe::NativeOptions {

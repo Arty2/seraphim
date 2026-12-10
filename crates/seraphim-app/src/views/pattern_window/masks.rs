@@ -8,7 +8,7 @@ use egui::Ui;
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{MASK_PRESETS, Mask, Screen, Section};
 
-use super::header::section_heading;
+use super::header::section_head;
 use super::{edit, mark_of};
 
 /// Off, the mask presets and a shape of your own; a mask stays on with the clock, media
@@ -21,7 +21,7 @@ pub(super) fn mask_section(
     out: &mut Vec<Command>,
 ) {
     let t = |id: &str| app.i18n.t(id);
-    section_heading(ui, app, m, s, Section::Mask, &t("pw-masks"), out);
+    section_head(ui, app, m, s, Section::Mask, &t("pw-masks"), out);
     let (sw, sh) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);
     // The presets, each as wide as its label, a field for your own in the rest of the
     // row, then the bars' color (a square button); a lit preset, clicked, takes the mask

@@ -414,8 +414,8 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 
 Everything needed is in this repository:
 
-- **Design reference:** the CI screenshots for what is built (Build job, `screenshots-<sha>`
-  artifact); `design/mockups/` for proposals. `theme.rs` holds the theme tokens.
+- **Design reference:** the demo's screenshots for what is built
+  (`seraphim.exe --demo --screenshots <dir>`; CI takes only the README's picture); `design/mockups/` for proposals. `theme.rs` holds the theme tokens.
 - **Icons:** `assets/icons/carbon/` (every Carbon SVG the UI uses, plus licence) and the ꙮ app
   icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
 - **Decisions:** section 11 above, and the feature notes in section 1.

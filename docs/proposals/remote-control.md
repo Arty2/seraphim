@@ -14,7 +14,7 @@ A phone, tablet or laptop on the same network runs the Show panel and the soundb
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
 [`design/mockups/show.html`](../../design/mockups/show.html) (render them with
 `node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
-The look of today's app is taken from the CI screenshots (`seraphim.exe --screenshots`),
+The look of today's app is taken from the demo's screenshots (`seraphim.exe --demo --screenshots <dir>`),
 not from the older mockups.
 
 Acari's remote pad (github.com/Arty2/acari, `app/js/pad.js`, `remote.js`) is the model

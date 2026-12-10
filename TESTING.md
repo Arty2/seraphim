@@ -33,7 +33,7 @@ What the build can and can't change on your PC:
      `SHA256SUMS.txt`.
 2. Under **Artifacts** at the bottom of the run, download
    `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
-   inside it). Also worth a look: `screenshots-<commit>`, the demo-mode views CI took.
+   inside it). Also worth a look: `screenshots-<commit>`, the README's picture as CI took it.
    (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
 3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
    `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
@@ -56,7 +56,8 @@ laptop panel and a projector mirroring the 4K), drawn desktops instead of live p
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
-each main view there and quits (CI does this; see the run's `screenshots-…` artifact):
+each main view there and quits (`--scene 15-show-preview` saves only that one, as CI does
+for the README's picture; see the run's `screenshots-…` artifact):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
 
@@ -295,6 +296,30 @@ the audience check and anything across two screens (sending windows, mouse betwe
 screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
+
+#### This branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
+- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
+      beside Preview turns it on; Preview green, Live red; each section's Preview | Live
+      on its title row; no empty strip on the panel's right side.
+- [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
+      the tray (no window, no widget, no Show panel) and the screens go black; with it
+      already running, the command doesn't start a second one or bring its window forward.
+      With it closed, `seraphim-cli panic off` says it isn't running and starts nothing;
+      `seraphim-cli --start panic off` starts it.
+- [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
+      back; muted before, it stays muted. On: solid red, as Mute.
+- [ ] **Interactive**: a click on a preview brings the window forward and leaves the
+      pointer where it is; right-click → Move Pointer Here moves it to that spot (scaled
+      and rotated screens too), above the window's menu (none over the bare desktop).
+- [ ] **Inspector warnings**: a duplicate on another card, with another refresh rate or
+      shape: a yellow sign beside Duplicate, the reasons in its tooltip. A YCbCr signal:
+      the sign beside Color.
+- [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
+      Color and Live Color, each with Reset; they change at once everywhere.
+- [ ] **Deleted files**: with a pattern and a timer on a screen, delete `show.json`
+      from the data folder: within two seconds the screens clear (a blackout stays) and
+      nothing crashes. Delete `seraphim.conf`: settings go back to defaults. Both files
+      come back at the next change.
 
 #### The rest of the v0.3.0 plan (built, not yet tried on Windows)
 - [ ] **Accent**: cyan everywhere; Settings → Window & Tray → Accent Color: Windows shows

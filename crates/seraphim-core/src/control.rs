@@ -111,6 +111,12 @@ pub enum Request {
         slot: Option<usize>,
         action: SoundAction,
     },
+    /// The panic eye: the audience screens (every screen when none is marked) to black
+    /// and the sound muted (`On`), or back, unmuted if it muted it (`Off`); `Toggle`:
+    /// back when they all are, else to black.
+    Panic {
+        state: Switch,
+    },
     /// The waiting music (button 0): `On` plays a new piece (fading in), `Off` fades it
     /// out, `Toggle` one or the other, as Ctrl+0.
     Music {
@@ -149,6 +155,38 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         replace: bool,
     },
+}
+
+impl Request {
+    /// Whether seraphim-cli starts Seraphim for it when it isn't running. Not for one
+    /// that only asks (what's shown, a screenshot), nor one that only takes something
+    /// away (off, none, stop) or acts on what runs (pause, reset, lap, back): with
+    /// Seraphim closed nothing shows or plays, and a start would bring the saved show
+    /// back on the screens. `--start` starts it anyway.
+    pub fn starts_seraphim(&self) -> bool {
+        use Switch::Off;
+        match self {
+            Self::State | Self::Screenshot { .. } => false,
+            Self::Blackout { state, .. }
+            | Self::BlackoutOthers { state, .. }
+            | Self::Panic { state }
+            | Self::Music { state }
+            | Self::Live { state, .. } => *state != Off,
+            Self::Pattern { pattern, .. } => pattern.is_some(),
+            Self::Media { recent, .. } => recent.is_some(),
+            Self::Timer { timer, .. } => {
+                !matches!(timer, Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap)
+            }
+            Self::Sound { action, .. } => !matches!(
+                action,
+                SoundAction::Stop | SoundAction::Back | SoundAction::Loop(Off)
+            ),
+            Self::Audience { .. }
+            | Self::ProfileLoad { .. }
+            | Self::SyncOffset { .. }
+            | Self::MusicShuffle => true,
+        }
+    }
 }
 
 /// The request as sent: the contract's version and the request.
@@ -281,6 +319,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["blackout", "others"] => Err("blackout others <monitor> [on|off|toggle]".into()),
         ["blackout", "others", t, rest @ ..] if rest.len() <= 1 => Ok(Request::BlackoutOthers {
             target: parse_target(t),
+            state: parse_switch(rest.first().copied())?,
+        }),
+        ["panic", rest @ ..] if rest.len() <= 1 => Ok(Request::Panic {
             state: parse_switch(rest.first().copied())?,
         }),
         ["blackout", t, rest @ ..] if rest.len() <= 1 => Ok(Request::Blackout {
@@ -439,7 +480,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
+            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
                 .into(),
         ),
     }
@@ -491,6 +532,51 @@ pub fn save_screenshot(path: &std::path::Path, png: &[u8], replace: bool) -> std
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_what_shows_or_plays_something_starts_seraphim() {
+        let starts = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            parse(&words).unwrap().starts_seraphim()
+        };
+        for on in [
+            "panic on",
+            "panic toggle",
+            "blackout 1 on",
+            "pattern 1 grid",
+            "media 1 2",
+            "timer 1 start 15m",
+            "sound 3",
+            "sound 0",
+            "sound 0 shuffle",
+            "sound 0 play",
+            "audience 1 off",
+            "profile load Desk",
+            "sync offset 0.1",
+        ] {
+            assert!(starts(on), "{on}");
+        }
+        for off in [
+            "panic off",
+            "blackout 1 off",
+            "blackout others 1 off",
+            "pattern 1 none",
+            "media 1 off",
+            "timer 1 off",
+            "timer 1 pause",
+            "timer 1 reset",
+            "timer 1 lap",
+            "sound 3 back",
+            "sound stop all",
+            "sound 3 stop",
+            "sound 3 loop off",
+            "sound 0 stop",
+            "live 1 all off",
+            "state",
+        ] {
+            assert!(!starts(off), "{off}");
+        }
+    }
+
     #[test]
     fn sounds_and_short_timers_from_words() {
         let p = |s: &str| parse(&s.split(' ').map(str::to_owned).collect::<Vec<_>>());
@@ -645,6 +731,17 @@ mod tests {
                 state: Switch::On
             })
         );
+        assert_eq!(
+            parse(&words("panic")),
+            Ok(Request::Panic {
+                state: Switch::Toggle
+            })
+        );
+        assert_eq!(
+            parse(&words("panic off")),
+            Ok(Request::Panic { state: Switch::Off })
+        );
+        parse(&words("panic 2 on")).unwrap_err();
         assert_eq!(
             parse(&words("blackout audience")),
             Ok(Request::Blackout {

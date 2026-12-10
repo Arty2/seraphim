@@ -783,6 +783,27 @@ impl Screen {
         }
     }
 
+    /// Clear but for its blackout.
+    pub fn keep_only_blackout(&mut self) {
+        *self = Screen {
+            blackout: self.blackout,
+            ..Screen::default()
+        };
+    }
+
+    /// Whether the show keeps it: anything set, or the mask's white.
+    fn worth_keeping(&self) -> bool {
+        !self.is_clear() || self.mask_white
+    }
+
+    /// Whether something set is held in Preview: putting the screen all Live would show
+    /// something new.
+    pub fn holds_in_preview(&self) -> bool {
+        Section::ALL
+            .iter()
+            .any(|x| self.has(*x) && self.staged.get(*x))
+    }
+
     /// The mask bars' color: black, or white.
     pub fn mask_rgb(&self) -> [u8; 3] {
         if self.mask_white { WHITE } else { [0, 0, 0] }
@@ -892,10 +913,39 @@ impl Show {
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
-        if s.is_clear() && !s.mask_white {
+        if !s.worth_keeping() {
             self.screens.remove(id);
         } else {
             self.screens.insert(id.to_owned(), s);
+        }
+    }
+
+    /// Whether any screen holds something set in Preview ([`Screen::holds_in_preview`]).
+    pub fn holds_in_preview(&self) -> bool {
+        self.screens.values().any(Screen::holds_in_preview)
+    }
+
+    /// Every section of every screen Live (Preview switched off). Only empty sections
+    /// may be in Preview, so the screens show nothing new: with something set held in
+    /// Preview ([`Self::holds_in_preview`]) nothing changes and it returns false.
+    pub fn all_live(&mut self) -> bool {
+        if self.holds_in_preview() {
+            return false;
+        }
+        for s in self.screens.values_mut() {
+            s.staged = Staged::default();
+        }
+        self.screens.retain(|_, s| s.worth_keeping());
+        true
+    }
+
+    /// The show reset (its file deleted): no audience, and every screen clear but for
+    /// its blackout.
+    pub fn keep_only_blackouts(&mut self) {
+        self.audience.clear();
+        self.screens.retain(|_, s| s.blackout);
+        for s in self.screens.values_mut() {
+            s.keep_only_blackout();
         }
     }
 
@@ -2078,6 +2128,54 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains(r#""preview""#), "{json}");
         assert!(Staged::all(true).get(Section::Media));
+    }
+
+    #[test]
+    fn preview_switches_off_only_when_nothing_new_would_show() {
+        let mut show = Show::default();
+        // A section reset (empty, in Preview) and a pattern that's Live.
+        show.update("a", |s| {
+            s.pattern = Some(Pattern::Grid);
+            s.clear(Section::Timer);
+        });
+        // A screen with only an empty section in Preview.
+        show.update("b", |s| s.clear(Section::Media));
+        assert!(!show.holds_in_preview());
+        assert!(show.all_live());
+        assert!(show.screen("a").staged.is_none());
+        assert_eq!(show.live("a").pattern, Some(Pattern::Grid));
+        assert!(!show.screens.contains_key("b"), "nothing left on it");
+        // A mask set up out of sight: Preview stays, nothing changes.
+        show.update("a", |s| {
+            s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+            s.staged.set(Section::Mask, true);
+        });
+        assert!(show.holds_in_preview());
+        let before = show.clone();
+        assert!(!show.all_live());
+        assert_eq!(show, before);
+    }
+
+    #[test]
+    fn a_reset_keeps_only_blackouts() {
+        let mut show = Show::default();
+        show.update("dark", |s| {
+            s.blackout = true;
+            s.pattern = Some(Pattern::Grid);
+            s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        });
+        show.update("lit", |s| s.pattern = Some(Pattern::Grid));
+        show.set_audience("lit", true);
+        show.keep_only_blackouts();
+        assert!(show.audience.is_empty());
+        assert!(!show.screens.contains_key("lit"));
+        assert_eq!(
+            show.screen("dark"),
+            Screen {
+                blackout: true,
+                ..Screen::default()
+            }
+        );
     }
 
     #[test]

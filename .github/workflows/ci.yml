@@ -114,16 +114,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
-      # through its main views and saves a PNG of each. Never fails the build: a runner
-      # without a usable GPU adapter just yields no pictures.
+      # through its main views and saves the README's picture (docs/screenshots/
+      # graphical.png): the Show panel in Preview, beside the Inspector. Drop `--scene`
+      # for a PNG of every view. Never fails the build: a runner without a usable GPU
+      # adapter just yields no picture.
       - name: Screenshots (demo mode)
         if: matrix.arch == 'x64'
         continue-on-error: true
         shell: pwsh
         run: |
+          # The runner's screen is 1024 × 768, smaller than the demo's window: Windows
+          # would shrink it to fit. Full HD holds it. Drawn in software (no GPU), the
+          # one picture takes about a minute (all of them, about 7).
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop }
+          catch { Write-Warning "display resolution: $_" }
           $out = Join-Path $PWD "screenshots"
           $exe = "target/${{ matrix.target }}/release/seraphim.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"", '--scene', '15-show-preview' -PassThru
           if (-not $p.WaitForExit(360000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
           Get-ChildItem $out -ErrorAction SilentlyContinue | Format-Table Name, Length
           # The demo's log, for when there are no pictures.
@@ -224,7 +231,9 @@ jobs:
 
       # Symbols for crash reports (not in the download): with seraphim.pdb next to
       # seraphim.exe, a report's backtrace shows function names and lines.
+      # Paused for now: remove `if: false` to upload them again.
       - uses: actions/upload-artifact@v6
+        if: false
         with:
           name: symbols-${{ env.name }}
           path: |

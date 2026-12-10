@@ -239,6 +239,16 @@ pub fn focus(hwnd: isize) {
     }
 }
 
+/// Moves the mouse pointer to `(x, y)` on the desktop (Interactive mode's click on a
+/// preview). Failures are logged and otherwise harmless.
+pub fn move_pointer(x: i32, y: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    // SAFETY: a plain call with two integers.
+    if let Err(e) = unsafe { SetCursorPos(x, y) } {
+        tracing::warn!(error = %e, "couldn't move the pointer");
+    }
+}
+
 /// Runs `f` on a short-lived thread of its own: changing another app's window waits for
 /// that app, and a hung one mustn't freeze Seraphim.
 fn off_thread(name: &str, f: impl FnOnce() + Send + 'static) {

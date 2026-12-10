@@ -29,8 +29,12 @@ use timer::{clock_section, timer_keys};
 /// The content's width: four pattern tiles across. The panel is always this wide.
 const WIDTH: f32 = 4.0 * 84.0;
 
-/// The panel's width, with its padding and the scroll bar's gutter.
-const PANEL_W: f32 = WIDTH + 2.0 * PAD + SCROLL_GUTTER;
+/// The panel's width, with its padding. The sections' scroll bar floats in the right
+/// padding, so everything lines up on both sides.
+const PANEL_W: f32 = WIDTH + 2.0 * PAD;
+
+/// Docked, egui's line between the panel and the canvas takes a point of its width too.
+const DOCKED_W: f32 = PANEL_W + 1.0;
 
 /// Whether a section's content is on the screen, waiting on Stage, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
@@ -48,9 +52,6 @@ type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>)
 
 /// Padding around it.
 const PAD: f32 = 14.0;
-
-/// Room for the scroll bar beside the content, so it never covers or clips it.
-const SCROLL_GUTTER: f32 = 12.0;
 
 /// The monitor it works on, and its title: the number as a keycap and the nickname (or
 /// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
@@ -90,7 +91,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         return;
     };
     egui::Panel::right("patterns_dock")
-        .exact_size(PANEL_W)
+        .exact_size(DOCKED_W)
         .resizable(false)
         .frame(panel_frame())
         .show(ui, |ui| panel(ui, app, &m, "patterns_dock_scroll", out));
@@ -212,23 +213,18 @@ pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
 }
 
 /// The panel's frame: padded, except at the bottom, where the sections scroll to the
-/// edge. The scroll bar's gutter is inside the right padding, so the content sits in the
-/// middle: as much room left of it as right of it (the bar's own gutter included).
+/// edge.
 fn panel_frame() -> egui::Frame {
+    let pad = PAD as i8;
     egui::Frame::new()
         .fill(theme::BG2)
         .inner_margin(egui::Margin {
-            left: SIDE_LEFT as i8,
-            right: SIDE_RIGHT as i8,
-            top: PAD as i8,
+            left: pad,
+            right: pad,
+            top: pad,
             bottom: 0,
         })
 }
-
-/// The frame's left and right margins: equal room each side of the content, the right
-/// one holding the scroll bar's gutter.
-const SIDE_LEFT: f32 = PAD + SCROLL_GUTTER / 2.0;
-const SIDE_RIGHT: f32 = PAD - SCROLL_GUTTER / 2.0;
 
 fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
@@ -238,8 +234,8 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The panel: its header, which stays put (the title bar with Black, Preview and Live
-/// side by side, the whole screen's Preview | Live switch) and a line, over the four sections, which scroll
+/// The panel: its header, which stays put (the title bar, Preview and Live side by side
+/// over Preview with its checkbox and Live with Black) and a line, over the four sections, which scroll
 /// just under the line. With the pointer over it (and no field typed in), the timer keys
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
@@ -294,23 +290,31 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
     // The line under the header; the sections scroll right below it.
     // It runs edge to edge.
     let y = ui.cursor().top();
-    let edge = ui.max_rect();
     ui.painter().hline(
-        egui::Rangef::new(edge.left() - SIDE_LEFT, edge.right() + SIDE_RIGHT),
+        ui.max_rect().expand2(vec2(PAD, 0.0)).x_range(),
         y,
         egui::Stroke::new(1.0, theme::LINE),
     );
     ui.add_space(1.0);
     let gap = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
+    // The scroll area reaches into the right padding, where its floating bar is drawn,
+    // clear of the sections.
+    // A child the panel doesn't grow to hold: counted as content, the padding it reaches
+    // into would push the docked panel's edge right, under the canvas.
+    let r = ui.available_rect_before_wrap();
+    let wide = Rect::from_min_max(r.min, egui::pos2(r.max.x + PAD, r.max.y));
+    let mut scroll = ui.new_child(egui::UiBuilder::new().max_rect(wide));
+    scroll.set_clip_rect(wide.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
         .id_salt(scroll_id)
         .auto_shrink(false)
-        .show(ui, |ui| {
+        .show(&mut scroll, |ui| {
             ui.spacing_mut().item_spacing.y = gap;
             ui.add_space(PAD);
             body(ui, app, m, &screen, out);
         });
+    ui.advance_cursor_after_rect(r);
 }
 
 /// Whether anything set on the screen is Live.

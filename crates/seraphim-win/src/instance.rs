@@ -22,6 +22,10 @@ use windows::core::{PCWSTR, w};
 /// Per session ("Local\"), so another user on the same PC can run their own.
 const MUTEX: PCWSTR = w!("Local\\Seraphim.SingleInstance");
 const CLASS: PCWSTR = w!("SeraphimSingleInstance");
+/// A start into the tray waits up to CLOSING_TRIES × CLOSING_STEP (2 s) for a copy that
+/// is closing to let go; longer only delays a second start that changes nothing.
+const CLOSING_TRIES: u32 = 10;
+const CLOSING_STEP: std::time::Duration = std::time::Duration::from_millis(200);
 /// "Come forward": posted by a second launch.
 const WM_SHOW: u32 = WM_APP + 7;
 
@@ -43,24 +47,37 @@ thread_local! {
 }
 
 impl SingleInstance {
-    /// `Some` if this is the only copy; `None` if another is running (it has been asked
-    /// to come forward). An error means the check itself failed: carry on without it.
-    pub fn acquire() -> windows::core::Result<Option<Self>> {
+    /// `Some` if this is the only copy; `None` if another is running (asked to come
+    /// forward when `come_forward`; a start into the tray leaves it as it is). An error
+    /// means the check itself failed: carry on without it.
+    pub fn acquire(come_forward: bool) -> windows::core::Result<Option<Self>> {
         if let Some(mutex) = take_mutex()? {
-            return Ok(Some(Self {
-                mutex,
-                listener: None,
-            }));
+            return Ok(Some(Self::holding(mutex)));
+        }
+        if !come_forward {
+            // The other copy may be closing (seraphim-cli starts one when its pipe has
+            // gone): wait for it a little before leaving it be.
+            for _ in 0..CLOSING_TRIES {
+                std::thread::sleep(CLOSING_STEP);
+                if let Some(mutex) = take_mutex()? {
+                    return Ok(Some(Self::holding(mutex)));
+                }
+            }
+            return Ok(None);
         }
         if notify_running() {
             return Ok(None);
         }
         // Nobody answered: the other copy may have quit, or given single instance up.
         // Try once more before quitting with nothing to show.
-        Ok(take_mutex()?.map(|mutex| Self {
+        Ok(take_mutex()?.map(Self::holding))
+    }
+
+    fn holding(mutex: HANDLE) -> Self {
+        Self {
             mutex,
             listener: None,
-        }))
+        }
     }
 
     /// Listens for later launches; `on_show` runs on the listener thread for each.
