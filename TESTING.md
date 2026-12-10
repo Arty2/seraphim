@@ -230,9 +230,11 @@ folder, or `-Out <folder>`): the report, a log of every CLI call, the state befo
 after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
 fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
 answer is a failed line in the report, the rest still runs, and the report and zip are
-always made (exit code 0). At the end it zips
-the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
-prints what to collect:
+always made (exit code 0). A check left out on purpose (on a real screen with something
+waiting in Preview, which it would replace) is marked skipped, not failed. At the end it
+zips the folder as `seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip` in the
+script's folder and prints what to collect; if a check failed, the window then waits for
+Enter, so the screens can be looked at first (`-NoPause` skips that):
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 

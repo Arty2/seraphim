@@ -391,8 +391,16 @@ impl SeraphimApp {
                     .filter(|x| held.staged.get(*x))
                     .map(seraphim_core::show::Section::name)
                     .collect();
+                // Of those, the ones holding something (an empty one in Preview only has
+                // its switch to put back).
+                let waiting: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x) && held.has(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
                 json!({
                     "preview": preview,
+                    "waiting": waiting,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,

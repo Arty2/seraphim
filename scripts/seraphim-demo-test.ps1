@@ -28,8 +28,10 @@
       screen-*.png    the screens as Seraphim drew them
       app-*.png       Seraphim's own window; views\ its views (demo)
       app-logs\       Seraphim's own log files from this run
-    The zip is named seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip (the version tested
-    and when the run started). For review, send the zip, with notes on the checks by eye listed in results.md (how
+    The zip is named seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip (the
+    version tested, the mode and when the run started). With a failed check, the window
+    waits for Enter at the end, so the screens and the report can be looked at first
+    (-NoPause: it doesn't). For review, send the zip, with notes on the checks by eye listed in results.md (how
     a fade looks, sound, video, a projector: things only a person can judge).
 
     Nothing fails the run as a whole: a failed check, a missing seraphim.exe or an app
@@ -51,6 +53,9 @@
 .PARAMETER Yes
     Kept for older command lines; the run never asks.
 
+.PARAMETER NoPause
+    Don't wait for Enter at the end when a check failed (for unattended runs).
+
 .EXAMPLE
     .\seraphim-demo-test.ps1
     .\seraphim-demo-test.ps1 -Mode Real -Out C:\Temp\seraphim-real
@@ -62,7 +67,8 @@ param(
     [string]$Mode = 'Demo',
     [string]$Bin,
     [string]$Out,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$NoPause
 )
 
 Set-StrictMode -Version 3
@@ -160,9 +166,17 @@ function Check {
     } catch {
         $why = $_.Exception.Message
     }
-    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Why = $why; Shot = $Shot })
+    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Skipped = $false; Why = $why; Shot = $Shot })
     $mark = if ($ok) { 'PASS' } else { 'FAIL' }
     Write-Host ("[{0}] {1}{2}" -f $mark, $Name, $(if ($why) { " - $why" } else { '' }))
+}
+
+# A check left out on purpose (it would change what someone set up): in the report as
+# skipped, with why, and not counted as failed.
+function Skip {
+    param([string]$Name, [string]$Why)
+    $Results.Add([pscustomobject]@{ Name = $Name; Ok = $false; Skipped = $true; Why = $Why; Shot = $null })
+    Write-Host ("[SKIP] {0} - {1}" -f $Name, $Why)
 }
 
 # A screen saved through the CLI, as Seraphim draws it.
@@ -173,7 +187,7 @@ function Save-ScreenShot {
     if (Test-Path $file) { Remove-Item $file }
     $r = Invoke-Cli @('screenshot', "$Number", $file)
     if ($r.Code -ne 0) {
-        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
+        $Results.Add([pscustomobject]@{ Name = "screenshot of screen $Number ($Name)"; Ok = $false; Skipped = $false; Why = "exit $($r.Code): $($r.Error)"; Shot = $null })
         Write-Host "[FAIL] screenshot of screen $Number ($Name) - exit $($r.Code)"
         return $null
     }
@@ -343,9 +357,15 @@ $A = 0
 $B = 0
 $AHeld = $false
 if ($CanRun) {
-    # Sections in Preview (switched off the screen) count double: the checks would
-    # replace what waits there, or put the switch back to Live.
-    $heldOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
+    # Sections in Preview holding something (`waiting`; an older Seraphim's `state` has
+    # only `preview`, every section switched to Preview) count double: the checks would
+    # replace what waits there. An empty one in Preview only has its switch put back.
+    $heldOf = {
+        param($x)
+        $list = if ($x.PSObject.Properties['waiting']) { $x.waiting } else { $x.preview }
+        @($(if ($list) { $list } else { @() }) | Where-Object { $_ })
+    }
+    $previewOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
     $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.message + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
     $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
@@ -378,9 +398,10 @@ function Restore-Screens {
         if (-not $was.clock -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'off') | Out-Null }
         if (-not $was.message -and $held -notcontains 'timer') { Invoke-Cli @('timer', "$n", 'message') | Out-Null }
         # Where the Preview / Live checks ran, what they left in Preview goes Live: after the
-        # changes above, so nothing they set shows on the way. Then those held before go back.
+        # changes above, so nothing they set shows on the way. Then every section that was
+        # in Preview before (holding something or empty) goes back to it.
         if ($n -eq $A -and -not $AHeld) { Invoke-Cli @('live', "$n", 'all', 'on') | Out-Null }
-        foreach ($section in $held) {
+        foreach ($section in @(& $previewOf $was)) {
             Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
         }
     }
@@ -418,7 +439,7 @@ try {
     }
 
     if ($AHeld) {
-        Check "patterns on $A" { "not run: screen $A has a section in Preview, which they'd replace" }
+        Skip "patterns on $A" "screen $A has something waiting in Preview ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
         foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard') {
@@ -581,7 +602,7 @@ try {
     # Timers. A countdown or message already on the screen can't be put back as it was
     # (where it had got to), so its timer checks are left out.
     if ((Get-Screen $Before $A).clock -or (Get-Screen $Before $A).message -or $AHeld) {
-        Check "timers on $A" { "not run: screen $A has a countdown or message of its own, or a section in Preview" }
+        Skip "timers on $A" "screen $A has a countdown or message of its own, or something waiting in Preview; clear it in the Show panel to run them"
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')
@@ -714,7 +735,7 @@ try {
     }
 } catch {
     # Something outside a check went wrong: noted, and the run carries on to its report.
-    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Why = $_.Exception.Message; Shot = $null })
+    $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Skipped = $false; Why = $_.Exception.Message; Shot = $null })
     Write-Host "[FAIL] the checks ran to the end - $($_.Exception.Message)"
 } finally {
     Restore-Screens
@@ -787,19 +808,20 @@ foreach ($src in $logSources) {
 
 # --- The report -------------------------------------------------------------------------
 
-$failed = @($Results | Where-Object { -not $_.Ok })
+$failed = @($Results | Where-Object { -not $_.Ok -and -not $_.Skipped })
+$skipped = @($Results | Where-Object { $_.Skipped })
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Seraphim test ($Mode)")
 [void]$md.AppendLine('')
 # A middle dot made from its code: Windows PowerShell 5.1 reads a script without a BOM as
 # ANSI, so non-ASCII text in this file would come out garbled. Keep the file ASCII.
 $dot = [char]0xB7
-[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count), $Results.Count))
+[void]$md.AppendLine(("{0} $dot {1} $dot {2} of {3} checks passed, {4} skipped" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $BinDir, ($Results.Count - $failed.Count - $skipped.Count), ($Results.Count - $skipped.Count), $skipped.Count))
 [void]$md.AppendLine('')
 [void]$md.AppendLine('| | Check | Note | Screenshot |')
 [void]$md.AppendLine('| --- | --- | --- | --- |')
 foreach ($r in $Results) {
-    $mark = if ($r.Ok) { 'pass' } else { '**FAIL**' }
+    $mark = if ($r.Ok) { 'pass' } elseif ($r.Skipped) { 'skipped' } else { '**FAIL**' }
     $shot = if ($r.Shot) { "[$(Split-Path $r.Shot -Leaf)]($(Split-Path $r.Shot -Leaf))" } else { '' }
     [void]$md.AppendLine("| $mark | $($r.Name) | $($r.Why -replace '\|', '/') | $shot |")
 }
@@ -833,10 +855,10 @@ foreach ($item in @(
 Set-Content -Path (Join-Path $Out 'results.md') -Value $md.ToString() -Encoding UTF8
 
 # Everything in one file to send, named for the version tested and when:
-# seraphim_v0.2.1_2026-11-24_14-05.zip, in this script's folder.
+# seraphim_v0.2.1_demo_2026-11-24_14-05.zip (or _real_), in this script's folder.
 $version = (Invoke-Cli @('version')).Json
 $version = if ($version -and $version.seraphim) { $version.seraphim } else { 'unknown' }
-$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}.zip" -f $version, $RunStart.ToString('yyyy-MM-dd_HH-mm'))
+$Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}_{2}.zip" -f $version, $Mode.ToLower(), $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
 } catch {
@@ -844,7 +866,7 @@ try {
 }
 
 Write-Host ''
-Write-Host ("{0} of {1} checks passed." -f ($Results.Count - $failed.Count), $Results.Count)
+Write-Host ("{0} of {1} checks passed, {2} skipped." -f ($Results.Count - $failed.Count - $skipped.Count), ($Results.Count - $skipped.Count), $skipped.Count)
 Write-Host ''
 Write-Host "Everything from this run is in: $Out"
 Write-Host '  results.md      the report (start here)'
@@ -863,6 +885,12 @@ if ($Zip) {
 Write-Host '  2. A line for each "Check by eye" in results.md: fine, or what looked wrong.'
 if ($failed.Count -gt 0) {
     Write-Host ("{0} check(s) failed; they're marked in results.md. The run itself finished." -f $failed.Count)
+    # Kept open (a double-clicked script's window would close), so what failed can be
+    # looked at on the screens and in the report first. The zip is already made.
+    if (-not $NoPause -and [Environment]::UserInteractive) {
+        Write-Host ''
+        Read-Host 'Press Enter to close' | Out-Null
+    }
 }
 # Failed checks are in the report, not the exit code: the run finished.
 exit 0
