@@ -375,7 +375,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    for the latest release (`win/update.rs`, WinHTTP; once at start, then daily; Settings →
    Window & Tray turns it off). No telemetry or crash upload. Links open in the user's browser. CI
    still checks that no HTTP client crate enters the dependency tree (`cargo deny`).
-   The remote control ([docs/plan-remote.md](docs/plan-remote.md)) listens on the local
+   The remote control ([docs/proposals/remote-control.md](docs/proposals/remote-control.md)) listens on the local
    network only while switched on (off at every start), behind a PIN; its server is
    hand-written on `std::net`, so the no-network-crates rule stands.
 2. **Licence: GNU GPL v3 only** (`LICENSE`, SPDX `GPL-3.0-only`). Bundled third-party assets keep their own licences
