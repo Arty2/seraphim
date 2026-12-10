@@ -1,11 +1,18 @@
-# Later: remote control of the Show panel
+# Remote control of the Show panel
 
-**Future, not scheduled.** Kept here until it's picked up; the app's own Show panel work
-is in [plan-show-panel.md](plan-show-panel.md).
+| Status | Designed |
+|---|---|
+| Size | Large (new crate, web app, phases R1–R6) |
+| Depends on | The typed operations enum (PLAN.md M9 step 3) |
+| Related | [virtual-screens.md](virtual-screens.md) (shares the server, state and clock offset) |
+| Mockups | [`design/mockups/show.html`](../../design/mockups/show.html) |
+
+Not scheduled. The app's own Show panel work is in
+[plan-show-panel.md](../plan-show-panel.md).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
-[`design/mockups/show.html`](../design/mockups/show.html) (render them with
+[`design/mockups/show.html`](../../design/mockups/show.html) (render them with
 `node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
 The look of today's app is taken from the CI screenshots (`seraphim.exe --screenshots`),
 not from the older mockups.

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: virtual screens (browser / NDI)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#7a7a7a;--acc:#4589ff}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a)}
+.pv{position:relative;border:2px solid var(--ln2);border-radius:4px;overflow:hidden}
+body{padding:28px;display:flex;flex-direction:column;gap:34px;width:1500px}
+.cap{color:#fff;font-weight:600;font-size:15px;margin-bottom:10px}.cap small{font-weight:400;color:#d8d8e8}
+.row{display:flex;gap:28px;align-items:flex-start}
+.note{color:#e8e8f0;font-size:12px;line-height:1.5;max-width:360px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}
+.note b{color:#fff}
+/* canvas */
+.cv{position:relative;width:980px;height:400px;background:radial-gradient(circle,#2c2c2c 1px,transparent 1px) 0 0/16px 16px,#181818}
+.tile{position:absolute}.tile .pv{background:#0b0b0b;height:100%}
+.tile .hdr{position:absolute;top:-30px;left:0;display:flex;align-items:center;gap:7px;font-weight:600;white-space:nowrap}
+.tile .n{width:24px;height:24px;border-radius:5px;background:#3a3a3a;border:1px solid #4a4a4a;display:flex;align-items:center;justify-content:center;font-size:13px}
+.tile.virt .pv{border:2px dashed #6a7fa8}
+.tile.virt .n{background:#24324a;border-color:#4a6a9a;color:#9cc0ff;font-size:11px}
+.lcd{font:700 46px "Segoe UI",Inter;color:#fff;letter-spacing:1px}
+.badge{position:absolute;right:6px;bottom:6px;font:600 10px Inter;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#bbb;display:flex;gap:5px;align-items:center}
+.dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;display:inline-block}
+.dot.r{background:#ff4d4f}.dot.y{background:#f1c40f}
+.add{position:absolute;border:2px dashed #444;border-radius:4px;color:#777;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;font-size:12px}
+/* popover */
+.pop{width:360px;background:var(--bg2);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 14px 40px rgba(0,0,0,.5);padding:14px}
+.pop h3{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.f{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-top:1px solid var(--ln);font-size:12.5px;color:var(--tx2)}
+.f b{color:var(--tx);font-weight:500}
+.sw{width:34px;height:18px;border-radius:9px;background:var(--acc);position:relative}.sw:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.off{background:#444}.sw.off:after{left:2px;right:auto}
+.chips{display:flex;gap:6px}.chip{padding:3px 9px;border:1px solid var(--ln2);border-radius:12px;font-size:11.5px;color:var(--tx2)}.chip.on{border-color:var(--acc);color:#fff;background:#24324a}
+.qr{width:84px;height:84px;background:repeating-conic-gradient(#fff 0 25%,#111 0 50%) 0 0/12px 12px;border:5px solid #fff;border-radius:3px}
+.mono{font-family:Consolas,monospace;color:#cfe0ff}
+/* devices */
+.phone{width:250px;height:500px;border-radius:30px;background:#000;border:8px solid #222;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.tablet{width:560px;height:380px;border-radius:20px;background:#000;border:10px solid #222;position:relative;overflow:hidden}
+.tv{width:560px;height:330px;background:#000;border:10px solid #111;border-bottom-width:18px;position:relative;overflow:hidden}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.msg{font:600 18px "Segoe UI";color:#fff;margin-top:10px}
+.band{position:absolute;left:0;right:0;bottom:0;height:10px;background:#f1c40f}
+.chrome{position:absolute;left:8px;top:8px;font:600 10px Inter;color:#666;display:flex;gap:6px;align-items:center}
+.drop{position:absolute;inset:6px;border:2px dashed #ff4d4f;border-radius:10px}
+.tile .pv.vid{background:linear-gradient(135deg,#2a4a6a,#6a3a5a)}
+/* NDI */
+.ndi{width:440px;background:#111;border:1px solid #333;border-radius:6px;overflow:hidden}
+.ndi .t{background:#222;color:#aaa;font-size:11px;padding:6px 10px}
+.ndi .src{padding:8px 10px;border-top:1px solid #222;color:#ddd;font-size:12px;display:flex;justify-content:space-between}
+.ndi .src.on{background:#1c2a40}
+table.cmp{border-collapse:collapse;font-size:12px;color:#e4e4e4;background:var(--bg2);border-radius:8px;overflow:hidden}
+.cmp td,.cmp th{border-bottom:1px solid var(--ln);padding:7px 10px;text-align:left;vertical-align:top}
+.cmp th{background:var(--bg3);font-weight:600}
+.y{color:#2ecc71}.n{color:#ff6b6b}.m{color:#f1c40f}
+</style></head><body>
+
+<div>
+<p class="cap">A · The canvas gains a virtual screen <small>— a screen with no monitor behind it. Same tile, dashed frame; its number is a letter (V1). Selecting it opens the Show panel as for any screen.</small></p>
+<div class="row">
+<div class="cv">
+  <div class="tile" style="left:30px;top:60px;width:300px;height:169px"><div class="hdr"><span class="n">1</span>DELL U2723QE <span style="color:#777;font-weight:400">★</span></div><div class="pv" style="background:#2b3d55"></div></div>
+  <div class="tile" style="left:340px;top:60px;width:300px;height:169px"><div class="hdr"><span class="n">2</span>Projector</div><div class="pv" style="display:flex;align-items:center;justify-content:center"><span class="lcd">12:40</span></div><span class="badge"><span class="dot r"></span>LIVE</span></div>
+  <div class="tile virt" style="left:680px;top:60px;width:270px;height:152px"><div class="hdr"><span class="n">V1</span>Lectern <span style="color:#7a9cd0;font-weight:400;font-size:11px">· browser</span></div><div class="pv" style="display:flex;align-items:center;justify-content:center;flex-direction:column"><span class="lcd" style="font-size:38px">12:40</span><span style="color:#ccc;font-size:11px">Wrap up — 2 questions</span></div><span class="badge"><span class="dot"></span>2 watching · 41 ms</span></div>
+  <div class="tile virt" style="left:680px;top:250px;width:192px;height:108px"><div class="hdr" style="top:-26px"><span class="n">V2</span>OBS feed <span style="color:#7a9cd0;font-weight:400;font-size:11px">· NDI</span></div><div class="pv vid"></div><span class="badge"><span class="dot y"></span>1080p30 · 1 receiver</span></div>
+  <div class="add" style="left:890px;top:250px;width:70px;height:108px"><span style="font-size:20px">＋</span>Virtual</div>
+</div>
+<div class="note"><b>Why a screen, not a mirror:</b> Seraphim's own layers are capture-excluded, so mirroring a real monitor through WGC wouldn't show the timer. A virtual screen is composed by <span class="mono">show::compose</span> at its own size — no window, no monitor. It can also <b>follow</b> a real screen (same layers) or carry its own show (a lectern timer the audience never sees).</div>
+</div></div>
+
+<div>
+<p class="cap">B · Virtual screen settings <small>— right-click the tile or its ▾ in the Show panel title</small></p>
+<div class="row">
+<div class="pop">
+ <h3>V1 · Lectern <span class="sw"></span></h3>
+ <div class="f">Shows <span class="chips"><span class="chip">Own show</span><span class="chip on">Follows 2</span></span></div>
+ <div class="f">Send as <span class="chips"><span class="chip on">Browser</span><span class="chip">NDI</span></span></div>
+ <div class="f">Size <b>1920 × 1080 · fits the device</b></div>
+ <div class="f">Pixels <span class="chips"><span class="chip on">Drawn on device</span><span class="chip">Stream</span></span></div>
+ <div class="f" style="align-items:flex-start;gap:12px"><div class="qr"></div><div style="flex:1;line-height:1.6">Open on the device<br><span class="mono">http://192.168.1.20:7420/v1</span><br>PIN <b class="mono" style="font-size:15px">4817</b><br><span style="font-size:11px;color:var(--tx3)">View only — no controls.</span></div></div>
+ <div class="f">Watching <b>iPad · Lectern TV</b></div>
+</div>
+<div class="pop">
+ <h3>V2 · OBS feed <span class="sw"></span></h3>
+ <div class="f">Shows <span class="chips"><span class="chip on">Own show</span><span class="chip">Follows …</span></span></div>
+ <div class="f">Send as <span class="chips"><span class="chip">Browser</span><span class="chip on">NDI</span></span></div>
+ <div class="f">NDI name <b class="mono">SERAPHIM-PC (V2 OBS feed)</b></div>
+ <div class="f">Size · rate <b>1920 × 1080 · 30 fps</b></div>
+ <div class="f">Alpha <span class="chips"><span class="chip on">Key (transparent)</span><span class="chip">Black</span></span></div>
+ <div class="f">NDI runtime <b style="color:#2ecc71">found · 6.x</b></div>
+ <div style="font-size:11px;color:var(--tx3);margin-top:8px;line-height:1.4">Uses the NDI runtime already on this PC (NDI Tools); Seraphim doesn't ship it. Announced on the network while on. NDI® is a trademark of Vizrt.</div>
+</div>
+<div class="note"><b>Transparent NDI</b> is the quiet win: a timer/lower-third with alpha drops straight into OBS, vMix or a switcher as a key — something a browser source can do too, but NDI needs no URL typed into every machine.<br><br><b>Not shown:</b> audio. Should the waiting music and soundboard go along? (NDI carries audio; the browser page would need a tap to unmute.)</div>
+</div></div>
+
+<div>
+<p class="cap">C · What a device shows <small>— a page that is only the screen: full-screen, no buttons, a tap shows a small bar for 3 s</small></p>
+<div class="row">
+<div class="phone"><div class="screen"><span class="lcd" style="font-size:54px">12:40</span><div class="msg" style="font-size:14px">Wrap up — 2 questions</div></div><div class="band"></div></div>
+<div class="tablet"><div class="screen"><span class="lcd" style="font-size:120px">12:40</span><div class="msg">Wrap up — 2 questions</div></div><div class="band"></div><div class="chrome"><span class="dot"></span>V1 Lectern · tap for full screen · keep awake ✓</div></div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div class="tv"><div class="screen"><span class="lcd" style="font-size:96px;color:#bbb">12:38</span><div class="msg" style="color:#bbb">Wrap up — 2 questions</div></div><div class="drop"></div><div class="chrome" style="color:#ff8080"><span class="dot r"></span>Link lost 0:02 — still counting from the last state</div></div>
+<div class="note" style="max-width:560px">Cards and timers are <b>drawn on the device</b> from state (as the remote-control proposal decides): sharp at any size, a few bytes a second, exact to the PC's clock. Only media, cameras and the desktop need pixels — those are the expensive part.</div>
+</div></div></div>
+
+<div>
+<p class="cap">D · What fits what</p>
+<div class="row">
+<table class="cmp">
+<tr><th></th><th>Browser, drawn from state</th><th>Browser, streamed pixels</th><th>NDI</th></tr>
+<tr><td>Timer, clock, message, masks, patterns</td><td class="y">Best: crisp, tiny, exact</td><td class="m">OK; blurry text at low bitrate</td><td class="y">Good</td></tr>
+<tr><td>Picture (media still)</td><td class="y">Send the file once</td><td class="y">Fine</td><td class="y">Fine</td></tr>
+<tr><td>Video file</td><td class="m">Device plays the file; ±50–150 ms drift, codec luck</td><td class="m">MJPEG: heavy on Wi-Fi; H.264 needs HTTPS for WebCodecs</td><td class="y">Fine on wired LAN, 1080p60</td></tr>
+<tr><td>Camera, desktop, link</td><td class="n">Not possible</td><td class="m">Yes, 150–400 ms</td><td class="y">Yes, ~1–3 frames</td></tr>
+<tr><td>Receivers</td><td>Any browser (phone, TV, laptop)</td><td>Any browser</td><td>OBS, vMix, NDI Monitor, switchers, some TVs</td></tr>
+<tr><td>Cost on the show PC</td><td class="y">~0</td><td class="m">Capture + encode per screen</td><td class="m">Compose + SpeedHQ encode (CPU)</td></tr>
+<tr><td>Fits the repo's rules</td><td class="y">Yes (std HTTP, the remote-control proposal)</td><td class="m">Needs an encoder: WIC JPEG / Media Foundation</td><td class="n">Proprietary DLL, GPL question, mDNS</td></tr>
+</table>
+<div class="note"><b>Suggested order</b><br>1. V-screens in core + browser, drawn from state (rides on the remote-control proposal's R1–R3).<br>2. Media stills and video by file, "good enough" sync.<br>3. NDI out, opt-in, runtime loaded if present.<br>4. Streamed pixels only if someone needs a camera/desktop on a phone.</div>
+</div></div>
+
+</body></html>

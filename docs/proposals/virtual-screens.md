@@ -1,0 +1,102 @@
+# Virtual screens: the show on a browser or as NDI
+
+| Status | Idea |
+|---|---|
+| Size | Large: a new kind of screen in core, the remote's server, a viewer page; NDI is a further, separate step |
+| Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
+| Related | [remote-control.md](remote-control.md) |
+| Mockups | [`design/mockups/virtual-screens.html`](../../design/mockups/virtual-screens.html) (sketches A–D) |
+| Breaks a rule | Browser: none beyond the remote's server. NDI: a proprietary runtime DLL, network announcements (mDNS), and the GPL question (below) |
+
+## Why
+
+A screen that has no monitor behind it, shown somewhere else: a timer on a tablet at
+the lectern, a TV in the green room, the overflow room, or a feed into OBS, vMix or a
+switcher. The remote-control proposal sends *controls* to a device; this sends the
+*output*.
+
+## The key point from the code
+
+Seraphim's output windows are capture-excluded (`WDA_EXCLUDEFROMCAPTURE`), so mirroring
+a real monitor with Windows.Graphics.Capture wouldn't show the timer. Today there is no
+workaround at all: an OBS window capture of an output window is blank. But
+`show::compose` already draws a screen's picture (pattern, media, clock, mask) as BGRA at
+any size, in core, with no window. So a virtual screen is a `Screen` with no monitor:
+composed in memory, or not composed at all and described as state.
+
+## Options weighed
+
+| | Browser, drawn from state | Browser, streamed pixels | NDI |
+|---|---|---|---|
+| Timer, clock, message, masks, patterns | Best: sharp at any size, bytes per second, exact to the PC's clock | OK; text blurs at low bitrate | Good |
+| Pictures | Send the file once | Fine | Fine |
+| Video file | The device plays the file itself; drift of 50–150 ms; codecs depend on the device | MJPEG: tens of Mbit/s at 1080p, too much for venue Wi-Fi; H.264 through WebCodecs needs HTTPS | Fine on a wired network |
+| Camera, desktop, link | Not possible | Yes, 150–400 ms late | Yes, 1–3 frames late |
+| Who can watch | Any browser | Any browser | OBS, vMix, NDI Studio Monitor, switchers, some TVs |
+| Cost on the show PC | Almost nothing | Capture and encode per screen | Compose and encode (SpeedHQ, CPU) per frame |
+| Fits the rules | Yes, it's the remote's server | Needs an encoder: WIC JPEG or Media Foundation H.264 (both Windows APIs, no crates) | No (see "Breaks a rule") |
+
+**Frame rate.** For cards and timers it doesn't matter: the face changes once a second
+and the device draws it, so it's as smooth as the device. Fades (Preview → Live) are
+CSS. Frame rate only matters for video, cameras and the desktop, which is where every
+option costs something.
+
+**Video.** `compose` takes a media frame already; for a virtual screen the frames would
+come from Media Foundation's source reader (already used for video previews) rather than
+mpv, which draws only into its own window. Audio sync on a remote device is the hard
+part and is left out at first.
+
+## Browser gotchas (plain HTTP on a local network)
+
+- Not a secure context: no **Screen Wake Lock** (the phone sleeps mid-talk; the
+  muted looping video trick works around it), no **WebCodecs**.
+- **iPhone Safari can't make a page full screen** (only a video). "Add to Home
+  Screen" gives a full-screen web app; whether that works over plain HTTP needs checking.
+- Smart TV browsers are old and slow; the page must be plain (no modules needed for
+  the viewer, or a fallback).
+- A TV remote can't type a PIN comfortably: a view-only link token in the QR code
+  instead?
+
+## NDI: what it would take
+
+- The NDI runtime is Vizrt's, closed source. Load `Processing.NDI.Lib.x64.dll` at run
+  time if NDI Tools is installed; don't ship it. The free SDK sends full-bandwidth NDI
+  (about 100+ Mbit/s at 1080p: wired networks); sending NDI|HX (H.264) needs the paid
+  Advanced SDK.
+- It announces itself on the network (mDNS) while on, and listens: against "the only
+  network traffic is the update check and the remote, on demand". Off by default, as
+  the remote.
+- **GPL v3:** combining the app with a proprietary library needs an explicit exception
+  from the copyright holders (an "additional permission" under GPL v3 §7), or NDI
+  lives in a separate helper exe that receives frames over a pipe. Decide before code.
+- NDI® trademark wording in the UI and About, per the SDK licence.
+- Wins: alpha (a timer as a key over a camera in OBS), discovery with no URL typed,
+  frame-accurate video, audio along.
+
+## Suggested order
+
+1. **Virtual screens in core** (a `Screen` with no monitor, its own size; "own show" or
+   "follows screen N") and on the canvas (a dashed tile, V1, V2…).
+2. **Browser viewer, drawn from state:** the remote's server and state, a view-only
+   page. Timer, clock, message, masks, patterns, pictures.
+3. **Video by file** on the viewer, with good-enough sync.
+4. **NDI out**, opt-in, once the licence question is settled.
+5. **Streamed pixels** only if someone needs a camera or the desktop on a phone.
+
+A cheap step 0 worth considering: a setting that leaves one output window *capturable*,
+so OBS's own window capture (and its NDI plugin) works today, with no network code.
+
+## Still open
+
+- **Who is it for first?** A speaker's confidence monitor (browser, tablet), a stream
+  operator (NDI / OBS), or an overflow room (video and audio, the hardest)? The answer
+  picks the order above.
+- Does a virtual screen carry its own show, or mostly follow a real one? (Own show is
+  more useful: a lectern timer the audience never sees; but doubles the panel's work.)
+- Audio: the waiting music and soundboard on a remote screen, or never?
+- Sizes: fixed (1920 × 1080) or follow the device that watches? Two devices of
+  different shapes on one virtual screen?
+- Read-only by link, or the PIN as the remote? Can one device be both remote and viewer?
+- Is a hardware answer enough for most (a long HDMI cable, an HDMI-over-IP kit, a
+  Chromecast of a real screen)? If so, the browser viewer is about phones and tablets
+  only, and NDI is about OBS only.
