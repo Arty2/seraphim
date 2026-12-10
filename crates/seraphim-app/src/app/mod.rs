@@ -493,6 +493,9 @@ pub struct SeraphimApp {
     show_restored: bool,
     /// `show.json` may be written (false when one is there that couldn't be read).
     show_writable: bool,
+    /// Watches `show.json` and `seraphim.conf`: one deleted while Seraphim runs resets
+    /// to defaults ([`Self::files_gone`]). None in the demo, or when it couldn't start.
+    file_watch: Option<seraphim_core::filewatch::FileWatch>,
     /// Displays changed: each screen's output window and mask bars are put back over
     /// its new area.
     relayer: bool,
@@ -572,7 +575,10 @@ pub struct SeraphimApp {
     /// The capture exclusion last set on the window (Settings → Window & Tray).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
-    accent_applied: Option<seraphim_core::settings::Accent>,
+    accent_applied: Option<(
+        seraphim_core::settings::Accent,
+        [seraphim_core::settings::Rgb; 3],
+    )>,
     /// Output windows fading out before they close, and when they're done.
     closing_outputs: Vec<(std::time::Instant, Output)>,
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
@@ -769,6 +775,19 @@ impl SeraphimApp {
             tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
         }
         let show_writable = show_loaded.writable;
+        // The demo writes no files, so there's nothing to watch.
+        let file_watch = if startup.demo.is_some() {
+            None
+        } else {
+            let wake = ctx.clone();
+            seraphim_core::filewatch::FileWatch::spawn(
+                vec![startup.dirs.show_file(), settings_path.clone()],
+                seraphim_core::filewatch::EVERY,
+                move || wake.request_repaint(),
+            )
+            .inspect_err(|e| tracing::warn!(error = %e, "couldn't watch the data files"))
+            .ok()
+        };
         let show = show_loaded.show;
         // Something set waits in Preview (saved with Preview on): keep Preview on, or the
         // panel would hide it and the next edit would put it Live.
@@ -933,6 +952,7 @@ impl SeraphimApp {
             show,
             show_restored: false,
             show_writable,
+            file_watch,
             relayer: false,
             undo_into_history: 0,
             pattern_window: None,
@@ -1089,20 +1109,30 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Window & Tray → Accent Color when it changed: Seraphim's cyan,
-    /// or Windows' own (cyan when it can't be read, and in demo mode).
+    /// Applies Settings → Window & Tray → Accent, Preview and Live Color when they
+    /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
+    /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
         use seraphim_core::settings::Accent;
-        let want = self.settings.window.accent;
+        let w = &self.settings.window;
+        let want = (w.accent, [w.accent_custom, w.preview_color, w.live_color]);
         if self.accent_applied == Some(want) {
             return;
         }
-        let windows = (want == Accent::Windows && !self.is_demo())
-            .then(seraphim_win::os::accent_rgb)
-            .flatten();
-        theme::set_accent(
-            windows.map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
-        );
+        let rgb = |c: seraphim_core::settings::Rgb| {
+            let [r, g, b] = c.0;
+            egui::Color32::from_rgb(r, g, b)
+        };
+        let accent = match w.accent {
+            Accent::Cyan => theme::CYAN,
+            Accent::Custom => rgb(w.accent_custom),
+            Accent::Windows => (!self.is_demo())
+                .then(seraphim_win::os::accent_rgb)
+                .flatten()
+                .map_or(theme::CYAN, |[r, g, b]| egui::Color32::from_rgb(r, g, b)),
+        };
+        theme::set_accent(accent);
+        theme::set_show_colors(rgb(w.preview_color), rgb(w.live_color));
         theme::apply(ctx);
         self.accent_applied = Some(want);
     }
@@ -1448,6 +1478,7 @@ impl eframe::App for SeraphimApp {
                 self.i18n.t("toggle-off"),
             );
         }
+        self.files_gone(ctx);
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);

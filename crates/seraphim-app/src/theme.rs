@@ -33,19 +33,51 @@ static ACCENT_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// The only color: selection, active toggles, queued values, primary button, focus.
 /// Cyan, or Windows' accent ([`set_accent`]).
 pub fn accent() -> Color32 {
-    let v = ACCENT_RGB.load(std::sync::atomic::Ordering::Relaxed);
-    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    unpack(ACCENT_RGB.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Sets the accent; [`apply`] then rebuilds the style with it.
 pub fn set_accent(c: Color32) {
-    let v = (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b());
-    ACCENT_RGB.store(v, std::sync::atomic::Ordering::Relaxed);
+    ACCENT_RGB.store(pack(c), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The Preview colour now, packed RGB ([`PREVIEW_GREEN`] unless Settings says otherwise).
+static PREVIEW_RGB: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(pack(PREVIEW_GREEN));
+/// The Live colour now, packed RGB ([`LIVE_RED`] unless Settings says otherwise).
+static LIVE_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(pack(LIVE_RED));
+
+/// What waits in Preview: its switch, picture and outlines. Green by default, as vision
+/// mixers mark Preview; Settings → Window & Tray → Preview Color.
+pub fn preview() -> Color32 {
+    unpack(PREVIEW_RGB.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// What's Live (on the screen): its switch, picture and outlines, the Live dot. Red by
+/// default, as vision mixers mark Program; Settings → Window & Tray → Live Color.
+pub fn live() -> Color32 {
+    unpack(LIVE_RGB.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Sets the Preview and Live colours.
+pub fn set_show_colors(preview: Color32, live: Color32) {
+    PREVIEW_RGB.store(pack(preview), std::sync::atomic::Ordering::Relaxed);
+    LIVE_RGB.store(pack(live), std::sync::atomic::Ordering::Relaxed);
+}
+
+const fn pack(c: Color32) -> u32 {
+    ((c.r() as u32) << 16) | ((c.g() as u32) << 8) | c.b() as u32
+}
+
+fn unpack(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 /// Destructive actions waiting for confirmation (Carbon's red 60).
 pub const DANGER: Color32 = Color32::from_rgb(0xda, 0x1e, 0x28);
-/// Live: what the screen shows, as the audience red, light to read on dark.
+/// Live by default: what the screen shows, as the audience red, light to read on dark.
 pub const LIVE_RED: Color32 = Color32::from_rgb(0xff, 0x6b, 0x72);
+/// Preview by default: Carbon's Green 40, light to read on dark.
+pub const PREVIEW_GREEN: Color32 = Color32::from_rgb(0x42, 0xbe, 0x65);
 /// Sound sent to a monitor without speakers (Carbon's orange 40).
 pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
 /// Warnings: unsaved changes, session problems.
@@ -192,14 +224,14 @@ mod tests {
     fn text_is_readable_on_its_backgrounds() {
         // Body text (4.5:1) on the window, the panels and the canvas.
         for bg in [BG, BG2, CANVAS] {
-            for fg in [TEXT, TEXT2, TEXT3, CYAN, LIVE_RED] {
+            for fg in [TEXT, TEXT2, TEXT3, CYAN, LIVE_RED, PREVIEW_GREEN] {
                 assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}");
             }
         }
         // On raised surfaces (menus, headers, hover) the dim text is the large-text and
         // icon bar (3:1); the rest stay at 4.5:1.
         for bg in [BG3, POPUP, HOVER] {
-            for fg in [TEXT, TEXT2, CYAN, LIVE_RED] {
+            for fg in [TEXT, TEXT2, CYAN, LIVE_RED, PREVIEW_GREEN] {
                 assert!(contrast(fg, bg) >= 4.5, "{fg:?} on {bg:?}");
             }
             assert!(contrast(TEXT3, bg) >= 3.0, "TEXT3 on {bg:?}");

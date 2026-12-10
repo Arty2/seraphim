@@ -83,6 +83,64 @@ impl SeraphimApp {
         }
     }
 
+    /// A data file deleted while Seraphim runs is a reset: `show.json` clears every
+    /// screen (patterns, media, timers, masks, audience marks; a blackout stays, for
+    /// safety); `seraphim.conf` puts every setting back to its default. Either is written
+    /// again, fresh, at the next change.
+    pub(super) fn files_gone(&mut self, ctx: &Context) {
+        let Some(gone) = self
+            .file_watch
+            .as_ref()
+            .map(seraphim_core::filewatch::FileWatch::take_gone)
+        else {
+            return;
+        };
+        for i in gone {
+            match i {
+                0 => self.reset_show(ctx),
+                _ => self.reset_settings(ctx),
+            }
+        }
+    }
+
+    /// `show.json` was deleted: every screen cleared but for its blackout.
+    fn reset_show(&mut self, ctx: &Context) {
+        tracing::info!("show.json deleted: the show is reset");
+        let screens: Vec<String> = self.monitors().iter().map(|m| m.gdi_name.clone()).collect();
+        for g in screens {
+            self.edit_screen(ctx, &g, |s| {
+                *s = seraphim_core::show::Screen {
+                    blackout: s.blackout,
+                    ..Default::default()
+                };
+            });
+        }
+        self.show.audience.clear();
+        self.show.screens.retain(|_, s| s.blackout);
+        // The file is gone: nothing left to protect, and nothing written until a change.
+        self.show_writable = true;
+        self.show_saved = self.show.clone();
+    }
+
+    /// `seraphim.conf` was deleted: every setting back to its default, applied as if
+    /// chosen in Settings. The window stays where it is.
+    fn reset_settings(&mut self, ctx: &Context) {
+        tracing::info!("seraphim.conf deleted: settings are reset to their defaults");
+        // Not news: the What's New dot stays as it was.
+        let defaults = seraphim_core::settings::Settings {
+            last_seen_version: self.settings.last_seen_version.clone(),
+            ..Default::default()
+        };
+        self.startup.settings_writable = true;
+        self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
+        // Something set waits in Preview: Preview stays on, or the next edit would put
+        // it Live unseen (as at start).
+        if self.show.holds_in_preview() {
+            self.settings.ui.show_preview = true;
+        }
+        self.saved = self.settings.clone();
+    }
+
     /// After the first reading of the monitors: puts back what each screen showed
     /// (blackouts, patterns) when Seraphim last ran. Seraphim stays above all of it.
     pub(super) fn restore_show(&mut self, ctx: &Context) {

@@ -1011,7 +1011,7 @@ pub fn blackout_eye(
     let resp = ui.interact(rect, id, Sense::click_and_drag());
     // No background on hover: the eye itself lights; blacked out, in the Live red.
     let (icon, color) = if on {
-        (Icon::ViewOff, theme::LIVE_RED)
+        (Icon::ViewOff, theme::live())
     } else if resp.hovered() {
         (Icon::View, theme::TEXT)
     } else {
@@ -1196,7 +1196,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             p.rect_stroke(
                 r,
                 CornerRadius::same(radius),
-                Stroke::new(2.0, theme::LIVE_RED),
+                Stroke::new(2.0, theme::live()),
                 kind,
             );
         }
@@ -1206,7 +1206,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             p.rect_stroke(
                 r,
                 CornerRadius::same(radius),
-                Stroke::new(2.0, theme::accent().gamma_multiply(WAITING_GAP_ALPHA)),
+                Stroke::new(2.0, theme::preview().gamma_multiply(WAITING_GAP_ALPHA)),
                 kind,
             );
             let r = if kind == StrokeKind::Outside {
@@ -1216,7 +1216,7 @@ pub fn chosen_outline(ui: &Ui, r: Rect, mark: LiveMark, kind: StrokeKind, radius
             };
             p.extend(egui::Shape::dashed_line(
                 &rounded_path(r, f32::from(radius)),
-                Stroke::new(2.0, theme::accent()),
+                Stroke::new(2.0, theme::preview()),
                 5.0,
                 3.0,
             ));

@@ -293,7 +293,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.painter().circle_filled(
         r.center(),
         if resp.hovered() { 5.0 } else { 4.0 },
-        theme::LIVE_RED,
+        theme::live(),
     );
     let resp = resp
         .on_hover_text(

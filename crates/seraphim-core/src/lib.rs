@@ -13,6 +13,7 @@ pub mod duplicate;
 pub mod edges;
 pub mod edid;
 pub mod filetype;
+pub mod filewatch;
 pub mod findmouse;
 pub mod gamut;
 pub mod glyphs;

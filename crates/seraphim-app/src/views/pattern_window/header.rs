@@ -261,9 +261,9 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
             let p = ui.painter().with_clip_rect(r);
             p.rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
             let color = if live {
-                theme::LIVE_RED
+                theme::live()
             } else if preview {
-                theme::accent()
+                theme::preview()
             } else {
                 theme::TEXT3
             };
@@ -404,7 +404,7 @@ enum Corners {
 }
 
 /// One half of a Preview | Live switch in `r`, with no fill: lit, it's outlined in its
-/// colour (the accent for Preview, the audience red for Live) and its ring and label take
+/// colour ([`theme::preview`], [`theme::live`]) and its ring and label take
 /// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. Its
 /// label's size and ring are the switch's [`Fit`], shared by both halves.
 #[expect(
@@ -424,8 +424,8 @@ fn switch_half(
     fit: Fit,
 ) -> bool {
     let (icon, label, lit_color) = match half {
-        Half::Preview => (Icon::RadioButton, "show-stage", theme::accent()),
-        Half::Live => (Icon::RadioButtonChecked, "show-live", theme::LIVE_RED),
+        Half::Preview => (Icon::RadioButton, "show-stage", theme::preview()),
+        Half::Live => (Icon::RadioButtonChecked, "show-live", theme::live()),
     };
     let br = theme::BUTTON_RADIUS;
     let radius = match corners {
