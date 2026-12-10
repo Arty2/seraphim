@@ -69,7 +69,7 @@ impl SeraphimApp {
         let playing = self.sound_playing() == Some(i);
         match playlist::press(&entries, is_list, at, playing, back) {
             Press::Play(k) => self.play_entry(i, file, entries, k, is_list),
-            Press::Stop if playing => self.stop_sounds(),
+            Press::Stop if playing => self.stop_sound(),
             Press::Stop => {}
         }
     }
@@ -107,12 +107,107 @@ impl SeraphimApp {
         });
     }
 
-    /// Fades out whatever the soundboard plays, over a second.
+    /// Fades out whatever the soundboard plays, over a second (the waiting music over
+    /// its own two).
     pub(super) fn stop_sounds(&mut self) {
         if let Some(s) = &self.sounds {
             s.stop();
         }
         self.sound_now = None;
+        self.stop_music();
+    }
+
+    /// Fades out the soundboard's sound (not the music), as a button's own Stop does.
+    pub(super) fn stop_sound(&mut self) {
+        if let Some(s) = &self.sounds {
+            s.stop();
+        }
+        self.sound_now = None;
+    }
+
+    /// Whether the waiting music (button 0) plays, not on its way out.
+    pub fn music_playing(&self) -> bool {
+        self.music
+            .as_ref()
+            .is_some_and(seraphim_win::music_stream::MusicStream::is_playing)
+    }
+
+    /// The waiting music plays its piece, fading in (`--music-seed`'s, the one kept in
+    /// the settings, or a new one the first time), unless it plays already.
+    pub(super) fn play_music(&mut self) {
+        if self.music_playing() || !self.plays_sounds {
+            return;
+        }
+        let seed = self.music_seed.unwrap_or_else(new_music_seed);
+        self.start_music(seed);
+    }
+
+    /// The waiting music changes to a new piece, fading across from the one playing
+    /// (long press or Shift+click on button 0); played if it wasn't.
+    pub(super) fn shuffle_music(&mut self) {
+        if !self.plays_sounds {
+            return;
+        }
+        let seed = loop {
+            let seed = new_music_seed();
+            if Some(seed) != self.music_seed {
+                break seed;
+            }
+        };
+        self.start_music(seed);
+    }
+
+    /// Piece `seed` fades in; one playing fades out under it, and is kept as the piece.
+    fn start_music(&mut self, seed: u64) {
+        let volume = self.settings.sounds.volume_pct as f32 / 100.0;
+        if let Some(old) = self.music.take() {
+            old.fade_out();
+            self.music_leaving = Some(old);
+        }
+        self.music_seed = Some(seed);
+        if let Ok(kept) = u32::try_from(seed) {
+            self.settings.sounds.music_seed = kept;
+        }
+        self.music = seraphim_win::music_stream::MusicStream::start(seed, volume);
+        self.music_note = self.music.is_none().then(|| self.i18n.t("music-failed"));
+    }
+
+    /// The waiting music fades out.
+    pub(super) fn stop_music(&mut self) {
+        if let Some(m) = self.music.take() {
+            m.fade_out();
+            // A piece already fading out under this one stops now: one tail at a time.
+            self.music_leaving = Some(m);
+        }
+    }
+
+    /// Ctrl+0: the waiting music on, or off.
+    pub(super) fn toggle_music(&mut self) {
+        if self.music_playing() {
+            self.stop_music();
+        } else {
+            self.play_music();
+        }
+    }
+
+    /// Each frame: the music ducks while a cue plays on the soundboard; a piece that
+    /// faded out, or whose stream ended (its device went), is let go.
+    pub(super) fn music_step(&mut self, ctx: &Context) {
+        let cue = self.sound_playing().is_some();
+        for m in [&self.music, &self.music_leaving].into_iter().flatten() {
+            m.set_ducked(cue);
+        }
+        if self.music_leaving.as_ref().is_some_and(|m| !m.is_alive()) {
+            self.music_leaving = None;
+        }
+        if self.music.as_ref().is_some_and(|m| !m.is_alive()) {
+            self.music = None;
+            self.music_note = Some(self.i18n.t("music-failed"));
+        }
+        if self.music.is_some() || self.music_leaving.is_some() {
+            // The button's equalizer moves, and the end of a fade is noticed.
+            ctx.request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
+        }
     }
 
     /// What the soundboard's player reported: a playlist goes on to its next entry when
@@ -443,3 +538,18 @@ pub(super) type SoundPut = (
     std::path::PathBuf,
     Result<(), crate::folders::PutError>,
 );
+
+/// A new piece's seed: up to six digits, easy to read out and type back
+/// (`--music-seed`), never 0 (the settings' "none yet").
+fn new_music_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    /// Seeds run from 1 to this.
+    const SEEDS: u64 = seraphim_core::settings::MUSIC_SEED_MAX as u64;
+    // The standard library's random keys, fresh each call: no extra crate for a dice roll.
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    h.write_u32(nanos);
+    h.finish() % SEEDS + 1
+}

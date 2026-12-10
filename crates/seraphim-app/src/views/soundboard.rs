@@ -1,8 +1,10 @@
 //! The soundboard: a narrow bar down the window's right side, above the bottom bar.
 //!
-//! One square button per sound (the ding, the bells, the announcement, then the user's
-//! slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift: stop; Ctrl+0
-//! stops all); a playlist plays its entries, the key going to the next, Ctrl+Shift back.
+//! First button 0, the waiting music (made as it plays, endless: a click or Ctrl+0 on
+//! and off). Then one square button per sound (the ding, the bells, the announcement,
+//! then the user's slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift:
+//! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
+//! going to the next, Ctrl+Shift back.
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
 //! view only), with a short line under it; the volume menu at the bottom; the buttons
@@ -125,6 +127,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let ctrl = ui.input(|i| i.modifiers.command);
     let mut rects: Vec<(usize, Rect)> = Vec::with_capacity(sounds.len());
+    music_button(ui, app, time, ctrl, out);
     for (i, sound) in sounds.iter().enumerate() {
         let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
         // Only the part in view takes a dropped file: a slot scrolled away doesn't.
@@ -214,6 +217,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             tip.push('\n');
             tip.push_str(&app.i18n.t("sound-looping"));
         }
+        if sound.is_some() && custom {
+            tip.push('\n');
+            tip.push_str(&app.i18n.t("sound-loop-tip"));
+        }
         if let Some(entry) = app.sound_entry(i) {
             tip.push('\n');
             tip.push_str(
@@ -239,17 +246,23 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let resp = resp
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // A sound plays; an empty slot asks for a file.
-        if resp.clicked() {
+        // Long press or Shift+click: Loop on or off (the user's own sounds); else a sound
+        // plays, an empty slot asks for a file.
+        let own = sound.is_some() && custom;
+        let held = if own { long_press(ui, &resp) } else { Held::No };
+        if held == Held::Long {
+            out.push(Command::SetLooping(i, !looping));
+        } else if held == Held::No && resp.clicked() {
             out.push(if sound.is_some() {
                 Command::PlaySound(i)
             } else {
                 Command::ChooseSound(i)
             });
         }
-        // Right-click: Play, Loop, Stop and Replace…, with their keys.
-        if sound.is_some() {
-            slot_menu(&resp, app, i, looping, on, list, out);
+        // Right-click: Replace…, on the user's own sounds (the built-in ones aren't
+        // replaced here, as dropping skips them).
+        if sound.is_some() && custom {
+            slot_menu(&resp, app, i, out);
         }
         ui.add_space(6.0);
     }
@@ -259,6 +272,63 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ui.ctx()
             .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     }
+}
+
+/// Button 0, the waiting music: on and off with a click or Ctrl+0, the equalizer while
+/// it plays. Nothing can be put on it (it isn't among the slots a file drops on).
+fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut Vec<Command>) {
+    let (r, resp) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
+    let on = app.music_playing();
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+    }
+    let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
+    // No looping circle: that marks a sound set to loop, and the music always does.
+    if on {
+        super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+    } else {
+        Icon::PartitionAuto.paint(ui, icon_rect, theme::TEXT);
+    }
+    if ctrl {
+        ui.painter().text(
+            icon_rect.right_bottom() + vec2(3.0, 2.0),
+            Align2::LEFT_BOTTOM,
+            "0",
+            egui::FontId::proportional(9.0),
+            theme::TEXT2,
+        );
+    }
+    let mut tip = app.i18n.t("music-tip");
+    if let Some(seed) = app.music_seed {
+        tip.push('\n');
+        tip.push_str(
+            &app.i18n
+                .t_args("music-seed", &[("seed", seed.to_string().into())]),
+        );
+    }
+    if let Some(note) = &app.music_note {
+        ui.painter().rect_stroke(
+            r.shrink(1.0),
+            CornerRadius::same(theme::BUTTON_RADIUS),
+            Stroke::new(1.5, theme::WARNING_ORANGE),
+            egui::StrokeKind::Inside,
+        );
+        tip.push('\n');
+        tip.push_str(note);
+    }
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // Long press or Shift+click: a new piece; a click, on or off.
+    let held = long_press(ui, &resp);
+    if held == Held::Long {
+        out.push(Command::ShuffleMusic);
+    } else if held == Held::No && resp.clicked() {
+        out.push(Command::ToggleMusic);
+    }
+    // No right-click menu: nothing can be put on it.
+    ui.add_space(6.0);
 }
 
 /// The soundboard's volume, with no box of its own: drag it or type it, double-click for
@@ -306,56 +376,71 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
         });
 }
 
-/// A sound button's right-click menu: Play, Loop (ticked when on), Stop and Replace…,
-/// each with its key where it has one (the first nine buttons).
-fn slot_menu(
-    resp: &egui::Response,
-    app: &SeraphimApp,
-    i: usize,
-    looping: bool,
-    playing: bool,
-    list: bool,
-    out: &mut Vec<Command>,
-) {
-    let t = |id: &str| app.i18n.t(id);
-    let keyed = i < seraphim_core::sounds::KEYED_SLOTS;
-    let play_key = keyed.then(|| format!("Ctrl+{}", key_digit(i)));
-    // A playlist's Ctrl+Shift goes back an entry rather than stopping.
-    let stop_key = (keyed && !list).then(|| format!("Ctrl+Shift+{}", key_digit(i)));
+/// A user's sound button's right-click menu: Replace… alone (playing, stopping and Loop
+/// are on the button and its keys), as wide as its one row.
+fn slot_menu(resp: &egui::Response, app: &SeraphimApp, i: usize, out: &mut Vec<Command>) {
     egui::Popup::context_menu(resp)
         .frame(popup_frame())
         .show(|ui| {
-            use crate::widgets::{menu_row, menu_row_tinted};
-            if menu_row(ui, None, &t("sound-menu-play"), play_key.as_deref(), true).clicked() {
-                out.push(Command::PlaySound(i));
-                ui.close();
-            }
-            // The built-in sounds (the ding, the bells the countdown rings, the
-            // announcement) neither loop nor get replaced here, as dropping skips them.
-            let own = i >= seraphim_core::sounds::BUILT_IN;
-            let tick = looping.then_some(Icon::Checkmark);
-            let tint = looping.then(theme::accent);
-            if menu_row_tinted(ui, tick, &t("sound-menu-loop"), None, own, tint).clicked() {
-                out.push(Command::SetLooping(i, !looping));
-                ui.close();
-            }
-            if menu_row(
-                ui,
-                None,
-                &t("sound-menu-stop"),
-                stop_key.as_deref(),
-                playing,
-            )
-            .clicked()
+            crate::widgets::menu_begin_fit(ui);
+            if crate::widgets::menu_row(ui, None, &app.i18n.t("sound-menu-replace"), None, true)
+                .clicked()
             {
-                out.push(Command::StopSound(i));
-                ui.close();
-            }
-            if menu_row(ui, None, &t("sound-menu-replace"), None, own).clicked() {
                 out.push(Command::ChooseSound(i));
                 ui.close();
             }
         });
+}
+
+/// How long a button is held for its long press (Loop; on button 0 a new piece), seconds:
+/// past a quick click, under egui's longest click (0.8 s).
+const LONG_PRESS_S: f64 = 0.5;
+
+/// What a button's press did this frame, beyond a click.
+#[derive(PartialEq)]
+enum Held {
+    /// Nothing: a click is a click.
+    No,
+    /// Its long press (held [`LONG_PRESS_S`]) or Shift+click, now.
+    Long,
+    /// Let go after a long press: that's not a click.
+    Done,
+}
+
+/// Whether this button was held for its long press, or Shift+clicked, this frame.
+fn long_press(ui: &Ui, resp: &egui::Response) -> Held {
+    let id = resp.id.with("long-press");
+    let ctx = ui.ctx();
+    let fired = ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    let (now, start, down, shift) = ui.input(|i| {
+        (
+            i.time,
+            i.pointer.press_start_time(),
+            i.pointer.primary_down(),
+            i.modifiers.shift,
+        )
+    });
+    if fired {
+        if down {
+            return Held::Done;
+        }
+        // Let go: the long press is over, and the click that ends it is swallowed.
+        ctx.data_mut(|d| d.remove::<bool>(id));
+        return Held::Done;
+    }
+    if resp.clicked() && shift {
+        return Held::Long;
+    }
+    if !(down && resp.is_pointer_button_down_on()) {
+        return Held::No;
+    }
+    let held = start.map_or(0.0, |s| now - s);
+    if held >= LONG_PRESS_S {
+        ctx.data_mut(|d| d.insert_temp(id, true));
+        return Held::Long;
+    }
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(LONG_PRESS_S - held));
+    Held::No
 }
 
 /// The circle round a looping button's icon (or its moving bars), radius.

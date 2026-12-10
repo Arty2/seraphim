@@ -230,22 +230,34 @@ folder, or `-Out <folder>`): the report, a log of every CLI call, the state befo
 after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
 fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
 answer is a failed line in the report, the rest still runs, and the report and zip are
-always made (exit code 0). At the end it zips
-the folder as `seraphim_v<version>_<YYYY-MM-DD>_<HH-MM>.zip` in the script's folder and
-prints what to collect:
+always made (exit code 0). A check left out on purpose (on a real screen with something
+waiting in Preview, which it would replace) is marked skipped, not failed. At the end it
+zips the folder as `seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip` in the
+script's folder and prints what to collect; if a check failed, the window then waits for
+Enter, so the screens can be looked at first (`-NoPause` skips that):
 - **Send the zip**, with a line for each "Check by eye" in `results.md` (fine, or what
   looked wrong).
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
-`version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
+`version`, `monitors` and `state` agree, and `state` has every field; the CLI on its own:
+`help` lists every command, `monitors` as a table, `edid` (decoded, checksum right, the
+same by number and by id; an unknown monitor refused), `profiles`, `queue` and `validate`
+of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
+line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
-(demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
+(demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
+forms (`7m30`, `start 2m`, `pause` twice, `stopwatch`, a nonsense one refused); the
+soundboard and the waiting music, aloud for a few seconds (skipped on real screens while
+something already plays): sound 3 plays and stops, Loop on a built-in sound refused, an
+empty button not found, `sound 0 play` with its piece, `shuffle` (demo only: on real
+screens it would replace the piece kept), `sound 0` off and on with the same piece, a
+sound over the music (both play) and `sound stop all` stopping both; a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
 the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back (Preview included; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
+screen touched is put back (Preview included, each section's switch too; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)
@@ -384,21 +396,41 @@ screens, Identify side by side) need a second extended screen.
       the button is Clear again. The mode button goes Timer → Clock →
       Stopwatch → Timer (Home over a tile too).
 - [ ] **CLI sounds and timers**: `seraphim-cli sound 1` plays the ding, `sound 4 stop`
-      fades button 4, `sound stop` stops any; `sound 50` with no file there exits 3.
+      fades button 4, `sound stop all` stops any (the music too); `sound 50` with no file there exits 3.
       `timer 1 15` starts 15 minutes, `timer 1 18:30` counts to 18:30, `timer 1 0` (or
       `stopwatch`) a stopwatch. `sound 4 loop on`: button 4 shows its loop circle.
       `media 1 2`: the media before the current one on screen 1; `media 1 off`. `blackout
       others 2`: every screen but 2 fades to black. `sync offset -0.05`: the green ghost
-      at −0.05. `state` lists `sounds` (playing, looping) and `sync_offset_ms`.
-- [ ] **Loop**: right-click button 2 (the bells): Loop and Replace… are greyed out. Right-click button 5: Play (Ctrl+5), Loop, Stop (Ctrl+Shift+5),
-      Replace…. Tick Loop: a dimmed circle round its icon. Play it: the bars move in
-      the accent color inside an accent circle, and it starts again when it ends; Stop
-      (or Ctrl+Shift+5, Ctrl+0) fades it out. Restart Seraphim: still looping. A looping
+      at −0.05. `state` lists `sounds` (playing, looping), `music` (playing, seed) and
+      `sync_offset_ms`. `sound 0` starts the music, again stops it; `sound 0 play`,
+      `sound 0 stop`; `sound 0 shuffle` fades across to a new piece (the seed in `state`
+      changes); `sound 0 loop` exits 2.
+- [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon (no loop
+      circle), "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
+      2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
+      ding) while it plays: the music drops quickly and comes back over a second, never
+      stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
+      restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
+      fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
+      click: no menu.
+- [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
+      it: the loop circle appears and it doesn't play; again: the circle goes. A quick
+      click still plays. The built-in three only play. Ctrl+Shift+0
+      stops it and any sound. The soundboard's volume sets its level as it plays. Settings
+      → Debug names the seed; `seraphim.exe --music-seed <that seed>` plays the same piece.
+      Unplug the speakers while it plays: the button gets an orange outline, nothing else
+      stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
+      louder than the ding.
+- [ ] **Loop**: right-click button 2 (the bells): no menu. Right-click button 5: only
+      Replace…, in a menu just wide enough for it. Hold button 5 (or Shift+click): a
+      dimmed circle round its icon. Play it: the bars move in
+      the accent color inside an accent circle, and it starts again when it ends;
+      Ctrl+Shift+5 (or Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
       playlist goes back to its first entry after its last.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
-      plays on into the next and stops after the last; the tip shows what plays. Ctrl+0
+      plays on into the next and stops after the last; the tip shows what plays. Ctrl+Shift+0
       fades it out over a second. A playlist with an internet radio address: Ctrl+N
       plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
       gets an orange outline and its tip says the stream stopped, nothing else stops.
@@ -1008,6 +1040,9 @@ request #3, in rough order of risk.
       real pointer and follows it; a click or key ends it, or it fades after you stop
       moving. With On the Screen → Never, nothing appears while hidden. It never shows in
       Seraphim's own previews.
+- [ ] Settings → Mouse → On the Screen reads Always (an older settings file that said
+      When Seraphim Is Hidden is moved to Always once). With Seraphim in front, tap Ctrl
+      twice: a ring round the real pointer too, as well as on the previews.
 - [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
       feature off it does nothing.
 - [ ] Turn it off: nothing shows it.

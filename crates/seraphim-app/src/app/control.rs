@@ -261,6 +261,15 @@ impl SeraphimApp {
                     if files.get(i).is_none_or(Option::is_none) {
                         return Reply::not_found(format!("no sound on button {}", i + 1));
                     }
+                    // As on the buttons: the built-in sounds (the ding, the bells, the
+                    // announcement) don't loop.
+                    if matches!(action, SoundAction::Loop(_)) && i < seraphim_core::sounds::BUILT_IN
+                    {
+                        return Reply::failed(format!(
+                            "button {} is a built-in sound: it doesn't loop",
+                            i + 1
+                        ));
+                    }
                 }
                 let command = match (slot, action) {
                     (Some(i), SoundAction::Play) => Command::PlaySound(i),
@@ -277,6 +286,21 @@ impl SeraphimApp {
                     (None, _) => Command::StopSounds,
                 };
                 self.dispatch(ctx, command);
+                Reply::ok()
+            }
+            Request::Music { state } => {
+                self.dispatch(
+                    ctx,
+                    match state {
+                        Switch::On => Command::PlayMusic,
+                        Switch::Off => Command::StopMusic,
+                        Switch::Toggle => Command::ToggleMusic,
+                    },
+                );
+                Reply::ok()
+            }
+            Request::MusicShuffle => {
+                self.dispatch(ctx, Command::ShuffleMusic);
                 Reply::ok()
             }
             Request::BlackoutOthers { target, state } => {
@@ -376,8 +400,16 @@ impl SeraphimApp {
                     .filter(|x| held.staged.get(*x))
                     .map(seraphim_core::show::Section::name)
                     .collect();
+                // Of those, the ones holding something (an empty one in Preview only has
+                // its switch to put back).
+                let waiting: Vec<&str> = seraphim_core::show::Section::ALL
+                    .into_iter()
+                    .filter(|x| held.staged.get(*x) && held.has(*x))
+                    .map(seraphim_core::show::Section::name)
+                    .collect();
                 json!({
                     "preview": preview,
+                    "waiting": waiting,
                     "number": m.number,
                     "id": id,
                     "primary": m.primary,
@@ -421,6 +453,10 @@ impl SeraphimApp {
                 "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
                     .filter(|n| self.settings.sounds.looping(n - 1))
                     .collect::<Vec<_>>(),
+            },
+            "music": {
+                "playing": self.music_playing(),
+                "seed": self.music_seed,
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "media": {

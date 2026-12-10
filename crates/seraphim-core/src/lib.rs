@@ -19,6 +19,7 @@ pub mod history;
 pub mod join;
 pub mod layout;
 pub mod model;
+pub mod music;
 pub mod paths;
 pub mod pattern_files;
 pub mod patterns;

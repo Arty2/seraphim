@@ -237,8 +237,16 @@ pub enum Command {
     /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
     /// single sound: stop).
     SoundBack(usize),
-    /// Ctrl+0: fade out whatever the soundboard plays.
+    /// Ctrl+Shift+0: fade out whatever the soundboard plays, the waiting music too.
     StopSounds,
+    /// Ctrl+0 or button 0: the waiting music plays its piece, or fades out.
+    ToggleMusic,
+    /// The waiting music plays its piece (if it isn't playing).
+    PlayMusic,
+    /// Long press or Shift+click on button 0: a new piece, fading across.
+    ShuffleMusic,
+    /// The waiting music fades out.
+    StopMusic,
     /// A soundboard button's Stop: fades it out if it plays.
     StopSound(usize),
     /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
@@ -527,6 +535,17 @@ pub struct SeraphimApp {
     pub sounds_copying: std::collections::HashSet<usize>,
     sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
     sound_puts_rx: Receiver<SoundPut>,
+    /// Whether sounds play at all (not while the demo walks the views for screenshots).
+    plays_sounds: bool,
+    /// The waiting music (button 0), while it plays.
+    music: Option<seraphim_win::music_stream::MusicStream>,
+    /// The piece before, while it fades out under the next (or into silence).
+    music_leaving: Option<seraphim_win::music_stream::MusicStream>,
+    /// Button 0's piece (its seed), kept until it's shuffled; shown in Settings → Debug
+    /// and the button's tip. `None` before the first.
+    pub music_seed: Option<u64>,
+    /// Why the music last couldn't play, on its button; cleared when it plays.
+    pub music_note: Option<String>,
     /// The main window's title as last set: the app's name, with the longest overtime
     /// first while there is one.
     main_title: String,
@@ -776,6 +795,11 @@ impl SeraphimApp {
             loaded.history
         };
         settings.last_seen_version = seraphim_core::VERSION.to_owned();
+        // Button 0's piece: `--music-seed`'s, else the one the settings kept (0: none yet).
+        let music_seed = music_seed_arg().or_else(|| {
+            let kept = settings.sounds.music_seed;
+            (kept > 0).then_some(u64::from(kept))
+        });
         let mut app = Self {
             saved,
             settings,
@@ -935,6 +959,11 @@ impl SeraphimApp {
             sounds_copying: std::collections::HashSet::new(),
             sound_puts_tx,
             sound_puts_rx,
+            plays_sounds,
+            music: None,
+            music_leaving: None,
+            music_seed,
+            music_note: None,
             profile_import: None,
             main_title: String::new(),
             sounds: plays_sounds
@@ -1689,8 +1718,10 @@ impl eframe::App for SeraphimApp {
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         self.sound_events();
+        self.music_step(&ctx);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
-        // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (stop all, fading).
+        // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (the waiting music, on or off),
+        // Ctrl+Shift+0 (stop all, fading).
         if !ctx.egui_wants_keyboard_input() {
             // By the physical digit key: with Shift held, most layouts report the shifted
             // symbol (`!`, `@`, …) as the key, so Ctrl+Shift+1 would never match Num1.
@@ -1716,7 +1747,8 @@ impl eframe::App for SeraphimApp {
             for (key, modifiers, digit) in presses {
                 ctx.input_mut(|i| i.consume_key(modifiers, key));
                 cmds.push(match (digit, modifiers.shift) {
-                    (0, _) => Command::StopSounds,
+                    (0, false) => Command::ToggleMusic,
+                    (0, true) => Command::StopSounds,
                     (d, true) => Command::SoundBack(d - 1),
                     (d, false) => Command::PlaySound(d - 1),
                 });
@@ -2023,4 +2055,15 @@ fn hwnd_of(cc: &eframe::CreationContext<'_>) -> Option<Hwnd> {
         RawWindowHandle::Win32(h) => Some(Hwnd(h.hwnd.get())),
         _ => None,
     }
+}
+
+/// `--music-seed <n>` on the command line: every piece of waiting music from seed `n`.
+fn music_seed_arg() -> Option<u64> {
+    let args: Vec<String> = std::env::args().collect();
+    let at = args.iter().position(|a| a == "--music-seed")?;
+    let seed = args.get(at + 1)?.parse().ok();
+    if seed.is_none() {
+        tracing::warn!("--music-seed wants a number; ignored");
+    }
+    seed
 }
