@@ -135,7 +135,32 @@ function Invoke-Cli {
         try { $json = $stdout | ConvertFrom-Json } catch { $json = $null }
     }
     Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim())
-    return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim() }
+    return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim(); Out = $stdout }
+}
+
+# Runs seraphim-cli for a command that keeps going (`watch`): its first line of output
+# within $Seconds, then it's stopped. Returns the line ($null if none came).
+function Invoke-CliFirstLine {
+    param([string[]]$Words, [int]$Seconds)
+    if (-not $Cli) { return $null }
+    $all = @()
+    if ($Demo) { $all += '--demo' }
+    $all += $Words
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Cli
+    $psi.Arguments = $all -join ' '
+    $psi.RedirectStandardOutput = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $read = $p.StandardOutput.ReadLineAsync()
+        $line = if ($read.Wait($Seconds * 1000)) { $read.Result } else { $null }
+    } finally {
+        if (-not $p.HasExited) { $p.Kill() }
+    }
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line)
+    return $line
 }
 
 # The app's `state`, or $null when it doesn't answer.
@@ -423,6 +448,78 @@ try {
     Check 'state says which mode it is' {
         if ([bool]$Before.demo -eq $Demo) { $true } else { "demo is $($Before.demo)" }
     }
+    Check 'state has every field scripts read (screens, sounds, music, waiting)' {
+        $missing = @('screens', 'sounds', 'music', 'sync_offset_ms', 'media') | Where-Object { -not $Before.PSObject.Properties[$_] }
+        $s = @($Before.screens)[0]
+        $missing += @('preview', 'waiting', 'blackout', 'pattern', 'clock', 'message', 'mask', 'audience') | Where-Object { -not $s.PSObject.Properties[$_] }
+        if ($missing) { "missing: $($missing -join ', ')" } else { $true }
+    }
+
+    # The CLI on its own (reads only; nothing changes).
+    Check 'help lists every command' {
+        $psiOut = (Invoke-Cli @('help')).Out
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
+    }
+    Check 'monitors as a table: a line per monitor' {
+        $r = Invoke-Cli @('--format', 'table', 'monitors')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $rows = @($r.Out -split "`r?`n" | Where-Object { $_.Trim() })
+        # A header line, then a line per monitor (at least).
+        if ($rows.Count -gt @($Before.screens).Count) { $true } else { "$($rows.Count) lines for $(@($Before.screens).Count) monitors" }
+    }
+    Check "edid $A: decoded, checksum right, the same by number and by id" {
+        $byNumber = Invoke-Cli @('edid', "$A")
+        if ($byNumber.Code -ne 0) { return "exit $($byNumber.Code): $($byNumber.Error)" }
+        if (-not $byNumber.Json.decoded) { return 'nothing decoded' }
+        if (-not $byNumber.Json.decoded.checksum_ok) { return 'checksum wrong' }
+        $byId = Invoke-Cli @('edid', (Get-Screen $Before $A).id)
+        if ($byId.Json.hex -ne $byNumber.Json.hex) { return 'by id differs' }
+        $true
+    }
+    Check 'edid of an unknown monitor is not found (exit 3)' {
+        $r = Invoke-Cli @('edid', '99')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'profiles lists the saved profiles' {
+        $r = Invoke-Cli @('profiles')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+        if ($null -eq $r.Json.PSObject.Properties['profiles']) { return 'no profiles field' }
+        $true
+    }
+    $firstProfile = @((Invoke-Cli @('profiles')).Json.profiles) | Select-Object -First 1
+    if ($firstProfile) {
+        $pname = $firstProfile.name
+        Check "queue '$pname' says what loading it would change" {
+            $r = Invoke-Cli @('queue', $pname)
+            if ($r.Code -eq 0) { $true } else { "exit $($r.Code): $($r.Error)" }
+        }
+        Check "validate '$pname': Windows answers (0 accepted, 5 refused)" {
+            $r = Invoke-Cli @('validate', $pname)
+            if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
+        }
+    } else {
+        Skip 'queue and validate a profile' 'no profiles saved; save one in Manage Profiles to run them'
+    }
+    Check 'queue of an unknown profile is not found (exit 3)' {
+        $r = Invoke-Cli @('queue', 'no such profile here')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+    }
+    Check 'watch reports the displays at once' {
+        $line = Invoke-CliFirstLine @('watch') 15
+        if (-not $line) { return 'no line within 15 s' }
+        $j = $line | ConvertFrom-Json
+        if ($j.event -ne 'displays') { return "event '$($j.event)'" }
+        if (@($j.monitors).Count -lt @($Before.screens).Count) { return 'fewer monitors than screens' }
+        $true
+    }
+    if (-not $Demo) {
+        Check 'monitors --ddc answers (brightness and contrast where DDC/CI works)' {
+            $r = Invoke-Cli @('monitors', '--ddc')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $true
+        }
+    }
     if ($Demo) { $null = Save-AppShot $AppProcess '01-start' }
 
     # Blackout.
@@ -433,6 +530,12 @@ try {
     }
     $shot = Save-ScreenShot $A 'blackout'
     Check "screen $A is black while blacked out" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
+    Check "blackout $A toggled on, then off" {
+        Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
+        if (-not (Get-Screen (Get-State) $A).blackout) { return 'not black after a toggle' }
+        Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
+        if ((Get-Screen (Get-State) $A).blackout) { 'still black after a second toggle' } else { $true }
+    }
     Check "blackout $A off" {
         Invoke-Cli @('blackout', "$A", 'off') | Out-Null
         if (-not (Get-Screen (Get-State) $A).blackout) { $true } else { 'still blacked out' }
@@ -511,6 +614,14 @@ try {
         Check 'an unknown section is a usage error (exit 2)' {
             $r = Invoke-Cli @('live', "$A", 'clock', 'on')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
+        foreach ($sec in 'timer', 'media', 'mask', 'pattern') {
+            Check "live $A $sec off puts it in Preview, toggle puts it back" {
+                Invoke-Cli @('live', "$A", $sec, 'off') | Out-Null
+                if (@((Get-Screen (Get-State) $A).preview) -notcontains $sec) { return 'not in Preview' }
+                Invoke-Cli @('live', "$A", $sec, 'toggle') | Out-Null
+                if (@((Get-Screen (Get-State) $A).preview) -contains $sec) { 'still in Preview' } else { $true }
+            }
         }
         Check "pattern none on $A" {
             Invoke-Cli @('pattern', "$A", 'none') | Out-Null
@@ -677,6 +788,29 @@ try {
             Invoke-Cli @('timer', "$A", 'clock') | Out-Null
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
+        Check 'typed lengths: 7m30 is seven and a half minutes' {
+            Invoke-Cli @('timer', "$A", '7m30') | Out-Null
+            $c = (Get-Screen (Get-State) $A).clock
+            if ($c.mode.kind -ne 'minutes') { return "mode $($c.mode.kind)" }
+            if ($c.digits -match '^0?7:30$') { $true } else { "shows $($c.digits)" }
+        }
+        Check 'start 2m runs at once; pause and start again' {
+            Invoke-Cli @('timer', "$A", 'start', '2m') | Out-Null
+            if (-not (Get-Screen (Get-State) $A).clock.running) { return 'not running' }
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { return 'still running after pause' }
+            Invoke-Cli @('timer', "$A", 'pause') | Out-Null
+            if ((Get-Screen (Get-State) $A).clock.running) { $true } else { 'pause again did not restart it' }
+        }
+        Check 'stopwatch (the word) starts a stopwatch' {
+            Invoke-Cli @('timer', "$A", 'stopwatch') | Out-Null
+            $kind = (Get-Screen (Get-State) $A).clock.mode.kind
+            if ($kind -eq 'stopwatch') { $true } else { "mode $kind" }
+        }
+        Check 'a timer that makes no sense is a usage error (exit 2)' {
+            $r = Invoke-Cli @('timer', "$A", 'soon')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check "timer off on $A" {
             Invoke-Cli @('timer', "$A", 'off') | Out-Null
             if (-not (Get-Screen (Get-State) $A).clock) { $true } else { 'clock still there' }
@@ -692,6 +826,78 @@ try {
         }
     }
     if ($Demo) { $null = Save-AppShot $AppProcess '02-after-timers' }
+
+    # The soundboard and the waiting music, from the CLI. They play aloud for a few
+    # seconds. On real screens, left out while something of the user's already plays.
+    $soundsBefore = if ($Before.PSObject.Properties['sounds']) { $Before.sounds.playing } else { $null }
+    $musicBefore = $Before.PSObject.Properties['music'] -and $Before.music.playing
+    if (-not $Demo -and ($soundsBefore -or $musicBefore)) {
+        Skip 'the soundboard and the waiting music' 'something already plays on the soundboard; stop it to run them'
+    } else {
+        Write-Host 'Playing the announcement and the waiting music for a few seconds.'
+        Check 'sound 3 (the announcement) plays; sound 3 stop fades it out' {
+            $r = Invoke-Cli @('sound', '3')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            Start-Sleep -Milliseconds 400
+            $now = (Get-State).sounds.playing
+            if ($now -ne 3) { return "playing '$now' (is a sound device connected?)" }
+            Invoke-Cli @('sound', '3', 'stop') | Out-Null
+            Start-Sleep -Seconds 2
+            $now = (Get-State).sounds.playing
+            if ($null -eq $now) { $true } else { "still playing $now" }
+        }
+        Check 'sound 1 loop on is refused: built-in sounds do not loop (exit 4)' {
+            $r = Invoke-Cli @('sound', '1', 'loop', 'on')
+            if ($r.Code -ne 4) { return "exit $($r.Code)" }
+            if (@((Get-State).sounds.looping) -contains 1) { 'looping anyway' } else { $true }
+        }
+        Check 'sound 50 (an empty button) is not found (exit 3)' {
+            $r = Invoke-Cli @('sound', '50')
+            if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'sound 0 play: the waiting music plays, with its piece' {
+            Invoke-Cli @('sound', '0', 'play') | Out-Null
+            Start-Sleep -Milliseconds 500
+            $m = (Get-State).music
+            if (-not $m.playing) { return 'not playing (is a sound device connected?)' }
+            if ($null -eq $m.seed) { 'no seed' } else { $true }
+        }
+        # On real screens a new piece would replace the one the user keeps.
+        if ($Demo) {
+            Check 'sound 0 shuffle: a new piece, still playing' {
+                $was = (Get-State).music.seed
+                Invoke-Cli @('sound', '0', 'shuffle') | Out-Null
+                Start-Sleep -Milliseconds 300
+                $m = (Get-State).music
+                if (-not $m.playing) { return 'stopped' }
+                if ($m.seed -eq $was) { 'the same piece' } else { $true }
+            }
+        }
+        Check 'sound 0 toggles it off, then on with the same piece' {
+            $was = (Get-State).music.seed
+            Invoke-Cli @('sound', '0') | Out-Null
+            if ((Get-State).music.playing) { return 'still playing after a toggle' }
+            Start-Sleep -Milliseconds 500
+            Invoke-Cli @('sound', '0') | Out-Null
+            Start-Sleep -Milliseconds 300
+            $m = (Get-State).music
+            if (-not $m.playing) { return 'not playing after a second toggle' }
+            if ($m.seed -ne $was) { "piece $($m.seed), was $was" } else { $true }
+        }
+        Check 'a sound while the music plays: both, then sound stop all stops both' {
+            Invoke-Cli @('sound', '1') | Out-Null
+            Start-Sleep -Milliseconds 200
+            $st = Get-State
+            if (-not $st.music.playing) { return 'the music stopped for the sound (it should only duck)' }
+            Invoke-Cli @('sound', 'stop', 'all') | Out-Null
+            $st = Get-State
+            if ($st.music.playing) { 'the music still plays' } else { $true }
+        }
+        Check 'sound 0 stop after stop all is fine (exit 0)' {
+            $r = Invoke-Cli @('sound', '0', 'stop')
+            if ($r.Code -eq 0) { $true } else { "exit $($r.Code)" }
+        }
+    }
 
     # Refusals.
     Check 'an unknown monitor is not found (exit 3)' {
@@ -755,7 +961,10 @@ Check 'every screen touched is back as it was' {
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
         $heldWas = (@(& $heldOf $was) | Sort-Object) -join ','
         $heldNow = (@(& $heldOf $now) | Sort-Object) -join ','
-        if ($heldWas -ne $heldNow) { return "screen $n in Preview was '$heldWas', is '$heldNow'" }
+        if ($heldWas -ne $heldNow) { return "screen $n waiting in Preview was '$heldWas', is '$heldNow'" }
+        $switchWas = (@(& $previewOf $was) | Sort-Object) -join ','
+        $switchNow = (@(& $previewOf $now) | Sort-Object) -join ','
+        if ($switchWas -ne $switchNow) { return "screen $n sections in Preview were '$switchWas', are '$switchNow'" }
     }
     $true
 }
@@ -846,7 +1055,22 @@ foreach ($item in @(
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
     'Profiles (real mode): save a profile, change a monitor''s brightness in the Inspector, then load the profile. The brightness and contrast go back to what was saved.',
     'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
-    'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.'
+    'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
+    'Floating Show panel (Pin it off the Inspector): no Windows title bar; drag it by its header (not by the screen menu or the buttons); its top and bottom edges resize it; x closes it; the taskbar shows its title. Docked, it has no Pin button.',
+    'The Show panel looks centred: the same space left and right of its contents, the scrollbar included.',
+    'The main window and the floating Show panel each have a resize grip (six dots) at the bottom right that resizes them.',
+    'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
+    'A video in Recent media: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
+    'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
+    'The patterns list fills the panel width, four to a row, like the media tiles.',
+    'Media rotation (R) works like the scale (S): drag it, type a number, double-click for 0. The scale has an S before it.',
+    'Right-click a soundboard button: only your own sounds have a menu, with only Replace..., no wider than it needs.',
+    'With nothing on a screen, the square above its tiles has no fill: it blends into the canvas and the Inspector.',
+    'The walk-in music button has no circle around it.',
+    'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
+    'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Preview looks like Live.',
+    'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
+    'The logo at the top-left turns red while something is Live on a screen.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

@@ -3,6 +3,7 @@
 ## v0.3.0 · unreleased
 
 ### Fixed
+- `seraphim-cli sound <1-3> loop` turned Loop on for a built-in sound, which the buttons refuse; it's refused (exit 4)
 - Find My Mouse rang only on the previews while Seraphim was in front: settings saved before now move from On the Screen: When Seraphim Is Hidden to Always, once (settings schema 2; Always was already the default)
 - A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
 - Copy did nothing (Settings → Debug, the Inspector, Ctrl+C in fields): the app was built without the clipboard. Debug's text also has a right-click menu: Copy (the selection, or all) and Select All
@@ -63,6 +64,7 @@
 - Waiting music on soundboard button 0: upbeat event walk-in music (straight pop: four-chord loops, a kick on the beat, a pluck arpeggio), made by Seraphim as it plays (no recording ships) and never quite the same twice; each piece has its own tune, tempo and band (flute, marimba or vibraphone; piano stabs and / or an organ pad, or a voice organ that babbles each chord as a syllable; with or without the pluck and the whistle; four on the floor or a pop beat). A click or Ctrl+0 fades it in over 2 s, again fades it out; it plays the same piece (kept in the settings) until a long press or Shift+click on it, fades across to a new one; it ducks to 30 % while another sound plays and comes back after. Its seed is in the button's tip and Settings → Debug; `seraphim.exe --music-seed <n>` plays that piece again
 - Hold one of your own sound buttons half a second, or Shift+click it, to turn its Loop on or off. Its right-click menu has only Replace… (the built-in sounds and button 0 have none)
 - `seraphim-cli state` lists, per screen, `waiting`: the sections in Preview that hold something (`preview` lists every section switched to Preview, empty ones too)
+- The test scripts check more: the CLI on its own (`help`, a table, `edid`, `profiles`, `queue`, `validate`, `watch`, `monitors --ddc` on real screens), `blackout toggle`, each section's Preview switch, the timer's typed forms, the soundboard and the waiting music aloud, and each section's switch put back; the report's checks by eye cover this release's changes
 - The test scripts: checks left out on purpose are "skipped", not failed (and only when something waits in Preview, not for an empty section switched to Preview); after a failed check the window waits for Enter; the zip's name says demo or real
 - `seraphim-cli sound 0` turns the music on or off, `sound 0 play` / `sound 0 stop`, `sound 0 shuffle` (a new piece); `state` lists `music` (playing, seed)
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")

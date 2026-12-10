@@ -261,6 +261,15 @@ impl SeraphimApp {
                     if files.get(i).is_none_or(Option::is_none) {
                         return Reply::not_found(format!("no sound on button {}", i + 1));
                     }
+                    // As on the buttons: the built-in sounds (the ding, the bells, the
+                    // announcement) don't loop.
+                    if matches!(action, SoundAction::Loop(_)) && i < seraphim_core::sounds::BUILT_IN
+                    {
+                        return Reply::failed(format!(
+                            "button {} is a built-in sound: it doesn't loop",
+                            i + 1
+                        ));
+                    }
                 }
                 let command = match (slot, action) {
                     (Some(i), SoundAction::Play) => Command::PlaySound(i),

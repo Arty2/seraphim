@@ -239,15 +239,25 @@ Enter, so the screens can be looked at first (`-NoPause` skips that):
   looked wrong).
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
-`version`, `monitors` and `state` agree; blackout on and off (the screen is black); the
+`version`, `monitors` and `state` agree, and `state` has every field; the CLI on its own:
+`help` lists every command, `monitors` as a table, `edid` (decoded, checksum right, the
+same by number and by id; an unknown monitor refused), `profiles`, `queue` and `validate`
+of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
+line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
-(demo); a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
+(demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
+forms (`7m30`, `start 2m`, `pause` twice, `stopwatch`, a nonsense one refused); the
+soundboard and the waiting music, aloud for a few seconds (skipped on real screens while
+something already plays): sound 3 plays and stops, Loop on a built-in sound refused, an
+empty button not found, `sound 0 play` with its piece, `shuffle` (demo only: on real
+screens it would replace the piece kept), `sound 0` off and on with the same piece, a
+sound over the music (both play) and `sound stop all` stopping both; a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
 the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back (Preview included; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
+screen touched is put back (Preview included, each section's switch too; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)
