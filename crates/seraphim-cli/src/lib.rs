@@ -45,7 +45,7 @@ Commands:
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   panic [on|off|toggle]               The panic eye: the audience screens (all when none
-                                      is marked) to black and every sound faded out
+                                      is marked) to black and the sound muted
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back

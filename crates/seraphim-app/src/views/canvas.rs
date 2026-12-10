@@ -88,8 +88,22 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
     );
     let resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            let icon = if on { Icon::ViewOff } else { Icon::View };
-            crate::widgets::Btn::icon(icon).on(on).tip(&tip).show(ui)
+            // Solid, unlike the tiles' outlined eyes: this one is for all the screens.
+            let icon = if on {
+                Icon::ViewOffFilled
+            } else {
+                Icon::ViewFilled
+            };
+            // On: solid red, as the audio row's Mute when muted.
+            let kind = if on {
+                crate::widgets::Kind::Danger
+            } else {
+                crate::widgets::Kind::Normal
+            };
+            crate::widgets::Btn::icon(icon)
+                .kind(kind)
+                .tip(&tip)
+                .show(ui)
         })
         .inner;
     // A click fades; a double-click switches at once.

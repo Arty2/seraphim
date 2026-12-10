@@ -56,20 +56,19 @@ before it is.
 
 - The panic eye, top left of the canvas (`views/canvas.rs`, `panic_eye`), keeps what it
   does (blacks out the audience screens, or every screen when none is marked; a click
-  fades, a double-click switches at once) and also fades out every sound, as Ctrl+0.
+  fades, a double-click switches at once) and also mutes the sound: Windows' mute, as
+  the audio row's Mute button, so a video's sound goes too.
 - Its tooltip and the Shortcuts list say so; `seraphim-cli` gets the same in one
   command.
-- Built: clicking it again brings the screens back; the sounds stay stopped. A video's
-  own sound isn't touched (open). `seraphim-cli panic [on|off|toggle]`.
+- Built: it fades the sound with the screens (a double-click: at once). Clicking it
+  again brings the screens back and unmutes, unless the sound was muted before. Its
+  icon is the solid eye (`view--filled`, `view--off--filled`), unlike the tiles'
+  outlined ones. `seraphim-cli panic [on|off|toggle]`.
 
-## 6. Duplicates: scaling, and warnings before staging
+## 6. Duplicates: warnings before Apply
 
 Ideas from the NVIDIA and AMD control panels, for screens that duplicate another.
 
-- **Scaling mode.** For a duplicate whose shape differs from its source: keep aspect
-  ratio, stretch to fill, or center, and whether the graphics card or the screen
-  scales (CCD's per-path scaling). Staged in the Inspector like any change, so it only
-  takes effect in builds with Apply.
 - **Warn when a duplicate can't work**, before it's staged: the two screens on
   different graphics cards (CCD clones share a source on one adapter), one behind a
   DisplayLink dock, or very different refresh rates or HDR (both run at what they share).
@@ -79,9 +78,8 @@ Ideas from the NVIDIA and AMD control panels, for screens that duplicate another
 - Built: the warnings under the Inspector's Duplicate row (core `duplicate`), shown
   once a duplicate is picked, before Apply. Windows reports the encoding (RGB or
   YCbCr) but not whether RGB is sent limited, so the note shows for YCbCr only.
-- Not built yet: the scaling mode. CCD has one scaling setting per path (identity,
-  centered, stretched, aspect ratio); whether the card or the screen scales is the
-  driver's, so that part may stay in the NVIDIA / AMD panel.
+
 
 Decided against: a software mirror (an output showing another screen's live capture);
-duplicating stays Windows' own, staged through Apply.
+duplicating stays Windows' own, staged through Apply. A scaling mode for duplicates
+(the warnings are enough; scaling stays in the NVIDIA / AMD panel).

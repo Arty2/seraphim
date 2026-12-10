@@ -68,6 +68,7 @@ Re-render after editing: `node render.js`. It needs Node and Playwright with Chr
     `shrink-screen`, Pin `pin--filled`, Sidebar `right-panel--open`.
   - Bottom bar: Identify `data--reference`, Profile dropdown and Manage Profiles `template`,
     History `recently-viewed`, Discard `row--delete`, Staged `list--checked`.
+  - Panic eye (canvas, top left): `view--filled` / `view--off--filled`.
   - Monitor headers: Blackout `view` / `view--off`, nickname `text--wrap`, spec search `launch`.
   - Test-pattern picker: Choose… `folder--add`, Folder (opens the saved patterns)
     `folder--move-to`, Tile `grid`, Fit `fit-to-screen`, Cover `fit-to-height`.

@@ -1009,9 +1009,9 @@ pub fn blackout_eye(
     // Senses drags too: egui hands a press held past its click time to a drag, and the
     // tile under the eye drags, which would end the long press before it's done.
     let resp = ui.interact(rect, id, Sense::click_and_drag());
-    // No background on hover: the eye itself lights.
+    // No background on hover: the eye itself lights; blacked out, in the Live red.
     let (icon, color) = if on {
-        (Icon::ViewOff, theme::accent())
+        (Icon::ViewOff, theme::LIVE_RED)
     } else if resp.hovered() {
         (Icon::View, theme::TEXT)
     } else {

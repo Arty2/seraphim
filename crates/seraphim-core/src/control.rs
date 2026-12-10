@@ -112,8 +112,8 @@ pub enum Request {
         action: SoundAction,
     },
     /// The panic eye: the audience screens (every screen when none is marked) to black
-    /// and every sound faded out (`On`), or the screens back (`Off`); `Toggle`: back
-    /// when they all are, else to black.
+    /// and the sound muted (`On`), or back, unmuted if it muted it (`Off`); `Toggle`:
+    /// back when they all are, else to black.
     Panic {
         state: Switch,
     },

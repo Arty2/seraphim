@@ -183,8 +183,9 @@ pub(super) fn top_row(
                 None => {}
             }
         }
+        // On: solid red, as the audio row's Mute when muted.
         let resp = Btn::icon(Icon::ViewOff)
-            .on(black)
+            .kind(if black { Kind::Danger } else { Kind::Normal })
             .tip(&t(if black {
                 "show-black-on-tip"
             } else {

@@ -100,7 +100,8 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
-- The panic eye (top left of the canvas, and its shortcut) also fades out every sound as it blacks out the screens; the sounds stay stopped when the screens come back
+- The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
+- A blackout shows in red, not the accent: the panic eye and the Show panel's Black turn solid red, as Mute does, and a monitor's eye turns red
 - Show panel: Preview is off by default, so every change shows at once. The Preview button in the panel's title bar turns it on (Preview | Live, as before); it can be turned off again once nothing set is waiting in Preview
 - Soundboard: the volume has no box of its own, like the sound buttons above it (a fill only while hovered)
 - The Queue list names each monitor ("3 PD27 → …"); a click on a row selects it

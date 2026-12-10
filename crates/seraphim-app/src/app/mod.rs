@@ -578,6 +578,9 @@ pub struct SeraphimApp {
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
+    /// The panic eye muted the sound (it wasn't muted before): bringing the screens back
+    /// unmutes it.
+    panic_muted: bool,
     /// The level an unmute fades back to.
     unmute_to: Option<f32>,
     /// Set while the mute fade itself changes the sound (so that isn't taken as the user
@@ -810,6 +813,7 @@ impl SeraphimApp {
             accent_applied: None,
             closing_outputs: Vec::new(),
             mute_after: None,
+            panic_muted: false,
             unmute_to: None,
             mute_fading_step: false,
             unmuting: None,
