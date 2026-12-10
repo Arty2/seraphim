@@ -52,20 +52,25 @@ directly on the local network, so no discovery, signalling or relay is needed.
 5. **Watch or Control, per device, set on the PC.** Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
    one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
-   controls. **Control** is switched on per device under Devices; it gets the Show panel
-   and the soundboard. A remembered device keeps its role and screen.
-6. **First release: the timer, Black and the soundboard.** Control covers the timer
+   controls. Only the PC chooses its screen; the device can't switch. **Control** is
+   switched on per device under Devices; it gets the Show panel and the soundboard. A
+   remembered device keeps its role and screen.
+6. **Sound on a device: a switch per device, off by default.** With it on, the
+   soundboard and the waiting music also play on that device (Watch or Control). The
+   page needs a tap before a browser lets it play, and the sound trails the PC's by a
+   fraction of a second; the PC plays as ever.
+7. **First release: the timer, Black and the soundboard.** Control covers the timer
    (timer, clock, stopwatch, adjustments, warnings), the message, Black, each section's
    Preview | Live and the soundboard. Media, files, masks and patterns come in a second
    release, to parity with the Show panel (see the table below; where something can't
    work from another device, it says so).
-7. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
+8. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
    recent media and browse Seraphim's media, sounds and patterns folders, play a video
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
-8. **The soundboard stays at the main window's right edge**, as today (see
+9. **The soundboard stays at the main window's right edge**, as today (see
    plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
-9. **No video streaming.** The pictures are drawn on the device from the screen's state:
+10. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.
 
@@ -259,7 +264,7 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 | R2 | `seraphim-remote`: HTTP, SSE, PIN (typed or from the link), sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
 | R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
 | R4 | The web app: Watch (one screen full size) and Control (timer, message, Black, Preview \| Live, soundboard) | Playwright against R2 on Linux, fed by a demo show |
-| R5 | Devices in the app: switch, address, QR (core draws it), PIN and New PIN, devices with Watch / Control and their screen, remembered devices, Disconnect, flash; Settings → Remote, At Start | `--demo`, Windows test pass |
+| R5 | Devices in the app: switch, address, QR (core draws it), PIN and New PIN, devices with Watch / Control, their screen and Sound, remembered devices, Disconnect, flash; Settings → Remote, At Start | `--demo`, Windows test pass |
 | R6 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep); **first release** | a person on Windows |
 | R7 | Second release: media (stills and badges), files, masks, patterns, to parity | as R4–R6 |
 
@@ -267,5 +272,4 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 - Whether a device can follow the PC's selected screen (a "Follow" choice beside the
   picker), for one operator moving between the PC and a tablet.
-- Whether a Watch device may switch screens itself (a swipe), or only the PC chooses.
 - The desktop still's rate (5 s) and size, once it is measured on a 4-screen PC.

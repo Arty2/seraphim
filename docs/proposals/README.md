@@ -12,6 +12,10 @@ promise to build it.
    touch the code), so other branches see it.
 2. **Designed:** decisions written down, open questions listed, mockups in
    `design/mockups/<slug>.html` (the rule in AGENTS.md: new UI is drawn there first).
+   Open questions are put to the owner as interactive questions (a few at a time, each
+   with options and a recommended one), and the answers go into **Decided**. Once a
+   round is decided, the proposal goes to `main` in a pull request (docs only), so it
+   doesn't wait on a branch. Questions left for later stay under **Still open**.
 3. **Planned:** picked for a version. Its phases go into that version's plan
    (`docs/plan-<version>.md` or `docs/plan-next.md`), which links back here; the
    proposal stays as the record of why.
@@ -37,7 +41,7 @@ Rules:
 | Proposal | Status | Size | In short |
 |---|---|---|---|
 | [remote-control.md](remote-control.md) | Designed | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
-| [virtual-screens.md](virtual-screens.md) | Idea | Large | Screens with no monitor behind them, sent to a browser or as NDI (confidence monitor, OBS feed) |
+| [virtual-screens.md](virtual-screens.md) | Designed | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
 
 ## Template
 

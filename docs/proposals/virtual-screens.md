@@ -1,8 +1,8 @@
 # Virtual screens: the show on a browser or as NDI
 
-| Status | Idea |
+| Status | Designed |
 |---|---|
-| Size | Large: a new kind of screen in core, the remote's server, a viewer page; NDI is a further, separate step |
+| Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
 | Related | [remote-control.md](remote-control.md) |
 | Mockups | [`design/mockups/virtual-screens.html`](../../design/mockups/virtual-screens.html) (sketches A–D) |
@@ -77,6 +77,21 @@ part and is left out at first.
 - Wins: alpha (a timer as a key over a camera in OBS), discovery with no URL typed,
   frame-accurate video, audio along.
 
+## Decided
+
+1. **For a speaker's timer first, then an overflow room.** A tablet or TV showing a
+   timer and messages the audience doesn't see comes first: it needs only what the
+   remote's first release draws. Video with sound for an overflow room comes next. A
+   feed for a stream operator (NDI) isn't scheduled.
+2. **A virtual screen is 16:9, landscape or portrait.** Set when it's made: 1920 × 1080
+   by default, or 1080 × 1920 turned. Every device watching it shows the same picture,
+   fitted with bars where its shape differs, as Seraphim's own tile does.
+3. **The viewer is the remote's Watch role**, and only the PC chooses which screen a
+   Watch device shows (remote-control.md, decision 5).
+4. **Sound on a Watch device: a switch per device, off by default** (remote-control.md,
+   decision 6). It's there for the overflow room; the page needs a tap before it plays,
+   and the sound trails the PC's by a fraction of a second.
+
 ## Suggested order
 
 1. **Virtual screens in core** (a `Screen` with no monitor, its own size; "own show" or
@@ -85,7 +100,8 @@ part and is left out at first.
    device shows the screen chosen for it under Devices, real or virtual. This proposal
    adds the virtual screens to that choice, not a viewer of its own. Drawn from state:
    timer, clock, message, masks, patterns, pictures.
-3. **Video by file** on the viewer, with good-enough sync.
+3. **Video by file, with sound,** on the viewer, with good-enough sync: the overflow
+   room.
 4. **NDI out: decided later.** Kept here with the licence question open until someone
    needs it for OBS or vMix (OBS can show a Watch page as a Browser Source meanwhile).
 5. **Streamed pixels** only if someone needs a camera or the desktop on a phone.
@@ -95,14 +111,10 @@ so OBS's own window capture (and its NDI plugin) works today, with no network co
 
 ## Still open
 
-- **Who is it for first?** A speaker's confidence monitor (browser, tablet), a stream
-  operator (NDI / OBS), or an overflow room (video and audio, the hardest)? The answer
-  picks the order above.
-- Does a virtual screen carry its own show, or mostly follow a real one? (Own show is
-  more useful: a lectern timer the audience never sees; but doubles the panel's work.)
-- Audio: the waiting music and soundboard on a remote screen, or never?
-- Sizes: fixed (1920 × 1080) or follow the device that watches? Two devices of
-  different shapes on one virtual screen?
-- Is a hardware answer enough for most (a long HDMI cable, an HDMI-over-IP kit, a
-  Chromecast of a real screen)? If so, the browser viewer is about phones and tablets
-  only, and NDI is about OBS only.
+- Does a virtual screen carry its own show, or follow a real one, or both (sketch B
+  shows both)? Its own show suits the speaker's timer; following suits the overflow
+  room.
+- How close the overflow room's video and sound must be to the main room's, once
+  measured (is a fraction of a second behind good enough?).
+- Is a hardware answer enough for some (a long HDMI cable, an HDMI-over-IP kit)? Worth
+  saying in the manual when the overflow room is built.
