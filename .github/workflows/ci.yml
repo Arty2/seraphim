@@ -122,13 +122,14 @@ jobs:
         shell: pwsh
         run: |
           # The runner's screen is 1024 × 768, smaller than the demo's window: Windows
-          # would shrink it to fit. Full HD holds it.
+          # would shrink it to fit. Full HD holds it. Drawn in software (no GPU), the
+          # walk then takes about 7 minutes; it's given 15.
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop }
           catch { Write-Warning "display resolution: $_" }
           $out = Join-Path $PWD "screenshots"
           $exe = "target/${{ matrix.target }}/release/seraphim.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
-          if (-not $p.WaitForExit(360000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
+          if (-not $p.WaitForExit(900000)) { Stop-Process -Id $p.Id -Force; Write-Warning "demo timed out" }
           Get-ChildItem $out -ErrorAction SilentlyContinue | Format-Table Name, Length
           # The demo's log, for when there are no pictures.
           Get-ChildItem "$env:TEMP/seraphim-demo-*/logs/*" -ErrorAction SilentlyContinue | Get-Content -Tail 60

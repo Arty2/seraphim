@@ -1,10 +1,10 @@
 # Changelog
 
-## v0.3.3 · unreleased
+## v0.3.4 · unreleased
 
 ### Fixed
 - Show panel, docked: its left padding was missing (the canvas covered it, as the Sections' scroll area counted as content 14 px wider than the panel); and its Hide / Send row ran past the grid's right edge
-- Screenshots (`--screenshots`) are 1600 × 900, so the canvas has room beside the Show panel and the Inspector; CI's runner gets a 1920 × 1080 screen for them (it was 1024 × 768)
+- Screenshots (`--screenshots`) are 1600 × 900, so the canvas has room beside the Show panel and the Inspector; CI's runner gets a 1920 × 1080 screen for them (it was 1024 × 768), and 15 minutes to take them
 - `seraphim-cli sound <1-3> loop` turned Loop on for a built-in sound, which the buttons refuse; it's refused (exit 4)
 - Find My Mouse rang only on the previews while Seraphim was in front: settings saved before now move from On the Screen: When Seraphim Is Hidden to Always, once (settings schema 2; Always was already the default)
 - A screen's timer drawn on its tile and in the Show panel's pictures could come with a red tint and speckles round the digits (not on the screen itself): its picture now covers only the digits, not the whole screen
