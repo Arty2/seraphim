@@ -57,7 +57,7 @@ part and is left out at first.
   Screen" gives a full-screen web app; whether that works over plain HTTP needs checking.
 - Smart TV browsers are old and slow; the page must be plain (no modules needed for
   the viewer, or a fallback).
-- A TV remote can't type a PIN: the QR's join link (remote-control.md, "Joining")
+- A TV remote can't type a PIN: the QR code's link, PIN included (remote-control.md, "Joining"),
   covers phones and tablets; a TV's browser needs the link typed once, or a remembered
   device.
 

@@ -34,10 +34,10 @@ directly on the local network, so no discovery, signalling or relay is needed.
    `POST` with a small JSON body. See "HTTPS" below.
 2. **Off whenever Seraphim starts.** It is switched on under **Devices** in the Show
    panel's title bar, and stops when switched off or when Seraphim quits.
-3. **Two ways in: scan, or type.** The QR code opens a link with a join key after `#`,
-   which lets the device straight in; the address typed by hand opens a page that asks
-   for a 4-digit PIN. Both are chosen at random when the server starts and shown under
-   Devices (New PIN makes new ones and drops every device). Nothing is remembered on the
+3. **A 4-digit PIN, scanned or typed.** Chosen at random when the server starts and
+   shown under Devices (New PIN makes another and drops every device). The QR code
+   opens the address with the PIN after `#`, which lets the device straight in; the
+   address typed by hand opens a page that asks for the PIN. Nothing is remembered on the
    device beyond that page's session. See "Joining" below.
 4. **Feature parity with the Show panel and the soundboard**, in a simpler look (see the
    table below). Where something can't work from another device, the table says so.
@@ -153,13 +153,13 @@ for a public name, and those can't be had for `192.168.1.20`. The ways round it:
 |---|---|---|---|
 | **A. Seraphim's own certificate** (self-signed) | No: one "not private" page per device and address, then it's remembered | Yes | Nothing to run; a warning to explain |
 | B. A local authority installed on each phone | Yes | Yes | Installing and trusting a profile in the phone's settings; a key on the PC that could sign any site unless name-constrained |
-| C. A public name per PC with a real certificate (as Plex's `plex.direct`) | Yes | **No**: the PC needs internet to get and renew it, the phone to look the name up | A DNS service and certificate issuing run by the project; outgoing traffic Seraphim doesn't make today; routers that block public names for private addresses (DNS rebinding protection) |
+| C. A public name per PC with a real certificate (as Plex's `plex.direct`) | Yes | **No**: the PC needs internet to get and renew it, the phone to look the name up | **Ruled out:** a DNS and certificate service the project would have to run and keep up |
 
 **Decided: A.** The certificate is made once per install (`CertCreateSelfSignCertificate`,
 ECDSA P-256, kept in the user's certificate store, not a file), for the PC's
 `<name>.local` and its current private addresses; a new address adds itself the next
 time the server starts. Devices shows its fingerprint (short, in groups) for anyone who
-wants to compare. C stays open for later, if the project ever runs a service.
+wants to compare.
 
 - **One port.** A plain-HTTP request on 7420 (its first byte isn't a TLS handshake's
   0x16) gets a redirect to `https://` and nothing else, so a typed address without
@@ -173,22 +173,19 @@ wants to compare. C stays open for later, if the project ever runs a service.
 
 ## Joining
 
-The QR code, and the link Devices copies, read
-`https://192.168.1.20:7420/#k=Xq3v…` (the address, then a join key of 128 random bits,
-22 characters). The address alone, typed, opens the PIN page.
+The QR code, and the link Devices copies, read `https://192.168.1.20:7420/#4817`: the
+address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
-- **Why after `#`:** a browser never sends the part after `#` in a request, so the key
+- **Assumed: a fairly private network** (the venue's or the team's own Wi-Fi, not a
+  public hotspot). Four digits are enough there, with the attempt limits below; the
+  remote isn't meant for open networks, and Devices says so.
+- **Why after `#`:** a browser never sends the part after `#` in a request, so the PIN
   is in no request line, log or `Referer`. The page reads it, sends it in a `POST` body
   (inside TLS) for a session cookie, then removes it from the address
   (`history.replaceState`), so it isn't left in the history, a bookmark or a synced tab.
-- **Why a long key and not the PIN itself:** a link travels further than a typed PIN
-  (a photo of the QR, a message, a synced history), and four digits can be guessed. The
-  key is used once: when a device joins with it, Devices shows a new QR at once, so a
-  photo of an old one opens only the PIN page. The PIN stays for typing, with the
-  attempt limits above.
-- **Over plain HTTP the `#` wouldn't help:** the page would still have to send the
-  secret to the PC, where anyone on the network could read it. It's HTTPS that protects
-  it; the `#` keeps it out of logs and history.
+  A wrong or old PIN in the link opens the PIN page.
+- **It's HTTPS that keeps the PIN from being read** on the network; the `#` keeps it out
+  of logs and history. Over plain HTTP the page would still have to send it in the clear.
 - The QR code is drawn by core (as planned for R5) and shown only on the PC's own
   screen, under Devices, never on an output screen.
 
@@ -202,7 +199,7 @@ The QR code, and the link Devices copies, read
 - Every command is checked as a CLI request is: bounded size, known screens only, paths
   only inside Seraphim's folders. Changing the display setup (Apply) isn't offered. Every
   command is logged in Settings → Debug, without personal data.
-- HTTPS only (below): the PIN, the join key, the session cookie and the show's state
+- HTTPS only (below): the PIN, the session cookie and the show's state
   can't be read or changed by others on the network. The cookie is `Secure; HttpOnly;
   SameSite=Strict`.
 
@@ -211,7 +208,7 @@ The QR code, and the link Devices copies, read
 | | What | Checked by |
 |---|---|---|
 | R1 | The typed operations enum (M9 step 3), the UI and the CLI moved onto it | core and CLI tests |
-| R2 | `seraphim-remote`: HTTP, SSE, PIN and join key, sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
+| R2 | `seraphim-remote`: HTTP, SSE, PIN (typed or from the link), sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
 | R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
 | R4 | The web app (phone, tablet), stills and badges | Playwright against R2 on Linux, fed by a demo show |
 | R5 | Devices in the app: switch, address, QR (core draws it), PIN, devices list, flash | `--demo`, Windows test pass |
