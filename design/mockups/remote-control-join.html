@@ -1,62 +1,76 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Sketch: joining a device over HTTPS</title>
-<!-- Sketches for docs/proposals/remote-control.md, "HTTPS" and "Joining". Self-contained. -->
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: Devices and joining over HTTPS</title>
+<!-- Sketches for docs/proposals/remote-control.md: Devices, the PIN page, remembered devices. Self-contained. -->
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg2:#232323;--bg3:#2b2b2b;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#7a7a7a;--acc:#4589ff}
-body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a);padding:28px;width:1500px;display:flex;flex-direction:column;gap:30px}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a);padding:28px;width:1340px;display:flex;flex-direction:column;gap:30px}
 .cap{color:#fff;font-weight:600;font-size:15px;margin-bottom:10px}.cap small{font-weight:400;color:#d8d8e8}
 .row{display:flex;gap:26px;align-items:flex-start}
-.note{color:#e8e8f0;font-size:12px;line-height:1.5;max-width:340px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}.note b{color:#fff}
-.pop{width:400px;background:var(--bg2);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 14px 40px rgba(0,0,0,.5);padding:14px}
-.pop h3{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.note{color:#e8e8f0;font-size:12px;line-height:1.5;max-width:330px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}.note b{color:#fff}
+.pop{width:410px;background:var(--bg2);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 14px 40px rgba(0,0,0,.5);padding:14px}
+.pop h3{font-size:13px;font-weight:600;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 .sw{width:34px;height:18px;border-radius:9px;background:var(--acc);position:relative}.sw:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
-.f{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--ln);font-size:12.5px;color:var(--tx2);gap:10px}
-.f b{color:var(--tx);font-weight:500}
-.mono{font-family:Consolas,monospace;color:#cfe0ff}
-.qr{width:128px;height:128px;flex:none;border:7px solid #fff;border-radius:3px;background:
+.ic{width:16px;height:16px;fill:currentColor;flex:none}
+.top{display:flex;gap:16px;align-items:center;padding-bottom:14px}
+.qr{width:132px;height:132px;flex:none;border:7px solid #fff;border-radius:3px;background:
  linear-gradient(#111 0 0) 0 0/30px 30px no-repeat,linear-gradient(#111 0 0) 100% 0/30px 30px no-repeat,linear-gradient(#111 0 0) 0 100%/30px 30px no-repeat,
  repeating-conic-gradient(#fff 0 25%,#111 0 50%) 0 0/9px 9px}
-.btn{height:28px;padding:0 10px;border-radius:6px;display:inline-flex;align-items:center;color:var(--tx);background:var(--bg3);border:1px solid var(--ln);font-size:12px}
-.pin{font:700 22px Consolas,monospace;letter-spacing:5px;color:#fff}
-.dev{display:flex;justify-content:space-between;align-items:center;padding:5px 0;color:var(--tx)}
-.dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;display:inline-block;margin-right:6px}
-.phone{width:230px;height:470px;border-radius:28px;background:#f2f2f7;border:8px solid #222;position:relative;overflow:hidden;color:#111;flex:none}
-.bar{height:44px;background:#e5e5ea;margin-top:22px;display:flex;align-items:center;padding:0 10px;font-size:11px;gap:6px;color:#333}
-.url{flex:1;background:#fff;border-radius:8px;padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.warn{color:#c0392b}
-.pg{padding:18px 16px;font-size:12px;line-height:1.5}
-.pg h4{font-size:16px;margin-bottom:8px}
+.addr{display:flex;flex-direction:column;gap:14px;flex:1}
+.url2{font:14px Consolas,monospace;color:#fff;display:flex;align-items:center;gap:8px}.url2 .ic{color:var(--tx3)}
+.pinrow{display:flex;align-items:center;gap:12px}
+.pin{font:700 30px Consolas,monospace;letter-spacing:7px;color:#fff}
+.ib{width:30px;height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--tx2);background:var(--bg3);border:1px solid var(--ln)}
+.list{border-top:1px solid var(--ln);padding-top:6px}
+.dev{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12.5px}
+.dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;flex:none}.dot.off{background:#555}
+.dn{color:var(--tx)}.st{color:var(--tx3);font-size:11px}.seen{margin-left:auto;color:var(--tx3);font-size:11px}
+.x{width:26px;height:26px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}.x:hover{background:var(--bg3)}
+.warnline{border-top:1px solid var(--ln);padding-top:9px;margin-top:4px;font-size:11px;color:var(--tx3);line-height:1.45}
+.phone{width:230px;height:470px;border-radius:28px;background:#111;border:8px solid #222;position:relative;overflow:hidden;color:#eee;flex:none}
+.bar{height:44px;background:#1d1d1f;margin-top:22px;display:flex;align-items:center;padding:0 10px;font-size:11px;color:#aaa}
+.url{flex:1;background:#2c2c2e;border-radius:8px;padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .step{position:absolute;left:-2px;top:-2px;background:var(--acc);color:#fff;font-weight:700;border-radius:0 0 8px 0;padding:3px 9px;font-size:12px;z-index:2}
-.dark{background:#000;color:#fff}
-.digits{display:flex;gap:8px;justify-content:center;margin:16px 0}.digits span{width:36px;height:46px;border:2px solid #bbb;border-radius:8px;display:flex;align-items:center;justify-content:center;font:700 22px Consolas}
+.pinpg{position:absolute;inset:66px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px}
+.logo{width:64px;height:64px;color:#fff}
+.digits{display:flex;gap:9px}.digits span{width:38px;height:50px;border:2px solid #555;border-radius:8px;display:flex;align-items:center;justify-content:center;font:700 24px Consolas;color:#fff}
+.digits span:empty{border-color:var(--acc)}
+.digits.bad span{border-color:#e5484d;color:#e5484d}
+.digits.wait span{border-color:#333;color:#555}
+.cb{display:flex;align-items:center;gap:8px;font-size:13px;color:#ddd}
+.box{width:18px;height:18px;border:2px solid #777;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}.box.on{background:var(--acc);border-color:var(--acc)}
+.cd{font:600 13px Consolas;color:#888}
 .col{display:flex;flex-direction:column;gap:6px;align-items:center}.lbl{color:#e8e8f0;font-size:11.5px;max-width:230px;text-align:center}
+.menu{position:absolute;right:10px;top:74px;width:180px;background:#2c2c2e;border-radius:10px;padding:4px 0;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.menu div{padding:9px 12px;display:flex;align-items:center;gap:8px}.menu div+div{border-top:1px solid #3a3a3c}
 </style></head><body>
 
 <div>
-<p class="cap">E · Devices, on the PC only <small>— a QR code for phones, an address and PIN for typing</small></p>
+<p class="cap">E · Devices, on the PC <small>— the QR code; beside it the address and the PIN; then every device, connected or remembered</small></p>
 <div class="row">
 <div class="pop">
  <h3>Devices <span class="sw"></span></h3>
- <div class="f" style="align-items:flex-start;gap:14px"><div class="qr"></div>
-  <div style="flex:1;line-height:1.55"><b>Scan to join</b><br><span style="font-size:11.5px">The code holds the address and the PIN.</span><br><br><b>Or type</b><br><span class="mono">https://192.168.1.20:7420</span><br>then the PIN<br><span class="pin">4817</span></div></div>
- <div class="f"><span>Copy Link <span style="color:var(--tx3)">(PIN included)</span></span><span class="btn">Copy</span></div>
- <div class="f"><span>New PIN <span style="color:var(--tx3)">— drops every device</span></span><span class="btn">New PIN</span></div>
- <div class="f" style="display:block"><div style="margin-bottom:4px">Connected</div>
-  <div class="dev"><span><span class="dot"></span>iPhone · Safari</span><span class="btn">Flash</span></div>
-  <div class="dev"><span><span class="dot"></span>Lectern iPad</span><span class="btn">Flash</span></div></div>
- <div class="f" style="display:block;font-size:11px;color:var(--tx3);line-height:1.45">Each device warns once that the connection isn't private: the certificate is Seraphim's own, not a public one. Its fingerprint, to compare: <span class="mono" style="color:var(--tx2)">4F A2 9C 11 · E0 7B 3D 58</span></div>
+ <div class="top"><div class="qr"></div><div class="addr">
+  <div class="url2">https://192.168.1.20:7420 <span title="Copy Link (PIN included)"><svg class="ic" viewBox="0 0 32 32"><path d="M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z"/><path d="M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z"/></svg></span></div>
+  <div class="pinrow"><span class="pin">4817</span><span class="ib" title="New PIN: the old PIN and QR code stop working"><svg class="ic" viewBox="0 0 32 32"><path d="M12,10H6.78A11,11,0,0,1,27,16h2A13,13,0,0,0,6,7.68V4H4v8h8Z"/><path d="M20,22h5.22A11,11,0,0,1,5,16H3a13,13,0,0,0,23,8.32V28h2V20H20Z"/></svg></span></div>
+ </div></div>
+ <div class="list">
+  <div class="dev"><span class="dot"></span><span class="dn">Lectern iPad</span><span class="st">Remembered</span><span class="seen">now</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+  <div class="dev"><span class="dot"></span><span class="dn">iPhone</span><span class="st"></span><span class="seen">now</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+  <div class="dev"><span class="dot off"></span><span class="dn">Green room TV</span><span class="st">Remembered</span><span class="seen">3 days ago</span><span class="x" title="Disconnect"><svg class="ic" viewBox="0 0 32 32"><path d="M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z"/></svg></span></div>
+ </div>
+ <div class="warnline" title="Certificate fingerprint: 4F A2 9C 11 E0 7B 3D 58">Browsers show a security warning the first time they connect, because Seraphim uses its own certificate.</div>
 </div>
-<div class="note"><b>What the QR holds:</b><br><span class="mono">https://192.168.1.20:7420/#4817</span><br><br>The part after <b>#</b> never leaves the phone in a request, so it's in no log. The page sends it once, inside HTTPS, for a session, then wipes it from the address bar and history.<br><br><b>Typed</b> addresses carry no PIN, so they get the PIN page, with attempt limits.<br><br>Meant for fairly private networks: the venue's or team's own Wi-Fi.<br><br>A typed <span class="mono">192.168.1.20:7420</span> without https:// is redirected on the same port.</div>
+<div class="note"><b>The address</b> copies the link with the PIN in it (the QR code's link).<br><br><b>New PIN</b> (the arrows): the old PIN and QR code stop working; devices already in stay in.<br><br><b>×</b> disconnects a device and forgets it if it was remembered. A grey dot: remembered, not connected now.<br><br>The warning line's tooltip gives the certificate's fingerprint.</div>
 </div></div>
 
 <div>
-<p class="cap">F · On the phone <small>— scanning (1 → 2 → 3) and typing (4)</small></p>
+<p class="cap">F · On the phone <small>— the PIN page has the logo, four fields and Remember This Device; nothing else</small></p>
 <div class="row">
-<div class="col"><div class="phone"><span class="step">1</span><div class="dark" style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px"><div class="qr" style="width:110px;height:110px"></div><div style="background:#fff;color:#111;border-radius:14px;padding:6px 10px;font-size:11px">Open 192.168.1.20</div></div></div><div class="lbl">The camera reads the QR code</div></div>
-<div class="col"><div class="phone"><span class="step">2</span><div class="bar"><span class="url warn">⚠ Not Secure — 192.168.1.20</span></div><div class="pg"><h4>This connection is not private</h4>This website may be impersonating "192.168.1.20"…<br><br><span style="color:#0a64d8">Show Details › visit this website</span></div></div><div class="lbl">Once per device and address: Seraphim's own certificate</div></div>
-<div class="col"><div class="phone"><span class="step">3</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div class="dark" style="position:absolute;inset:66px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font:700 50px 'Segoe UI'">12:40</span><span style="font-size:12px;color:#ccc;margin-top:6px">Joined · Screen 2</span></div></div><div class="lbl">In at once; the PIN is gone from the address bar</div></div>
-<div class="col"><div class="phone"><span class="step">4</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div class="pg" style="text-align:center"><h4 style="margin-top:40px">Seraphim</h4>Type the PIN shown under Devices on the PC.<div class="digits"><span>4</span><span>8</span><span>1</span><span></span></div><span style="color:#777">3 tries, then a minute's wait</span></div></div><div class="lbl">Typed address: the PIN page</div></div>
+<div class="col"><div class="phone"><span class="step">1</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div class="pinpg"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor"><path fill-rule="evenodd" d="M6.40 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M15.80 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M1.70 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM3.30 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="6.60" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M11.10 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM12.70 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="16.00" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M20.50 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM22.10 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="25.40" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M6.40 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="24.14" r="1.6"/><path fill-rule="evenodd" d="M15.80 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="24.14" r="1.6"/><!-- gaps --><path d="M16.000 8.547A4.75 4.75 0 0 0 17.753 11.585A4.75 4.75 0 0 0 14.247 11.585A4.75 4.75 0 0 0 16.000 8.547Z"/><path d="M9.547 12.275A4.75 4.75 0 0 1 11.300 15.313A4.75 4.75 0 0 1 13.053 12.275A4.75 4.75 0 0 1 9.547 12.275Z"/><path d="M18.947 12.275A4.75 4.75 0 0 1 20.700 15.313A4.75 4.75 0 0 1 22.453 12.275A4.75 4.75 0 0 1 18.947 12.275Z"/><path d="M11.300 16.687A4.75 4.75 0 0 0 13.053 19.725A4.75 4.75 0 0 0 9.547 19.725A4.75 4.75 0 0 0 11.300 16.687Z"/><path d="M20.700 16.687A4.75 4.75 0 0 0 22.453 19.725A4.75 4.75 0 0 0 18.947 19.725A4.75 4.75 0 0 0 20.700 16.687Z"/><path d="M14.247 20.415A4.75 4.75 0 0 1 16.000 23.453A4.75 4.75 0 0 1 17.753 20.415A4.75 4.75 0 0 1 14.247 20.415Z"/><!-- /gaps --></svg><div class="digits "><span>4</span><span>8</span><span>1</span><span></span></div><label class="cb"><span class="box"></span>Remember This Device</label></div></div><div class="lbl">Typed address: the device joins on the fourth digit</div></div>
+<div class="col"><div class="phone"><span class="step">2</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div class="pinpg"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor"><path fill-rule="evenodd" d="M6.40 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M15.80 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M1.70 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM3.30 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="6.60" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M11.10 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM12.70 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="16.00" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M20.50 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM22.10 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="25.40" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M6.40 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="24.14" r="1.6"/><path fill-rule="evenodd" d="M15.80 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="24.14" r="1.6"/><!-- gaps --><path d="M16.000 8.547A4.75 4.75 0 0 0 17.753 11.585A4.75 4.75 0 0 0 14.247 11.585A4.75 4.75 0 0 0 16.000 8.547Z"/><path d="M9.547 12.275A4.75 4.75 0 0 1 11.300 15.313A4.75 4.75 0 0 1 13.053 12.275A4.75 4.75 0 0 1 9.547 12.275Z"/><path d="M18.947 12.275A4.75 4.75 0 0 1 20.700 15.313A4.75 4.75 0 0 1 22.453 12.275A4.75 4.75 0 0 1 18.947 12.275Z"/><path d="M11.300 16.687A4.75 4.75 0 0 0 13.053 19.725A4.75 4.75 0 0 0 9.547 19.725A4.75 4.75 0 0 0 11.300 16.687Z"/><path d="M20.700 16.687A4.75 4.75 0 0 0 22.453 19.725A4.75 4.75 0 0 0 18.947 19.725A4.75 4.75 0 0 0 20.700 16.687Z"/><path d="M14.247 20.415A4.75 4.75 0 0 1 16.000 23.453A4.75 4.75 0 0 1 17.753 20.415A4.75 4.75 0 0 1 14.247 20.415Z"/><!-- /gaps --></svg><div class="digits bad"><span>4</span><span>8</span><span>1</span><span>2</span></div><label class="cb"><span class="box"></span>Remember This Device</label></div></div><div class="lbl">Wrong PIN: the fields go red, then clear</div></div>
+<div class="col"><div class="phone"><span class="step">3</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div class="pinpg"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor"><path fill-rule="evenodd" d="M6.40 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M15.80 7.86a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 7.86a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="7.86" r="1.6"/><path fill-rule="evenodd" d="M1.70 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM3.30 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="6.60" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M11.10 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM12.70 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="16.00" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M20.50 16.00a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM22.10 16.00a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="25.40" cy="16.00" r="1.6"/><path fill-rule="evenodd" d="M6.40 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM8.00 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="11.30" cy="24.14" r="1.6"/><path fill-rule="evenodd" d="M15.80 24.14a4.9 4.9 0 1 0 9.8 0a4.9 4.9 0 1 0 -9.8 0ZM17.40 24.14a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0Z"/><circle cx="20.70" cy="24.14" r="1.6"/><!-- gaps --><path d="M16.000 8.547A4.75 4.75 0 0 0 17.753 11.585A4.75 4.75 0 0 0 14.247 11.585A4.75 4.75 0 0 0 16.000 8.547Z"/><path d="M9.547 12.275A4.75 4.75 0 0 1 11.300 15.313A4.75 4.75 0 0 1 13.053 12.275A4.75 4.75 0 0 1 9.547 12.275Z"/><path d="M18.947 12.275A4.75 4.75 0 0 1 20.700 15.313A4.75 4.75 0 0 1 22.453 12.275A4.75 4.75 0 0 1 18.947 12.275Z"/><path d="M11.300 16.687A4.75 4.75 0 0 0 13.053 19.725A4.75 4.75 0 0 0 9.547 19.725A4.75 4.75 0 0 0 11.300 16.687Z"/><path d="M20.700 16.687A4.75 4.75 0 0 0 22.453 19.725A4.75 4.75 0 0 0 18.947 19.725A4.75 4.75 0 0 0 20.700 16.687Z"/><path d="M14.247 20.415A4.75 4.75 0 0 1 16.000 23.453A4.75 4.75 0 0 1 17.753 20.415A4.75 4.75 0 0 1 14.247 20.415Z"/><!-- /gaps --></svg><div class="digits wait"><span></span><span></span><span></span><span></span></div><label class="cb"><span class="box"></span>Remember This Device</label><span class="cd">0:58</span></div></div><div class="lbl">After three wrong PINs: a wait, then it doubles</div></div>
+<div class="col"><div class="phone"><span class="step">4</span><div class="bar"><span class="url">192.168.1.20:7420</span></div><div style="position:absolute;inset:66px 0 0 0;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column"><span style="font:700 50px Segoe UI">12:40</span></div><div class="menu"><div><span class="box on">✓</span>Remember This Device</div><div>Disconnect</div></div></div><div class="lbl">Came in by the QR code: Remember is in the remote's own menu</div></div>
 </div></div>
 
 </body></html>

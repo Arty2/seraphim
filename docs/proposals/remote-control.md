@@ -35,19 +35,26 @@ directly on the local network, so no discovery, signalling or relay is needed.
 2. **Off whenever Seraphim starts.** It is switched on under **Devices** in the Show
    panel's title bar, and stops when switched off or when Seraphim quits.
 3. **A 4-digit PIN, scanned or typed.** Chosen at random when the server starts and
-   shown under Devices (New PIN makes another and drops every device). The QR code
-   opens the address with the PIN after `#`, which lets the device straight in; the
-   address typed by hand opens a page that asks for the PIN. Nothing is remembered on the
-   device beyond that page's session. See "Joining" below.
-4. **Feature parity with the Show panel and the soundboard**, in a simpler look (see the
+   shown under Devices, where New PIN (Carbon `renew`) replaces it: the old PIN and QR
+   code stop working, and devices already in stay in. The QR code opens the address
+   with the PIN after `#`, which lets the device straight in; the address typed by hand
+   opens a page that asks for the PIN. See "Joining" below.
+4. **Remembered devices.** The PIN page has a Remember This Device box; the device
+   joins when the fourth digit is typed, remembered if the box is ticked. A device that
+   came in by the QR link isn't remembered, and can turn it on in the remote's own menu
+   (the same choice, also there for one that typed the PIN). A remembered device gets
+   in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
+   or remembered, each with a Disconnect button (Carbon `close`), which ends its session
+   and forgets it. See "Remembered devices" below.
+5. **Feature parity with the Show panel and the soundboard**, in a simpler look (see the
    table below). Where something can't work from another device, the table says so.
-5. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
+6. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
    recent media and browse Seraphim's media, sounds and patterns folders, play a video
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
-6. **The soundboard stays at the main window's right edge**, as today (see
+7. **The soundboard stays at the main window's right edge**, as today (see
    plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
-7. **No video streaming.** The pictures are drawn on the device from the screen's state:
+8. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.
 
@@ -57,6 +64,11 @@ directly on the local network, so no discovery, signalling or relay is needed.
 |---|---|
 | `devices` | Devices (a button in the Show panel's title row): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
+
+The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
+replace the top of `devices` and `phone-pin`: Devices as the QR code with the address and
+PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
+with no other text.
 | `phone` | Phone: Timer, and Media with a video Live |
 | `phone-more` | Phone: Masks & Patterns, and the soundboard |
 | `phone-files` | Phone: choosing media from Seraphim's folders; a link or a camera |
@@ -139,6 +151,10 @@ the PC.
 
 ## HTTPS
 
+Under Devices, one line in grey: "Browsers show a security warning the first time they
+connect, because Seraphim uses its own certificate." Its tooltip gives the certificate's
+fingerprint. The README says the same (below).
+
 **Feasible, with one catch: trust.** The TLS itself is Windows' own Schannel (SSPI:
 `AcquireCredentialsHandle`, `AcceptSecurityContext`, `EncryptMessage` /
 `DecryptMessage`), behind a safe stream type in `seraphim-win`; the `windows` crate is
@@ -189,13 +205,30 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 - The QR code is drawn by core (as planned for R5) and shown only on the PC's own
   screen, under Devices, never on an output screen.
 
+## Remembered devices
+
+- **On the device:** a cookie holding a random token of 128 bits, `Secure; HttpOnly;
+  SameSite=Strict`, renewed on each visit, kept for 400 days (the most browsers allow).
+  The page itself stores nothing.
+- **On the PC:** `remote-devices.json` in the settings folder (`schema_version`,
+  written with `settings::write_atomic`): per device a name (from the browser, then
+  editable under Devices), first and last seen, and a SHA-256 hash of the token, never
+  the token. Settings → Debug shows only how many there are.
+- **Disconnect** (under Devices) ends the device's session at once and deletes its
+  entry, so the cookie no longer opens anything. New PIN doesn't touch remembered
+  devices.
+- **Limits:** the browser keeps the cookie for that exact address, so a device has to
+  join again when the PC's address changes (another venue's network); so does a
+  private browsing window. The PC's `<name>.local` address avoids the first where the
+  device can resolve it (iPhone and iPad can, Android only in part).
+
 ## Security
 
 - Off by default; listening only while switched on. Port 7420 (changeable in Settings)
   on the addresses of private networks; never on a network Windows calls public.
-- The PIN gets a device a random session token (a cookie), kept until the page closes,
-  the device is disconnected, or New PIN. Three wrong PINs from one address: a minute's
-  wait, then it doubles. 10,000 PINs can't be tried in a show's length.
+- The PIN gets a device a random session token (a cookie), kept until the page closes
+  or the device is disconnected; with Remember This Device, as above. Three wrong PINs
+  from one address: a minute's wait, then it doubles. 10,000 PINs can't be tried in a show's length.
 - Every command is checked as a CLI request is: bounded size, known screens only, paths
   only inside Seraphim's folders. Changing the display setup (Apply) isn't offered. Every
   command is logged in Settings → Debug, without personal data.
@@ -216,10 +249,6 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 ## Still open
 
-- The certificate warning's wording on each phone, and a short "what you'll see" note
-  under Devices with a picture of it.
-- Whether a remembered device (a stage tablet used every week) may keep a long-lived
-  token, so it skips the join after the first time.
 - Whether a device can follow the PC's selected screen (a "Follow" choice beside the
   picker), for one operator moving between the PC and a tablet.
 - A per-device read-only mode, for a stage manager who only watches.
