@@ -91,6 +91,13 @@ part and is left out at first.
 4. **Sound on a Watch device: a switch per device, off by default** (remote-control.md,
    decision 6). It's there for the overflow room; the page needs a tap before it plays,
    and the sound trails the PC's by a fraction of a second.
+5. **Own show or a copy, chosen per virtual screen.** When it's made: **Own Show** (its
+   own timer and message, as for the lectern) or **Follows Screen N** (a live copy of a
+   real screen, as for the overflow room).
+6. **The overflow room within about half a second.** The device plays the file itself
+   and is nudged to the PC's position every few seconds; the rooms can't see each other,
+   so a small lag goes unnoticed. Frame-accurate sync (streaming or NDI, a wired
+   network) isn't the aim.
 
 ## Suggested order
 
@@ -111,10 +118,5 @@ so OBS's own window capture (and its NDI plugin) works today, with no network co
 
 ## Still open
 
-- Does a virtual screen carry its own show, or follow a real one, or both (sketch B
-  shows both)? Its own show suits the speaker's timer; following suits the overflow
-  room.
-- How close the overflow room's video and sound must be to the main room's, once
-  measured (is a fraction of a second behind good enough?).
-- Is a hardware answer enough for some (a long HDMI cable, an HDMI-over-IP kit)? Worth
-  saying in the manual when the overflow room is built.
+Nothing for now. For the manual when the overflow room is built: a hardware answer (a
+long HDMI cable, an HDMI-over-IP kit) can suit a fixed venue better.

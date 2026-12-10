@@ -52,7 +52,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
 5. **Watch or Control, per device, set on the PC.** Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
    one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
-   controls. Only the PC chooses its screen; the device can't switch. **Control** is
+   controls. Only the PC chooses its screen; the device can't switch. A Control device
+   switches screens itself, with its own picker, and doesn't follow the PC's. **Control** is
    switched on per device under Devices; it gets the Show panel and the soundboard. A
    remembered device keeps its role and screen.
 6. **Sound on a device: a switch per device, off by default.** With it on, the
@@ -102,7 +103,7 @@ the PC.
 
 | On the PC | On the remote |
 |---|---|
-| Screen picker ▾ | Same (all screens; the device keeps its own choice) |
+| Screen picker ▾ | Same on a Control device (all screens, real and virtual; it switches by itself and keeps its own choice, not following the PC's). A Watch device has none |
 | Pin, Dock / Float, Close | — (these are the PC window's own controls) |
 | Preview and Live pictures | Drawn on the device (see "Pictures") |
 | Preview \| Live for the screen; Black | Same. A long press on Black covers every other screen (the eye's right-click) |
@@ -270,6 +271,5 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 ## Still open
 
-- Whether a device can follow the PC's selected screen (a "Follow" choice beside the
-  picker), for one operator moving between the PC and a tablet.
-- The desktop still's rate (5 s) and size, once it is measured on a 4-screen PC.
+- The desktop still: every 5 s, about 640 px wide, only while a device looks at that
+  screen (decided for now); its rate and size to be measured on a 4-screen PC.
