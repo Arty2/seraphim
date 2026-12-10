@@ -216,6 +216,22 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: main after the Show panel rework and the waiting music (PRs #11 and #12)
+Nothing from either is tried on Windows beyond the runs of 2026-12-09 and 12-10 (builds
+before the last fixes). One pass, in this order, on the main build (`seraphim-dev-<sha>`
+from the Actions run of main's latest commit):
+1. **Scripts.** `.\seraphim-demo-test.ps1`, then `.\seraphim-real-test.ps1`, with the
+   speakers on (sounds and the waiting music play for a few seconds). If a check fails,
+   the window waits for Enter: look at the screens first. Send both zips.
+2. **Checks by eye** in each run's `results.md`: they now list this round's changes
+   (floating panel, grip, Copy, video preview, checkerboard, R / S, soundboard menu,
+   blank square, levels, red tint, Find My Mouse).
+3. **By hand**, below: in "New since 65f7ca6", Copy through Timer Set / Clear (the Show
+   panel's layout, Preview / Live, double-click, masks, media, the screen's square); in
+   "New in v0.3.0", Waiting music, Loop by hand, Loop and CLI sounds and timers (the
+   music by ear: fades, the duck, a minute without clicks; unplugging the speakers).
+Report each item fine or what's wrong; the rest of the lists can wait.
+
 ### Automated run (first)
 `scripts\seraphim-demo-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
 saves screenshots of what needs a look, and writes `results.md`:
