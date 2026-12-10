@@ -128,20 +128,24 @@ impl std::fmt::Display for Rgb {
     }
 }
 
+/// Text that isn't a colour like `#42be65`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("not a colour like #42be65")]
+pub struct RgbError;
+
 impl std::str::FromStr for Rgb {
-    type Err = ();
+    type Err = RgbError;
 
     /// `#rrggbb` or `rrggbb`, either case.
-    fn from_str(s: &str) -> Result<Self, ()> {
-        let hex = s.trim().trim_start_matches('#');
-        if hex.len() != 6 || !hex.is_ascii() {
-            return Err(());
+    fn from_str(s: &str) -> Result<Self, RgbError> {
+        let s = s.trim();
+        let hex = s.strip_prefix('#').unwrap_or(s);
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(RgbError);
         }
-        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-        match (byte(0), byte(2), byte(4)) {
-            (Some(r), Some(g), Some(b)) => Ok(Rgb([r, g, b])),
-            _ => Err(()),
-        }
+        // Every digit is hex: each pair parses.
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok().ok_or(RgbError);
+        Ok(Rgb([byte(0)?, byte(2)?, byte(4)?]))
     }
 }
 choice!(
@@ -1670,7 +1674,7 @@ impl Visitor for Reader<'_> {
     fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb) {
         let found = match self.get(section, key) {
             None => return,
-            Some(Value::String(s)) => s.parse::<Rgb>().map_err(|()| format!("{s:?}")),
+            Some(Value::String(s)) => s.parse::<Rgb>().map_err(|RgbError| format!("{s:?}")),
             Some(other) => Err(other.type_str().to_owned()),
         };
         match found {
@@ -1985,7 +1989,9 @@ mod tests {
         assert_eq!("#42BE65".parse::<Rgb>(), Ok(Rgb::PREVIEW_GREEN));
         assert_eq!("ff6b72".parse::<Rgb>(), Ok(Rgb::LIVE_RED));
         assert_eq!(Rgb::CYAN.to_string(), "#33b1ff");
-        for bad in ["#12345", "#1234567", "#gggggg", "#ééé", ""] {
+        for bad in [
+            "#12345", "#1234567", "#gggggg", "#ééé", "", "+1+2+3", "##123456",
+        ] {
             assert!(bad.parse::<Rgb>().is_err(), "{bad}");
         }
         let (s, fixes) = read(

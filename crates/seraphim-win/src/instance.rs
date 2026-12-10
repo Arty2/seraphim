@@ -22,6 +22,10 @@ use windows::core::{PCWSTR, w};
 /// Per session ("Local\"), so another user on the same PC can run their own.
 const MUTEX: PCWSTR = w!("Local\\Seraphim.SingleInstance");
 const CLASS: PCWSTR = w!("SeraphimSingleInstance");
+/// A start into the tray waits up to CLOSING_TRIES × CLOSING_STEP (2 s) for a copy that
+/// is closing to let go; longer only delays a second start that changes nothing.
+const CLOSING_TRIES: u32 = 10;
+const CLOSING_STEP: std::time::Duration = std::time::Duration::from_millis(200);
 /// "Come forward": posted by a second launch.
 const WM_SHOW: u32 = WM_APP + 7;
 
@@ -53,7 +57,21 @@ impl SingleInstance {
                 listener: None,
             }));
         }
-        if !come_forward || notify_running() {
+        if !come_forward {
+            // The other copy may be closing (seraphim-cli starts one when its pipe has
+            // gone): wait for it a little before leaving it be.
+            for _ in 0..CLOSING_TRIES {
+                std::thread::sleep(CLOSING_STEP);
+                if let Some(mutex) = take_mutex()? {
+                    return Ok(Some(Self {
+                        mutex,
+                        listener: None,
+                    }));
+                }
+            }
+            return Ok(None);
+        }
+        if notify_running() {
             return Ok(None);
         }
         // Nobody answered: the other copy may have quit, or given single instance up.

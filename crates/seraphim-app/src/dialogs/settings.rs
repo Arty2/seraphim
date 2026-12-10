@@ -1103,8 +1103,6 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.add_space(8.0);
 }
 
-/// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,
-/// thin line below.
 /// A colour swatch's width in a settings row.
 const COLOR_W: f32 = 48.0;
 
@@ -1126,6 +1124,8 @@ fn color_button(ui: &mut Ui, c: &mut seraphim_core::settings::Rgb) {
     });
 }
 
+/// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,
+/// thin line below.
 fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui)) {
     if !matches_search(ui, label, sub) {
         return;

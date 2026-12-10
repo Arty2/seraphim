@@ -11,6 +11,12 @@ impl SeraphimApp {
         let Some(rx) = &self.control_rx else {
             return;
         };
+        // Started by seraphim-cli, the pipe is up before the first reading of the
+        // monitors: requests wait for it (and for the show it restores), or they'd find
+        // no screens, or be undone by the restore.
+        if matches!(self.displays, super::Displays::Reading) {
+            return;
+        }
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
             // A screenshot is drawn here and saved on a worker, which answers.

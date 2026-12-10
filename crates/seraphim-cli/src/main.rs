@@ -182,6 +182,8 @@ mod windows {
 
     /// How long a started Seraphim may take to serve the pipe.
     const START_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+    /// How often a starting Seraphim is looked for: quick to notice, a cheap check.
+    const START_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
     /// The real monitors, read the same way as the app (CCD, EDID, DXGI).
     pub struct System;
@@ -239,7 +241,7 @@ mod windows {
                 if std::time::Instant::now() >= until {
                     return Err(format!("not up after {} s", START_WAIT.as_secs()));
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                std::thread::sleep(START_POLL);
             }
         }
 

@@ -479,6 +479,12 @@ fn control_commands_start_seraphim() {
     assert_eq!(run(&panic, &app, None).unwrap()["ok"], true);
     assert_eq!(app.sent.get(), 2);
 
+    // Only asking doesn't start it.
+    let app = asleep(Ok(true));
+    let e = run(&args(&["state"]).unwrap().command, &app, None).unwrap_err();
+    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
+    assert!(!app.up.get());
+
     let app = asleep(Ok(false));
     let e = run(&panic, &app, None).unwrap_err();
     assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));

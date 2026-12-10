@@ -116,7 +116,14 @@ impl SeraphimApp {
             });
         }
         self.show.audience.clear();
+        // Screens not connected now keep only their blackout too.
         self.show.screens.retain(|_, s| s.blackout);
+        for s in self.show.screens.values_mut() {
+            *s = seraphim_core::show::Screen {
+                blackout: true,
+                ..Default::default()
+            };
+        }
         // The file is gone: nothing left to protect, and nothing written until a change.
         self.show_writable = true;
         self.show_saved = self.show.clone();

@@ -62,7 +62,10 @@ impl FileWatch {
     ) -> std::io::Result<Self> {
         let gone: Arc<[AtomicBool]> = paths.iter().map(|_| AtomicBool::new(false)).collect();
         let stop = Arc::new(AtomicBool::new(false));
-        let mut seen: Vec<Presence> = paths.iter().map(|p| Presence::new(p.exists())).collect();
+        let mut seen: Vec<Presence> = paths
+            .iter()
+            .map(|p| Presence::new(p.try_exists().unwrap_or(false)))
+            .collect();
         let (gone_t, stop_t) = (Arc::clone(&gone), Arc::clone(&stop));
         let thread = std::thread::Builder::new()
             .name("file watch".into())
@@ -71,7 +74,13 @@ impl FileWatch {
                     std::thread::park_timeout(every);
                     let mut any = false;
                     for ((p, s), g) in paths.iter().zip(&mut seen).zip(gone_t.iter()) {
-                        if s.step(p.exists()) {
+                        // Only "not found" is gone: a look that fails otherwise (a
+                        // network or synced folder away for a moment, access denied)
+                        // says nothing, or the reset would save over the file later.
+                        let Ok(exists) = p.try_exists() else {
+                            continue;
+                        };
+                        if s.step(exists) {
                             g.store(true, Ordering::Relaxed);
                             any = true;
                         }

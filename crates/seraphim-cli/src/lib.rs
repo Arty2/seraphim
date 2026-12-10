@@ -29,7 +29,7 @@ pub const VERSION: u32 = 1;
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
 control commands ask the running Seraphim to act, and start it in the tray (no window)
-when it isn't running.
+when it isn't running (state and screenshot only ask: they don't start it).
 
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
@@ -329,20 +329,22 @@ fn control(
     source: &dyn Source,
     request: &seraphim_core::control::Request,
 ) -> Result<Value, CliError> {
-    use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
+    use seraphim_core::control::{Envelope, Reply, Request, VERSION as WIRE};
+    // Asking is no reason to start it: a start brings the saved show back on the screens.
+    let only_asks = matches!(request, Request::State | Request::Screenshot { .. });
     let line = serde_json::to_string(&Envelope {
         version: WIRE,
         request: request.clone(),
     })
     .map_err(|e| CliError::Failed(e.to_string()))?;
-    let not_running = || CliError::NotFound("Seraphim isn't running".into());
     let answer = match source.control(&line) {
         Some(answer) => answer,
+        None if only_asks => return Err(CliError::NotFound("Seraphim isn't running".into())),
         None => match source.start() {
             Ok(true) => source
                 .control(&line)
                 .ok_or_else(|| CliError::Failed("Seraphim started but didn't answer".into()))?,
-            Ok(false) => return Err(not_running()),
+            Ok(false) => return Err(CliError::NotFound("Seraphim isn't running".into())),
             Err(e) => {
                 return Err(CliError::NotFound(format!(
                     "Seraphim isn't running and couldn't be started: {e}"
