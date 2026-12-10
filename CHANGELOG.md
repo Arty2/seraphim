@@ -60,6 +60,7 @@
 - Inspector, Duplicate: warnings for a duplicate that may not work as hoped (another graphics card, a USB display adapter or dock, different refresh rates, HDR on one only, a different shape)
 - Inspector, Color: a note when the signal is YCbCr, often sent in the limited range (washed-out blacks), and where to set RGB Full
 - `seraphim-cli panic [on|off|toggle]`: the panic eye from a script
+- `seraphim-cli`: a control command starts Seraphim when it isn't running, in the tray with no window (as Start with Windows does), then sends the command; it fails only if Seraphim can't be started. The demo is never started this way
 - The bottom bar's "differs from the profile" status lists what differs on hover, by monitor ("2 WIDE 34: resolution or refresh rate")
 - Ctrl+K searches Seraphim's actions by name and runs one: select or black out a monitor, put a pattern on it, open its Show panel, load a profile, open a Settings section, Apply, Undo and more, each with its keys. ↑ ↓ pick, Enter runs, Esc closes
 - Title bar: resting the pointer on Maximize opens Windows 11's Snap Layouts, as on other windows
@@ -102,6 +103,7 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Starting Seraphim with `--tray` while it already runs leaves the running one as it is (no window comes forward)
 - Preview is green, as vision mixers mark it (it was the accent); Live stays red
 - The panic eye (top left of the canvas, and its shortcut) also mutes the sound (Windows' mute, as the audio row's button) as it blacks out the screens, fading as they do; bringing them back unmutes it, unless it was muted already. The eye is solid now, unlike the monitors' own eyes
 - A blackout shows in red, not the accent: the panic eye and the Show panel's Black turn solid red, as Mute does, and a monitor's eye turns red

@@ -80,15 +80,17 @@ fn main() {
         std::process::exit(1);
     }
 
-    // One Seraphim at a time: a second launch brings the first forward and quits. The
+    // One Seraphim at a time: a second launch brings the first forward and quits (a
+    // second `--tray` start, as Start with Windows or seraphim-cli make, just quits). The
     // demo runs on its own data, so it may run beside the real one.
     let instance = if demo.is_some() {
         None
     } else {
-        match seraphim_win::instance::SingleInstance::acquire() {
+        let come_forward = !std::env::args().any(|a| a == "--tray");
+        match seraphim_win::instance::SingleInstance::acquire(come_forward) {
             Ok(Some(i)) => Some(i),
             Ok(None) => {
-                tracing::info!("already running; asked it to come forward");
+                tracing::info!("already running; left it as it is or asked it forward");
                 return;
             }
             Err(e) => {

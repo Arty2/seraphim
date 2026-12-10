@@ -28,7 +28,8 @@ pub const VERSION: u32 = 1;
 
 pub const USAGE: &str = "\
 seraphim-cli: Seraphim's monitors and profiles as JSON. Changes nothing itself; the
-control commands ask the running Seraphim to act.
+control commands ask the running Seraphim to act, and start it in the tray (no window)
+when it isn't running.
 
 Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] <command>
 
@@ -154,6 +155,17 @@ pub trait Source {
     fn control(&self, line: &str) -> Option<String> {
         let _ = line;
         None
+    }
+
+    /// Starts Seraphim in the tray (no window) when it isn't running, and waits until it
+    /// takes requests. `Ok(true)`: started, ask again; `Ok(false)`: it's running but
+    /// didn't answer, or there's nothing to start (demo and other systems): don't ask
+    /// again, a request may have arrived already.
+    ///
+    /// # Errors
+    /// When it couldn't be started, or didn't come up in time; the message says why.
+    fn start(&self) -> Result<bool, String> {
+        Ok(false)
     }
 }
 
@@ -323,9 +335,21 @@ fn control(
         request: request.clone(),
     })
     .map_err(|e| CliError::Failed(e.to_string()))?;
-    let answer = source
-        .control(&line)
-        .ok_or_else(|| CliError::NotFound("Seraphim isn't running".into()))?;
+    let not_running = || CliError::NotFound("Seraphim isn't running".into());
+    let answer = match source.control(&line) {
+        Some(answer) => answer,
+        None => match source.start() {
+            Ok(true) => source
+                .control(&line)
+                .ok_or_else(|| CliError::Failed("Seraphim started but didn't answer".into()))?,
+            Ok(false) => return Err(not_running()),
+            Err(e) => {
+                return Err(CliError::NotFound(format!(
+                    "Seraphim isn't running and couldn't be started: {e}"
+                )));
+            }
+        },
+    };
     let reply: Reply = serde_json::from_str(&answer)
         .map_err(|e| CliError::Failed(format!("unexpected answer: {e}")))?;
     match reply.error {

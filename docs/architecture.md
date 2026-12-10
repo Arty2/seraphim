@@ -20,7 +20,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | --- | --- | --- |
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
-| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`) | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
+| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
 `unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`

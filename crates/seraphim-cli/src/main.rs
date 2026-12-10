@@ -180,6 +180,9 @@ mod windows {
         }
     }
 
+    /// How long a started Seraphim may take to serve the pipe.
+    const START_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
     /// The real monitors, read the same way as the app (CCD, EDID, DXGI).
     pub struct System;
 
@@ -194,6 +197,50 @@ mod windows {
 
         fn control(&self, line: &str) -> Option<String> {
             seraphim_win::control::send(false, line)
+        }
+
+        /// `seraphim.exe --tray` from beside this program: in the tray, no window. Waits
+        /// until it serves the pipe (it may take some seconds to start).
+        fn start(&self) -> Result<bool, String> {
+            use std::os::windows::process::CommandExt as _;
+            use std::process::{Command, Stdio};
+            if seraphim_win::control::serving(false) {
+                return Ok(false);
+            }
+            let exe = std::env::current_exe()
+                .map_err(|e| e.to_string())?
+                .with_file_name("seraphim.exe");
+            if !exe.is_file() {
+                return Err(format!("{} isn't there", exe.display()));
+            }
+            // Its own process, not tied to this console: it stays when the CLI ends.
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            let mut child = Command::new(&exe)
+                .arg("--tray")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+                .spawn()
+                .map_err(|e| format!("{}: {e}", exe.display()))?;
+            let until = std::time::Instant::now() + START_WAIT;
+            loop {
+                if seraphim_win::control::serving(false) {
+                    return Ok(true);
+                }
+                // Quit already: another copy was starting too (it may serve soon), or
+                // it failed (its log says why).
+                if let Ok(Some(status)) = child.try_wait()
+                    && !status.success()
+                {
+                    return Err(format!("it quit ({status}); see its log"));
+                }
+                if std::time::Instant::now() >= until {
+                    return Err(format!("not up after {} s", START_WAIT.as_secs()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
 
         /// The app's display watcher: a report now, then one per settled display change.

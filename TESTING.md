@@ -272,6 +272,9 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
       on its title row; no empty strip on the panel's right side.
+- [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
+      the tray (no window, no widget, no Show panel) and the screens go black; with it
+      already running, the command doesn't start a second one or bring its window forward.
 - [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
       back; muted before, it stays muted. On: solid red, as Mute.
 - [ ] **Interactive**: a click on a preview moves the pointer there (scaled and rotated

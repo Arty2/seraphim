@@ -435,6 +435,62 @@ fn control_commands_reach_the_app_and_map_its_answers() {
     ));
 }
 
+/// Not running until started: `start` answers as the Windows launcher would.
+struct Sleeping {
+    start: Result<bool, String>,
+    up: std::cell::Cell<bool>,
+    sent: std::cell::Cell<u32>,
+}
+
+impl Source for Sleeping {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Ok(seraphim_core::demo::monitors())
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Ok(())
+    }
+
+    fn control(&self, _: &str) -> Option<String> {
+        self.sent.set(self.sent.get() + 1);
+        self.up
+            .get()
+            .then(|| r#"{"version":1,"ok":true}"#.to_owned())
+    }
+
+    fn start(&self) -> Result<bool, String> {
+        self.up.set(self.start == Ok(true));
+        self.start.clone()
+    }
+}
+
+/// A control command starts Seraphim when it isn't running, then asks again; one that
+/// is running but didn't answer is never asked twice.
+#[test]
+fn control_commands_start_seraphim() {
+    let panic = args(&["panic", "on"]).unwrap().command;
+    let asleep = |start| Sleeping {
+        start,
+        up: std::cell::Cell::new(false),
+        sent: std::cell::Cell::new(0),
+    };
+
+    let app = asleep(Ok(true));
+    assert_eq!(run(&panic, &app, None).unwrap()["ok"], true);
+    assert_eq!(app.sent.get(), 2);
+
+    let app = asleep(Ok(false));
+    let e = run(&panic, &app, None).unwrap_err();
+    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
+    assert_eq!(app.sent.get(), 1);
+
+    let app = asleep(Err("seraphim.exe isn't beside seraphim-cli.exe".into()));
+    let e = run(&panic, &app, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    assert!(e.to_json().to_string().contains("couldn't be started"));
+    assert_eq!(app.sent.get(), 1);
+}
+
 /// `state` passes the app's data through; `screenshot` sends a whole path, so the app
 /// saves where the person running the CLI meant.
 #[test]

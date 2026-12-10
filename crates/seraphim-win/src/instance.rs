@@ -43,16 +43,17 @@ thread_local! {
 }
 
 impl SingleInstance {
-    /// `Some` if this is the only copy; `None` if another is running (it has been asked
-    /// to come forward). An error means the check itself failed: carry on without it.
-    pub fn acquire() -> windows::core::Result<Option<Self>> {
+    /// `Some` if this is the only copy; `None` if another is running (asked to come
+    /// forward when `come_forward`; a start into the tray leaves it as it is). An error
+    /// means the check itself failed: carry on without it.
+    pub fn acquire(come_forward: bool) -> windows::core::Result<Option<Self>> {
         if let Some(mutex) = take_mutex()? {
             return Ok(Some(Self {
                 mutex,
                 listener: None,
             }));
         }
-        if notify_running() {
+        if !come_forward || notify_running() {
             return Ok(None);
         }
         // Nobody answered: the other copy may have quit, or given single instance up.
