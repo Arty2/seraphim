@@ -1098,6 +1098,17 @@ fn color_button(ui: &mut Ui, c: &mut seraphim_core::settings::Rgb) {
 /// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,
 /// thin line below.
 fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui)) {
+    row_tinted(ui, label, sub, theme::TEXT3, control);
+}
+
+/// A settings row whose line under the label is in `sub_color` (yellow for a warning).
+fn row_tinted(
+    ui: &mut Ui,
+    label: &str,
+    sub: Option<&str>,
+    sub_color: Color32,
+    control: impl FnOnce(&mut Ui),
+) {
     if !matches_search(ui, label, sub) {
         return;
     }
@@ -1110,7 +1121,7 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
         ui.painter().layout(text.to_owned(), font, color, text_w)
     };
     let label_g = wrapped(label, theme::body(), theme::TEXT);
-    let sub_g = sub.map(|s| wrapped(s, theme::small(), theme::TEXT3));
+    let sub_g = sub.map(|s| wrapped(s, theme::small(), sub_color));
     let text_h = label_g.size().y + sub_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
     let h = (if sub.is_some() { 48.0_f32 } else { 40.0 }).max(text_h + 16.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
@@ -1119,7 +1130,7 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
     let sub_top = top + label_g.size().y + 2.0;
     p.galley(pos2(rect.left(), top), label_g, theme::TEXT);
     if let Some(g) = sub_g {
-        p.galley(pos2(rect.left(), sub_top), g, theme::TEXT3);
+        p.galley(pos2(rect.left(), sub_top), g, sub_color);
     }
     p.hline(
         rect.x_range(),
@@ -1235,7 +1246,17 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         .map(|(_, slot)| slot);
     let label = action_label(app, a);
     let list = keys.keys(a).to_vec();
-    row(ui, &label, message.as_deref().or(sub), |ui| {
+    // Another app has one of the keys: say so under the label, in yellow.
+    let clashes = a.is_global() && list.iter().any(|k| app.shortcut_clashes(*k));
+    let clash_text = clashes.then(|| t("shortcut-clash-tip"));
+    // A refusal or a clash shows in yellow; the description otherwise.
+    let (line, line_color) = match (message.as_deref(), clash_text.as_deref()) {
+        (Some(m), _) => (Some(m), theme::WARNING),
+        (None, Some(c)) => (Some(c), theme::WARNING),
+        (None, None) => (sub, theme::TEXT3),
+    };
+    let refused = message.is_some();
+    row_tinted(ui, &label, line, line_color, |ui| {
         let set_message = |m: Option<String>| {
             ctx.data_mut(|d| match m {
                 Some(m) => {
@@ -1279,7 +1300,7 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         }
         // Right to left: a new key being recorded, then the keys from the last.
         if rec == Some(list.len()) {
-            key_cap(ui, &t("shortcut-press"), true, false, false);
+            key_cap(ui, &t("shortcut-press"), true, refused, false);
         }
         let removable = list.len() > 1 || a.can_be_empty();
         for (slot, k) in list.iter().enumerate().rev() {
@@ -1291,7 +1312,13 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
             };
             // Another app has it: a yellow border, and ⚠ on its left.
             let clash = !recording && a.is_global() && app.shortcut_clashes(*k);
-            let cap = key_cap(ui, &text, recording, clash, removable && !recording);
+            let cap = key_cap(
+                ui,
+                &text,
+                recording,
+                clash || (recording && refused),
+                removable && !recording,
+            );
             if cap.remove {
                 let mut l = list.clone();
                 l.remove(slot);
@@ -1309,7 +1336,7 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
                 set_message(None);
             }
             if clash {
-                clash_sign(ui, app);
+                clash_sign(ui);
             }
             ui.add_space(4.0);
         }
@@ -1354,10 +1381,12 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         }
         // Modifiers alone: wait for the key.
         let Some(k) = to_key(key).or_else(|| physical.and_then(to_key)) else {
+            // Keep listening: the input stays open, in yellow, for another try.
             if !matches!(key, egui::Key::Escape) {
                 set_message(Some(t("shortcut-bad-key")));
+            } else {
+                stop();
             }
-            stop();
             return;
         };
         let new = Shortcut {
@@ -1369,13 +1398,15 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
             win: false,
             key: k,
         };
-        stop();
         if list.get(slot) == Some(&new) {
+            stop();
             set_message(None);
             return;
         }
+        // A refused key keeps the input open, in yellow, until another key or Esc.
         let msg = match keys.why_not(a, new) {
             None => {
+                stop();
                 let mut l = list.clone();
                 if slot < l.len() {
                     l[slot] = new;
@@ -1439,11 +1470,9 @@ fn section_reset(ui: &mut Ui, app: &SeraphimApp, section: Section) -> bool {
 
 /// The yellow sign left of a global shortcut another app already has (it couldn't be
 /// registered), with why in its tip.
-fn clash_sign(ui: &mut Ui, app: &SeraphimApp) {
-    let (r, resp) =
-        ui.allocate_exact_size(vec2(theme::ICON_SMALL, theme::ICON_SMALL), Sense::hover());
+fn clash_sign(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, theme::ICON_SMALL), Sense::hover());
     Icon::WarningAlt.paint(ui, r, theme::WARNING);
-    resp.on_hover_text(app.i18n.t("shortcut-clash-tip"));
 }
 
 /// egui's key → a shortcut key (letters, digits, F-keys, Enter, Space, Tab, arrows).
@@ -1487,7 +1516,19 @@ struct Cap {
 /// hover.
 fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -> Cap {
     const X_W: f32 = 14.0;
-    let color = if active { theme::accent() } else { theme::TEXT };
+    // Yellow wins: a refused or clashing key reads as a warning even while recording.
+    let edge = if warn {
+        theme::WARNING
+    } else if active {
+        theme::accent()
+    } else {
+        theme::LINE
+    };
+    let color = if active && !warn {
+        theme::accent()
+    } else {
+        theme::TEXT
+    };
     let g = ui
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
@@ -1502,16 +1543,7 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(
-            1.0,
-            if active {
-                theme::accent()
-            } else if warn {
-                theme::WARNING
-            } else {
-                theme::LINE
-            },
-        ),
+        Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
