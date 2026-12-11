@@ -131,7 +131,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Pinned in `rust-toolchain.toml` (edition 2024); CI uses the same toolchain |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`. Checks (`scripts/gates.sh`, `fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) on a PR that is ready for review (not a draft), and on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
+| CI | GitHub Actions on `windows-latest`. Checks (`scripts/gates.sh`, `fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) only on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
 
 ### Crates
 

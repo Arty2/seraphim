@@ -1,11 +1,9 @@
 name: CI
 
 # Checks (fmt, clippy, tests, cargo deny) run on pull requests and pushes to main.
-# Builds of seraphim.exe (x64) only run when a change may land or someone asks for one:
-#   - a pull request that is ready for review (not a draft), on each push: a draft runs
-#     only the checks, so every push answers fast, and the build is what gates a merge,
+# Builds of seraphim.exe (x64) only run when someone asks for one, never on their own:
 #   - Actions → CI → "Run workflow" on a branch,
-#   - a pull request carrying the `build` label, draft or not (and its later pushes),
+#   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
 #     (v0.2.0-alpha.1) publishes a pre-release, for testing. "Run workflow" with a
@@ -24,7 +22,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       apply:
@@ -84,7 +82,6 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.ref_type == 'tag' ||
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build'))
     runs-on: windows-latest
     permissions:

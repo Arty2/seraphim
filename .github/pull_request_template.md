@@ -10,7 +10,7 @@ checked. Say plainly where it ran: on Windows by a person (which machine,
 which screens), in CI, or on Linux only (fmt, core and CLI tests, clippy for
 Windows). Leave the rest for the diff to say.
 
-Open this as a draft and leave it there while you work: a draft runs only the
-quick checks. Mark it ready for review when you want it merged; that also
-builds seraphim.exe on Windows, and the build has to pass.
+Open this as a draft while you work, and mark it ready for review when you
+want it merged. Every push runs the checks; seraphim.exe is built only when
+someone asks for it (the build label).
 -->
