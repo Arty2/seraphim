@@ -895,7 +895,7 @@ fn tile(
     // What the screen shows over its desktop (clock, mask, pattern), which capture
     // leaves out of the preview.
     if same_shape {
-        // See-through by default (Settings → Preview), so the windows behind show, as a
+        // See-through by default (Settings → Previews), so the windows behind show, as a
         // blackout does.
         let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(inner));
         if app.settings.preview.overlays == seraphim_core::settings::PreviewOverlays::Translucent {

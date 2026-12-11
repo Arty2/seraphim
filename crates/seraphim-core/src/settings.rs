@@ -76,16 +76,16 @@ macro_rules! choice {
 }
 
 choice!(
-    /// Settings → Preview → When Seraphim Is in the Background.
+    /// Settings → Previews → When Seraphim Is in the Background.
     BackgroundPreview { KeepRate = "keep_rate", DropTo1Fps = "drop_to_1fps", Pause = "pause" }
     default DropTo1Fps
 );
 choice!(
-    /// Settings → Preview → Preview Quality.
+    /// Settings → Previews → Preview Quality.
     PreviewQuality { Low = "low", Balanced = "balanced", High = "high" } default Balanced
 );
 choice!(
-    /// Settings → Window & Tray → Close Button.
+    /// Settings → General → Close Button.
     CloseButton {
         /// The close slot is the widget button (Carbon `shrink-screen`).
         WidgetMode = "widget_mode",
@@ -95,17 +95,17 @@ choice!(
     default WidgetMode
 );
 choice!(
-    /// Settings → Preview → Pointer in Previews: drawn larger (as big as over a window),
+    /// Settings → Previews → Pointer in Previews: drawn larger (as big as over a window),
     /// as captured (tiny on a small preview), or not at all.
     PreviewCursor { Larger = "larger", Actual = "actual", Off = "off" } default Larger
 );
 choice!(
-    /// Settings → Preview → Overlays on Previews: a screen's own picture (pattern, clock,
+    /// Settings → Previews → Overlays on Previews: a screen's own picture (pattern, clock,
     /// media, mask) see-through on its tile, so the windows behind show, or solid.
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
-    /// Settings → Window & Tray → Accent Color: Seraphim's cyan, Windows' own accent, or
+    /// Settings → Appearance → Accent Color: Seraphim's cyan, Windows' own accent, or
     /// one of your own ([`WindowSettings::accent_custom`]).
     Accent { Cyan = "cyan", Windows = "windows", Custom = "custom" } default Cyan
 );
@@ -181,7 +181,7 @@ choice!(
     default Cover
 );
 choice!(
-    /// Settings → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
+    /// Settings → Mouse → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
     /// ring.
     FindMouseCtrl {
         /// Not by Ctrl.
@@ -218,17 +218,34 @@ choice!(
     default Off
 );
 choice!(
+    /// Settings → About → Updates: which releases the update check offers.
+    UpdateChannel {
+        /// Finished releases only.
+        Stable = "stable",
+        /// Test versions too (alpha, beta, release candidates), and the finished ones.
+        PreRelease = "prerelease",
+    }
+    default Stable
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
+        /// The version, updates and the changelog.
         About = "about",
+        /// Starting, closing and the window itself.
+        General = "general",
+        /// Colors.
+        Appearance = "appearance",
         Preview = "preview",
         Canvas = "canvas",
+        /// Other apps' windows: keystrokes and Maximize Apps.
+        AppWindows = "app_windows",
         Show = "show",
         Safety = "safety",
-        Window = "window",
         Profiles = "profiles",
         Shortcuts = "shortcuts",
-        FindMouse = "find_mouse",
+        /// Find My Mouse and Mouse Assist.
+        Mouse = "mouse",
         Debug = "debug",
     }
     default Preview
@@ -561,7 +578,7 @@ pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
     ((w * up).min(hi), (h * up).min(hi))
 }
 
-/// Settings → Preview.
+/// Settings → Previews.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
@@ -595,12 +612,14 @@ pub struct SafetySettings {
     pub warn_audience_drop: bool,
 }
 
-/// Settings → Window & Tray.
+/// Settings → General and Appearance, and About's updates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
     /// Ask GitHub for new releases (the only network request Seraphim makes).
     pub check_updates: bool,
+    /// Which releases count: stable ones, or test versions too.
+    pub update_channel: UpdateChannel,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
@@ -627,11 +646,11 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
-/// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
-/// and gone at the next save.
 /// The section holding settings this version doesn't know.
 const UNKNOWN: &str = "unknown";
 
+/// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
+/// and gone at the next save.
 const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
 
 /// Settings → Profiles.
@@ -720,6 +739,7 @@ impl Default for Settings {
             window: WindowSettings {
                 start_with_windows: false,
                 check_updates: true,
+                update_channel: UpdateChannel::default(),
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
@@ -809,6 +829,7 @@ impl Settings {
         let w = &mut self.window;
         v.bool("window", "start_with_windows", &mut w.start_with_windows);
         v.bool("window", "check_updates", &mut w.check_updates);
+        v.choice("window", "update_channel", &mut w.update_channel);
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
@@ -946,26 +967,27 @@ impl Settings {
         let d = Self::default();
         match section {
             SettingsSection::About | SettingsSection::Debug => return false,
-            SettingsSection::Window => {
-                let geometry = self.window.geometry.take();
-                self.window = d.window;
-                self.window.geometry = geometry;
+            SettingsSection::General => {
+                let (w, dw) = (&mut self.window, &d.window);
+                w.start_with_windows = dw.start_with_windows;
+                w.remember_geometry = dw.remember_geometry;
+                w.hide_from_capture = dw.hide_from_capture;
+                w.close_button = dw.close_button;
+            }
+            SettingsSection::Appearance => {
+                let (w, dw) = (&mut self.window, &d.window);
+                w.accent = dw.accent;
+                w.accent_custom = dw.accent_custom;
+                w.preview_color = dw.preview_color;
+                w.live_color = dw.live_color;
             }
             SettingsSection::Preview => self.preview = d.preview,
-            SettingsSection::Canvas => {
-                self.canvas = d.canvas;
-                self.window_actions = d.window_actions;
-            }
+            SettingsSection::Canvas => self.canvas = d.canvas,
+            SettingsSection::AppWindows => self.window_actions = d.window_actions,
             SettingsSection::Show => {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
-                self.shortcuts.reset(Action::globals().filter(|a| {
-                    matches!(
-                        a,
-                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
-                    )
-                }));
             }
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
@@ -973,16 +995,11 @@ impl Settings {
                 self.safety.warn_audience_drop = warn;
             }
             SettingsSection::Profiles => self.profiles = d.profiles,
-            // The countdown's and the Timers' are under Show.
-            SettingsSection::Shortcuts => {
-                self.shortcuts.reset(Action::ALL.into_iter().filter(|a| {
-                    !matches!(
-                        a,
-                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
-                    )
-                }))
+            SettingsSection::Shortcuts => self.shortcuts.reset(Action::ALL),
+            SettingsSection::Mouse => {
+                self.find_mouse = d.find_mouse;
+                self.mouse_edges = d.mouse_edges;
             }
-            SettingsSection::FindMouse => self.find_mouse = d.find_mouse,
         }
         true
     }
@@ -1904,16 +1921,23 @@ mod tests {
             height: 600,
             maximized: false,
         });
+        s.window.hide_from_capture = !s.window.hide_from_capture;
         s.window.check_updates = !s.window.check_updates;
         s.safety.warn_audience_drop = !s.safety.warn_audience_drop;
         s.safety.history_size = 3;
         assert!(s.reset_section(SettingsSection::Preview));
         assert_eq!(s.preview, Settings::default().preview);
         assert!(!s.find_mouse.shake, "Find My Mouse untouched");
-        assert!(s.reset_section(SettingsSection::Window));
+        assert!(s.reset_section(SettingsSection::General));
+        assert!(!s.reset_section(SettingsSection::About));
         assert_eq!(
+            s.window.hide_from_capture,
+            Settings::default().window.hide_from_capture
+        );
+        assert_ne!(
             s.window.check_updates,
-            Settings::default().window.check_updates
+            Settings::default().window.check_updates,
+            "under About, which has no reset"
         );
         assert!(s.window.geometry.is_some(), "the window's place stays");
         assert!(s.reset_section(SettingsSection::Safety));

@@ -19,7 +19,7 @@ What the build can and can't change on your PC:
 - **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
 - **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
   pattern.
-- **Network:** only the update check (Settings → Window & Tray turns it off).
+- **Network:** only the update check (Settings → About turns it off).
 
 ## 0. Get the exe from GitHub (no setup)
 
@@ -301,6 +301,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
+- [ ] **Settings groups and updates**: the list reads About, General, Appearance, Previews, Canvas, App Windows, Show, Safety, Profiles, Shortcuts, Mouse, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border and ⚠.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
@@ -318,7 +319,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Inspector warnings**: a duplicate on another card, with another refresh rate or
       shape: a yellow sign beside Duplicate, the reasons in its tooltip. A YCbCr signal:
       the sign beside Color.
-- [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
+- [ ] **Colours**: Settings → Appearance: Accent Custom with its colour, Preview
       Color and Live Color, each with Reset; they change at once everywhere.
 - [ ] **Deleted files**: with a pattern and a timer on a screen, delete `seraphim.show.toml`
       from the data folder: within two seconds the screens clear (a blackout stays) and
@@ -326,7 +327,7 @@ screens, Identify side by side) need a second extended screen.
       come back at the next change.
 
 #### The rest of the v0.3.0 plan (built, not yet tried on Windows)
-- [ ] **Accent**: cyan everywhere; Settings → Window & Tray → Accent Color: Windows shows
+- [ ] **Accent**: cyan everywhere; Settings → Appearance → Accent Color: Windows shows
       Windows' own accent (Settings → Personalization → Colors).
 - [ ] **Menus**: every dropdown as wide as its longest item (the sound output menu too).
 - [ ] **Tiles**: joined pair with a gap: a gap between the tiles; an overlap: they
@@ -334,7 +335,7 @@ screens, Identify side by side) need a second extended screen.
       circle (a disk in a circle for audience); double-click: audience; hold: primary;
       a click on the number selects. A blacked-out tile: black outline and number box.
       The square right of the eye shows the pattern / picture / timer; a click opens the
-      Show panel. Overlays see-through (Settings → Preview → Overlays on Previews:
+      Show panel. Overlays see-through (Settings → Previews → Overlays on Previews:
       Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
       tile at its real size.
 - [ ] **Eyes**: a click fades, a double-click switches at once; the panic eye too.
@@ -494,7 +495,7 @@ screens, Identify side by side) need a second extended screen.
       within two seconds its tile in the Show panel turns orange, and a screen showing
       White redraws orange. Delete it: the tile and the screen show black (Seraphim
       writes nothing back).
-- [ ] **Countdown shortcut clash**: Settings → Show, set Start / Pause to Ctrl+Shift+I
+- [ ] **Countdown shortcut clash**: Settings → Shortcuts, set Start / Pause to Ctrl+Shift+I
       (Identify's): it's refused with "already used"; Identify still works.
 - [ ] **CLI timer without a clock**: `seraphim-cli timer 2 pause` on a screen with no
       countdown says so and exits non-zero; with one, it pauses.
@@ -888,7 +889,7 @@ request #3, in rough order of risk.
 - [ ] Tray icon is there; left-click restores; right-click → Open Seraphim / Exit.
 - [ ] Far-right button (widget icon) hides the window to the tray (stand-in until widget
       mode); the tray brings it back. Exit from the tray quits while hidden.
-- [ ] Settings → Window & Tray → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
+- [ ] Settings → General → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
       and × quits.
 
 ### Displays (M1)
@@ -932,7 +933,7 @@ request #3, in rough order of risk.
       highlights may clip: previews are 8-bit on purpose).
 - [ ] Previews follow changes cleanly: type in a window, play a video, drag a window
       around. No stale patches or trails; anything odd clears within 2 s.
-- [ ] Settings → Preview: background rule (focus another app: previews slow to 1 fps or
+- [ ] Settings → Previews: background rule (focus another app: previews slow to 1 fps or
       pause), pause when minimized, quality, mouse cursor.
 - [ ] Tabular thumbnails update about once a second.
 - [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers, and
@@ -1088,7 +1089,7 @@ request #3, in rough order of risk.
 - [ ] Settings → Mouse → On the Screen reads Always (an older settings file that said
       When Seraphim Is Hidden is moved to Always once). With Seraphim in front, tap Ctrl
       twice: a ring round the real pointer too, as well as on the previews.
-- [ ] Ctrl+Shift+L (Settings → Shortcuts → Find My Mouse) shows the same ring; with the
+- [ ] A key set in Settings → Shortcuts → Find My Mouse shows the same ring; with the
       feature off it does nothing.
 - [ ] Turn it off: nothing shows it.
 - [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
@@ -1105,7 +1106,7 @@ request #3, in rough order of risk.
       `seraphim.exe --demo` still opens beside it.
 
 ### Update check
-- [ ] Settings → Window & Tray → Check for Updates is on. Debug → [Update check] says what the
+- [ ] Settings → About → Check for Updates Automatically is on. Debug → [Update check] says what the
       last check found (with no public release yet: "no published release" or an HTTP
       error, which is fine). Turn it off: Debug says "off".
 - [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the

@@ -32,7 +32,9 @@ real monitors.
   `ui.video_preview`); shortcuts in `seraphim.keys.toml` (`keymap::Keymap`: several keys
   per action, in-app ones configurable, unknown actions dropped, the old `[shortcuts]`
   section read once with its old defaults moved to Ctrl+Alt+Shift); settings this version doesn't
-  know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`).
+  know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`); every data file TOML
+  (`tomlfile`); Settings sections regrouped; `window.update_channel` (stable or
+  pre-release, `update::parse_releases`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

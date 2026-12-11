@@ -485,6 +485,8 @@ pub struct SeraphimApp {
     task_manager_checked: Option<std::time::Instant>,
     /// Update check answers (`None` while it's off).
     update_rx: Option<seraphim_win::update::UpdateCheck>,
+    /// The channel the running check asks for: a change starts it again.
+    update_channel: seraphim_core::settings::UpdateChannel,
     /// A newer release than this build, if one was found.
     pub update: Option<seraphim_core::update::Release>,
     /// How the last check went, for Settings → Debug.
@@ -605,7 +607,7 @@ pub struct SeraphimApp {
     was_focused: bool,
     /// When Esc was last pressed, for Esc twice (widget ↔ full window).
     last_escape: Option<std::time::Instant>,
-    /// The capture exclusion last set on the window (Settings → Window & Tray).
+    /// The capture exclusion last set on the window (Settings → General).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<(
@@ -982,6 +984,7 @@ impl SeraphimApp {
             shots: None,
             demo_focus: None,
             update_rx: None,
+            update_channel: seraphim_core::settings::UpdateChannel::default(),
             update: None,
             update_status: "not checked".to_owned(),
             windows: Vec::new(),
@@ -1098,9 +1101,18 @@ impl SeraphimApp {
         self.identify.is_some() || self.identify_demo
     }
 
-    /// Starts or stops the update check to match Settings → Window & Tray.
+    /// Starts or stops the update check to match Settings → About, and starts it again
+    /// (at once) when the channel changes.
     fn sync_update_check(&mut self, ctx: &Context) {
         let wanted = self.settings.window.check_updates && !self.is_demo();
+        let channel = self.settings.window.update_channel;
+        if self.update_rx.is_some() && wanted && channel != self.update_channel {
+            self.update_rx = None;
+            self.update = None;
+            self.update_channel = channel;
+            self.dispatch(ctx, Command::CheckUpdates);
+            return;
+        }
         if wanted == self.update_rx.is_some() {
             return;
         }
@@ -1112,8 +1124,10 @@ impl SeraphimApp {
             return;
         }
         let repaint = ctx.clone();
+        self.update_channel = channel;
         self.update_rx = seraphim_win::update::start(
             seraphim_core::update::REPO,
+            channel == seraphim_core::settings::UpdateChannel::PreRelease,
             std::time::Duration::from_secs(5),
             std::time::Duration::from_secs(24 * 60 * 60),
             move || repaint.request_repaint(),
@@ -1151,7 +1165,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Applies Settings → Window & Tray → Hide from screen captures when it changed.
+    /// Applies Settings → General → Hide from screen captures when it changed.
     fn capture_setting(&mut self) {
         let want = self.settings.window.hide_from_capture;
         if self.capture_excluded == Some(want) {
@@ -1163,7 +1177,7 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Window & Tray → Accent, Preview and Live Color when they
+    /// Applies Settings → Appearance → Accent, Preview and Live Color when they
     /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
     /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
@@ -1413,7 +1427,7 @@ impl SeraphimApp {
 
     /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
     /// or paused; 1 fps thumbnails in the Tabular view; otherwise the toolbar's rate at
-    /// the tiles' size, slowed down in the background as Settings → Preview says.
+    /// the tiles' size, slowed down in the background as Settings → Previews says.
     fn preview_targets(&self, ctx: &Context) -> Vec<Target> {
         let s = &self.settings;
         // The widget is nothing but previews: they run even with Preview off.

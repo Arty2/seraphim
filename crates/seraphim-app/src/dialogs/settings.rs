@@ -39,18 +39,21 @@ const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
-/// In the order the page shows them: the app itself, then what's on the canvas, what's
-/// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
-pub(crate) const SECTIONS: [(Section, Icon, &str); 10] = [
+/// In the order the page shows them: the app (About, General, Appearance), what's in
+/// its window (Previews, Canvas, other apps' windows), the show and keeping it safe,
+/// saved setups, keys, the pointer, and Debug.
+pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::About, Icon::Information, "nav-about"),
-    (Section::Window, Icon::Application, "nav-window"),
+    (Section::General, Icon::Settings, "nav-general"),
+    (Section::Appearance, Icon::Contrast, "nav-appearance"),
     (Section::Preview, Icon::Image, "nav-preview"),
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
+    (Section::AppWindows, Icon::Application, "nav-app-windows"),
     (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
-    (Section::FindMouse, Icon::Cursor1, "nav-find-mouse"),
+    (Section::Mouse, Icon::Cursor1, "nav-mouse"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -364,22 +367,18 @@ fn page(
                 let t = |id: &str| app.i18n.t(id);
 
                 heading(ui, Section::About, "nav-about");
-                if !searching {
-                    about(ui, app, out);
+                if searching {
+                    update_rows(ui, app, &mut s.window);
+                } else {
+                    about(ui, app, &mut s.window, out);
                 }
 
-                heading(ui, Section::Window, "nav-window");
+                heading(ui, Section::General, "nav-general");
                 toggle_row(
                     ui,
                     &t("set-autostart"),
                     Some(&t("set-autostart-sub")),
                     &mut s.window.start_with_windows,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-check-updates"),
-                    Some(&t("set-check-updates-sub")),
-                    &mut s.window.check_updates,
                 );
                 toggle_row(
                     ui,
@@ -401,6 +400,7 @@ fn page(
                 } else {
                     CloseButton::Quit
                 };
+                heading(ui, Section::Appearance, "nav-appearance");
                 row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
                         (Accent::Cyan, t("accent-cyan")),
@@ -529,7 +529,7 @@ fn page(
                     }
                 });
 
-                caps(ui, &t("show-windows-heading"));
+                heading(ui, Section::AppWindows, "nav-app-windows");
                 let bad = s.window_actions.bad_custom();
                 let keys_sub = if bad.is_empty() {
                     t("window-keys-sub")
@@ -578,14 +578,6 @@ fn page(
                     &mut s.ui.video_preview,
                 );
 
-                // The countdown's and each screen's Timer: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset] {
-                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
-                }
-                for n in 1..=seraphim_core::keymap::FOCUS_TIMER_SCREENS {
-                    let sub = t("sc-focus-timer-sub");
-                    keys_row(ui, app, &mut s.shortcuts, Action::FocusTimer(n), Some(&sub));
-                }
                 heading(ui, Section::Safety, "nav-safety");
                 row(
                     ui,
@@ -705,15 +697,25 @@ fn page(
                 }) {
                     keys_row(ui, app, &mut s.shortcuts, a, None);
                 }
+                caps(ui, &t("shortcuts-show"));
+                // The Show panel's: global, none by default.
+                for a in [Action::ClockStart, Action::ClockReset] {
+                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
+                }
+                for n in 1..=seraphim_core::keymap::FOCUS_TIMER_SCREENS {
+                    let sub = t("sc-focus-timer-sub");
+                    keys_row(ui, app, &mut s.shortcuts, Action::FocusTimer(n), Some(&sub));
+                }
                 caps(ui, &t("shortcuts-app"));
                 for a in Action::in_app() {
                     keys_row(ui, app, &mut s.shortcuts, a, None);
                 }
+                caps(ui, &t("shortcuts-fixed"));
                 for (id, keys) in FIXED_KEYS {
                     key_row(ui, &t(id), keys);
                 }
 
-                heading(ui, Section::FindMouse, "nav-find-mouse");
+                heading(ui, Section::Mouse, "nav-mouse");
                 toggle_row(
                     ui,
                     &t("find-mouse"),
@@ -1277,7 +1279,7 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         }
         // Right to left: a new key being recorded, then the keys from the last.
         if rec == Some(list.len()) {
-            key_cap(ui, &t("shortcut-press"), true, false);
+            key_cap(ui, &t("shortcut-press"), true, false, false);
         }
         let removable = list.len() > 1 || a.can_be_empty();
         for (slot, k) in list.iter().enumerate().rev() {
@@ -1287,7 +1289,9 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
             } else {
                 k.to_string()
             };
-            let cap = key_cap(ui, &text, recording, removable && !recording);
+            // Another app has it: a yellow border, and ⚠ on its left.
+            let clash = !recording && a.is_global() && app.shortcut_clashes(*k);
+            let cap = key_cap(ui, &text, recording, clash, removable && !recording);
             if cap.remove {
                 let mut l = list.clone();
                 l.remove(slot);
@@ -1304,7 +1308,7 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
                 });
                 set_message(None);
             }
-            if !recording && a.is_global() && app.shortcut_clashes(*k) {
+            if clash {
                 clash_sign(ui, app);
             }
             ui.add_space(4.0);
@@ -1478,9 +1482,10 @@ struct Cap {
     remove: bool,
 }
 
-/// A shortcut drawn as a key cap; accent while recording. A removable one has room on
-/// its right for a × shown on hover.
-fn key_cap(ui: &mut Ui, keys: &str, active: bool, removable: bool) -> Cap {
+/// A shortcut drawn as a key cap: an accent border while recording, a warning one when
+/// another app has the keys. A removable one has room on its right for a × shown on
+/// hover.
+fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -> Cap {
     const X_W: f32 = 14.0;
     let color = if active { theme::accent() } else { theme::TEXT };
     let g = ui
@@ -1497,7 +1502,16 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, removable: bool) -> Cap {
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
+        Stroke::new(
+            1.0,
+            if active {
+                theme::accent()
+            } else if warn {
+                theme::WARNING
+            } else {
+                theme::LINE
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
@@ -1541,7 +1555,38 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     });
 }
 
-fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+/// About's update settings: the automatic check, and which releases count.
+fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::WindowSettings) {
+    use seraphim_core::settings::UpdateChannel;
+    let t = |id: &str| app.i18n.t(id);
+    toggle_row(
+        ui,
+        &t("set-check-updates"),
+        Some(&t("set-check-updates-sub")),
+        &mut w.check_updates,
+    );
+    row(
+        ui,
+        &t("set-update-channel"),
+        Some(&t("set-update-channel-sub")),
+        |ui| {
+            let opts = [
+                (UpdateChannel::Stable, t("update-channel-stable")),
+                (UpdateChannel::PreRelease, t("update-channel-prerelease")),
+            ];
+            if let Some(v) = dropdown(ui, w.update_channel, &opts, CONTROL_W) {
+                w.update_channel = v;
+            }
+        },
+    );
+}
+
+fn about(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    w: &mut seraphim_core::settings::WindowSettings,
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -1601,7 +1646,10 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .font(egui::FontId::proportional(12.0))
             .color(theme::TEXT3),
     );
-    ui.add_space(12.0);
+    ui.add_space(6.0);
+    // Updates, just above Check for Updates.
+    update_rows(ui, app, w);
+    ui.add_space(8.0);
     // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
     // and on its line, at the right, Check for Updates.
     let open_id = changelog_open_id();

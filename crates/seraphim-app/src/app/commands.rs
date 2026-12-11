@@ -49,8 +49,11 @@ impl SeraphimApp {
                 if self.settings.window.check_updates && !self.is_demo() {
                     let repaint = ctx.clone();
                     self.update_status = "checking".to_owned();
+                    let channel = self.settings.window.update_channel;
+                    self.update_channel = channel;
                     self.update_rx = seraphim_win::update::start(
                         seraphim_core::update::REPO,
+                        channel == seraphim_core::settings::UpdateChannel::PreRelease,
                         std::time::Duration::ZERO,
                         std::time::Duration::from_secs(24 * 60 * 60),
                         move || repaint.request_repaint(),
