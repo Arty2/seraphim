@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.1 · unreleased
+## v0.4.2 · unreleased
 
 ### New
 - The Show panel: each screen's timer, media, masks and patterns, set up in Preview and sent Live, with Black beside them; the panic eye mutes the sound too
