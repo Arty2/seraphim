@@ -374,11 +374,16 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
         }),
         // A camera's name can have spaces: the rest of the words, quoted or not.
-        ["media", _, "camera"] => Err("media <monitor> camera <name> (`cameras` lists them)".into()),
-        ["media", t, "camera", name @ ..] => Ok(Request::Camera {
-            target: parse_target(t),
-            name: name.join(" "),
-        }),
+        // A blank name would match every camera (and pick the only one).
+        ["media", t, "camera", name @ ..] if !name.join(" ").trim().is_empty() => {
+            Ok(Request::Camera {
+                target: parse_target(t),
+                name: name.join(" ").trim().to_owned(),
+            })
+        }
+        ["media", _, "camera", ..] => {
+            Err("media <monitor> camera <name> (`cameras` lists them)".into())
+        }
         ["cameras"] => Ok(Request::Cameras),
         ["reset", rest @ ..] if rest.len() <= 1 => Ok(Request::Reset {
             part: match rest.first().copied() {
@@ -739,6 +744,14 @@ mod tests {
             })
         );
         p("media 2 camera").unwrap_err();
+        p("media 2 camera  ").unwrap_err();
+        assert_eq!(
+            p("media 2 camera  usb "),
+            Ok(Request::Camera {
+                target: Target::Number(2),
+                name: "usb".into()
+            })
+        );
         assert_eq!(p("cameras"), Ok(Request::Cameras));
         assert_eq!(p("reset"), Ok(Request::Reset { part: None }));
         assert_eq!(p("reset all"), Ok(Request::Reset { part: None }));

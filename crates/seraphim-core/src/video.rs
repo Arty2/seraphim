@@ -110,6 +110,9 @@ pub fn find_camera<'a>(names: &'a [String], query: &str) -> Result<&'a str, Stri
     if names.is_empty() {
         return Err("no camera found".into());
     }
+    if query.is_empty() {
+        return Err("no camera named (an empty name)".into());
+    }
     if let Some(n) = names.iter().find(|n| *n == query) {
         return Ok(n);
     }
@@ -551,6 +554,8 @@ mod tests {
                 .contains("USB Camera")
         );
         assert_eq!(find_camera(&[], "usb"), Err("no camera found".into()));
+        // Blank matches none, not every one.
+        find_camera(&names, " ").unwrap_err();
         // The same name beats one it's part of.
         let names: Vec<String> = ["Cam", "Cam 2"].map(str::to_owned).to_vec();
         assert_eq!(find_camera(&names, "cam"), Ok("Cam"));
