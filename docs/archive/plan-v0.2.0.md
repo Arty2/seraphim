@@ -1,7 +1,7 @@
 # Plan: v0.2.0
 
 The implementation plan for everything settled in
-[`NEXT_UPDATE_NOTES.md`](../NEXT_UPDATE_NOTES.md), which holds the item-by-item decisions.
+[`NEXT_UPDATE_NOTES.md`](NEXT_UPDATE_NOTES.md), which holds the item-by-item decisions.
 This file says how to build them: the architecture, phase order, files, saved data,
 tests and risks.
 

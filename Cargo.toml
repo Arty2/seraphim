@@ -14,7 +14,7 @@ version = "0.3.5"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
-repository = "https://github.com/Arty2/oculi"
+repository = "https://github.com/Arty2/seraphim"
 rust-version = "1.97"
 
 [workspace.dependencies]

@@ -131,7 +131,7 @@ This document covers how to build it.
 | Targets | `x86_64-pc-windows-msvc`, then `aarch64-pc-windows-msvc` |
 | Rust | Pinned in `rust-toolchain.toml` (edition 2024); CI uses the same toolchain |
 | DPI | Per-monitor-v2 awareness, declared in the app manifest |
-| CI | GitHub Actions on `windows-latest`. Checks (`fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) only on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
+| CI | GitHub Actions on `windows-latest`. Checks (`scripts/gates.sh`, `fmt`, `clippy -D warnings`, `test`, `cargo deny`) on PRs and pushes to `main`. Release builds for x64 (uploaded as artifacts) once when a PR is marked ready for review (not on its later pushes), and on request: manual run, a PR with the `build` label, or a `v*` tag (which also publishes a GitHub Release). Windows only. Code signing is still to do (M8). |
 
 ### Crates
 
@@ -324,7 +324,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    a reason, so the UI and the CLI share one definition and can't drift apart.
 4. **Parity with the app.** Every operation reachable from the CLI, plus `state` (what each
    screen shows) and `screenshot <monitor> <file>` (a screen as composed), which the
-   automated Windows test (NEXT_UPDATE_NOTES.md) uses.
+   automated Windows test (docs/archive/NEXT_UPDATE_NOTES.md) uses.
 5. **Limits.** Local only (a pipe that refuses remote clients), bounded request size, no
    file access except paths the user gave, applying display changes stays behind the
    keep-or-revert countdown in the UI, every write logged in Settings → Debug. Versioned

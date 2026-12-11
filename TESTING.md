@@ -25,7 +25,7 @@ What the build can and can't change on your PC:
 ## 0. Get the exe from GitHub (no setup)
 
 1. **After merging** pull request #3 into `main`, start a build:
-   <https://github.com/Arty2/oculi/actions/workflows/ci.yml> (signed in to GitHub) →
+   <https://github.com/Arty2/seraphim/actions/workflows/ci.yml> (signed in to GitHub) →
    **Run workflow** → branch `main` → **Run workflow**. Wait about 15 minutes for both
    jobs (Check, Build x64) to get a green tick, then open the run.
    - Or tag a test release instead (`git tag v0.1.0-rc.1 && git push --tags`): the same
@@ -78,7 +78,7 @@ Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SU
 The two must match exactly. Compare against the hash shown on GitHub (run summary or
 release notes), not only the file that came with the download. Once the repository is
 public, builds also carry a signed provenance attestation:
-`gh attestation verify .\<file>.zip --repo Arty2/oculi`.
+`gh attestation verify .\<file>.zip --repo Arty2/seraphim`.
 
 Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
 and publishes the zips and `SHA256SUMS.txt` as a GitHub Release. Pull requests and pushes to `main` run only the
@@ -143,8 +143,8 @@ cargo install cargo-deny --locked
 
 ```powershell
 cd $HOME
-git clone https://github.com/Arty2/oculi
-cd oculi
+git clone https://github.com/Arty2/seraphim
+cd seraphim
 ```
 
 This checks out `main`. To test a pull request's branch instead:
@@ -169,8 +169,8 @@ builds take seconds. It should end with `Finished`. The program is at
 | `link.exe` not found / `linker 'link.exe' not found` | The C++ workload is missing, or PowerShell was opened before it was installed. Re-run the Build Tools command, then open a new PowerShell. |
 | `rc.exe` not found, or `embedding Windows resources` panics | The Windows 11 SDK is missing: in the Visual Studio Installer → Modify → Individual components, tick the newest **Windows 11 SDK**. |
 | `cargo` / `rustup` not recognised | Open a new PowerShell; if still missing, sign out and back in. |
-| Builds are very slow | Antivirus scanning `target\`: add the `oculi` folder to Windows Security → Virus & threat protection → Exclusions. |
-| `error: failed to run custom build command` mentioning paths | Clone into a short path without special characters, such as `C:\src\oculi`. |
+| Builds are very slow | Antivirus scanning `target\`: add the `seraphim` folder to Windows Security → Virus & threat protection → Exclusions. |
+| `error: failed to run custom build command` mentioning paths | Clone into a short path without special characters, such as `C:\src\seraphim`. |
 | Seraphim exits with "needs Windows 11 24H2" | Update Windows (Settings → Windows Update). |
 
 ## 2. Automated checks
@@ -737,7 +737,7 @@ Win+P → PC screen only, or Win+Ctrl+Shift+B (restarts the graphics driver). Se
       monitor (its own menu agrees); a laptop screen or TV says "Not available".
 
 ### New in v0.2.0 (test these first)
-What changed for v0.2.0 (docs/plan-v0.2.0.md), in rough order of risk. Each item says
+What changed for v0.2.0 (docs/archive/plan-v0.2.0.md), in rough order of risk. Each item says
 where in the rest of the checklist its details are.
 - [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
       in the widget keeps the widget on top. Black out a monitor, click another app on it:

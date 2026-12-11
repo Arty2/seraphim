@@ -5,7 +5,7 @@
 //! makes, and Settings → Window & Tray turns it off.
 
 /// Where releases are published.
-pub const REPO: &str = "Arty2/oculi";
+pub const REPO: &str = "Arty2/seraphim";
 
 /// The latest release GitHub reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn reads_the_latest_release() {
-        let json = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/Arty2/oculi/releases/tag/v0.2.0","body":"Notes","draft":false,"prerelease":false,"assets":[]}"#;
+        let json = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/Arty2/seraphim/releases/tag/v0.2.0","body":"Notes","draft":false,"prerelease":false,"assets":[]}"#;
         let r = parse_latest(json).unwrap();
         assert_eq!(r.tag, "v0.2.0");
         assert_eq!(r.notes, "Notes");

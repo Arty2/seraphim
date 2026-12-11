@@ -5,7 +5,7 @@ before it is.
 
 ## 1. Waiting music: soundboard button 00
 
-Worked out in [plan-show-panel.md](plan-show-panel.md) (Ctrl+0 plays it; Stop All
+Worked out in [plan-show-panel.md](archive/plan-show-panel.md) (Ctrl+0 plays it; Stop All
 moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it started.
 
 - A built-in button **00**, first on the soundboard, that plays music for waiting:
