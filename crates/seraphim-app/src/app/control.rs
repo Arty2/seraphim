@@ -437,6 +437,31 @@ impl SeraphimApp {
                     .collect();
                 Reply::with(json!({ "cameras": cameras }))
             }
+            Request::Reset { part } => {
+                use seraphim_core::control::ResetPart;
+                let all = part.is_none();
+                if all || part == Some(ResetPart::Queue) {
+                    self.dispatch(ctx, Command::DiscardStaged);
+                }
+                if all || part == Some(ResetPart::Preview) {
+                    // Preview stays on or off; only what waits in it goes.
+                    self.show.drop_previews();
+                }
+                if all || part == Some(ResetPart::Blackouts) {
+                    // The panic eye first: it gives back the sound it muted.
+                    if self.panic_on() {
+                        self.panic(ctx, false);
+                    }
+                    let black: Vec<String> = self.blackouts.keys().cloned().collect();
+                    for g in black {
+                        self.toggle_blackout(ctx, g);
+                    }
+                    if std::mem::take(&mut self.panic_muted) {
+                        self.dispatch(ctx, Command::SetMute(false));
+                    }
+                }
+                Reply::ok()
+            }
             Request::SyncOffset { ms } => {
                 let range = seraphim_core::settings::SYNC_OFFSET_MS;
                 if !range.contains(&ms) {
@@ -539,6 +564,8 @@ impl SeraphimApp {
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "preview_on": self.settings.ui.show_preview,
+            // Display changes waiting in the Queue (0: nothing to Apply).
+            "queued": self.staging.changes(self.monitors()).len(),
             "media": {
                 "kind": kind,
                 "fit": self.settings.test_pattern.fit,

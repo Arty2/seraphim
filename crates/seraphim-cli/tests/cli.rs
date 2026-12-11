@@ -612,3 +612,27 @@ fn cameras_by_name() {
     .unwrap_err();
     assert_eq!(e.exit_code(), 3);
 }
+
+/// `reset` (all, or one part) is sent as asked and never starts Seraphim: with it
+/// closed, nothing is left over to reset.
+#[test]
+fn reset_for_a_known_start() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    run(&args(&["reset"]).unwrap().command, &app, None).unwrap();
+    run(&args(&["reset", "blackouts"]).unwrap().command, &app, None).unwrap();
+    let sent: Vec<Value> = app
+        .sent
+        .borrow()
+        .iter()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(sent[0]["command"], "reset");
+    assert!(sent[0].get("part").is_none());
+    assert_eq!(sent[1]["part"], "blackouts");
+    assert_eq!(args(&["reset", "screens"]).unwrap_err().exit_code(), 2);
+    let e = run(&args(&["reset"]).unwrap().command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+}

@@ -310,6 +310,11 @@ screens, Identify side by side) need a second extended screen.
       cameras; `seraphim-cli media 1 camera <part of a name>` puts that camera Live on
       screen 1, and `cameras` then marks it (in use); a name two cameras share is refused
       naming both; `media 1 camera nothing` exits 3.
+- [ ] **CLI reset**: with a change in the Queue, a pattern waiting in Preview and a
+      screen blacked out, `seraphim-cli reset` empties the Queue (`state` shows
+      `queued: 0`), throws the pattern away and lifts the blackout; `reset blackouts`
+      lifts only blackouts (the panic eye's too, its sound back). With Seraphim closed,
+      `reset` says it isn't running and starts nothing.
 - [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
       the tray (no window, no widget, no Show panel) and the screens go black; with it
       already running, the command doesn't start a second one or bring its window forward.

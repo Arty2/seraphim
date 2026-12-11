@@ -464,7 +464,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera <name>') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera <name>', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -649,6 +649,40 @@ try {
     # The soundboard's Loop and the Sync offset, from the CLI, read back in `state` (demo
     # only: on real screens they're someone's settings).
     if ($Demo) {
+        # `reset`, a script's known start (demo only: on real screens it would throw away
+        # the user's Queue and lift their blackouts).
+        Check 'state reports the Queue (queued)' {
+            $st = Get-State
+            if ($null -ne $st.PSObject.Properties['queued']) { $true } else { 'no queued field' }
+        }
+        Check 'reset blackouts lifts them (the panic too) and leaves Preview alone' {
+            Invoke-Cli @('pattern', "$A", 'grid') | Out-Null
+            Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
+            Invoke-Cli @('panic', 'on') | Out-Null
+            Invoke-Cli @('blackout', "$A", 'on') | Out-Null
+            $r = Invoke-Cli @('reset', 'blackouts')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $st = Get-State
+            $black = @($st.screens | Where-Object { $_.blackout } | ForEach-Object { $_.number })
+            if ($black.Count -gt 0) { return "still black: $($black -join ', ')" }
+            if (@(& $heldOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern waiting in Preview went too' }
+            $true
+        }
+        Check 'reset (all) throws away what waits in Preview and empties the Queue' {
+            Invoke-Cli @('blackout', "$A", 'on') | Out-Null
+            $r = Invoke-Cli @('reset')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $st = Get-State
+            $s = Get-Screen $st $A
+            if ($s.blackout) { return 'still black' }
+            if ($s.pattern -or @(& $heldOf $s).Count -gt 0) { return "Preview still holds '$(@(& $heldOf $s) -join ',')'" }
+            if ($st.queued -ne 0) { return "$($st.queued) change(s) still queued" }
+            $true
+        }
+        Check 'reset screens is refused (exit 2)' {
+            $r = Invoke-Cli @('reset', 'screens')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check 'sound 4 loop on, then off (refused while button 4 is empty)' {
             $r = Invoke-Cli @('sound', '4', 'loop', 'on')
             # The demo's own sounds folder may have nothing on button 4: then it's refused.
@@ -695,26 +729,6 @@ try {
         Check 'sync offset 0.9 is refused (exit 2)' {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
-        }
-        # A camera by name: the first one Windows has, Live on screen A, then off. Its
-        # light comes on for a moment. The demo's media is its own, not the user's.
-        $cams = @((Invoke-Cli @('cameras')).Json.data.cameras)
-        if ($cams.Count -gt 0 -and $cams[0]) {
-            $cam = $cams[0].name
-            Check "media $A camera (the first camera), then off" {
-                $r = Invoke-Cli @('media', "$A", 'camera', $cam)
-                if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
-                Start-Sleep -Milliseconds 500
-                $st = Get-State
-                if ($st.media.camera -ne $cam) { return "state media.camera is '$($st.media.camera)'" }
-                if (-not (Get-Screen $st $A).media) { return "screen $A shows no media" }
-                $listed = @((Invoke-Cli @('cameras')).Json.data.cameras | Where-Object { $_.in_use })
-                if ($listed.Count -ne 1 -or $listed[0].name -ne $cam) { return 'cameras does not mark it in use' }
-                Invoke-Cli @('media', "$A", 'off') | Out-Null
-                if (-not (Get-Screen (Get-State) $A).media) { $true } else { 'still on the screen' }
-            }
-        } else {
-            Skip "media $A camera (the first camera), then off" 'no camera on this PC'
         }
     }
 
@@ -986,6 +1000,34 @@ try {
             Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
         }
         if ($r.Code -eq 0 -and $png -and $left -eq 1) { $true } else { "exit $($r.Code), png $png, files $left" }
+    }
+    # A camera by name, last: after every screenshot (screens and Seraphim's own window),
+    # so no picture from the camera can end up in the zip. Demo only (the demo's media is
+    # its own, not the user's); the first camera Windows has goes Live on screen A for a
+    # moment (its light comes on), then off. This check takes no screenshot.
+    if ($Demo) {
+        $cams = @((Invoke-Cli @('cameras')).Json.data.cameras)
+        if ($cams.Count -gt 0 -and $cams[0]) {
+            $cam = $cams[0].name
+            Check "media $A camera (the first camera), then off" {
+                try {
+                    $r = Invoke-Cli @('media', "$A", 'camera', $cam)
+                    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+                    Start-Sleep -Milliseconds 500
+                    $st = Get-State
+                    if ($st.media.camera -ne $cam) { return "state media.camera is '$($st.media.camera)'" }
+                    if (-not (Get-Screen $st $A).media) { return "screen $A shows no media" }
+                    $listed = @((Invoke-Cli @('cameras')).Json.data.cameras | Where-Object { $_.in_use })
+                    if ($listed.Count -ne 1 -or $listed[0].name -ne $cam) { return 'cameras does not mark it in use' }
+                } finally {
+                    # Off the screen whatever happened above.
+                    Invoke-Cli @('media', "$A", 'off') | Out-Null
+                }
+                if (-not (Get-Screen (Get-State) $A).media) { $true } else { 'still on the screen' }
+            }
+        } else {
+            Skip "media $A camera (the first camera), then off" 'no camera on this PC'
+        }
     }
 } catch {
     # Something outside a check went wrong: noted, and the run carries on to its report.

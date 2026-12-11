@@ -35,7 +35,8 @@ real monitors.
   know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`); every data file TOML
   (`tomlfile`); Settings sections regrouped; `window.update_channel` (stable or
   pre-release, `update::parse_releases`); `seraphim-cli media <monitor> camera <name>` and
-  `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); CI
+  `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); `seraphim-cli reset [queue|preview|blackouts]` and
+  `state`'s `queued`; CI
   parses the PowerShell scripts in 5.1 and 7 (`scripts/lint-ps1.ps1`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on

@@ -76,11 +76,15 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
+  reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
+                                      what waits in Preview thrown away, every blackout
+                                      (the panic eye's too) lifted; or only the one named
   state                               What every screen shows (layers, clock, media;
                                       sections in Preview: `preview`, those holding
                                       something: `waiting`), what the soundboard plays and
                                       loops, the music, the Sync offset, whether
-                                      Preview is on (`preview_on`)
+                                      Preview is on (`preview_on`), how
+                                      many display changes are queued (`queued`)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 
@@ -307,7 +311,7 @@ impl Args {
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
-                | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras",
+                | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras" | "reset",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
