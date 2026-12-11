@@ -1,0 +1,33 @@
+name: Bug
+description: Something in Seraphim doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About, or the version in the title bar (like v0.3.5).
+    validations:
+      required: true
+  - type: textarea
+    id: debug
+    attributes:
+      label: Debug report
+      description: >-
+        Settings → Debug → Copy, pasted here. It describes your screens and graphics
+        cards and leaves out anything personal. If Seraphim crashed, attach the
+        crash-*.txt file from %LOCALAPPDATA%\Seraphim\logs too.
+      render: text
+  - type: checkboxes
+    id: demo
+    attributes:
+      label: Demo mode
+      options:
+        - label: It happens in demo mode too (seraphim.exe --demo)

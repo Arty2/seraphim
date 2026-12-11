@@ -3,7 +3,7 @@
 Changes to the app's Show panel, the tile square and the Inspector toggle, and a new
 soundboard button, 0, that plays music Seraphim makes as it goes. Some of the panel
 changes come from
-the remote-control design exercise ([proposals/remote-control.md](proposals/remote-control.md), now kept for later),
+the remote-control design exercise ([proposals/remote-control.md](../proposals/remote-control.md), now kept for later),
 where they read better than what the app has. Nothing here is built yet. The designs are
 `design/mockups/show.html?s=app` and `?s=square`; render them with
 `node design/mockups/show-render.js <folder>`. The current look is taken from the CI

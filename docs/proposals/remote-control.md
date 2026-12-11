@@ -8,7 +8,7 @@
 | Mockups | [`design/mockups/show.html`](../../design/mockups/show.html), [`remote-control-join.html`](../../design/mockups/remote-control-join.html) (HTTPS and joining) |
 
 Not scheduled. The app's own Show panel work is in
-[plan-show-panel.md](../plan-show-panel.md).
+[plan-show-panel.md](../archive/plan-show-panel.md).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
@@ -70,7 +70,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
 9. **The soundboard stays at the main window's right edge**, as today (see
-   plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
+   archive/plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
 10. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.

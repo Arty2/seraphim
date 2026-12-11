@@ -11,10 +11,10 @@ folder of your own when you need pictures (Node and Playwright with Chromium).
 
 | File | What it is |
 |---|---|
-| `show.html` | **Current:** the Show panel reworked (`?s=app`, `?s=square`; [docs/plan-show-panel.md](../../docs/plan-show-panel.md)) and, for later, the remote control (the other screens; [docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)). `node show-render.js <dir>` renders them. |
+| `show.html` | **Current:** the Show panel reworked (`?s=app`, `?s=square`; [docs/archive/plan-show-panel.md](../../docs/archive/plan-show-panel.md)) and, for later, the remote control (the other screens; [docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)). `node show-render.js <dir>` renders them. |
 | `remote-control-join.html` | Sketches for the remote's HTTPS and joining: Devices with the QR code and PIN, and a phone scanning or typing ([docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)). Self-contained. |
 | `virtual-screens.html` | Sketches for a proposal: screens with no monitor, sent to a browser or as NDI ([docs/proposals/virtual-screens.md](../../docs/proposals/virtual-screens.md)). Self-contained; open it in a browser. |
-| `v030.html` | v0.3.0 proposals ([docs/plan-v0.3.0.md](../../docs/plan-v0.3.0.md)), `?s=<screen>`; mostly built since. |
+| `v030.html` | v0.3.0 proposals ([docs/archive/plan-v0.3.0.md](../../docs/archive/plan-v0.3.0.md)), `?s=<screen>`; mostly built since. |
 | `seraphim.html` | The first design (v0.1–v0.2), every screen by query (below). Historical. |
 | `styles.css` | That first design's tokens and styles. `theme.rs` holds the app's. |
 | `icons.js` | IBM Carbon icon paths for `seraphim.html`. |
@@ -56,7 +56,7 @@ folder of your own when you need pictures (Node and Playwright with Chromium).
 | 11 Widget mode and the tray | `?v=q` |
 | 12 Settings: one scrolling page; `0-full` shows all of it, 1–7 are scrolled to each section | `?v=o&s=<section>` / `?v=o&full=1` |
 
-**v0.3.0 proposals** (for review, from [`docs/plan-v0.3.0.md`](../../docs/plan-v0.3.0.md)):
+**v0.3.0 proposals** (for review, from [`docs/archive/plan-v0.3.0.md`](../../docs/archive/plan-v0.3.0.md)):
 `v030.html?s=<screen>` (canvas, fps, patterns, wide, screen, menu, tabular, identify,
 settings, revert, soundboard, debug); no longer rendered.
 They use the proposed cyan accent; `v030-icons.js` is built from the app's own icons by

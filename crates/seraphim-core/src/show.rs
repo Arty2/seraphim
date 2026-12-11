@@ -1,6 +1,6 @@
 //! What each screen shows on top of its desktop, and which screens the audience sees.
 //!
-//! A clock or countdown, a mask, a test pattern, a blackout (docs/plan-v0.2.0.md §2.2),
+//! A clock or countdown, a mask, a test pattern, a blackout (docs/archive/plan-v0.2.0.md §2.2),
 //! and `show.json`, which brings it all back after a restart.
 //!
 //! Layers, bottom to top: media (or black under a clock), clock, mask. A test pattern

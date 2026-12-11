@@ -1,7 +1,7 @@
 # Agent instructions
 
-Seraphim (repo `oculi`) is a Windows 11 app, in Rust and egui, that shows, arranges and
-tunes connected monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
+Seraphim is a Windows 11 app, in Rust and egui, that shows, arranges and tunes connected
+monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
 edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
 proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
@@ -45,13 +45,31 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
 - UI changes: check them in `--demo` or the CI screenshots, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
-- Add user-visible changes to `CHANGELOG.md` (it's shown in the app).
-- Every new build bumps the patch version first (0.3.1 → 0.3.2). That includes a pull
-  request given the `build` label, each push to a labelled one, Actions → Run workflow,
-  and a tag. Change `version` in the root `Cargo.toml` and its two workspace dependency
-  lines, run `cargo update -w` so `Cargo.lock` follows, and rename the top
-  `CHANGELOG.md` heading to the new version (`## v0.3.2 · unreleased`). Unreleased changes
-  stay in that one section; a release gives it its date.
+- `CHANGELOG.md` is shown in the app and written for its users: under `### New` and
+  `### Fixed`, what's new, the fixes that matter (crashes, lost work, something that
+  didn't work at all) and `seraphim-cli` changes scripts depend on. One line groups
+  related changes; at most 15 lines a release (`scripts/gates.sh` checks). Other fixes
+  stay in git. Plain text and `code` only: the app doesn't render Markdown.
+- The full app is built only when a person asks for it: never mark a pull request ready
+  for review (or open one as ready), add the `build` label, start Run workflow, push a
+  tag or run `cargo build -p seraphim-app` on your own.
+- Every new build bumps the patch version first (0.3.1 → 0.3.2): marking a pull request
+  ready for review (once; later pushes don't build), the `build` label and each push to
+  a labelled one, Actions → Run workflow, and a tag.
+  Change `version` in the root `Cargo.toml` and its two workspace dependency lines, run
+  `cargo update -w` so `Cargo.lock` follows, and rename the top `CHANGELOG.md` heading
+  to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
+  gives it its date. `scripts/gates.sh` checks they agree.
+- Pull requests open as drafts, with the template filled in (What / Why / Verified).
+  CI runs the checks on every push, and builds `seraphim.exe` once when it's marked
+  ready for review.
+- Watch a pull request (its CI, its comments) only when asked; never start following one
+  or schedule check-ins on your own initiative.
+- Scripts, screenshots and notes made to check something go in a scratch folder outside
+  the repository. Read `git status` before `git add -A`; commit nothing you didn't write
+  on purpose.
+- A number in docs or comments is read off the code when written, or better, names the
+  constant instead: prose that quotes a number from memory drifts from the code.
 
 ## Rust style
 
@@ -73,7 +91,7 @@ as they fit a Windows desktop app. The workspace lints (`Cargo.toml`) enforce mu
 - **Unsafe.** Only in `seraphim-win`, only for FFI, each block with a `// SAFETY:` comment
   (`undocumented_unsafe_blocks`). No `unsafe impl Send` or transmute tricks.
 - **Lint overrides** use `#[expect(lint, reason = "…")]`, not `#[allow]` (generated
-  code, like `build.rs`'s icon list, may `#[allow]` with a reason).
+  code, like `build.rs`'s icon list, may `#[allow]` with a reason saying it's generated).
 - **Magic values** are named constants with a comment: why this value, what changing it
   does, which external thing it follows.
 - **Tests** check behaviour or properties, never restate a constant or mirror the code.
@@ -95,6 +113,7 @@ as they fit a Windows desktop app. The workspace lints (`Cargo.toml`) enforce mu
 Development sessions usually run on Linux, where only the core builds and tests natively:
 
 ```
+bash scripts/gates.sh
 cargo fmt --all --check
 cargo test -p seraphim-core -p seraphim-cli --locked
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings

@@ -2,16 +2,16 @@
 
 # ꙮ SERAPHIM
 
-**Seraphim** is a show-control app for Windows 11 that embraces the desktop.
-It shows every screen connected to the computer, live, with what each one reports about
-itself, and puts what's on them in your hands: arrange screens and save setups, black
-screens out, put up clocks, countdowns, masks, pictures, videos and test patterns, move and
-shape other apps' windows, and play cues from a soundboard. Videos play with
-[mpv](https://mpv.io) when it's installed, else with the player built into Windows.
+**Seraphim** is a show-control app for Windows 11 that works with the desktop you already
+have. It shows every screen connected to the computer, live, and puts what's on them in
+your hands: black screens out, put up clocks, countdowns, masks, pictures, videos and test
+patterns, move other apps' windows between screens, play cues from a soundboard, and
+arrange screens and save setups. It's made for talks, events, classrooms and anywhere a
+computer drives a projector or a second screen.
 
-Seraphim is being tested. For now it doesn't change display settings (arranging, scale
-and profiles only stage changes) and doesn't change monitor brightness over DDC/CI (both come with builds that have Apply). See
-[what works](docs/status.md).
+[Download](https://github.com/Arty2/seraphim/releases) ·
+[Project page](https://heracl.es/seraphim) ·
+[What's new](CHANGELOG.md)
 
 <p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
 
@@ -19,81 +19,83 @@ and profiles only stage changes) and doesn't change monitor brightness over DDC/
 | --- | --- | --- |
 | <img src="docs/screenshots/tabular.png" width="300" alt="The Tabular view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="docs/screenshots/profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="docs/screenshots/widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
 
-The pictures are from demo mode (`seraphim.exe --demo`). A cut corner on a monitor's
-number means it's connected through a dock or an adapter.
+The pictures are from demo mode.
 
-## How to use
+## Get started
 
-Download the zip, unpack it, and run `seraphim.exe`. There is no installer.
-To look around without real screens, run `seraphim.exe --demo`.
+Download the zip, unpack it into an empty folder, and run `seraphim.exe`. There is no
+installer. To look around without real screens, run `seraphim.exe --demo` (or
+double-click `seraphim.exe--demo.bat`). Seraphim needs Windows 11 24H2 or later.
 
-Seraphim needs Windows 11 24H2 or later. It only uses the network to check for new
-versions, and this can be turned off.
+## What it does
 
-**Remote control (planned, not built yet).** Phones and tablets on the same network
-will be able to run the Show panel from a web browser, by scanning a QR code or typing
-an address and a PIN. The connection is encrypted with a certificate that Seraphim
-creates itself rather than one issued by a certificate authority, so a browser shows a
-security warning the first time it connects. The warning is expected; continue to the
-page to connect. See [the proposal](docs/proposals/remote-control.md).
+**See every screen.** The Graphical view draws your monitors as they sit on the desk, to
+scale in pixels or in real size, each with a live preview of what it shows. The Tabular
+view lists them one row each. The Inspector shows what a monitor reports about itself:
+model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
+Identify puts each monitor's number on its screen. A cut corner on a number means the
+monitor is connected through a dock or an adapter.
 
-## Build it yourself
+**Run the show.** Each screen has a Show panel with four sections:
 
-You need this to run the hardware tests ([TESTING.md](TESTING.md), section 2) or to
-rebuild after a change. You need a Windows 11 24H2 PC, about 10 GB free and about 30
-minutes, mostly downloads. Use PowerShell; only the Build Tools installer asks for
-administrator rights.
+- **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
+  a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
+- **Media:** a picture or video, fitted, sized, moved and turned as you like; cameras and
+  web links play with [mpv](https://mpv.io) when it's installed.
+- **Masks:** bars that crop a screen to 16:9, 4:3, 2.39:1 or a shape of your own.
+- **Patterns:** a framing grid, color bars, a checkerboard, solid colors, and Sync, a
+  clock face for checking that sound and picture arrive together. Add your own as SVG
+  files.
 
-1. Install Git, the Visual Studio 2022 Build Tools (C++ workload: the MSVC linker, the
-   Windows 11 SDK and `rc.exe`) and Rust:
+Set things up in Preview and send them Live when you're ready, or turn Preview off and
+every change shows at once. Mark the screens the audience sees: the panic eye blacks
+them all out in one click (and mutes the sound), and brings them back with another.
 
-   ```powershell
-   winget install --id Git.Git -e
-   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-   winget install --id Rustlang.Rustup -e
-   ```
+**Play sound cues.** The soundboard plays your sounds and playlists from Ctrl+1 … Ctrl+9,
+fading in and out. Button 0 plays waiting music that Seraphim makes as it goes, never
+quite the same twice.
 
-   If you already have Visual Studio 2022, add its **Desktop development with C++**
-   workload instead of the Build Tools.
+**Handle other apps' windows.** In Interactive mode, the previews work like the screens
+themselves: click to focus a window, drag it, even onto another screen, double-click to
+maximize. Right-click a window to bring it forward, make it borderless or send it the keys
+that put it full screen. Right-click a preview to move the pointer straight to that spot.
 
-2. Close PowerShell and open a new one, then set up Rust:
+**Arrange screens and save setups.** Drag monitors into place and change resolution,
+refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
+with Undo and Redo. Profiles save a whole setup, and find each monitor by its serial
+number whichever port it's on. Two monitors or projectors can be joined into one screen,
+with an overlap for projectors that blend their edges.
 
-   ```powershell
-   rustup default stable-x86_64-pc-windows-msvc
-   rustup component add clippy rustfmt
-   ```
+**Stay out of the way.** The widget is a small window of live previews that stays on top.
+Seraphim can sit in the tray and start with Windows. Ctrl+K finds any action by name, and
+Find My Mouse shows where the pointer is when you've lost it.
 
-   On an ARM64 PC use `stable-aarch64-pc-windows-msvc`, and also tick
-   **MSVC ARM64 build tools** in the Visual Studio Installer.
+**Script it.** `seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
+a running Seraphim (blackouts, timers, media, patterns, sounds, profiles) from a script
+or a Stream Deck. `seraphim-cli help` lists the commands.
 
-3. Get the code and build it (the first build takes 3–10 minutes):
+## Limitations
 
-   ```powershell
-   git clone https://github.com/Arty2/oculi
-   cd oculi
-   cargo build -p seraphim-app
-   ```
+- **Changing display settings is new and not yet tested on many monitors.** Apply sets
+  the arrangement, scale and profiles you queued, and brightness and contrast; each change
+  asks you to keep it and goes back by itself if you don't answer. See
+  [what works](docs/status.md).
+- Windows only, 11 24H2 or later, x64.
+- Videos play best with mpv installed; without it, Windows' own player plays fewer
+  formats, can't turn a video or boost its volume, and shows a camera only at its own
+  size.
+- Windows may say the program is unknown, as it isn't signed yet: choose More info, then
+  Run anyway.
+- Planned and not built yet: running the Show panel from a phone or tablet on the same
+  network ([proposal](docs/proposals/remote-control.md)).
 
-4. Run the tests. The second command runs the hardware tests: it lists your displays,
-   captures a frame from each and reads the audio state.
+## Development
 
-   ```powershell
-   cargo test --workspace
-   cargo test -p seraphim-win -- --ignored --nocapture
-   ```
+Seraphim is written in Rust. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it,
+report a bug or send a change, [TESTING.md](TESTING.md) how to test it on real screens,
+and [AGENTS.md](AGENTS.md) holds the project's rules, for people and coding agents alike.
 
-5. Run it with `cargo run -p seraphim-app` (add `-- --demo` for the demo).
-
-To test a pull request, run `git checkout <branch>` after cloning. If a step fails, see
-[TESTING.md](TESTING.md), section 1.6.
-
-## More
-
-- [How to test it](TESTING.md)
-- [Plan](PLAN.md)
-- For contributors and coding agents: [AGENTS.md](AGENTS.md),
-  [architecture](docs/architecture.md)
-- [Project page](https://heracl.es/seraphim)
+## Credit and license
 
 Copyright © 2026 Heracles Papatheodorou. Seraphim is free software: you can redistribute
 it and/or modify it under the terms of the [GNU General Public License, version 3](LICENSE).

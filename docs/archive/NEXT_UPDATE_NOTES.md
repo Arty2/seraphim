@@ -9,7 +9,7 @@ Not implemented yet. Each item gives the decision and, where useful, where the c
 - **Words:** "Inspector" = the right side panel (Settings / Specs tabs, nickname, Copy).
   "Tray" = the Windows notification-area icon only.
 - **How it's built:** architecture, phases, saved data, tests and risks are in
-  [`docs/plan-v0.2.0.md`](docs/plan-v0.2.0.md).
+  [`docs/plan-v0.2.0.md`](plan-v0.2.0.md).
 
 ---
 

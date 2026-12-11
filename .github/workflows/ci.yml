@@ -1,7 +1,9 @@
 name: CI
 
 # Checks (fmt, clippy, tests, cargo deny) run on pull requests and pushes to main.
-# Builds of seraphim.exe (x64) only run when someone asks for one:
+# Builds of seraphim.exe (x64) only run when someone asks for one, never on their own:
+#   - a pull request marked ready for review (or opened as one, not a draft): one build,
+#     then none for its later pushes; draft it and mark it ready again for another,
 #   - Actions → CI → "Run workflow" on a branch,
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
@@ -20,7 +22,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   workflow_dispatch:
     inputs:
       release:
@@ -30,8 +32,10 @@ on:
 
 # New commits on a pull request cancel its older run. Nothing else cancels a run, so a
 # manual build or a release is never cut short (e.g. by someone adding another label).
+# The one build made when a pull request becomes ready for review has a group of its own,
+# so a push while it runs doesn't cancel it (that push's run builds nothing to replace it).
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}${{ (github.event.action == 'ready_for_review' || (github.event.action == 'opened' && !github.event.pull_request.draft)) && '-ready' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 permissions:
@@ -46,13 +50,16 @@ env:
 
 jobs:
   check:
-    name: Check (fmt, clippy, test, deny + audit)
+    name: Check (gates, fmt, clippy, test, deny + audit)
     # Adding a label other than `build` changes nothing worth re-checking.
     if: github.event.action != 'labeled' || github.event.label.name == 'build'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
       # The toolchain, components and targets in rust-toolchain.toml.
+      # The project's rules a linter can't check (scripts/gates.sh); seconds, so first.
+      - run: bash scripts/gates.sh
+        shell: bash
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -73,6 +80,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.ref_type == 'tag' ||
+      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review') ||
+      (github.event_name == 'pull_request' && github.event.action == 'opened' && !github.event.pull_request.draft) ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build'))
     runs-on: windows-latest
     permissions:
