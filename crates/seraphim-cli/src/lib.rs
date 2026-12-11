@@ -57,6 +57,9 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off
+  media <monitor> camera <name>       A camera as the media, Live; part of its name will
+                                      do when only one camera has it (\"usb\")
+  cameras                             The cameras Windows has, and the one in use
   audience <monitor> [on|off|toggle]
   timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
@@ -304,7 +307,7 @@ impl Args {
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
-                | "state" | "screenshot" | "sound" | "media" | "sync",
+                | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.

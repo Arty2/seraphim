@@ -34,7 +34,9 @@ real monitors.
   section read once with its old defaults moved to Ctrl+Alt+Shift); settings this version doesn't
   know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`); every data file TOML
   (`tomlfile`); Settings sections regrouped; `window.update_channel` (stable or
-  pre-release, `update::parse_releases`).
+  pre-release, `update::parse_releases`); `seraphim-cli media <monitor> camera <name>` and
+  `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); CI
+  parses the PowerShell scripts in 5.1 and 7 (`scripts/lint-ps1.ps1`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

@@ -561,3 +561,54 @@ fn state_and_screenshot() {
     assert_eq!(e.exit_code(), 3);
     assert_eq!(args(&["screenshot", "2"]).unwrap_err().exit_code(), 2);
 }
+
+/// `media <monitor> camera <name>` sends the whole name (spaces and all); `cameras` asks
+/// for the list, and its table marks the camera in use.
+#[test]
+fn cameras_by_name() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    run(
+        &args(&["media", "2", "camera", "OBS", "Virtual", "Camera"])
+            .unwrap()
+            .command,
+        &app,
+        None,
+    )
+    .unwrap();
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
+    assert_eq!(sent["command"], "camera");
+    assert_eq!(sent["name"], "OBS Virtual Camera");
+    assert_eq!(args(&["media", "2", "camera"]).unwrap_err().exit_code(), 2);
+
+    let listed = FakeApp {
+        reply: Some(
+            r#"{"version":1,"ok":true,"data":{"cameras":[{"name":"USB Camera","in_use":true},{"name":"Webcam","in_use":false}]}}"#,
+        ),
+        sent: std::cell::RefCell::default(),
+    };
+    let a = args(&["cameras"]).unwrap();
+    let v = run(&a.command, &listed, None).unwrap();
+    assert_eq!(v["data"]["cameras"][1]["name"], "Webcam");
+    assert_eq!(
+        seraphim_cli::table::render(&a.command, &v),
+        "USB Camera  (in use)\nWebcam\n"
+    );
+    // Only asks: without a running app, not found (exit 3), Seraphim not started.
+    let e = run(&a.command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    // A camera that isn't there: the app's not found, exit 3.
+    let missing = FakeApp {
+        reply: Some(r#"{"version":1,"ok":false,"error":["not_found","no camera named hdmi"]}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let e = run(
+        &args(&["media", "1", "camera", "hdmi"]).unwrap().command,
+        &missing,
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+}

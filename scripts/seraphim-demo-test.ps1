@@ -464,7 +464,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera <name>') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -696,6 +696,37 @@ try {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
+        # A camera by name: the first one Windows has, Live on screen A, then off. Its
+        # light comes on for a moment. The demo's media is its own, not the user's.
+        $cams = @((Invoke-Cli @('cameras')).Json.data.cameras)
+        if ($cams.Count -gt 0 -and $cams[0]) {
+            $cam = $cams[0].name
+            Check "media $A camera (the first camera), then off" {
+                $r = Invoke-Cli @('media', "$A", 'camera', $cam)
+                if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+                Start-Sleep -Milliseconds 500
+                $st = Get-State
+                if ($st.media.camera -ne $cam) { return "state media.camera is '$($st.media.camera)'" }
+                if (-not (Get-Screen $st $A).media) { return "screen $A shows no media" }
+                $listed = @((Invoke-Cli @('cameras')).Json.data.cameras | Where-Object { $_.in_use })
+                if ($listed.Count -ne 1 -or $listed[0].name -ne $cam) { return 'cameras does not mark it in use' }
+                Invoke-Cli @('media', "$A", 'off') | Out-Null
+                if (-not (Get-Screen (Get-State) $A).media) { $true } else { 'still on the screen' }
+            }
+        } else {
+            Skip "media $A camera (the first camera), then off" 'no camera on this PC'
+        }
+    }
+
+    Check 'cameras answers with a list (maybe empty)' {
+        $r = Invoke-Cli @('cameras')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+        if ($null -eq $r.Json.data.PSObject.Properties['cameras']) { return 'no cameras field' }
+        $true
+    }
+    Check 'a camera that is not there is not found (exit 3)' {
+        $r = Invoke-Cli @('media', "$A", 'camera', 'no such camera here')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
     }
 
     # The sounds and patterns folders: beside seraphim.exe (the demo: in its own

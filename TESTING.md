@@ -306,6 +306,10 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
       on its title row; no empty strip on the panel's right side.
+- [ ] **Cameras from the CLI**: `seraphim-cli --format table cameras` lists this PC's
+      cameras; `seraphim-cli media 1 camera <part of a name>` puts that camera Live on
+      screen 1, and `cameras` then marks it (in use); a name two cameras share is refused
+      naming both; `media 1 camera nothing` exits 3.
 - [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
       the tray (no window, no widget, no Show panel) and the screens go black; with it
       already running, the command doesn't start a second one or bring its window forward.

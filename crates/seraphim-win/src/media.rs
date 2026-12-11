@@ -744,6 +744,14 @@ pub fn cameras() -> Vec<Camera> {
         .collect()
 }
 
+/// The names of the cameras Windows has, without asking their sizes: quick enough for
+/// the UI thread (no camera is opened). Empty when there are none or they can't be listed.
+pub fn camera_names() -> Vec<String> {
+    let _com = Com::start();
+    let _mf = Mf::start();
+    camera_devices().into_iter().map(|(name, _)| name).collect()
+}
+
 /// The size a camera sends by default: its first stream's current format.
 fn native_size(device: &windows::Win32::Media::MediaFoundation::IMFActivate) -> Option<(u32, u32)> {
     use windows::Win32::Media::MediaFoundation::IMFMediaSource;

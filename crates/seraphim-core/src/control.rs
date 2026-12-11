@@ -143,6 +143,14 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recent: Option<usize>,
     },
+    /// A camera, by its name (see [`crate::video::find_camera`]), becomes the media and
+    /// goes Live on a screen.
+    Camera {
+        target: Target,
+        name: String,
+    },
+    /// The cameras Windows has, and the one in use.
+    Cameras,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
     /// negative), as ↑ ↓ over the pattern do.
     SyncOffset {
@@ -171,7 +179,7 @@ impl Request {
     pub fn starts_seraphim(&self) -> bool {
         use Switch::Off;
         match self {
-            Self::State | Self::Screenshot { .. } => false,
+            Self::State | Self::Screenshot { .. } | Self::Cameras => false,
             Self::Blackout { state, .. }
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
@@ -190,6 +198,7 @@ impl Request {
             Self::Audience { .. }
             | Self::ProfileLoad { .. }
             | Self::SyncOffset { .. }
+            | Self::Camera { .. }
             | Self::MusicShuffle => true,
         }
     }
@@ -346,6 +355,13 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
         }),
+        // A camera's name can have spaces: the rest of the words, quoted or not.
+        ["media", _, "camera"] => Err("media <monitor> camera <name> (`cameras` lists them)".into()),
+        ["media", t, "camera", name @ ..] => Ok(Request::Camera {
+            target: parse_target(t),
+            name: name.join(" "),
+        }),
+        ["cameras"] => Ok(Request::Cameras),
         ["media", t, which] => Ok(Request::Media {
             target: parse_target(t),
             recent: match *which {
@@ -553,6 +569,7 @@ mod tests {
             "blackout 1 on",
             "pattern 1 grid",
             "media 1 2",
+            "media 1 camera USB Camera",
             "timer 1 start 15m",
             "sound 3",
             "sound 0",
@@ -570,6 +587,7 @@ mod tests {
             "blackout others 1 off",
             "pattern 1 none",
             "media 1 off",
+            "cameras",
             "timer 1 off",
             "timer 1 pause",
             "timer 1 reset",
@@ -684,6 +702,16 @@ mod tests {
             })
         );
         p("media 1 9").unwrap_err();
+        assert_eq!(
+            p("media 2 camera OBS Virtual Camera"),
+            Ok(Request::Camera {
+                target: Target::Number(2),
+                name: "OBS Virtual Camera".into()
+            })
+        );
+        p("media 2 camera").unwrap_err();
+        assert_eq!(p("cameras"), Ok(Request::Cameras));
+        p("cameras now").unwrap_err();
         p("blackout others").unwrap_err();
         p("blackout others on").unwrap_err();
         assert_eq!(

@@ -21,6 +21,10 @@ pub fn render(command: &Command, v: &Value) -> String {
             text(&v["changes"])
         ),
         Command::Edid(_) => edid(v),
+        Command::Control {
+            request: seraphim_core::control::Request::Cameras,
+            ..
+        } => cameras(v),
         Command::Control { .. } => "Done.\n".to_owned(),
         Command::Help | Command::Version => format!(
             "seraphim-cli for Seraphim {} (JSON contract version {})\n",
@@ -28,6 +32,26 @@ pub fn render(command: &Command, v: &Value) -> String {
             text(&v["version"])
         ),
     }
+}
+
+/// `cameras`: one name a line, the one in use marked.
+fn cameras(v: &Value) -> String {
+    let list = v["data"]["cameras"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    if list.is_empty() {
+        return "No cameras.\n".to_owned();
+    }
+    let mut out = String::new();
+    for c in list {
+        let mark = if c["in_use"].as_bool() == Some(true) {
+            "  (in use)"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "{}{mark}", text(&c["name"]));
+    }
+    out
 }
 
 /// An error reply as text.
