@@ -1005,6 +1005,30 @@ if (-not $Demo -and $Started) {
     Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
 }
 
+# Seraphim 0.4 writes its data as TOML (seraphim.conf.toml, seraphim.keys.toml,
+# seraphim.show.toml, seraphim.history.toml, profiles\*.toml). A file written during this
+# run in the old forms (seraphim.conf, show.json, history.json, profiles\*.json) fails.
+# Demo: each demo app's temporary folder. Real: the data folder (portable or %APPDATA%).
+$dataDirs = @()
+if ($Demo) {
+    foreach ($id in $DemoPids) { $dataDirs += Join-Path $env:TEMP "seraphim-demo-$id" }
+} elseif ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) {
+    $dataDirs += Join-Path $BinDir 'data'
+} else {
+    $dataDirs += Join-Path $env:APPDATA 'Seraphim'
+}
+Check 'data files are written as TOML' {
+    $old = @()
+    foreach ($dir in $dataDirs | Where-Object { Test-Path $_ }) {
+        foreach ($sub in @($dir, (Join-Path $dir 'profiles'))) {
+            if (-not (Test-Path $sub)) { continue }
+            $new = @(Get-ChildItem -Path $sub -File | Where-Object { $_.LastWriteTime -ge $RunStart.AddMinutes(-1) })
+            $old += @($new | Where-Object { $_.Name -in @('seraphim.conf', 'show.json', 'history.json') -or ($sub -like '*profiles' -and $_.Extension -eq '.json') } | ForEach-Object { $_.Name })
+        }
+    }
+    if ($old.Count -gt 0) { "old-format files written: $($old -join ', ')" } else { $true }
+}
+
 # --- Seraphim's own logs ----------------------------------------------------------------
 
 # Copies the app's log files from this run into app-logs\. Demo: each demo app's
@@ -1066,7 +1090,12 @@ foreach ($item in @(
     'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
-    'Find My Mouse, the volume keys, and global shortcuts while another app is in front.',
+    'Find My Mouse, the volume keys, and global shortcuts while another app is in front. The defaults: Ctrl+Shift+Alt+W widget, Ctrl+Shift+Alt+I identify, Ctrl+Shift+Alt+B panic, Ctrl+Shift+Alt+K blackout here; Find My Mouse is Ctrl twice.',
+    'Settings: the sections read About, General, Appearance, Previews, Canvas, App Windows, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
+    'Settings > Shortcuts: + adds a second and a third key to an action; click a key and press new ones to change it; x (on hover) removes one; the reset arrow puts the defaults back. The keys are in seraphim.keys.toml beside seraphim.conf.toml.',
+    'Settings > Shortcuts: give an action keys another action has (say Ctrl+Shift+Alt+I). The reason shows in yellow under the action''s name, and the key box stays open with a yellow border; another key or Esc ends it. Switching section also ends it.',
+    'Settings > Shortcuts: a global key another app holds has a yellow border and a warning sign, and the reason in yellow under the action''s name (no tooltip).',
+    'Settings > About: Check for Updates Automatically and Update Channel (Stable, Pre-release) sit above Check for Updates. With Pre-release, a test build on GitHub is offered.',
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',

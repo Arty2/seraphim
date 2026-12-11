@@ -142,6 +142,19 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             out.push(Command::OpenSettings(false));
         }
     }
+    // A recording whose row wasn't drawn this frame (another section, or a search that
+    // hides it) ends: it would otherwise keep the global shortcuts paused, unseen.
+    let pass = ctx.cumulative_pass_nr();
+    if recording(&ctx).is_some()
+        && ctx.data(|d| d.get_temp::<u64>(recording_seen_id())) != Some(pass)
+    {
+        ctx.data_mut(|d| {
+            d.remove::<(Action, usize)>(recording_id());
+            for a in Action::ALL {
+                d.remove::<String>(message_id(a));
+            }
+        });
+    }
     // Reset Defaults puts every shortcut back, and closing ends a recording: drop
     // recordings and their messages.
     if out.contains(&Command::ResetSettings) || out.contains(&Command::OpenSettings(false)) {
@@ -1224,6 +1237,11 @@ fn recording_id() -> Id {
     Id::unique("shortcut_recording")
 }
 
+/// The frame (pass) the recording row was last drawn in.
+fn recording_seen_id() -> Id {
+    Id::unique("shortcut_recording_seen")
+}
+
 pub fn recording(ctx: &egui::Context) -> Option<(Action, usize)> {
     ctx.data(|d| d.get_temp(recording_id()))
 }
@@ -1256,7 +1274,10 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         (None, None) => (sub, theme::TEXT3),
     };
     let refused = message.is_some();
+    // Whether the row was drawn (a search can hide it).
+    let mut shown = false;
     row_tinted(ui, &label, line, line_color, |ui| {
+        shown = true;
         let set_message = |m: Option<String>| {
             ctx.data_mut(|d| match m {
                 Some(m) => {
@@ -1431,6 +1452,11 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         };
         set_message(msg);
     });
+    // Still recording on a row that's on screen: keep it (see `show`).
+    if shown && recording(&ctx).is_some_and(|(r, _)| r == a) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(recording_seen_id(), pass));
+    }
 }
 
 /// A section heading's Reset: its settings back to their defaults. It asks again: the
