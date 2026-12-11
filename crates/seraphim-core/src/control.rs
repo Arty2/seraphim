@@ -156,10 +156,11 @@ pub enum Request {
         recent: Option<usize>,
     },
     /// A camera, by its name (see [`crate::video::find_camera`]), becomes the media and
-    /// goes Live on a screen.
+    /// goes Live on a screen. No name: the only camera there is.
     Camera {
         target: Target,
-        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// The cameras Windows has, and the one in use.
     Cameras,
@@ -373,17 +374,12 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
         }),
-        // A camera's name can have spaces: the rest of the words, quoted or not.
-        // A blank name would match every camera (and pick the only one).
-        ["media", t, "camera", name @ ..] if !name.join(" ").trim().is_empty() => {
-            Ok(Request::Camera {
-                target: parse_target(t),
-                name: name.join(" ").trim().to_owned(),
-            })
-        }
-        ["media", _, "camera", ..] => {
-            Err("media <monitor> camera <name> (`cameras` lists them)".into())
-        }
+        // A camera's name can have spaces: the rest of the words, quoted or not. None
+        // (or blank): the only camera there is.
+        ["media", t, "camera", name @ ..] => Ok(Request::Camera {
+            target: parse_target(t),
+            name: Some(name.join(" ").trim().to_owned()).filter(|n| !n.is_empty()),
+        }),
         ["cameras"] => Ok(Request::Cameras),
         ["reset", rest @ ..] if rest.len() <= 1 => Ok(Request::Reset {
             part: match rest.first().copied() {
@@ -740,16 +736,20 @@ mod tests {
             p("media 2 camera OBS Virtual Camera"),
             Ok(Request::Camera {
                 target: Target::Number(2),
-                name: "OBS Virtual Camera".into()
+                name: Some("OBS Virtual Camera".into())
             })
         );
-        p("media 2 camera").unwrap_err();
-        p("media 2 camera  ").unwrap_err();
+        let only = Ok(Request::Camera {
+            target: Target::Number(2),
+            name: None,
+        });
+        assert_eq!(p("media 2 camera"), only);
+        assert_eq!(p("media 2 camera  "), only);
         assert_eq!(
             p("media 2 camera  usb "),
             Ok(Request::Camera {
                 target: Target::Number(2),
-                name: "usb".into()
+                name: Some("usb".into())
             })
         );
         assert_eq!(p("cameras"), Ok(Request::Cameras));

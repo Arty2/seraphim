@@ -98,20 +98,23 @@ pub fn camera_of(source: &str) -> Option<&str> {
     source.strip_prefix(CAMERA_PREFIX)
 }
 
-/// The camera `query` names, among `names` (the cameras Windows has): the same name, the
-/// same but for upper and lower case, or the only one with `query` in its name (`usb`
-/// finds "USB Camera").
+/// The camera `query` names, among `names` (the cameras Windows has).
+///
+/// The same name, the same but for upper and lower case, or the only one with `query` in
+/// its name (`usb` finds "USB Camera"). No name (or a blank one): the only camera there is.
 ///
 /// # Errors
 ///
 /// Why none was picked: no camera, none matching, or several matching (named).
-pub fn find_camera<'a>(names: &'a [String], query: &str) -> Result<&'a str, String> {
-    let query = query.trim();
-    if names.is_empty() {
-        return Err("no camera found".into());
-    }
-    if query.is_empty() {
-        return Err("no camera named (an empty name)".into());
+pub fn find_camera<'a>(names: &'a [String], query: Option<&str>) -> Result<&'a str, String> {
+    let query = query.map_or("", str::trim);
+    match names {
+        [] => return Err("no camera found".into()),
+        [only] if query.is_empty() => return Ok(only),
+        _ if query.is_empty() => {
+            return Err(format!("several cameras, name one: {}", names.join(", ")));
+        }
+        _ => {}
     }
     if let Some(n) = names.iter().find(|n| *n == query) {
         return Ok(n);
@@ -540,25 +543,26 @@ mod tests {
         let names: Vec<String> = ["USB Camera", "OBS Virtual Camera", "Integrated Webcam"]
             .map(str::to_owned)
             .to_vec();
-        assert_eq!(find_camera(&names, "USB Camera"), Ok("USB Camera"));
-        assert_eq!(find_camera(&names, "usb camera"), Ok("USB Camera"));
-        assert_eq!(find_camera(&names, " webcam "), Ok("Integrated Webcam"));
+        let find = |q| find_camera(&names, Some(q));
+        assert_eq!(find("USB Camera"), Ok("USB Camera"));
+        assert_eq!(find("usb camera"), Ok("USB Camera"));
+        assert_eq!(find(" webcam "), Ok("Integrated Webcam"));
+        assert!(find("camera").unwrap_err().contains("several"));
+        assert!(find("hdmi").unwrap_err().contains("USB Camera"));
+        assert_eq!(find_camera(&[], Some("usb")), Err("no camera found".into()));
+        // No name with several: refused, naming them; with one: that one.
         assert!(
-            find_camera(&names, "camera")
+            find_camera(&names, None)
                 .unwrap_err()
-                .contains("several")
+                .contains("Integrated Webcam")
         );
-        assert!(
-            find_camera(&names, "hdmi")
-                .unwrap_err()
-                .contains("USB Camera")
-        );
-        assert_eq!(find_camera(&[], "usb"), Err("no camera found".into()));
-        // Blank matches none, not every one.
-        find_camera(&names, " ").unwrap_err();
+        assert!(find(" ").unwrap_err().contains("several cameras"));
+        let one = vec!["USB Camera".to_owned()];
+        assert_eq!(find_camera(&one, None), Ok("USB Camera"));
+        assert_eq!(find_camera(&[], None), Err("no camera found".into()));
         // The same name beats one it's part of.
         let names: Vec<String> = ["Cam", "Cam 2"].map(str::to_owned).to_vec();
-        assert_eq!(find_camera(&names, "cam"), Ok("Cam"));
+        assert_eq!(find_camera(&names, Some("cam")), Ok("Cam"));
     }
 
     #[test]

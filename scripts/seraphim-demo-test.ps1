@@ -1011,7 +1011,9 @@ try {
             $cam = $cams[0].name
             Check "media $A camera (the first camera), then off" {
                 try {
-                    $r = Invoke-Cli @('media', "$A", 'camera', $cam)
+                    # With one camera, no name is needed; with several, the first by name.
+                    $words = if ($cams.Count -eq 1) { @('media', "$A", 'camera') } else { @('media', "$A", 'camera', $cam) }
+                    $r = Invoke-Cli $words
                     if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
                     Start-Sleep -Milliseconds 500
                     $st = Get-State

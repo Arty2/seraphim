@@ -57,8 +57,9 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off
-  media <monitor> camera <name>       A camera as the media, Live; part of its name will
-                                      do when only one camera has it (\"usb\")
+  media <monitor> camera [<name>]     A camera as the media, Live; part of its name will
+                                      do when only one camera has it (\"usb\"); no name:
+                                      the only camera there is
   cameras                             The cameras Windows has, and the one in use
   audience <monitor> [on|off|toggle]
   timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock

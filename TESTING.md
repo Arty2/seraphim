@@ -309,7 +309,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Cameras from the CLI**: `seraphim-cli --format table cameras` lists this PC's
       cameras; `seraphim-cli media 1 camera <part of a name>` puts that camera Live on
       screen 1, and `cameras` then marks it (in use); a name two cameras share is refused
-      naming both; `media 1 camera nothing` exits 3.
+      naming both; `media 1 camera nothing` exits 3. With one camera, `media 1 camera`
+      (no name) shows it; with several, it's refused, naming them.
 - [ ] **CLI reset**: with a change in the Queue, a pattern waiting in Preview and a
       screen blacked out, `seraphim-cli reset` empties the Queue (`state` shows
       `queued: 0`), throws the pattern away and lifts the blackout; `reset blackouts`

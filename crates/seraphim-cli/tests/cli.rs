@@ -581,7 +581,16 @@ fn cameras_by_name() {
     let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
     assert_eq!(sent["command"], "camera");
     assert_eq!(sent["name"], "OBS Virtual Camera");
-    assert_eq!(args(&["media", "2", "camera"]).unwrap_err().exit_code(), 2);
+    // No name: the only camera (the app refuses when there are several).
+    run(
+        &args(&["media", "1", "camera"]).unwrap().command,
+        &app,
+        None,
+    )
+    .unwrap();
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[1]).unwrap();
+    assert_eq!(sent["command"], "camera");
+    assert!(sent.get("name").is_none());
 
     let listed = FakeApp {
         reply: Some(

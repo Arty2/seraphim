@@ -407,7 +407,7 @@ impl SeraphimApp {
                     Err(r) => return r,
                 };
                 let names = seraphim_win::media::camera_names();
-                let device = match seraphim_core::video::find_camera(&names, &name) {
+                let device = match seraphim_core::video::find_camera(&names, name.as_deref()) {
                     Ok(d) => d.to_owned(),
                     Err(why) => return Reply::not_found(why),
                 };

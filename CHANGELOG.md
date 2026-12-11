@@ -13,7 +13,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Joined monitors: Gap for screens with frames, and Overlap Desktop for projectors that blend their edges
 - Shortcuts: up to 3 keys for each action, in-app ones too, kept in `seraphim.keys.toml` to copy to another PC (every file Seraphim keeps is TOML now: `seraphim.conf.toml`, `seraphim.show.toml`, the profiles); the global ones are now Ctrl+Alt+Shift+W, I, B and K (browsers and Excel use the old ones), and Find My Mouse is double Ctrl; Ctrl+K finds any action by name; Ctrl+Alt+1 … 9 select a monitor
 - Settings in clearer groups (General, Appearance, App Windows, Mouse) with Reset on each, and an update channel for test versions beside Check for Updates; Preview, Live and accent colors of your own; right-click a preview for Move Pointer Here; Tabular sorts by column; a warning in the Inspector when Duplicate may not work or the color signal is YCbCr, and beside a global shortcut another app has
-- `seraphim-cli` does what the app does (sounds, the music, media, cameras by name with `media 1 camera <name>` and `cameras`, `reset` for a known start (Queue, Preview, blackouts), `state`'s `queued`, Live and Preview, `preview on|off`, panic) and starts Seraphim in the tray when it isn't running
+- `seraphim-cli` does what the app does (sounds, the music, media, cameras with `media 1 camera [<name>]` (no name: the only one) and `cameras`, `reset` for a known start (Queue, Preview, blackouts), `state`'s `queued`, Live and Preview, `preview on|off`, panic) and starts Seraphim in the tray when it isn't running
 - For scripts: `seraphim-cli queue` (was `stage`) and `sound stop all` (was `sound stop`); stopping every sound is Ctrl+Shift+0 (Ctrl+0 is the music)
 
 ### Fixed
