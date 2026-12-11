@@ -1,11 +1,12 @@
 # ꙮ SERAPHIM
 
-**Seraphim** is a show-control app for Windows 11 that works with the desktop you already
-have. It shows every screen connected to the computer, live, and puts what's on them in
-your hands: black screens out, put up clocks, countdowns, masks, pictures, videos and test
-patterns, move other apps' windows between screens, play cues from a soundboard, and
-arrange screens and save setups. It's made for talks, events, classrooms and anywhere a
-computer drives a projector or a second screen.
+**Seraphim** is a show-control app for Windows 11 that embraces the desktop. Easy to use,
+yet capable.
+
+It shows every screen connected to the computer, live. Black screens out, put up clocks,
+countdowns, masks, pictures, videos and test patterns, move other apps' windows between
+screens, play cues from a soundboard, and arrange screens and save setups. It's made for
+talks, events, classrooms and anywhere a computer drives a projector or a second screen.
 
 [Download](https://github.com/Arty2/seraphim/releases) ·
 [Project page](https://heracl.es/seraphim) ·

@@ -3,7 +3,7 @@
 
 app-name = Seraphim
 app-tagline = See every connected monitor live, and what each one says about itself.
-app-tagline-2 = A show-control app for Windows 11. It works with the desktop you already have: screens, windows, clocks and cues.
+app-tagline-2 = A show-control app for Windows 11 that embraces the desktop. Easy to use, yet capable.
 
 ## Toolbar
 
