@@ -60,6 +60,12 @@ jobs:
       # The project's rules a linter can't check (scripts/gates.sh); seconds, so first.
       - run: bash scripts/gates.sh
         shell: bash
+      # The test scripts parse in both PowerShells testers may use (5.1 refuses newer
+      # syntax). Only a parse, nothing runs; seconds.
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint-ps1.ps1
+        shell: pwsh
+      - run: pwsh -NoProfile -File scripts/lint-ps1.ps1
+        shell: pwsh
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check

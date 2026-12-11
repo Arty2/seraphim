@@ -122,6 +122,8 @@ cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc 
 
 Dependencies: `cargo deny check advisories bans licenses` (known vulnerabilities, no network
 crates, allowed licences; CI runs it).
+PowerShell scripts: `pwsh -NoProfile -File scripts/lint-ps1.ps1` parses them (CI runs it
+in PowerShell 5.1 and 7; 5.1 refuses newer syntax).
 
 On Windows (and in CI): `cargo test --workspace --locked`, plus
 `cargo test -p seraphim-win -- --ignored` on real hardware. Report what you couldn't run;
