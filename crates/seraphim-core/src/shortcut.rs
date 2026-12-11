@@ -1,4 +1,4 @@
-//! Keyboard shortcuts as stored in `seraphim.conf` (e.g. `"Ctrl+Shift+W"`).
+//! Keyboard shortcuts as stored in `seraphim.conf.toml` (e.g. `"Ctrl+Shift+W"`).
 
 use std::fmt;
 use std::str::FromStr;
@@ -69,26 +69,6 @@ impl Shortcut {
     /// As [`FromStr`], except that no modifier is needed.
     pub fn keystroke(s: &str) -> Result<Self, ShortcutError> {
         parse(s, false)
-    }
-}
-
-impl Shortcut {
-    /// Whether it's one of Seraphim's own keys in its window.
-    ///
-    /// Views, Undo, Apply, widget mode, quit, the soundboard's Ctrl+digits: a global
-    /// shortcut on one would take it from the window.
-    pub fn is_in_app(&self) -> bool {
-        if !self.ctrl || self.alt || self.win {
-            return false;
-        }
-        matches!(
-            (self.shift, self.key),
-            (
-                false,
-                Key::Letter('T' | 'P' | 'I' | 'J' | 'B' | 'Z' | 'Y' | 'W')
-            ) | (false, Key::Enter | Key::Digit(_))
-                | (true, Key::Letter('Z' | 'W') | Key::Digit(_))
-        )
     }
 }
 
@@ -218,24 +198,6 @@ mod tests {
         assert_eq!(s.to_string(), "Ctrl+Shift+W");
         assert_eq!("Alt+F4".parse::<Shortcut>().unwrap().to_string(), "Alt+F4");
         assert_eq!("Ctrl+Enter".parse::<Shortcut>().unwrap().key, Key::Enter);
-    }
-
-    #[test]
-    fn seraphims_own_keys_are_known() {
-        for k in [
-            "Ctrl+W",
-            "Ctrl+Shift+W",
-            "Ctrl+1",
-            "Ctrl+0",
-            "Ctrl+Shift+3",
-            "Ctrl+Z",
-            "Ctrl+Enter",
-        ] {
-            assert!(k.parse::<Shortcut>().unwrap().is_in_app(), "{k}");
-        }
-        for k in ["Ctrl+Alt+W", "Ctrl+Shift+I", "Ctrl+Shift+L", "Alt+1"] {
-            assert!(!k.parse::<Shortcut>().unwrap().is_in_app(), "{k}");
-        }
     }
 
     #[test]

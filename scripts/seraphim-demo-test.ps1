@@ -178,6 +178,7 @@ function Get-Screen {
 # --- Checks and the report --------------------------------------------------------------
 
 $Results = New-Object System.Collections.Generic.List[object]
+$PreviewWasOff = $false
 
 # Runs one check: $Test returns $true (passed) or a string saying what was wrong. A
 # check that throws fails with the error.
@@ -430,6 +431,11 @@ function Restore-Screens {
             Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
         }
     }
+    # Preview back off if the checks switched it on.
+    if ($script:PreviewWasOff) {
+        Invoke-Cli @('preview', 'off') | Out-Null
+        $script:PreviewWasOff = $false
+    }
 }
 
 # --- The checks -------------------------------------------------------------------------
@@ -458,7 +464,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -468,7 +474,7 @@ try {
         # A header line, then a line per monitor (at least).
         if ($rows.Count -gt @($Before.screens).Count) { $true } else { "$($rows.Count) lines for $(@($Before.screens).Count) monitors" }
     }
-    Check "edid $A: decoded, checksum right, the same by number and by id" {
+    Check "edid ${A}: decoded, checksum right, the same by number and by id" {
         $byNumber = Invoke-Cli @('edid', "$A")
         if ($byNumber.Code -ne 0) { return "exit $($byNumber.Code): $($byNumber.Error)" }
         if (-not $byNumber.Json.decoded) { return 'nothing decoded' }
@@ -531,6 +537,8 @@ try {
     $shot = Save-ScreenShot $A 'blackout'
     Check "screen $A is black while blacked out" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
     Check "blackout $A toggled on, then off" {
+        # From off: the check above left it on.
+        Invoke-Cli @('blackout', "$A", 'off') | Out-Null
         Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
         if (-not (Get-Screen (Get-State) $A).blackout) { return 'not black after a toggle' }
         Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
@@ -594,7 +602,16 @@ try {
             $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
-        # Preview and Live: a section in Preview leaves the screen and comes back.
+        # Preview and Live: a section in Preview leaves the screen and comes back. Preview
+        # is off by default (everything Live), so it's switched on here and back off in
+        # Restore-Screens.
+        if (-not (Get-State).preview_on) {
+            $r = Invoke-Cli @('preview', 'on')
+            if ($r.Code -eq 0) { $script:PreviewWasOff = $true }
+        }
+        Check "preview on lets sections wait in Preview" {
+            if ((Get-State).preview_on) { $true } else { 'Preview is still off' }
+        }
         Check "live $A pattern off puts the pattern in Preview" {
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A
@@ -632,6 +649,43 @@ try {
     # The soundboard's Loop and the Sync offset, from the CLI, read back in `state` (demo
     # only: on real screens they're someone's settings).
     if ($Demo) {
+        # `reset`, a script's known start (demo only: on real screens it would throw away
+        # the user's Queue and lift their blackouts).
+        Check 'state reports the Queue (queued)' {
+            $st = Get-State
+            if ($null -ne $st.PSObject.Properties['queued']) { $true } else { 'no queued field' }
+        }
+        Check 'reset blackouts lifts them (the panic too) and leaves Preview alone' {
+            Invoke-Cli @('pattern', "$A", 'grid') | Out-Null
+            Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
+            Invoke-Cli @('panic', 'on') | Out-Null
+            Invoke-Cli @('blackout', "$A", 'on') | Out-Null
+            $r = Invoke-Cli @('reset', 'blackouts')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $st = Get-State
+            $black = @($st.screens | Where-Object { $_.blackout } | ForEach-Object { $_.number })
+            if ($black.Count -gt 0) { return "still black: $($black -join ', ')" }
+            if (@(& $heldOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern waiting in Preview went too' }
+            $true
+        }
+        Check 'reset (all) throws away what waits in Preview and empties the Queue' {
+            Invoke-Cli @('blackout', "$A", 'on') | Out-Null
+            $r = Invoke-Cli @('reset')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $st = Get-State
+            $s = Get-Screen $st $A
+            if ($s.blackout) { return 'still black' }
+            if ($s.pattern -or @(& $heldOf $s).Count -gt 0) { return "Preview still holds '$(@(& $heldOf $s) -join ',')'" }
+            if ($st.queued -ne 0) { return "$($st.queued) change(s) still queued" }
+            $true
+        }
+        # When the checks above failed, the grid may still be Live; it would cover the
+        # timer checks' countdown and fail them too.
+        Invoke-Cli @('pattern', "$A", 'none') | Out-Null
+        Check 'reset screens is refused (exit 2)' {
+            $r = Invoke-Cli @('reset', 'screens')
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
         Check 'sound 4 loop on, then off (refused while button 4 is empty)' {
             $r = Invoke-Cli @('sound', '4', 'loop', 'on')
             # The demo's own sounds folder may have nothing on button 4: then it's refused.
@@ -679,6 +733,17 @@ try {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
+    }
+
+    Check 'cameras answers with a list (maybe empty)' {
+        $r = Invoke-Cli @('cameras')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+        if ($null -eq $r.Json.data.PSObject.Properties['cameras']) { return 'no cameras field' }
+        $true
+    }
+    Check 'a camera that is not there is not found (exit 3)' {
+        $r = Invoke-Cli @('media', "$A", 'camera', 'no such camera here')
+        if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
     }
 
     # The sounds and patterns folders: beside seraphim.exe (the demo: in its own
@@ -939,6 +1004,36 @@ try {
         }
         if ($r.Code -eq 0 -and $png -and $left -eq 1) { $true } else { "exit $($r.Code), png $png, files $left" }
     }
+    # A camera by name, last: after every screenshot (screens and Seraphim's own window),
+    # so no picture from the camera can end up in the zip. Demo only (the demo's media is
+    # its own, not the user's); the first camera Windows has goes Live on screen A for a
+    # moment (its light comes on), then off. This check takes no screenshot.
+    if ($Demo) {
+        $cams = @((Invoke-Cli @('cameras')).Json.data.cameras)
+        if ($cams.Count -gt 0 -and $cams[0]) {
+            $cam = $cams[0].name
+            Check "media $A camera (the first camera), then off" {
+                try {
+                    # With one camera, no name is needed; with several, the first by name.
+                    $words = if ($cams.Count -eq 1) { @('media', "$A", 'camera') } else { @('media', "$A", 'camera', $cam) }
+                    $r = Invoke-Cli $words
+                    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+                    Start-Sleep -Milliseconds 500
+                    $st = Get-State
+                    if ($st.media.camera -ne $cam) { return "state media.camera is '$($st.media.camera)'" }
+                    if (-not (Get-Screen $st $A).media) { return "screen $A shows no media" }
+                    $listed = @((Invoke-Cli @('cameras')).Json.data.cameras | Where-Object { $_.in_use })
+                    if ($listed.Count -ne 1 -or $listed[0].name -ne $cam) { return 'cameras does not mark it in use' }
+                } finally {
+                    # Off the screen whatever happened above.
+                    Invoke-Cli @('media', "$A", 'off') | Out-Null
+                }
+                if (-not (Get-Screen (Get-State) $A).media) { $true } else { 'still on the screen' }
+            }
+        } else {
+            Skip "media $A camera (the first camera), then off" 'no camera on this PC'
+        }
+    }
 } catch {
     # Something outside a check went wrong: noted, and the run carries on to its report.
     $Results.Add([pscustomobject]@{ Name = 'the checks ran to the end'; Ok = $false; Skipped = $false; Why = $_.Exception.Message; Shot = $null })
@@ -986,6 +1081,30 @@ if ($Demo -and $Started) {
 # to the widget); one that was already running is left alone.
 if (-not $Demo -and $Started) {
     Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
+}
+
+# Seraphim 0.4 writes its data as TOML (seraphim.conf.toml, seraphim.keys.toml,
+# seraphim.show.toml, seraphim.history.toml, profiles\*.toml). A file written during this
+# run in the old forms (seraphim.conf, show.json, history.json, profiles\*.json) fails.
+# Demo: each demo app's temporary folder. Real: the data folder (portable or %APPDATA%).
+$dataDirs = @()
+if ($Demo) {
+    foreach ($id in $DemoPids) { $dataDirs += Join-Path $env:TEMP "seraphim-demo-$id" }
+} elseif ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) {
+    $dataDirs += Join-Path $BinDir 'data'
+} else {
+    $dataDirs += Join-Path $env:APPDATA 'Seraphim'
+}
+Check 'data files are written as TOML' {
+    $old = @()
+    foreach ($dir in $dataDirs | Where-Object { Test-Path $_ }) {
+        foreach ($sub in @($dir, (Join-Path $dir 'profiles'))) {
+            if (-not (Test-Path $sub)) { continue }
+            $new = @(Get-ChildItem -Path $sub -File | Where-Object { $_.LastWriteTime -ge $RunStart.AddMinutes(-1) })
+            $old += @($new | Where-Object { $_.Name -in @('seraphim.conf', 'show.json', 'history.json') -or ($sub -like '*profiles' -and $_.Extension -eq '.json') } | ForEach-Object { $_.Name })
+        }
+    }
+    if ($old.Count -gt 0) { "old-format files written: $($old -join ', ')" } else { $true }
 }
 
 # --- Seraphim's own logs ----------------------------------------------------------------
@@ -1049,7 +1168,12 @@ foreach ($item in @(
     'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
-    'Find My Mouse, the volume keys, and global shortcuts while another app is in front.',
+    'Find My Mouse, the volume keys, and global shortcuts while another app is in front. The defaults: Ctrl+Shift+Alt+W widget, Ctrl+Shift+Alt+I identify, Ctrl+Shift+Alt+B panic, Ctrl+Shift+Alt+K blackout here; Find My Mouse is Ctrl twice.',
+    'Settings: the sections read About, General, Appearance, Previews, Canvas, App Windows, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
+    'Settings > Shortcuts: + adds a second and a third key to an action; click a key and press new ones to change it; x (on hover) removes one; the reset arrow puts the defaults back. The keys are in seraphim.keys.toml beside seraphim.conf.toml.',
+    'Settings > Shortcuts: give an action keys another action has (say Ctrl+Shift+Alt+I). The reason shows in yellow under the action''s name, and the key box stays open with a yellow border; another key or Esc ends it. Switching section also ends it.',
+    'Settings > Shortcuts: a global key another app holds has a yellow border and a warning sign, and the reason in yellow under the action''s name (no tooltip).',
+    'Settings > About: Check for Updates Automatically and Update Channel (Stable, Pre-release) sit above Check for Updates. With Pre-release, a test build on GitHub is offered.',
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',

@@ -1,7 +1,7 @@
 //! The test-pattern swatch in the inspector header, and the pattern miniatures the
 //! pattern window and the tiles draw (mockups 06i, 06j).
 //!
-//! The swatch is a sharp-cornered square showing what the screen shows (blue outline): a
+//! The swatch is a sharp-cornered square showing what the screen shows (no outline): a
 //! miniature of its pattern or picture, or its timer's icon, large. With nothing on the
 //! screen, two thin corners inside it and no fill, as in the canvas's Show button. A click opens the
 //! Show panel for that monitor.
@@ -82,19 +82,16 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         paint_blank(ui, inner);
         false
     };
-    let border = if showing {
-        theme::accent()
-    } else if resp.hovered() {
-        theme::TEXT2
-    } else {
-        theme::LINE2
-    };
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, border),
-        StrokeKind::Inside,
-    );
+    // No outline of its own (no Preview or Live colour): only a line while hovered, so
+    // it reads as a button.
+    if resp.hovered() {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, theme::TEXT2),
+            StrokeKind::Inside,
+        );
+    }
     let mut tip = match active {
         Some(p) => app.i18n.t_args(
             "pattern-on-tip",
@@ -109,15 +106,8 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         None if showing => app.i18n.t("show-square-tip"),
         None => app.i18n.t("pattern-tip"),
     };
-    // Something held on Stage for this screen: a dashed accent outline, and what.
+    // Something held in Preview for this screen: said in the tip.
     if let Some(what) = waiting_list(app, m) {
-        crate::widgets::chosen_outline(
-            ui,
-            rect,
-            crate::widgets::LiveMark::Waiting,
-            StrokeKind::Outside,
-            0,
-        );
         tip = format!("{tip}\n{what}");
     }
     let resp = resp
@@ -177,7 +167,8 @@ pub(crate) fn tile(
         } else {
             crate::widgets::LiveMark::None
         };
-        crate::widgets::chosen_outline(ui, preview, mark, StrokeKind::Outside, 0);
+        // Inside: outside, the first column's outline is cut by the panel's edge.
+        crate::widgets::chosen_outline(ui, preview, mark, StrokeKind::Inside, 0);
     } else {
         let border = if resp.hovered() {
             theme::TEXT2
@@ -188,7 +179,7 @@ pub(crate) fn tile(
             preview,
             CornerRadius::ZERO,
             Stroke::new(1.0, border),
-            StrokeKind::Outside,
+            StrokeKind::Inside,
         );
     }
     let g = crate::widgets::truncated(

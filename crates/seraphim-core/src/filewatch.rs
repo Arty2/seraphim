@@ -1,6 +1,6 @@
 //! Notices a data file deleted while Seraphim runs.
 //!
-//! `show.json` or `seraphim.conf` deleted is taken as a reset to defaults. A thread of
+//! `seraphim.show.toml` or `seraphim.conf.toml` deleted is taken as a reset to defaults. A thread of
 //! its own looks once a second whether each file is there; the UI thread only reads what
 //! it found. A file missing at one look only may be being replaced (an editor saving by
 //! rename, a sync client): it counts as gone once it's missing at [`MISSES_TO_GO`] looks

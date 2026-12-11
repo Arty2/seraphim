@@ -895,7 +895,7 @@ fn tile(
     // What the screen shows over its desktop (clock, mask, pattern), which capture
     // leaves out of the preview.
     if same_shape {
-        // See-through by default (Settings → Preview), so the windows behind show, as a
+        // See-through by default (Settings → Previews), so the windows behind show, as a
         // blackout does.
         let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(inner));
         if app.settings.preview.overlays == seraphim_core::settings::PreviewOverlays::Translucent {
@@ -1281,7 +1281,7 @@ fn header(
 const HINT_SHOW: f64 = 3.0;
 const HINT_FADE: f64 = 1.0;
 
-/// The gestures in one line, top-left of the canvas, for a few seconds after Interactive
+/// The gestures in one line, at the top middle of the canvas, for a few seconds after Interactive
 /// mode is switched on (again); then it fades out until the next time.
 fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
     let id = Id::unique("interactive_hint");
@@ -1296,12 +1296,13 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    // In the middle of the canvas, on a dark pill: clear of the panic eye and the
-    // corners' buttons, and readable over any preview.
+    // At the top middle of the canvas, level with the corners' buttons (the panic eye,
+    // the Show button), on a dark pill readable over any preview.
     let g = ui
         .painter()
         .layout_no_wrap(app.i18n.t("hint-interactive"), theme::body(), theme::TEXT);
-    let pill = Rect::from_center_size(rect.center(), g.size() + vec2(28.0, 14.0));
+    let top = pos2(rect.center().x, rect.top() + 12.0 + theme::BUTTON_H / 2.0);
+    let pill = Rect::from_center_size(top, g.size() + vec2(28.0, 14.0));
     ui.painter().rect_filled(
         pill,
         CornerRadius::same(theme::MENU_RADIUS),

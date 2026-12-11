@@ -8,7 +8,7 @@ use crate::i18n::I18n;
 /// Why a profile file couldn't be read (Import).
 pub fn profile_error(i18n: &I18n, e: &ProfileError) -> String {
     match e {
-        ProfileError::Json(j) => {
+        ProfileError::Format(j) => {
             i18n.t_args("err-profile-json", &[("detail", j.to_string().into())])
         }
         ProfileError::Newer(_) => i18n.t("err-profile-newer"),

@@ -5,19 +5,47 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.3.5, on `main`.** Changing displays is still off: Apply, scale and DDC/CI writes are
-built behind the `apply` feature and untested on real monitors.
+**v0.4.5, on `main`, released as the pre-release `v0.4.5-beta`.** Apply, scale and DDC/CI writes are in every build since
+2026-12-11 (the `apply` feature is a default, by the owner's decision) and untested on
+real monitors.
 
 - **Last run on Windows by a person:** 2026-11-25 (build 65f7ca6): both test scripts
   passed (demo 31/31, real 29/29). Scripted runs on 2026-12-10 (build 4c147d4): demo
   66/66, real 18/20 (the two were skipped by mistake; the script was fixed since).
+  Scripted runs on 2026-12-11 (v0.4.2, build 4352c56, `claude/show-panel-feedback`
+  merged): demo 88/99, real 77/85. Every failure traced to two causes, both fixed since
+  (Linux-checked only): `seraphim-cli` turned `preview` away as an unknown command (core
+  parsed it, the CLI's list of control commands left it out; now a test checks every
+  command in the help), which failed the Preview / Live / reset checks and, in the demo,
+  left the grid Live over the paused-countdown check; and the script looked for
+  `camera <name>` in a help that says `camera [<name>]`. The checks by eye were not
+  reported.
 - **Built since, checked on Linux only** (fmt, core and CLI tests, clippy for Windows
   with and without `apply`; CI green on Windows): the Show panel with Preview and Live
   per section, timers and the stopwatch, media, masks, patterns and Sync; the soundboard's
   Loop, playlists and the waiting music on button 0; monitor joins; Preview, Live and
   accent colours; the panic eye muting the sound; Move Pointer Here; `seraphim-cli` on
-  par with the app and starting it when needed; reacting to a deleted `show.json` or
-  `seraphim.conf`.
+  par with the app and starting it when needed; reacting to a deleted `seraphim.show.toml` or
+  `seraphim.conf.toml`.
+- **Branch `claude/show-panel-feedback`** (Linux-checked only: fmt, core and CLI tests,
+  clippy for Windows with and without default features): fixes from the v0.3.5 test runs
+  (`DT_NOPREFIX` for the message's `&`, the Iris Xe guard on more textures, `seraphim-cli
+  preview`, the test script); a fading pattern kept in the stack; Preview off drops what
+  waits (`Show::drop_previews`); per-section Reset (`Settings::reset_section`); Focus
+  Timer shortcuts and clash signs; Timer keys (typed digits and the numpad in the Show
+  panel, Ctrl+Alt+N selects); the Media grid; Maximize Apps; fixed volume widths;
+  cameras through Windows' player without mpv (`media::camera_source`), the camera's
+  Native size marked *; the Media picture playing a silent copy of a video or camera
+  while in view (`media::VideoFrames`, `PatternWindow::video_position`,
+  `ui.video_preview`); shortcuts in `seraphim.keys.toml` (`keymap::Keymap`: several keys
+  per action, in-app ones configurable, unknown actions dropped, the old `[shortcuts]`
+  section read once with its old defaults moved to Ctrl+Alt+Shift); settings this version doesn't
+  know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`); every data file TOML
+  (`tomlfile`); Settings sections regrouped; `window.update_channel` (stable or
+  pre-release, `update::parse_releases`); `seraphim-cli media <monitor> camera <name>` and
+  `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); `seraphim-cli reset [queue|preview|blackouts]` and
+  `state`'s `queued`; CI
+  parses the PowerShell scripts in 5.1 and 7 (`scripts/lint-ps1.ps1`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

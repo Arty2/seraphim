@@ -1,14 +1,14 @@
 //! The update check's one network request.
 //!
-//! `GET https://api.github.com/repos/{repo}/releases/latest` through WinHTTP (Windows' own
+//! `GET https://api.github.com/repos/{repo}/releases` through WinHTTP (Windows' own
 //! HTTP stack, system proxy settings, TLS by Windows). No cookies, no identifiers: only the
 //! user agent "Seraphim/<version>" that GitHub's API requires. Runs on its own thread; the
-//! app turns it off in Settings → Window & Tray.
+//! app turns it off in Settings → About.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use seraphim_core::update::{Release, parse_latest};
+use seraphim_core::update::{Release, parse_releases, releases_path};
 use windows::Win32::Networking::WinHttp::{
     INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
@@ -43,16 +43,17 @@ impl UpdateCheck {
 }
 
 /// Checks after `delay`, then every `every`, until the [`UpdateCheck`] is dropped. `wake`
-/// runs after each answer.
+/// runs after each answer. `prerelease`: test versions count too.
 pub fn start(
     repo: &str,
+    prerelease: bool,
     delay: Duration,
     every: Duration,
     wake: impl Fn() + Send + 'static,
 ) -> std::io::Result<UpdateCheck> {
     let (tx, rx) = channel();
     let (stop_tx, stop_rx) = channel::<()>();
-    let path = format!("/repos/{repo}/releases/latest");
+    let path = releases_path(repo);
     // Waits `d`; false once the check was dropped (then no request is made).
     let wait = move |d: Duration| matches!(stop_rx.recv_timeout(d), Err(RecvTimeoutError::Timeout));
     std::thread::Builder::new()
@@ -63,7 +64,9 @@ pub fn start(
             }
             loop {
                 let result = match get(&path) {
-                    Ok((200, body)) => parse_latest(&body).map_or(Checked::None, Checked::Latest),
+                    Ok((200, body)) => {
+                        parse_releases(&body, prerelease).map_or(Checked::None, Checked::Latest)
+                    }
                     Ok((404, _)) => Checked::None,
                     Ok((status, _)) => Checked::Failed(format!("HTTP {status}")),
                     Err(e) => Checked::Failed(e),

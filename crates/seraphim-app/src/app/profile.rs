@@ -255,7 +255,7 @@ impl SeraphimApp {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.i18n.t("filter-profiles"), &["json"])
+            .add_filter(self.i18n.t("filter-profiles"), &["toml"])
             .pick_file()
         else {
             return;
@@ -324,8 +324,8 @@ impl SeraphimApp {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.i18n.t("filter-profiles"), &["json"])
-            .set_file_name("seraphim-profiles.json")
+            .add_filter(self.i18n.t("filter-profiles"), &["toml"])
+            .set_file_name("seraphim-profiles.toml")
             .save_file()
         else {
             return;

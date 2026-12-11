@@ -362,7 +362,7 @@ fn data_dirs() -> Option<DataDirs> {
     DataDirs::resolve(&exe_dir, roaming.as_deref(), local.as_deref())
 }
 
-/// Loads `seraphim.conf`, logging what happened. Returns the settings, a one-line
+/// Loads `seraphim.conf.toml`, logging what happened. Returns the settings, a one-line
 /// summary and the fixes (for Settings → Debug), and whether saving over the file is safe.
 fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool) {
     let loaded = Settings::load(path);

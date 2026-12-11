@@ -3,7 +3,7 @@
 //! mode" top-right. With Interactive on, the previews work as on the canvas: hover
 //! outlines a window, click focuses, drag moves (onto another tile: sends it there),
 //! double-click maximizes. Drag the background to move the widget; double-click it or
-//! use the tray icon to return to the full window. Previews run at Settings → Preview →
+//! use the tray icon to return to the full window. Previews run at Settings → Previews →
 //! Widget Frame Rate.
 
 use std::collections::HashMap;
@@ -198,7 +198,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             |ui| f(ui),
         );
     };
-    let interactive_tip = t("interactive-tip");
+    let interactive_tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &t("interactive-tip"),
+        seraphim_core::keymap::Action::Interactive,
+    );
     place(ui, rect.min + vec2(6.0, 6.0), &mut |ui| {
         if Btn::icon(Icon::Cursor1)
             .on(app.settings.ui.interactive)
@@ -209,7 +213,7 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             out.push(Command::ToggleInteractive);
         }
     });
-    // The widget's own frame rate (Settings → Preview → Widget Frame Rate).
+    // The widget's own frame rate (Settings → Previews → Widget Frame Rate).
     let fps = app.settings.preview.widget_fps;
     let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
     ui.scope_builder(

@@ -55,13 +55,13 @@ static PREVIEW_RGB: std::sync::atomic::AtomicU32 =
 static LIVE_RGB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(pack(LIVE_RED));
 
 /// What waits in Preview: its switch, picture and outlines. Green by default, as vision
-/// mixers mark Preview; Settings → Window & Tray → Preview Color.
+/// mixers mark Preview; Settings → Appearance → Preview Color.
 pub fn preview() -> Color32 {
     unpack(PREVIEW_RGB.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// What's Live (on the screen): its switch, picture and outlines, the Live dot. Red by
-/// default, as vision mixers mark Program; Settings → Window & Tray → Live Color.
+/// default, as vision mixers mark Program; Settings → Appearance → Live Color.
 pub fn live() -> Color32 {
     unpack(LIVE_RGB.load(std::sync::atomic::Ordering::Relaxed))
 }

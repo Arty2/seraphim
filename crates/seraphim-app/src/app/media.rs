@@ -24,7 +24,8 @@ impl SeraphimApp {
             egui::TextureHandle,
         > = images
             .into_iter()
-            .map(|(p, img)| {
+            .map(|(p, mut img)| {
+                crate::icons::guard_transparent(&mut img);
                 let tex = ctx.load_texture(
                     format!("pattern-file-{}", p.name()),
                     img,
@@ -331,6 +332,76 @@ impl SeraphimApp {
             i.turned = Some((deg, px, w, h));
             self.reopen_patterns(ctx);
         }
+    }
+
+    /// The Show panel's Media picture plays along with the screen: a silent copy of the
+    /// video, read at the screen's position, while a screen plays it; a camera's own
+    /// frames while it's the media. Only while the picture is in view (the panel open and
+    /// the Media section scrolled into sight), to spare the processor; never a link.
+    pub(super) fn sync_live_video(&mut self, ctx: &Context) {
+        let frame = ctx.cumulative_frame_nr();
+        let in_view = ctx
+            .data(|d| d.get_temp::<u64>(crate::views::pattern_window::media_in_view_id()))
+            .is_some_and(|at| frame.saturating_sub(at) <= 2);
+        let name = self.pattern_video.clone().filter(|n| {
+            self.settings.ui.video_preview
+                && self.pattern_window.is_some()
+                && in_view
+                && (seraphim_core::video::camera_of(n).is_some()
+                    || !seraphim_core::video::is_stream(n))
+        });
+        let camera = name
+            .as_deref()
+            .is_some_and(|n| seraphim_core::video::camera_of(n).is_some());
+        // A file follows the screen that plays it; a camera has no time to follow.
+        let at = if camera {
+            Some(0.0)
+        } else {
+            name.as_ref()
+                .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()))
+        };
+        let (Some(name), Some(at)) = (name, at) else {
+            self.live_video = None;
+            self.live_video_tex = None;
+            self.live_seen = None;
+            return;
+        };
+        // Runs on from the last report while it plays (reports come 2–10 times a second).
+        let now = std::time::Instant::now();
+        let seen = match self.live_seen {
+            Some((p, when)) if p == at => (p, when),
+            _ => (at, now),
+        };
+        self.live_seen = Some(seen);
+        let run_on = if self.video_paused {
+            0.0
+        } else {
+            now.duration_since(seen.1).as_secs_f64().min(1.0)
+        };
+        let target = seen.0 + run_on;
+        if self.live_video.as_ref().is_none_or(|l| l.name != name) {
+            self.live_video_tex = None;
+            self.live_video =
+                crate::media::LiveVideo::start(ctx, name.clone(), self.media_path(&name), target);
+        }
+        let Some(live) = &self.live_video else {
+            return;
+        };
+        live.follow(target);
+        if let Some(img) = live.newest() {
+            match &mut self.live_video_tex {
+                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                None => {
+                    self.live_video_tex =
+                        Some(ctx.load_texture("live video", img, egui::TextureOptions::LINEAR));
+                }
+            }
+        }
+    }
+
+    /// The Show panel's Media picture has a copy playing (or trying to).
+    pub fn live_video_running(&self) -> bool {
+        self.live_video.is_some()
     }
 
     /// What the output windows play when the media is a video.

@@ -47,7 +47,7 @@ pub fn exclude_from_capture(h: Hwnd) {
 }
 
 /// Lets screenshots and screen recorders see the window, or hides it from all capture
-/// (Settings → Window & Tray → Hide from screen captures).
+/// (Settings → General → Hide from screen captures).
 pub fn set_capture_excluded(h: Hwnd, excluded: bool) {
     let affinity = if excluded {
         WDA_EXCLUDEFROMCAPTURE

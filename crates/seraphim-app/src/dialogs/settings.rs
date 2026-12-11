@@ -16,6 +16,7 @@ use seraphim_core::settings::{
     WIDGET_FPS,
 };
 
+use seraphim_core::keymap::{Action, Keymap, MAX_KEYS, Refusal};
 use seraphim_core::shortcut::Shortcut;
 
 use crate::app::{Command, SeraphimApp};
@@ -38,28 +39,21 @@ const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
-/// The global shortcuts' rows, in [`seraphim_core::settings::ShortcutSettings`]' order:
-/// toggle widget, identify, find mouse, panic, blackout here.
-const GLOBAL_SHORTCUT_IDS: [&str; 5] = [
-    "sc-toggle-widget",
-    "sc-identify",
-    "sc-find-mouse",
-    "sc-panic",
-    "sc-blackout-here",
-];
-
-/// In the order the page shows them: the app itself, then what's on the canvas, what's
-/// on the screens, keeping changes safe, saved setups, keys, the pointer, and Debug.
-pub(crate) const SECTIONS: [(Section, Icon, &str); 10] = [
+/// In the order the page shows them: the app (About, General, Appearance), what's in
+/// its window (Previews, Canvas, other apps' windows), the show and keeping it safe,
+/// saved setups, keys, the pointer, and Debug.
+pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::About, Icon::Information, "nav-about"),
-    (Section::Window, Icon::Application, "nav-window"),
+    (Section::General, Icon::Settings, "nav-general"),
+    (Section::Appearance, Icon::Contrast, "nav-appearance"),
     (Section::Preview, Icon::Image, "nav-preview"),
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
+    (Section::AppWindows, Icon::Application, "nav-app-windows"),
     (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
-    (Section::FindMouse, Icon::Cursor1, "nav-find-mouse"),
+    (Section::Mouse, Icon::Cursor1, "nav-mouse"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -94,13 +88,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
-    let recording_before: Vec<&str> = GLOBAL_SHORTCUT_IDS
-        .into_iter()
-        .filter(|id| {
-            ctx.data(|d| d.get_temp::<bool>(Id::unique(("shortcut_recording", *id))))
-                .unwrap_or(false)
-        })
-        .collect();
+    let recording_before = recording(&ctx).is_some();
     let searching_before = !search_text(&ctx).is_empty();
     let modal = Modal::new(Id::unique("settings_modal"))
         .backdrop_color(Color32::from_black_alpha(140))
@@ -147,19 +135,33 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // read before this frame's keys cleared it.)
     // Esc while searching clears the search first, not the window.
     let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    if modal.should_close() && recording_before.is_empty() {
+    if modal.should_close() && !recording_before {
         if esc && searching_before {
             ctx.data_mut(|d| d.insert_temp(search_id(), String::new()));
         } else {
             out.push(Command::OpenSettings(false));
         }
     }
-    // Reset Defaults puts every shortcut back: drop recordings and their messages too.
-    if out.contains(&Command::ResetSettings) {
+    // A recording whose row wasn't drawn this frame (another section, or a search that
+    // hides it) ends: it would otherwise keep the global shortcuts paused, unseen.
+    let pass = ctx.cumulative_pass_nr();
+    if recording(&ctx).is_some()
+        && ctx.data(|d| d.get_temp::<u64>(recording_seen_id())) != Some(pass)
+    {
         ctx.data_mut(|d| {
-            for id in GLOBAL_SHORTCUT_IDS {
-                d.remove::<bool>(Id::unique(("shortcut_recording", id)));
-                d.remove::<String>(Id::unique(("shortcut_message", id)));
+            d.remove::<(Action, usize)>(recording_id());
+            for a in Action::ALL {
+                d.remove::<String>(message_id(a));
+            }
+        });
+    }
+    // Reset Defaults puts every shortcut back, and closing ends a recording: drop
+    // recordings and their messages.
+    if out.contains(&Command::ResetSettings) || out.contains(&Command::OpenSettings(false)) {
+        ctx.data_mut(|d| {
+            d.remove::<(Action, usize)>(recording_id());
+            for a in Action::ALL {
+                d.remove::<String>(message_id(a));
             }
         });
     }
@@ -334,16 +336,31 @@ fn page(
                 // Each section starts with a large title over a full-width line, so the
                 // sections stand apart in the one long page.
                 let searching = !search(ui).is_empty();
+                // A section's Reset (its own settings back to their defaults), asked for
+                // in a heading; done after the page, which holds the settings.
+                let mut reset: Option<Section> = None;
                 let mut heading = |ui: &mut Ui, section: Section, id: &str| {
                     if searching {
                         return;
                     }
                     ui.add_space(26.0);
-                    let resp = ui.label(
-                        RichText::new(app.i18n.t(id))
-                            .font(egui::FontId::new(20.0, theme::semibold()))
-                            .color(theme::TEXT),
-                    );
+                    let resp = ui
+                        .horizontal(|ui| {
+                            let title = ui.label(
+                                RichText::new(app.i18n.t(id))
+                                    .font(egui::FontId::new(20.0, theme::semibold()))
+                                    .color(theme::TEXT),
+                            );
+                            if !matches!(section, Section::About | Section::Debug) {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if section_reset(ui, app, section) {
+                                        reset = Some(section);
+                                    }
+                                });
+                            }
+                            title
+                        })
+                        .inner;
                     let (line, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
                     ui.painter().hline(
@@ -363,22 +380,18 @@ fn page(
                 let t = |id: &str| app.i18n.t(id);
 
                 heading(ui, Section::About, "nav-about");
-                if !searching {
-                    about(ui, app, out);
+                if searching {
+                    update_rows(ui, app, &mut s.window);
+                } else {
+                    about(ui, app, &mut s.window, out);
                 }
 
-                heading(ui, Section::Window, "nav-window");
+                heading(ui, Section::General, "nav-general");
                 toggle_row(
                     ui,
                     &t("set-autostart"),
                     Some(&t("set-autostart-sub")),
                     &mut s.window.start_with_windows,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-check-updates"),
-                    Some(&t("set-check-updates-sub")),
-                    &mut s.window.check_updates,
                 );
                 toggle_row(
                     ui,
@@ -400,6 +413,7 @@ fn page(
                 } else {
                     CloseButton::Quit
                 };
+                heading(ui, Section::Appearance, "nav-appearance");
                 row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
                         (Accent::Cyan, t("accent-cyan")),
@@ -528,7 +542,7 @@ fn page(
                     }
                 });
 
-                caps(ui, &t("show-windows-heading"));
+                heading(ui, Section::AppWindows, "nav-app-windows");
                 let bad = s.window_actions.bad_custom();
                 let keys_sub = if bad.is_empty() {
                     t("window-keys-sub")
@@ -570,51 +584,13 @@ fn page(
                     Some(&t("set-warn-audience-sub")),
                     &mut s.safety.warn_audience_drop,
                 );
+                toggle_row(
+                    ui,
+                    &t("set-video-preview"),
+                    Some(&t("set-video-preview-sub")),
+                    &mut s.ui.video_preview,
+                );
 
-                // The countdown's: typed, unset by default. Each field shows its own example,
-                // and the same keys in both are refused (one key can't do both).
-                let start_keys = s.shortcuts.clock_start.trim().parse::<Shortcut>().ok();
-                let reset_keys = s.shortcuts.clock_reset.trim().parse::<Shortcut>().ok();
-                let same = start_keys.is_some() && start_keys == reset_keys;
-                // Another global shortcut's keys can't be registered twice.
-                let globals = {
-                    let k = &s.shortcuts;
-                    [
-                        k.toggle_widget,
-                        k.identify,
-                        k.find_mouse,
-                        k.panic,
-                        k.blackout_here,
-                    ]
-                };
-                for (id, slot, example) in [
-                    ("sc-clock-start", &mut s.shortcuts.clock_start, "Ctrl+Alt+S"),
-                    ("sc-clock-reset", &mut s.shortcuts.clock_reset, "Ctrl+Alt+R"),
-                ] {
-                    let parsed = slot.trim().parse::<Shortcut>();
-                    let bad = !slot.trim().is_empty() && parsed.is_err();
-                    let sub = if bad {
-                        t("sc-not-a-shortcut")
-                    } else if let Some(k) = parsed
-                        .as_ref()
-                        .ok()
-                        .filter(|k| k.is_in_app() || globals.contains(k))
-                    {
-                        app.i18n
-                            .t_args("shortcut-taken", &[("keys", k.to_string().into())])
-                    } else if same {
-                        t("sc-clock-same")
-                    } else {
-                        t("sc-clock-sub")
-                    };
-                    row(ui, &t(id), Some(&sub), |ui| {
-                        ui.add(
-                            crate::widgets::field(slot)
-                                .hint_text(example)
-                                .desired_width(CONTROL_W),
-                        );
-                    });
-                }
                 heading(ui, Section::Safety, "nav-safety");
                 row(
                     ui,
@@ -726,52 +702,33 @@ fn page(
 
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
-                let defaults = seraphim_core::settings::ShortcutSettings::default();
-                // The countdown's keys can't be a global shortcut's too: one would fail
-                // to register.
-                let clock_keys: Vec<Shortcut> =
-                    [&s.shortcuts.clock_start, &s.shortcuts.clock_reset]
-                        .into_iter()
-                        .filter_map(|k| k.trim().parse::<Shortcut>().ok())
-                        .collect();
-                for (i, id) in GLOBAL_SHORTCUT_IDS.into_iter().enumerate() {
-                    let k = &mut s.shortcuts;
-                    let all = [
-                        k.toggle_widget,
-                        k.identify,
-                        k.find_mouse,
-                        k.panic,
-                        k.blackout_here,
-                    ];
-                    let others: Vec<Shortcut> = all
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, _)| *j != i)
-                        .map(|(_, s)| *s)
-                        .chain(clock_keys.iter().copied())
-                        .collect();
-                    let default = [
-                        defaults.toggle_widget,
-                        defaults.identify,
-                        defaults.find_mouse,
-                        defaults.panic,
-                        defaults.blackout_here,
-                    ][i];
-                    let slot = match i {
-                        0 => &mut k.toggle_widget,
-                        1 => &mut k.identify,
-                        2 => &mut k.find_mouse,
-                        3 => &mut k.panic,
-                        _ => &mut k.blackout_here,
-                    };
-                    shortcut_row(ui, app, &t(id), id, slot, default, &others);
+                for a in Action::globals().filter(|a| {
+                    !matches!(
+                        a,
+                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
+                    )
+                }) {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-show"));
+                // The Show panel's: global, none by default.
+                for a in [Action::ClockStart, Action::ClockReset] {
+                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
+                }
+                for n in 1..=seraphim_core::keymap::FOCUS_TIMER_SCREENS {
+                    let sub = t("sc-focus-timer-sub");
+                    keys_row(ui, app, &mut s.shortcuts, Action::FocusTimer(n), Some(&sub));
                 }
                 caps(ui, &t("shortcuts-app"));
-                for (id, keys) in APP_SHORTCUTS {
+                for a in Action::in_app() {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-fixed"));
+                for (id, keys) in FIXED_KEYS {
                     key_row(ui, &t(id), keys);
                 }
 
-                heading(ui, Section::FindMouse, "nav-find-mouse");
+                heading(ui, Section::Mouse, "nav-mouse");
                 toggle_row(
                     ui,
                     &t("find-mouse"),
@@ -860,6 +817,9 @@ fn page(
                 {
                     ui.add_space(20.0);
                     ui.label(RichText::new(t("settings-search-none")).color(theme::TEXT3));
+                }
+                if let Some(section) = reset {
+                    s.reset_section(section);
                 }
             });
     });
@@ -1012,50 +972,72 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.add_space(4.0);
     let mut remove = None;
     let mut set = None;
-    egui::Grid::new("window_apps_grid")
-        .num_columns(4)
-        .spacing(vec2(12.0, 4.0))
-        .striped(true)
-        .show(ui, |ui| {
-            for (exe, p) in &a.apps {
-                ui.label(RichText::new(exe).font(egui::FontId::monospace(12.0)));
-                let buf_id = Id::unique(("window_app_keys", exe.as_str()));
-                let mut text: String = ui
-                    .ctx()
-                    .data(|d| d.get_temp(buf_id))
-                    .unwrap_or_else(|| p.to_string());
-                let bad = text.parse::<Preferred>().is_err();
-                let resp = ui.add(
-                    crate::widgets::field(&mut text)
-                        .desired_width(120.0)
-                        .text_color(if bad { theme::DANGER } else { theme::TEXT }),
-                );
-                if resp.changed()
-                    && let Ok(v) = text.parse::<Preferred>()
-                {
-                    set = Some((exe.clone(), v));
-                }
-                if resp.has_focus() {
-                    ui.ctx().data_mut(|d| d.insert_temp(buf_id, text));
-                } else {
-                    ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
-                }
-                ui.label(
-                    RichText::new(preset_note(exe).unwrap_or(""))
-                        .font(theme::small())
-                        .color(theme::TEXT3),
-                );
-                if Btn::icon(Icon::TrashCan)
-                    .kind(Kind::Quiet)
-                    .tip(&t("window-apps-remove"))
-                    .show(ui)
-                    .clicked()
-                {
-                    remove = Some(exe.clone());
-                }
-                ui.end_row();
-            }
-        });
+    // A table across the page: the app, its keystroke (room for `Ctrl+Shift+F11`), the
+    // known app's note in the rest, Remove at the end; every other row shaded.
+    let gap = 12.0;
+    let width = ui.available_width();
+    let exe_w = (width * APP_COLUMN_SHARE).max(120.0);
+    let keys_w = (width * KEYS_COLUMN_SHARE).max(160.0);
+    let note_w = (width - exe_w - keys_w - theme::BUTTON_H - 3.0 * gap).max(0.0);
+    for (k, (exe, p)) in a.apps.iter().enumerate() {
+        let (row, _) = ui.allocate_exact_size(vec2(width, theme::BUTTON_H + 4.0), Sense::hover());
+        if k % 2 == 1 {
+            ui.painter()
+                .rect_filled(row, egui::CornerRadius::ZERO, ui.visuals().faint_bg_color);
+        }
+        let mut cells = ui.new_child(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        let ui = &mut cells;
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_sized(
+            vec2(exe_w, theme::BUTTON_H),
+            egui::Label::new(RichText::new(exe).font(egui::FontId::monospace(12.0))).truncate(),
+        );
+        let buf_id = Id::unique(("window_app_keys", exe.as_str()));
+        let mut text: String = ui
+            .ctx()
+            .data(|d| d.get_temp(buf_id))
+            .unwrap_or_else(|| p.to_string());
+        let bad = text.parse::<Preferred>().is_err();
+        let resp = ui.add_sized(
+            vec2(keys_w, theme::BUTTON_H),
+            crate::widgets::field(&mut text).text_color(if bad {
+                theme::DANGER
+            } else {
+                theme::TEXT
+            }),
+        );
+        if resp.changed()
+            && let Ok(v) = text.parse::<Preferred>()
+        {
+            set = Some((exe.clone(), v));
+        }
+        if resp.has_focus() {
+            ui.ctx().data_mut(|d| d.insert_temp(buf_id, text));
+        } else {
+            ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
+        }
+        ui.add_sized(
+            vec2(note_w, theme::BUTTON_H),
+            egui::Label::new(
+                RichText::new(preset_note(exe).unwrap_or(""))
+                    .font(theme::small())
+                    .color(theme::TEXT3),
+            )
+            .truncate(),
+        );
+        if Btn::icon(Icon::TrashCan)
+            .kind(Kind::Quiet)
+            .tip(&t("window-apps-remove"))
+            .show(ui)
+            .clicked()
+        {
+            remove = Some(exe.clone());
+        }
+    }
     if let Some(exe) = remove {
         a.apps.remove(&exe);
     }
@@ -1068,15 +1050,14 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
         ui.ctx().data(|d| d.get_temp(new_id)).unwrap_or_default();
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.add(
-            crate::widgets::field(&mut exe)
-                .hint_text("app.exe")
-                .desired_width(160.0),
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_sized(
+            vec2(exe_w, theme::BUTTON_H),
+            crate::widgets::field(&mut exe).hint_text("app.exe"),
         );
-        ui.add(
-            crate::widgets::field(&mut keys)
-                .hint_text("F11")
-                .desired_width(120.0),
+        ui.add_sized(
+            vec2(keys_w, theme::BUTTON_H),
+            crate::widgets::field(&mut keys).hint_text("F11"),
         );
         let parsed = keys.parse::<Preferred>().ok();
         let ok = !exe.trim().is_empty() && parsed.is_some();
@@ -1103,6 +1084,10 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.add_space(8.0);
 }
 
+/// Maximize Apps: the app's column and the keystroke's, as shares of the page's width.
+const APP_COLUMN_SHARE: f32 = 0.28;
+const KEYS_COLUMN_SHARE: f32 = 0.3;
+
 /// A colour swatch's width in a settings row.
 const COLOR_W: f32 = 48.0;
 
@@ -1126,6 +1111,17 @@ fn color_button(ui: &mut Ui, c: &mut seraphim_core::settings::Rgb) {
 /// A settings row (`.dc .row`): label with optional grey subtitle, control on the right,
 /// thin line below.
 fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui)) {
+    row_tinted(ui, label, sub, theme::TEXT3, control);
+}
+
+/// A settings row whose line under the label is in `sub_color` (yellow for a warning).
+fn row_tinted(
+    ui: &mut Ui,
+    label: &str,
+    sub: Option<&str>,
+    sub_color: Color32,
+    control: impl FnOnce(&mut Ui),
+) {
     if !matches_search(ui, label, sub) {
         return;
     }
@@ -1138,7 +1134,7 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
         ui.painter().layout(text.to_owned(), font, color, text_w)
     };
     let label_g = wrapped(label, theme::body(), theme::TEXT);
-    let sub_g = sub.map(|s| wrapped(s, theme::small(), theme::TEXT3));
+    let sub_g = sub.map(|s| wrapped(s, theme::small(), sub_color));
     let text_h = label_g.size().y + sub_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
     let h = (if sub.is_some() { 48.0_f32 } else { 40.0 }).max(text_h + 16.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
@@ -1147,7 +1143,7 @@ fn row(ui: &mut Ui, label: &str, sub: Option<&str>, control: impl FnOnce(&mut Ui
     let sub_top = top + label_g.size().y + 2.0;
     p.galley(pos2(rect.left(), top), label_g, theme::TEXT);
     if let Some(g) = sub_g {
-        p.galley(pos2(rect.left(), sub_top), g, theme::TEXT3);
+        p.galley(pos2(rect.left(), sub_top), g, sub_color);
     }
     p.hline(
         rect.x_range(),
@@ -1181,138 +1177,237 @@ fn toggle_row(ui: &mut Ui, label: &str, sub: Option<&str>, value: &mut bool) {
     });
 }
 
-/// A tooltip with its in-app shortcut after it ("Undo  Ctrl+Z"), from
-/// [`APP_SHORTCUTS`] so the two can't drift apart.
-pub fn tip_with_keys(tip: &str, shortcut_id: &str) -> String {
-    match shortcut_keys(shortcut_id) {
-        Some(keys) => format!("{tip}  {keys}"),
-        None => tip.to_owned(),
+/// A tooltip with an action's keys after it ("Undo  Ctrl+Z"), as Settings has them.
+pub fn tip_with_keys(app: &SeraphimApp, tip: &str, a: Action) -> String {
+    let keys = app.settings.shortcuts.text(a);
+    if keys.is_empty() {
+        tip.to_owned()
+    } else {
+        format!("{tip}  {keys}")
     }
 }
 
-/// The keys of an in-app shortcut ([`APP_SHORTCUTS`]) by its id.
-pub fn shortcut_keys(shortcut_id: &str) -> Option<&'static str> {
-    APP_SHORTCUTS
-        .iter()
-        .find(|(id, _)| *id == shortcut_id)
-        .map(|(_, keys)| *keys)
-}
-
-/// In-app shortcuts, fixed; a global one can't take them.
-const APP_SHORTCUTS: &[(&str, &str)] = &[
-    ("sc-palette", "Ctrl+K"),
-    ("sc-select", "1 … 9"),
-    ("sc-view", "Ctrl+T"),
-    ("sc-preview", "Ctrl+P"),
-    ("sc-interactive", "Ctrl+I"),
-    ("sc-inspector", "Ctrl+J"),
-    ("sc-blackout-tile", "Ctrl+B"),
+/// Seraphim's own keys that can't be changed: ranges, plain keys, and the mouse.
+const FIXED_KEYS: &[(&str, &str)] = &[
+    ("sc-select", "Ctrl+Alt+1 … 9"),
     ("sc-timer-start", "Space / Enter"),
     ("sc-timer-reset", "Ctrl+Enter"),
     ("sc-timer-adjust", "↑ ↓ → ←"),
     ("sc-deselect", "Esc"),
     ("sc-widget-esc", "Esc Esc"),
-    ("sc-widget-toggle", "Ctrl+W"),
-    ("sc-quit", "Ctrl+Shift+W"),
     ("sc-quit-click", "Ctrl+Shift+Click"),
     ("sc-send-unasked", "Shift+Drop"),
     ("sc-sounds", "Ctrl+1 … Ctrl+9"),
     ("sc-music", "Ctrl+0"),
     ("sc-stop-sounds", "Ctrl+Shift+0"),
-    ("sc-apply", "Ctrl+Enter"),
-    ("sc-undo", "Ctrl+Z"),
-    ("sc-redo", "Ctrl+Y"),
 ];
 
-/// A global shortcut: click the key cap, then press the new keys (Esc cancels). Needs
-/// Ctrl, Alt or Win, and mustn't clash with another shortcut. ↺ puts the default back.
-fn shortcut_row(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    label: &str,
-    id: &str,
-    value: &mut Shortcut,
-    default: Shortcut,
-    others: &[Shortcut],
-) {
+/// The text id of an action's row.
+pub fn action_label(app: &SeraphimApp, a: Action) -> String {
+    let id = match a {
+        Action::ToggleWidget => "sc-toggle-widget",
+        Action::Identify => "sc-identify",
+        Action::FindMouse => "sc-find-mouse",
+        Action::Panic => "sc-panic",
+        Action::BlackoutHere => "sc-blackout-here",
+        Action::ClockStart => "sc-clock-start",
+        Action::ClockReset => "sc-clock-reset",
+        Action::FocusTimer(n) => {
+            return app
+                .i18n
+                .t_args("sc-focus-timer", &[("n", i64::from(n).into())]);
+        }
+        Action::Palette => "sc-palette",
+        Action::SwitchView => "sc-view",
+        Action::Previews => "sc-preview",
+        Action::Interactive => "sc-interactive",
+        Action::Inspector => "sc-inspector",
+        Action::BlackoutTile => "sc-blackout-tile",
+        Action::Apply => "sc-apply",
+        Action::Undo => "sc-undo",
+        Action::Redo => "sc-redo",
+        Action::WidgetMode => "sc-widget-toggle",
+        Action::Quit => "sc-quit",
+    };
+    app.i18n.t(id)
+}
+
+/// Which action's key is being recorded, and which of its keys (its count: a new one).
+fn recording_id() -> Id {
+    Id::unique("shortcut_recording")
+}
+
+/// The frame (pass) the recording row was last drawn in.
+fn recording_seen_id() -> Id {
+    Id::unique("shortcut_recording_seen")
+}
+
+pub fn recording(ctx: &egui::Context) -> Option<(Action, usize)> {
+    ctx.data(|d| d.get_temp(recording_id()))
+}
+
+/// Why the last key pressed for this action wasn't taken.
+fn message_id(a: Action) -> Id {
+    Id::unique(("shortcut_message", a))
+}
+
+/// An action's keys on one row: + adds one, a click on a key changes it (Esc cancels),
+/// its × (on hover) takes it away, ⚠ marks one another app already has, ↺ puts the
+/// defaults back. Each needs Ctrl, Alt or Win and can't be another action's.
+fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: Option<&str>) {
     let t = |id: &str| app.i18n.t(id);
-    let rec_id = Id::unique(("shortcut_recording", id));
-    let msg_id = Id::unique(("shortcut_message", id));
-    let recording: bool = ui.ctx().data(|d| d.get_temp(rec_id)).unwrap_or(false);
-    let message: Option<String> = ui.ctx().data(|d| d.get_temp(msg_id));
-    row(ui, label, message.as_deref(), |ui| {
-        if *value != default {
-            let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-            Icon::Reset.paint(
-                ui,
-                r.shrink(4.0),
-                if resp.hovered() {
-                    theme::TEXT
-                } else {
-                    theme::TEXT3
-                },
-            );
-            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() {
-                if others.contains(&default) {
-                    // Another shortcut has the default now: say so rather than do nothing.
-                    let m = app
-                        .i18n
-                        .t_args("shortcut-taken", &[("keys", default.to_string().into())]);
-                    ui.ctx().data_mut(|d| d.insert_temp(msg_id, m));
-                } else {
-                    *value = default;
-                    ui.ctx().data_mut(|d| d.remove::<String>(msg_id));
+    let ctx = ui.ctx().clone();
+    let msg_id = message_id(a);
+    let message: Option<String> = ctx.data(|d| d.get_temp(msg_id));
+    let rec = recording(&ctx)
+        .filter(|(r, _)| *r == a)
+        .map(|(_, slot)| slot);
+    let label = action_label(app, a);
+    let list = keys.keys(a).to_vec();
+    // Another app has one of the keys: say so under the label, in yellow.
+    let clashes = a.is_global() && list.iter().any(|k| app.shortcut_clashes(*k));
+    let clash_text = clashes.then(|| t("shortcut-clash-tip"));
+    // A refusal or a clash shows in yellow; the description otherwise.
+    let (line, line_color) = match (message.as_deref(), clash_text.as_deref()) {
+        (Some(m), _) => (Some(m), theme::WARNING),
+        (None, Some(c)) => (Some(c), theme::WARNING),
+        (None, None) => (sub, theme::TEXT3),
+    };
+    let refused = message.is_some();
+    // Whether the row was drawn (a search can hide it).
+    let mut shown = false;
+    row_tinted(ui, &label, line, line_color, |ui| {
+        shown = true;
+        let set_message = |m: Option<String>| {
+            ctx.data_mut(|d| match m {
+                Some(m) => {
+                    d.insert_temp(msg_id, m);
                 }
+                None => d.remove::<String>(msg_id),
+            });
+        };
+        let stop = || ctx.data_mut(|d| d.remove::<(Action, usize)>(recording_id()));
+        // ↺ at the right end, while the keys aren't the defaults.
+        if list != a.defaults() {
+            // A default another action has now: yellow, and the tip says whose it is
+            // (a reset takes it from there).
+            let taken = a
+                .defaults()
+                .into_iter()
+                .find_map(|d| keys.owner(d).filter(|o| *o != a).map(|o| (d, o)));
+            let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+            let color = match (taken.is_some(), resp.hovered()) {
+                (true, _) => theme::WARNING,
+                (false, true) => theme::TEXT,
+                (false, false) => theme::TEXT3,
+            };
+            Icon::Reset.paint(ui, r.shrink(4.0), color);
+            let tip = match taken {
+                Some((k, other)) => app.i18n.t_args(
+                    "shortcut-reset-taken-tip",
+                    &[
+                        ("keys", k.to_string().into()),
+                        ("action", action_label(app, other).into()),
+                    ],
+                ),
+                None => t("shortcut-reset-tip"),
+            };
+            if resp.on_hover_text(tip).clicked() {
+                keys.reset([a]);
+                stop();
+                set_message(None);
             }
             ui.add_space(6.0);
         }
-        let text = if recording {
-            t("shortcut-press")
-        } else {
-            value.to_string()
-        };
-        let resp = key_cap(ui, &text, recording).on_hover_text(t("shortcut-edit-tip"));
-        if resp.clicked() {
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(rec_id, !recording);
-                d.remove::<String>(msg_id);
-            });
+        // Right to left: a new key being recorded, then the keys from the last.
+        if rec == Some(list.len()) {
+            key_cap(ui, &t("shortcut-press"), true, refused, false);
         }
-        if !recording {
+        let removable = list.len() > 1 || a.can_be_empty();
+        for (slot, k) in list.iter().enumerate().rev() {
+            let recording = rec == Some(slot);
+            let text = if recording {
+                t("shortcut-press")
+            } else {
+                k.to_string()
+            };
+            // Another app has it: a yellow border, and ⚠ on its left.
+            let clash = !recording && a.is_global() && app.shortcut_clashes(*k);
+            let cap = key_cap(
+                ui,
+                &text,
+                recording,
+                clash || (recording && refused),
+                removable && !recording,
+            );
+            if cap.remove {
+                let mut l = list.clone();
+                l.remove(slot);
+                keys.set(a, l);
+                stop();
+                set_message(None);
+            } else if cap.response.on_hover_text(t("shortcut-edit-tip")).clicked() {
+                ctx.data_mut(|d| {
+                    if recording {
+                        d.remove::<(Action, usize)>(recording_id());
+                    } else {
+                        d.insert_temp(recording_id(), (a, slot));
+                    }
+                });
+                set_message(None);
+            }
+            if clash {
+                clash_sign(ui);
+            }
+            ui.add_space(4.0);
+        }
+        if list.is_empty() && rec.is_none() {
+            ui.label(RichText::new(t("shortcut-none")).color(theme::TEXT3));
+            ui.add_space(4.0);
+        }
+        // + at the left, while there's room for another key.
+        if list.len() < MAX_KEYS && rec != Some(list.len()) {
+            let add = Btn::icon(Icon::Add)
+                .kind(Kind::Quiet)
+                .tip(&t("shortcut-add-tip"))
+                .show(ui);
+            if add.clicked() {
+                ctx.data_mut(|d| d.insert_temp(recording_id(), (a, list.len())));
+                set_message(None);
+            }
+        }
+        let Some(slot) = rec else {
             return;
-        }
-        // The next key with modifiers becomes the shortcut.
+        };
+        // The next key with modifiers becomes that key.
         let pressed = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
                 egui::Event::Key {
                     key,
+                    physical_key,
                     pressed: true,
                     modifiers,
                     ..
-                } => Some((*key, *modifiers)),
+                } => Some((*key, *physical_key, *modifiers)),
                 _ => None,
             })
         });
-        let Some((key, mods)) = pressed else {
+        let Some((key, physical, mods)) = pressed else {
             return;
-        };
-        let done = |ui: &mut Ui, msg: Option<String>| {
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(rec_id, false);
-                match msg {
-                    Some(m) => {
-                        d.insert_temp(msg_id, m);
-                    }
-                    None => d.remove::<String>(msg_id),
-                }
-            });
         };
         if key == egui::Key::Escape && !mods.any() {
-            done(ui, None);
+            stop();
+            set_message(None);
             return;
         }
-        let Some(k) = to_key(key) else {
-            done(ui, Some(t("shortcut-bad-key")));
+        // Modifiers alone: wait for the key.
+        let Some(k) = to_key(key).or_else(|| physical.and_then(to_key)) else {
+            // Keep listening: the input stays open, in yellow, for another try.
+            if !matches!(key, egui::Key::Escape) {
+                set_message(Some(t("shortcut-bad-key")));
+            } else {
+                stop();
+            }
             return;
         };
         let new = Shortcut {
@@ -1320,31 +1415,94 @@ fn shortcut_row(
             shift: mods.shift,
             alt: mods.alt,
             // egui doesn't report the Windows key; Win+… shortcuts can be set in
-            // seraphim.conf.
+            // seraphim.keys.toml.
             win: false,
             key: k,
         };
-        let in_app = new.is_in_app()
-            || APP_SHORTCUTS
-                .iter()
-                .any(|(_, keys)| keys.parse::<Shortcut>().is_ok_and(|a| a == new));
-        let msg = if !(new.ctrl || new.alt || new.win) {
-            Some(t("shortcut-needs-modifier"))
-        } else if others.contains(&new) || in_app {
-            Some(
+        if list.get(slot) == Some(&new) {
+            stop();
+            set_message(None);
+            return;
+        }
+        // A refused key keeps the input open, in yellow, until another key or Esc.
+        let msg = match keys.why_not(a, new) {
+            None => {
+                stop();
+                let mut l = list.clone();
+                if slot < l.len() {
+                    l[slot] = new;
+                } else {
+                    l.push(new);
+                }
+                keys.set(a, l);
+                None
+            }
+            Some(Refusal::NoModifier) => Some(t("shortcut-needs-modifier")),
+            Some(Refusal::Fixed) => Some(
                 app.i18n
-                    .t_args("shortcut-taken", &[("keys", new.to_string().into())]),
-            )
-        } else {
-            *value = new;
-            None
+                    .t_args("shortcut-fixed", &[("keys", new.to_string().into())]),
+            ),
+            Some(Refusal::Taken(other)) => Some(app.i18n.t_args(
+                "shortcut-taken-by",
+                &[
+                    ("keys", new.to_string().into()),
+                    ("action", action_label(app, other).into()),
+                ],
+            )),
         };
-        done(ui, msg);
+        set_message(msg);
     });
+    // Still recording on a row that's on screen: keep it (see `show`).
+    if shown && recording(&ctx).is_some_and(|(r, _)| r == a) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(recording_seen_id(), pass));
+    }
+}
+
+/// A section heading's Reset: its settings back to their defaults. It asks again: the
+/// first click turns it red for a few seconds, the second resets. Whether to reset now.
+fn section_reset(ui: &mut Ui, app: &SeraphimApp, section: Section) -> bool {
+    const ASK_SECS: f64 = 4.0;
+    let id = Id::unique(("reset_section_asked", section as u8));
+    let now = ui.input(|i| i.time);
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .is_some_and(|t| now - t < ASK_SECS);
+    let clicked = Btn::icon(Icon::Reset)
+        .kind(if asked { Kind::Danger } else { Kind::Quiet })
+        .tip(&app.i18n.t(if asked {
+            "reset-section-again-tip"
+        } else {
+            "reset-section-tip"
+        }))
+        .show(ui)
+        .clicked();
+    if asked {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(ASK_SECS));
+    }
+    if !clicked {
+        return false;
+    }
+    if asked {
+        ui.ctx().data_mut(|d| d.remove::<f64>(id));
+        true
+    } else {
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+        false
+    }
+}
+
+/// The yellow sign left of a global shortcut another app already has (it couldn't be
+/// registered), with why in its tip.
+fn clash_sign(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, theme::ICON_SMALL), Sense::hover());
+    Icon::WarningAlt.paint(ui, r, theme::WARNING);
 }
 
 /// egui's key → a shortcut key (letters, digits, F-keys, Enter, Space, Tab, arrows).
-fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
+pub fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
     use egui::Key as E;
     use seraphim_core::shortcut::Key as K;
     let name = k.name();
@@ -1373,13 +1531,35 @@ fn to_key(k: egui::Key) -> Option<seraphim_core::shortcut::Key> {
     })
 }
 
-/// A shortcut drawn as a key cap; accent while recording.
-fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
-    let color = if active { theme::accent() } else { theme::TEXT };
+/// A key cap's response, and whether its × was clicked.
+struct Cap {
+    response: egui::Response,
+    remove: bool,
+}
+
+/// A shortcut drawn as a key cap: an accent border while recording, a warning one when
+/// another app has the keys. A removable one has room on its right for a × shown on
+/// hover.
+fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -> Cap {
+    const X_W: f32 = 14.0;
+    // Yellow wins: a refused or clashing key reads as a warning even while recording.
+    let edge = if warn {
+        theme::WARNING
+    } else if active {
+        theme::accent()
+    } else {
+        theme::LINE
+    };
+    let color = if active && !warn {
+        theme::accent()
+    } else {
+        theme::TEXT
+    };
     let g = ui
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
-    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0, 6.0), Sense::click());
+    let extra = if removable { X_W } else { 0.0 };
+    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0 + extra, 6.0), Sense::click());
     let fill = if resp.hovered() {
         Color32::from_rgb(0x38, 0x38, 0x38)
     } else {
@@ -1389,11 +1569,27 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool) -> egui::Response {
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(1.0, if active { theme::accent() } else { theme::LINE }),
+        Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
-    resp
+    let mut remove = false;
+    if removable && resp.hovered() {
+        let x = Rect::from_min_max(pos2(r.right() - X_W - 4.0, r.top()), r.right_bottom());
+        let over = resp.hover_pos().is_some_and(|p| x.contains(p));
+        ui.painter().text(
+            x.center(),
+            Align2::CENTER_CENTER,
+            "×",
+            egui::FontId::proportional(14.0),
+            if over { theme::TEXT } else { theme::TEXT3 },
+        );
+        remove = over && resp.clicked();
+    }
+    Cap {
+        response: resp,
+        remove,
+    }
 }
 
 /// A fixed shortcut shown as a key cap.
@@ -1417,7 +1613,38 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     });
 }
 
-fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+/// About's update settings: the automatic check, and which releases count.
+fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::WindowSettings) {
+    use seraphim_core::settings::UpdateChannel;
+    let t = |id: &str| app.i18n.t(id);
+    toggle_row(
+        ui,
+        &t("set-check-updates"),
+        Some(&t("set-check-updates-sub")),
+        &mut w.check_updates,
+    );
+    row(
+        ui,
+        &t("set-update-channel"),
+        Some(&t("set-update-channel-sub")),
+        |ui| {
+            let opts = [
+                (UpdateChannel::Stable, t("update-channel-stable")),
+                (UpdateChannel::PreRelease, t("update-channel-prerelease")),
+            ];
+            if let Some(v) = dropdown(ui, w.update_channel, &opts, CONTROL_W) {
+                w.update_channel = v;
+            }
+        },
+    );
+}
+
+fn about(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    w: &mut seraphim_core::settings::WindowSettings,
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -1477,7 +1704,10 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .font(egui::FontId::proportional(12.0))
             .color(theme::TEXT3),
     );
-    ui.add_space(12.0);
+    ui.add_space(6.0);
+    // Updates, just above Check for Updates.
+    update_rows(ui, app, w);
+    ui.add_space(8.0);
     // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
     // and on its line, at the right, Check for Updates.
     let open_id = changelog_open_id();
@@ -1535,6 +1765,12 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     )
                     .color(theme::TEXT3),
                 );
+            } else if app.update_status == "no published release" {
+                // Nothing published (or the repository isn't public): said, so the
+                // button doesn't just go back to how it was.
+                ui.label(RichText::new(t("update-none-published")).color(theme::TEXT3));
+            } else if app.update_status.starts_with("failed") {
+                ui.label(RichText::new(t("update-failed")).color(theme::TEXT3));
             }
         });
     });
@@ -1675,22 +1911,18 @@ fn copy_button(ui: &mut Ui, app: &SeraphimApp, id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::APP_SHORTCUTS;
+    use super::FIXED_KEYS;
 
     #[test]
-    fn every_app_shortcut_has_a_name_and_its_own_keys() {
+    fn every_fixed_shortcut_has_a_name_and_its_own_keys() {
         let ftl = include_str!("../../../../assets/i18n/en/seraphim.ftl");
         let mut seen = std::collections::HashSet::new();
-        for (id, keys) in APP_SHORTCUTS {
+        for (id, keys) in FIXED_KEYS {
             assert!(
                 ftl.lines().any(|l| l.starts_with(&format!("{id} = "))),
                 "{id} has no string"
             );
-            // Ctrl+Enter is two actions in two places: over a timer's tile it resets,
-            // elsewhere it applies.
-            if *keys != "Ctrl+Enter" {
-                assert!(seen.insert(*keys), "{keys} is taken twice");
-            }
+            assert!(seen.insert(*keys), "{keys} is taken twice");
         }
     }
 }

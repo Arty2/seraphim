@@ -53,6 +53,11 @@ impl SeraphimApp {
             .fading_out
             .iter()
             .map(|(_, _, b, layer)| (*layer, b.hwnd()));
+        // A picture fading out still covers its screen until it's gone.
+        let closing = self
+            .closing_outputs
+            .iter()
+            .map(|(_, _, o)| (Overlay::Pattern, o.win.hwnd()));
         let seams = self.seams.iter().map(|(_, s)| (Overlay::Seam, s.hwnd()));
         let desktops = self
             .overlapped
@@ -61,6 +66,7 @@ impl SeraphimApp {
         let overlays = overlay_layers(
             desktops
                 .chain(outputs)
+                .chain(closing)
                 .chain(masks)
                 .chain(seams)
                 .chain(fading)
@@ -107,6 +113,7 @@ impl SeraphimApp {
             || !self.seams.is_empty()
             || !self.overlapped.is_empty()
             || !self.fading_out.is_empty()
+            || !self.closing_outputs.is_empty()
     }
 
     /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
@@ -133,7 +140,8 @@ impl SeraphimApp {
             (self.blackouts.contains_key(g)
                 || self.fading_out.iter().any(|(_, f, ..)| f == g)
                 || self.masks.get(g).is_some_and(|v| !v.is_empty())
-                || self.outputs.contains_key(g))
+                || self.outputs.contains_key(g)
+                || self.closing_outputs.iter().any(|(_, f, _)| f == g))
                 && (m.rect.x..m.rect.right()).contains(&cx)
                 && (m.rect.y..m.rect.bottom()).contains(&cy)
         })

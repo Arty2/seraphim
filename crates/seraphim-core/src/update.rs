@@ -1,13 +1,13 @@
 //! The update check: reading GitHub's answer.
 //!
-//! GitHub's "latest release" answer and whether it's newer than this build. The request
-//! itself is made by `seraphim-win` (WinHTTP); it's the only network request Seraphim
-//! makes, and Settings → Window & Tray turns it off.
+//! GitHub's list of releases, the newest one for the update channel, and whether it's
+//! newer than this build. The request itself is made by `seraphim-win` (WinHTTP); it's
+//! the only network request Seraphim makes, and Settings → About turns it off.
 
 /// Where releases are published.
 pub const REPO: &str = "Arty2/seraphim";
 
-/// The latest release GitHub reports.
+/// The newest release GitHub lists for the channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     /// "v0.2.0".
@@ -19,7 +19,7 @@ pub struct Release {
 }
 
 #[derive(serde::Deserialize)]
-struct Latest {
+struct Listed {
     tag_name: String,
     html_url: String,
     #[serde(default)]
@@ -30,34 +30,70 @@ struct Latest {
     prerelease: bool,
 }
 
-/// Reads `GET /repos/{owner}/{repo}/releases/latest`. Drafts and pre-releases don't count.
-pub fn parse_latest(json: &str) -> Option<Release> {
-    let l: Latest = serde_json::from_str(json).ok()?;
-    if l.draft || l.prerelease {
-        return None;
-    }
-    // Only links to GitHub, whatever the answer says.
-    if !l.html_url.starts_with("https://github.com/") {
-        return None;
-    }
-    Some(Release {
-        tag: l.tag_name,
-        url: l.html_url,
-        notes: l.body.unwrap_or_default(),
-    })
+/// The path of GitHub's release list, newest first.
+pub fn releases_path(repo: &str) -> String {
+    format!("/repos/{repo}/releases?per_page=30")
 }
 
-/// "v1.2.3" / "1.2" → (1, 2, 3, true); a pre-release (-beta) ranks below its release, so
-/// the last field is false for it. Build metadata (+abc) is ignored.
-fn version(s: &str) -> Option<(u64, u64, u64, bool)> {
+/// Reads `GET /repos/{owner}/{repo}/releases`: the newest release by version. Drafts
+/// never count; test versions (pre-releases) only with `prerelease`.
+pub fn parse_releases(json: &str, prerelease: bool) -> Option<Release> {
+    let list: Vec<Listed> = serde_json::from_str(json).ok()?;
+    list.into_iter()
+        .filter(|l| !l.draft && (prerelease || !l.prerelease))
+        // Only links to GitHub, whatever the answer says.
+        .filter(|l| l.html_url.starts_with("https://github.com/"))
+        .filter_map(|l| version(&l.tag_name).map(|v| (v, l)))
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, l)| Release {
+            tag: l.tag_name,
+            url: l.html_url,
+            notes: l.body.unwrap_or_default(),
+        })
+}
+
+/// A version's parts, in the order versions sort: "v1.2.3-beta.2" → 1, 2, 3, then the
+/// test part (beta.2), which ranks below the release itself. Build metadata (+abc) is
+/// ignored.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Version {
+    core: (u64, u64, u64),
+    /// `None` for a release, which ranks above any of its test versions.
+    test: std::cmp::Reverse<Option<std::cmp::Reverse<Vec<Part>>>>,
+}
+
+/// One dot-separated piece of a test version: numbers sort as numbers, below words.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Number(u64),
+    Word(String),
+}
+
+fn version(s: &str) -> Option<Version> {
     let s = s.trim().trim_start_matches(['v', 'V']);
-    let core = s.split(['-', '+', ' ']).next()?;
-    let release = !s[core.len()..].starts_with('-');
+    let s = s.split(['+', ' ']).next()?;
+    let (core, test) = match s.split_once('-') {
+        Some((c, t)) => (c, Some(t)),
+        None => (s, None),
+    };
     let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
     let major = parts.next()??;
     let minor = parts.next().flatten().unwrap_or(0);
     let patch = parts.next().flatten().unwrap_or(0);
-    Some((major, minor, patch, release))
+    let test = test.map(|t| {
+        std::cmp::Reverse(
+            t.split('.')
+                .map(|p| {
+                    p.parse()
+                        .map_or_else(|_| Part::Word(p.to_owned()), Part::Number)
+                })
+                .collect(),
+        )
+    });
+    Some(Version {
+        core: (major, minor, patch),
+        test: std::cmp::Reverse(test),
+    })
 }
 
 /// Whether `tag` is a newer version than `current`.
@@ -83,15 +119,35 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_latest_release() {
-        let json = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/Arty2/seraphim/releases/tag/v0.2.0","body":"Notes","draft":false,"prerelease":false,"assets":[]}"#;
-        let r = parse_latest(json).unwrap();
-        assert_eq!(r.tag, "v0.2.0");
-        assert_eq!(r.notes, "Notes");
-        assert!(parse_latest(r#"{"message":"Not Found"}"#).is_none());
-        let pre = json.replace(r#""prerelease":false"#, r#""prerelease":true"#);
-        assert!(parse_latest(&pre).is_none());
+    fn test_versions_sort_by_their_numbers() {
+        assert!(is_newer("v0.4.0-beta.2", "0.4.0-beta.1"));
+        assert!(is_newer("v0.4.0-beta.10", "0.4.0-beta.9"));
+        assert!(is_newer("v0.4.0-beta", "0.4.0-alpha.3"));
+        assert!(is_newer("v0.4.0-rc.1", "0.4.0-beta.4"));
+        assert!(!is_newer("v0.4.0-rc.1", "0.4.0"));
+    }
+
+    #[test]
+    fn reads_the_newest_release_for_the_channel() {
+        let one = |tag: &str, pre: bool, draft: bool| {
+            format!(
+                r#"{{"tag_name":"{tag}","html_url":"https://github.com/Arty2/seraphim/releases/tag/{tag}","body":"Notes {tag}","draft":{draft},"prerelease":{pre},"assets":[]}}"#
+            )
+        };
+        let json = format!(
+            "[{},{},{},{}]",
+            one("v0.5.0", false, true),
+            one("v0.4.1-beta.1", true, false),
+            one("v0.4.0", false, false),
+            one("v0.3.9", false, false)
+        );
+        let stable = parse_releases(&json, false).unwrap();
+        assert_eq!(stable.tag, "v0.4.0", "no drafts, no test versions");
+        assert_eq!(stable.notes, "Notes v0.4.0");
+        assert_eq!(parse_releases(&json, true).unwrap().tag, "v0.4.1-beta.1");
+        assert!(parse_releases(r#"{"message":"Not Found"}"#, false).is_none());
+        assert!(parse_releases("[]", true).is_none());
         let elsewhere = json.replace("https://github.com/", "https://example.com/");
-        assert!(parse_latest(&elsewhere).is_none());
+        assert!(parse_releases(&elsewhere, true).is_none());
     }
 }

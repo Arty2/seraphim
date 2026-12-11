@@ -24,7 +24,7 @@ pub struct MonitorKey {
 }
 
 impl MonitorKey {
-    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf`.
+    /// A stable text id, used as the key for per-monitor preferences in `seraphim.conf.toml`.
     ///
     /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last
     /// resort. Two identical monitors reporting the same serial (see [`disambiguate_keys`])
@@ -557,7 +557,7 @@ pub struct Monitor {
     pub scale_options: Vec<u16>,
     /// Display number of the monitor this one mirrors (clone paths sharing a source).
     pub mirror_of: Option<u32>,
-    /// The user's name for it ("Left Dell"), from `seraphim.conf`; shown instead of the model.
+    /// The user's name for it ("Left Dell"), from `seraphim.conf.toml`; shown instead of the model.
     pub nickname: Option<String>,
     /// The user's physical size in mm (native orientation), overriding EDID. Only changes
     /// how Seraphim draws it.

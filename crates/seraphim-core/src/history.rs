@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::staging::MonitorSetup;
 
-/// `history.json`'s format version.
+/// `seraphim.history.toml`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// One kept change: when, what, and the setup from before it.
@@ -82,8 +82,8 @@ impl History {
         self.entries.clear();
     }
 
-    /// Reads `history.json`. A missing file gives an empty history. A file that isn't
-    /// valid, or that a newer Seraphim wrote, is renamed to `history.json.bad` first so
+    /// Reads `seraphim.history.toml`. A missing file gives an empty history. A file that isn't
+    /// valid, or that a newer Seraphim wrote, is renamed to `seraphim.history.toml.bad` first so
     /// nothing is lost; if that rename fails, the history isn't saved this session.
     pub fn load(path: &Path, max: usize) -> Loaded {
         let mut history = Self::new(max);
@@ -103,7 +103,7 @@ impl History {
                 };
             }
         };
-        let why = match serde_json::from_str::<File>(&text) {
+        let why = match crate::tomlfile::from_str::<File>(&text) {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => {
                 history.entries = f.entries.into();
                 history.entries.truncate(max);
@@ -129,7 +129,7 @@ impl History {
         }
     }
 
-    /// Writes `history.json` atomically, or removes it when empty. Does nothing when the
+    /// Writes `seraphim.history.toml` atomically, or removes it when empty. Does nothing when the
     /// file on disk couldn't be read or moved aside (see `load`).
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if self.read_only {
@@ -145,7 +145,7 @@ impl History {
             schema_version: SCHEMA_VERSION,
             entries: self.entries.iter().collect(),
         };
-        let text = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
+        let text = crate::tomlfile::to_string(&file).map_err(io::Error::other)?;
         crate::settings::write_atomic(path, text.as_bytes())
     }
 }
@@ -158,7 +158,7 @@ pub struct Loaded {
     pub problem: Option<String>,
 }
 
-/// `history.json` on disk.
+/// `seraphim.history.toml` on disk.
 #[derive(serde::Deserialize)]
 struct File {
     schema_version: u32,
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn saves_and_loads() {
         let path =
-            std::env::temp_dir().join(format!("seraphim-history-{}.json", std::process::id()));
+            std::env::temp_dir().join(format!("seraphim-history-{}.toml", std::process::id()));
         let mut h = History::new(5);
         h.push(e(1));
         h.push(e(2));
@@ -222,33 +222,32 @@ mod tests {
     #[test]
     fn writes_a_versioned_file() {
         let dir = temp("history-version");
-        let path = dir.join("history.json");
+        let path = dir.join("seraphim.history.toml");
         let mut h = History::new(5);
         h.push(e(1));
         h.save(&path).unwrap();
-        let v: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(v["schema_version"], SCHEMA_VERSION);
-        assert_eq!(v["entries"][0]["when"], 1);
+        let v: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(
+            v["schema_version"].as_integer(),
+            Some(i64::from(SCHEMA_VERSION))
+        );
+        assert_eq!(v["entries"][0]["when"].as_integer(), Some(1));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn newer_or_broken_file_is_moved_aside_not_overwritten() {
         for (name, text) in [
-            (
-                "newer",
-                r#"{"schema_version": 9, "entries": [], "more": 1}"#,
-            ),
+            ("newer", "schema_version = 9\nentries = []\nmore = 1\n"),
             ("broken", "[{"),
         ] {
             let dir = temp(&format!("history-{name}"));
-            let path = dir.join("history.json");
+            let path = dir.join("seraphim.history.toml");
             std::fs::write(&path, text).unwrap();
             let loaded = History::load(&path, 5);
             assert!(loaded.history.is_empty());
             assert!(loaded.problem.is_some(), "{name}");
-            let bad = dir.join("history.json.bad");
+            let bad = dir.join("seraphim.history.toml.bad");
             assert_eq!(std::fs::read_to_string(&bad).unwrap(), text, "{name}");
             assert!(!path.exists());
 

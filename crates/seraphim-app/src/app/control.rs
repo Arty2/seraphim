@@ -196,6 +196,16 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::Preview { state } => {
+                let on = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !self.settings.ui.show_preview,
+                };
+                // Off throws away what waits in Preview, as the Show panel's checkbox.
+                self.dispatch(ctx, Command::SetShowPreview(on));
+                Reply::ok()
+            }
             Request::Audience { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
@@ -391,6 +401,67 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::Camera { target, name } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let names = seraphim_win::media::camera_names();
+                let device = match seraphim_core::video::find_camera(&names, name.as_deref()) {
+                    Ok(d) => d.to_owned(),
+                    Err(why) => return Reply::not_found(why),
+                };
+                self.dispatch(ctx, Command::UseCamera(Some(device)));
+                // Live, as `media <monitor> <n>` puts a recent one.
+                for g in gdis {
+                    self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(
+                            g,
+                            ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                        ),
+                    );
+                }
+                Reply::ok()
+            }
+            Request::Cameras => {
+                use serde_json::json;
+                let in_use = seraphim_core::video::camera_of(&self.settings.test_pattern.image);
+                let cameras: Vec<_> = seraphim_win::media::camera_names()
+                    .into_iter()
+                    .map(|name| {
+                        let used = in_use == Some(name.as_str());
+                        json!({ "name": name, "in_use": used })
+                    })
+                    .collect();
+                Reply::with(json!({ "cameras": cameras }))
+            }
+            Request::Reset { part } => {
+                use seraphim_core::control::ResetPart;
+                let all = part.is_none();
+                if all || part == Some(ResetPart::Queue) {
+                    self.dispatch(ctx, Command::DiscardStaged);
+                }
+                if all || part == Some(ResetPart::Preview) {
+                    // Preview stays on or off; only what waits in it goes.
+                    self.show.drop_previews();
+                }
+                if all || part == Some(ResetPart::Blackouts) {
+                    // The panic eye first: it gives back the sound it muted.
+                    if self.panic_on() {
+                        self.panic(ctx, false);
+                    }
+                    let black: Vec<String> = self.blackouts.keys().cloned().collect();
+                    for g in black {
+                        self.toggle_blackout(ctx, g);
+                    }
+                    if std::mem::take(&mut self.panic_muted) {
+                        self.dispatch(ctx, Command::SetMute(false));
+                    }
+                }
+                Reply::ok()
+            }
             Request::SyncOffset { ms } => {
                 let range = seraphim_core::settings::SYNC_OFFSET_MS;
                 if !range.contains(&ms) {
@@ -492,11 +563,16 @@ impl SeraphimApp {
                 "seed": self.music_seed,
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
+            "preview_on": self.settings.ui.show_preview,
+            // Display changes waiting in the Queue (0: nothing to Apply).
+            "queued": self.staging.changes(self.monitors()).len(),
             "media": {
                 "kind": kind,
                 "fit": self.settings.test_pattern.fit,
                 "scale_pct": self.settings.test_pattern.scale_pct,
                 "video_paused": self.video_paused,
+                // The camera the media is, by name; null for anything else.
+                "camera": seraphim_core::video::camera_of(&self.settings.test_pattern.image),
             },
         })
     }

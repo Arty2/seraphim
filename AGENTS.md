@@ -14,8 +14,9 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
 - `seraphim-core`: pure Rust, no FFI, builds on any OS. Domain types, maths, files.
 - `seraphim-win`: every Windows API call and all `unsafe`, behind safe functions.
 - `seraphim-app`: egui UI; owns `AppState` on the UI thread, never blocks on I/O.
-- Nothing changes the user's displays unless built with the app's `apply` feature
-  (off by default). Don't switch it on by default.
+- The app's `apply` feature (Apply, scale and DDC/CI writes) is on by default, by the
+  owner's decision (2026-12-11). Don't switch it off by default. Every display change
+  still goes through keep-or-revert.
 - The only outgoing request is the update check (WinHTTP). The remote control's server
   (docs/proposals/remote-control.md, not built yet) listens on the local network only while switched
   on. No HTTP/TLS crates (`deny.toml`). No telemetry.
@@ -23,8 +24,8 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
 
 ## Data
 
-- User files: `seraphim.conf`, `profiles\*.json`, `history.json`. Write them only with
-  `settings::write_atomic`. Each has a `schema_version`.
+- User files, all TOML: `seraphim.conf.toml`, `seraphim.keys.toml`, `seraphim.show.toml`,
+  `seraphim.history.toml`, `profiles\*.toml`. Write them only with `settings::write_atomic`. Each has a `schema_version`.
 - Never overwrite a file the app couldn't read or understand: move or copy it aside
   first, or don't save (`LoadOutcome::may_overwrite`, `history::Loaded`).
 - When a saved struct gains a field, update its writer, reader and round-trip test in the
@@ -121,6 +122,8 @@ cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc 
 
 Dependencies: `cargo deny check advisories bans licenses` (known vulnerabilities, no network
 crates, allowed licences; CI runs it).
+PowerShell scripts: `pwsh -NoProfile -File scripts/lint-ps1.ps1` parses them (CI runs it
+in PowerShell 5.1 and 7; 5.1 refuses newer syntax).
 
 On Windows (and in CI): `cargo test --workspace --locked`, plus
 `cargo test -p seraphim-win -- --ignored` on real hardware. Report what you couldn't run;

@@ -1522,48 +1522,67 @@ pub fn volume_combo(
 ) -> Option<VolumePick> {
     let mut picked = None;
     let chevron_w = COMBO_CHEVRON_W;
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let mut v = pct;
-        let field = ui
-            .add_sized(
-                vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
-                percent_field(&mut v, range.clone(), label),
-            )
-            .on_hover_text(tip);
-        if field.double_clicked() {
-            picked = Some(VolumePick::Preset(100.min(*range.end())));
-        } else if field.changed() {
-            picked = Some(VolumePick::Set(v));
-        }
-        let (r, resp) = ui.allocate_exact_size(vec2(chevron_w, theme::BUTTON_H), Sense::click());
-        let resp = resp.on_hover_text(tip);
-        if resp.hovered() {
-            ui.painter()
-                .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
-        }
-        Icon::ChevronDown.paint(
-            ui,
-            Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
-            theme::TEXT3,
-        );
-        egui::Popup::menu(&resp)
-            .frame(popup_frame())
-            .align(egui::RectAlign::TOP_END)
-            .gap(4.0)
-            .show(|ui| {
-                let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| label(*p)).collect();
-                let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
-                ui.set_min_width(w);
-                ui.set_max_width(w);
-                for (p, label) in VOLUME_PRESETS.iter().zip(&labels) {
-                    if menu_item(ui, label, *p == pct).clicked() {
-                        picked = Some(VolumePick::Preset(*p));
-                        ui.close();
+    // Left to right whatever the row's layout: the number first, its ▾ on the right (in a
+    // right-to-left row the ▾ would come out on the left).
+    // Exactly `width`: the field is put in its place, so a third digit (`100 %`) never
+    // widens it, nor the row with it.
+    let (whole, _) = ui.allocate_exact_size(vec2(width, theme::BUTTON_H), Sense::hover());
+    let field_rect = Rect::from_min_size(
+        whole.min,
+        vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
+    );
+    let chevron_rect = Rect::from_min_max(egui::pos2(field_rect.right(), whole.top()), whole.max);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(whole)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.set_clip_rect(whole.intersect(ui.clip_rect()));
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.x = field_rect.width();
+            let mut v = pct;
+            let field = ui
+                .put(field_rect, percent_field(&mut v, range.clone(), label))
+                .on_hover_text(tip);
+            if field.double_clicked() {
+                picked = Some(VolumePick::Preset(100.min(*range.end())));
+            } else if field.changed() {
+                picked = Some(VolumePick::Set(v));
+            }
+            let resp = ui.interact(
+                chevron_rect,
+                ui.scope_id().with("volume chevron"),
+                Sense::click(),
+            );
+            let r = chevron_rect;
+            let resp = resp.on_hover_text(tip);
+            if resp.hovered() {
+                ui.painter()
+                    .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+            }
+            Icon::ChevronDown.paint(
+                ui,
+                Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
+                theme::TEXT3,
+            );
+            egui::Popup::menu(&resp)
+                .frame(popup_frame())
+                .align(egui::RectAlign::TOP_END)
+                .gap(4.0)
+                .show(|ui| {
+                    let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| label(*p)).collect();
+                    let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
+                    ui.set_min_width(w);
+                    ui.set_max_width(w);
+                    for (p, label) in VOLUME_PRESETS.iter().zip(&labels) {
+                        if menu_item(ui, label, *p == pct).clicked() {
+                            picked = Some(VolumePick::Preset(*p));
+                            ui.close();
+                        }
                     }
-                }
-            });
-    });
+                });
+        },
+    );
     picked
 }
 

@@ -1,10 +1,10 @@
-//! `seraphim.conf`: app settings and remembered toolbar state (PLAN.md §6 "Settings file").
+//! `seraphim.conf.toml`: app settings and remembered toolbar state (PLAN.md §6 "Settings file").
 //!
 //! - TOML with a `schema_version`, written atomically (temp file + rename) on every change.
 //! - Loading is lenient, value by value: out-of-range numbers are clamped to the nearest
 //!   bound, unknown enum values and wrong types fall back to the default, unknown keys are
 //!   ignored. Every such fix is reported so the app can log it.
-//! - A file that doesn't parse at all is renamed to `seraphim.conf.bad` and defaults are used.
+//! - A file that doesn't parse at all is renamed to `seraphim.conf.toml.bad` and defaults are used.
 //!
 //! Every field is described once, in `Settings::visit`; the reader and the writer both
 //! walk that description, so they can't drift apart.
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
-use crate::shortcut::{Key, Shortcut};
+use crate::keymap::{self, Action, Keymap};
 
 /// Bumped when the lenient reader can't take a change, or a stored value moves on once.
 ///
@@ -59,7 +59,7 @@ macro_rules! choice {
         impl Default for $name {
             fn default() -> Self { Self::$default }
         }
-        // As their stored names, in other files too (`show.json`).
+        // As their stored names, in other files too (`seraphim.show.toml`).
         impl serde::Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
                 let name = Self::ALL.iter().find(|(v, _)| v == self).map_or("", |(_, n)| *n);
@@ -76,16 +76,16 @@ macro_rules! choice {
 }
 
 choice!(
-    /// Settings → Preview → When Seraphim Is in the Background.
+    /// Settings → Previews → When Seraphim Is in the Background.
     BackgroundPreview { KeepRate = "keep_rate", DropTo1Fps = "drop_to_1fps", Pause = "pause" }
     default DropTo1Fps
 );
 choice!(
-    /// Settings → Preview → Preview Quality.
+    /// Settings → Previews → Preview Quality.
     PreviewQuality { Low = "low", Balanced = "balanced", High = "high" } default Balanced
 );
 choice!(
-    /// Settings → Window & Tray → Close Button.
+    /// Settings → General → Close Button.
     CloseButton {
         /// The close slot is the widget button (Carbon `shrink-screen`).
         WidgetMode = "widget_mode",
@@ -95,17 +95,17 @@ choice!(
     default WidgetMode
 );
 choice!(
-    /// Settings → Preview → Pointer in Previews: drawn larger (as big as over a window),
+    /// Settings → Previews → Pointer in Previews: drawn larger (as big as over a window),
     /// as captured (tiny on a small preview), or not at all.
     PreviewCursor { Larger = "larger", Actual = "actual", Off = "off" } default Larger
 );
 choice!(
-    /// Settings → Preview → Overlays on Previews: a screen's own picture (pattern, clock,
+    /// Settings → Previews → Overlays on Previews: a screen's own picture (pattern, clock,
     /// media, mask) see-through on its tile, so the windows behind show, or solid.
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
-    /// Settings → Window & Tray → Accent Color: Seraphim's cyan, Windows' own accent, or
+    /// Settings → Appearance → Accent Color: Seraphim's cyan, Windows' own accent, or
     /// one of your own ([`WindowSettings::accent_custom`]).
     Accent { Cyan = "cyan", Windows = "windows", Custom = "custom" } default Cyan
 );
@@ -181,7 +181,7 @@ choice!(
     default Cover
 );
 choice!(
-    /// Settings → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
+    /// Settings → Mouse → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
     /// ring.
     FindMouseCtrl {
         /// Not by Ctrl.
@@ -218,17 +218,34 @@ choice!(
     default Off
 );
 choice!(
+    /// Settings → About → Updates: which releases the update check offers.
+    UpdateChannel {
+        /// Finished releases only.
+        Stable = "stable",
+        /// Test versions too (alpha, beta, release candidates), and the finished ones.
+        PreRelease = "prerelease",
+    }
+    default Stable
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
+        /// The version, updates and the changelog.
         About = "about",
+        /// Starting, closing and the window itself.
+        General = "general",
+        /// Colors.
+        Appearance = "appearance",
         Preview = "preview",
         Canvas = "canvas",
+        /// Other apps' windows: keystrokes and Maximize Apps.
+        AppWindows = "app_windows",
         Show = "show",
         Safety = "safety",
-        Window = "window",
         Profiles = "profiles",
         Shortcuts = "shortcuts",
-        FindMouse = "find_mouse",
+        /// Find My Mouse and Mouse Assist.
+        Mouse = "mouse",
         Debug = "debug",
     }
     default Preview
@@ -258,7 +275,7 @@ pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
-/// Everything in `seraphim.conf`.
+/// Everything in `seraphim.conf.toml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub preview: PreviewSettings,
@@ -266,7 +283,8 @@ pub struct Settings {
     pub safety: SafetySettings,
     pub window: WindowSettings,
     pub profiles: ProfileSettings,
-    pub shortcuts: ShortcutSettings,
+    /// Every shortcut, kept in `seraphim.keys.toml` beside `seraphim.conf.toml`.
+    pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
@@ -282,6 +300,10 @@ pub struct Settings {
     pub window_actions: crate::winactions::WindowActions,
     /// The soundboard's own sounds and its volume.
     pub sounds: SoundSettings,
+    /// Settings this version doesn't know (a newer one wrote them), kept as they were in
+    /// the file's `[unknown]` section, so going back to an older version and forward
+    /// again loses nothing. A version that knows one takes it back from there.
+    pub unknown: Table,
 }
 
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
@@ -556,7 +578,7 @@ pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
     ((w * up).min(hi), (h * up).min(hi))
 }
 
-/// Settings → Preview.
+/// Settings → Previews.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
@@ -590,12 +612,14 @@ pub struct SafetySettings {
     pub warn_audience_drop: bool,
 }
 
-/// Settings → Window & Tray.
+/// Settings → General and Appearance, and About's updates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
     /// Ask GitHub for new releases (the only network request Seraphim makes).
     pub check_updates: bool,
+    /// Which releases count: stable ones, or test versions too.
+    pub update_channel: UpdateChannel,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
@@ -622,6 +646,9 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// The section holding settings this version doesn't know.
+const UNKNOWN: &str = "unknown";
+
 /// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
 /// and gone at the next save.
 const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
@@ -630,23 +657,6 @@ const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "stor
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSettings {
     pub match_by: MatchBy,
-}
-
-/// Settings → Shortcuts: the global shortcuts.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ShortcutSettings {
-    pub toggle_widget: Shortcut,
-    pub identify: Shortcut,
-    /// Another Find My Mouse trigger.
-    pub find_mouse: Shortcut,
-    /// The panic eye: black out the audience screens (or all), or bring them back.
-    pub panic: Shortcut,
-    /// Black out the monitor under the pointer, or bring it back.
-    pub blackout_here: Shortcut,
-    /// Start or pause the countdown on the pattern window's monitor; empty for none.
-    pub clock_start: String,
-    /// Reset that countdown; empty for none.
-    pub clock_reset: String,
 }
 
 /// Find My Mouse: a ring on the tile previews where the pointer is.
@@ -695,6 +705,9 @@ pub struct UiState {
     /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
     /// (the default), every change in the panel goes Live at once.
     pub show_preview: bool,
+    /// The Show panel's Media picture plays a video along with the screen (Windows
+    /// decodes a second, silent copy of it). On by default.
+    pub video_preview: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -726,6 +739,7 @@ impl Default for Settings {
             window: WindowSettings {
                 start_with_windows: false,
                 check_updates: true,
+                update_channel: UpdateChannel::default(),
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
@@ -738,7 +752,7 @@ impl Default for Settings {
             profiles: ProfileSettings {
                 match_by: MatchBy::default(),
             },
-            shortcuts: ShortcutSettings::default(),
+            shortcuts: Keymap::default(),
             find_mouse: FindMouseSettings::default(),
             mouse_edges: MouseEdges::default(),
             show_usage: false,
@@ -755,6 +769,7 @@ impl Default for Settings {
                 fps_adaptive: true,
                 patterns_docked: false,
                 show_preview: false,
+                video_preview: true,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -762,44 +777,7 @@ impl Default for Settings {
             monitors: BTreeMap::new(),
             window_actions: crate::winactions::WindowActions::default(),
             sounds: SoundSettings::default(),
-        }
-    }
-}
-
-/// The global widget-mode shortcut: Ctrl+Alt+W. Ctrl+W (widget mode) and Ctrl+Shift+W
-/// (quit) are Seraphim's own keys in its window, and a global shortcut would take them.
-const TOGGLE_WIDGET: Shortcut = Shortcut {
-    ctrl: true,
-    shift: false,
-    alt: true,
-    win: false,
-    key: Key::Letter('W'),
-};
-
-impl Default for ShortcutSettings {
-    fn default() -> Self {
-        Self {
-            toggle_widget: TOGGLE_WIDGET,
-            identify: Shortcut::ctrl_shift(Key::Letter('I')),
-            find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
-            // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
-            // bar, Ctrl+Shift+K a browser console), so pressing them on stage is no risk.
-            panic: Shortcut {
-                ctrl: true,
-                shift: true,
-                alt: true,
-                win: false,
-                key: Key::Letter('B'),
-            },
-            blackout_here: Shortcut {
-                ctrl: true,
-                shift: true,
-                alt: true,
-                win: false,
-                key: Key::Letter('K'),
-            },
-            clock_start: String::new(),
-            clock_reset: String::new(),
+            unknown: Table::new(),
         }
     }
 }
@@ -851,6 +829,7 @@ impl Settings {
         let w = &mut self.window;
         v.bool("window", "start_with_windows", &mut w.start_with_windows);
         v.bool("window", "check_updates", &mut w.check_updates);
+        v.choice("window", "update_channel", &mut w.update_channel);
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
@@ -862,15 +841,6 @@ impl Settings {
 
         let pr = &mut self.profiles;
         v.choice("profiles", "match_by", &mut pr.match_by);
-
-        let k = &mut self.shortcuts;
-        v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
-        v.shortcut("shortcuts", "identify", &mut k.identify);
-        v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
-        v.shortcut("shortcuts", "panic", &mut k.panic);
-        v.shortcut("shortcuts", "blackout_here", &mut k.blackout_here);
-        v.string("shortcuts", "clock_start", &mut k.clock_start);
-        v.string("shortcuts", "clock_reset", &mut k.clock_reset);
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
@@ -896,6 +866,7 @@ impl Settings {
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "patterns_docked", &mut u.patterns_docked);
         v.bool("ui", "show_preview", &mut u.show_preview);
+        v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -989,91 +960,72 @@ impl Settings {
         );
     }
 
-    /// Checks rules that span several values. Called after reading.
-    fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
-        // A global shortcut on one of Seraphim's own window keys would take that key.
-        // Checked before duplicates: a default put back may clash with another shortcut.
-        let defaults = ShortcutSettings::default();
-        let k = &mut self.shortcuts;
-        for (slot, default) in [
-            (&mut k.toggle_widget, defaults.toggle_widget),
-            (&mut k.identify, defaults.identify),
-            (&mut k.find_mouse, defaults.find_mouse),
-            (&mut k.panic, defaults.panic),
-            (&mut k.blackout_here, defaults.blackout_here),
-        ] {
-            if slot.is_in_app() {
-                *slot = default;
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "a global shortcut was one of Seraphim's own keys; reset to its default",
-                ));
+    /// Puts what Settings shows in `section` back to its defaults, leaving everything
+    /// else (and what isn't shown there, like the window's place). Whether the section
+    /// has anything to reset (About and Debug don't).
+    pub fn reset_section(&mut self, section: SettingsSection) -> bool {
+        let d = Self::default();
+        match section {
+            SettingsSection::About | SettingsSection::Debug => return false,
+            SettingsSection::General => {
+                let (w, dw) = (&mut self.window, &d.window);
+                w.start_with_windows = dw.start_with_windows;
+                w.remember_geometry = dw.remember_geometry;
+                w.hide_from_capture = dw.hide_from_capture;
+                w.close_button = dw.close_button;
+            }
+            SettingsSection::Appearance => {
+                let (w, dw) = (&mut self.window, &d.window);
+                w.accent = dw.accent;
+                w.accent_custom = dw.accent_custom;
+                w.preview_color = dw.preview_color;
+                w.live_color = dw.live_color;
+            }
+            SettingsSection::Preview => self.preview = d.preview,
+            SettingsSection::Canvas => self.canvas = d.canvas,
+            SettingsSection::AppWindows => self.window_actions = d.window_actions,
+            SettingsSection::Show => {
+                self.test_pattern.fade_ms = d.test_pattern.fade_ms;
+                self.safety.warn_audience_drop = d.safety.warn_audience_drop;
+                self.ui.video_preview = d.ui.video_preview;
+            }
+            SettingsSection::Safety => {
+                let warn = self.safety.warn_audience_drop;
+                self.safety = d.safety;
+                self.safety.warn_audience_drop = warn;
+            }
+            SettingsSection::Profiles => self.profiles = d.profiles,
+            SettingsSection::Shortcuts => self.shortcuts.reset(Action::ALL),
+            SettingsSection::Mouse => {
+                self.find_mouse = d.find_mouse;
+                self.mouse_edges = d.mouse_edges;
             }
         }
-        // The countdown's are unset by default: one on an own key is unset again.
-        for slot in [&mut k.clock_start, &mut k.clock_reset] {
-            if slot.trim().parse::<Shortcut>().is_ok_and(|s| s.is_in_app()) {
-                slot.clear();
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "a countdown shortcut was one of Seraphim's own keys; unset",
-                ));
-            }
-        }
-        // One key can't both start and reset the countdown: Reset's is unset.
-        let start = k.clock_start.trim().parse::<Shortcut>().ok();
-        if start.is_some() && start == k.clock_reset.trim().parse::<Shortcut>().ok() {
-            k.clock_reset.clear();
-            fixes.push(Fix::new(
-                "shortcuts",
-                "the countdown's Start / Pause and Reset shortcuts were the same; Reset unset",
-            ));
-        }
-        let k = &self.shortcuts;
-        let all = [
-            k.toggle_widget,
-            k.identify,
-            k.find_mouse,
-            k.panic,
-            k.blackout_here,
-        ];
-        let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
-        if has_duplicates {
-            fixes.push(Fix::new(
-                "shortcuts",
-                "two global shortcuts are the same; all reset to defaults",
-            ));
-            self.shortcuts = ShortcutSettings::default();
-        }
-        // A countdown key that's another global shortcut's would fail to register (one
-        // of the two silently lost): the countdown's is unset.
-        let k = &mut self.shortcuts;
-        let globals = [
-            k.toggle_widget,
-            k.identify,
-            k.find_mouse,
-            k.panic,
-            k.blackout_here,
-        ];
-        for slot in [&mut k.clock_start, &mut k.clock_reset] {
-            if slot
-                .trim()
-                .parse::<Shortcut>()
-                .is_ok_and(|s| globals.contains(&s))
-            {
-                slot.clear();
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "a countdown shortcut was another global shortcut's; unset",
-                ));
-            }
-        }
+        true
     }
 
     /// Reads settings from TOML text, fixing what it can. Fails only if the text isn't
     /// TOML at all.
     pub fn from_toml(text: &str) -> Result<(Self, Vec<Fix>), toml::de::Error> {
-        let table: Table = text.parse()?;
+        let mut table: Table = text.parse()?;
+        // Kept from an earlier save: back where they belong, unless there's a newer value
+        // there. What this version knows is read; the rest is kept again.
+        if let Some(Value::Table(kept)) = table.remove(UNKNOWN) {
+            for (key, value) in kept {
+                match (table.get_mut(&key), value) {
+                    (Some(Value::Table(section)), Value::Table(values)) => {
+                        for (k, v) in values {
+                            section.entry(k).or_insert(v);
+                        }
+                    }
+                    (None, value) => {
+                        table.insert(key, value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let table = table;
         let mut reader = Reader {
             table: &table,
             fixes: Vec::new(),
@@ -1108,35 +1060,51 @@ impl Settings {
         if before_2 && settings.find_mouse.on_screen == FindMouseScreen::WhenHidden {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
         }
-        // Up to v0.2.0 the widget's global shortcut was Ctrl+Shift+W, now the in-app quit.
-        if settings.shortcuts.toggle_widget == Shortcut::ctrl_shift(Key::Letter('W')) {
-            settings.shortcuts.toggle_widget = TOGGLE_WIDGET;
-        }
         let mut fixes = reader.fixes;
+        // Up to this version the global shortcuts were here; now in `seraphim.keys.toml`,
+        // which wins when it's there.
+        match table.get("shortcuts") {
+            Some(Value::Table(t)) => {
+                settings.shortcuts = Keymap::from_settings_section(t, &mut fixes);
+            }
+            Some(_) => fixes.push(Fix::new("shortcuts", "not a table; defaults")),
+            None => {}
+        }
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
         if let Some(v) = table.get("window_apps") {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
         }
+        const KEPT: &str = "unknown; kept in [unknown]";
         for (section, value) in &table {
-            if section == "schema_version" || section == "monitors" || section == "window_apps" {
+            if ["schema_version", "monitors", "window_apps", "shortcuts"]
+                .contains(&section.as_str())
+            {
                 continue;
             }
             match value {
                 Value::Table(t) => {
-                    for key in t.keys() {
+                    for (key, v) in t {
                         let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
                         if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
-                            fixes
-                                .push(Fix::new(format!("{section}.{key}"), "unknown key; ignored"));
+                            fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            let kept = settings
+                                .unknown
+                                .entry(section.clone())
+                                .or_insert_with(|| Value::Table(Table::new()));
+                            if let Value::Table(kept) = kept {
+                                kept.insert(key.clone(), v.clone());
+                            }
                         }
                     }
                 }
-                _ => fixes.push(Fix::new(section.clone(), "unknown key; ignored")),
+                other => {
+                    fixes.push(Fix::new(section.clone(), KEPT));
+                    settings.unknown.insert(section.clone(), other.clone());
+                }
             }
         }
-        settings.check_cross_field(&mut fixes);
         Ok((settings, fixes))
     }
 
@@ -1166,13 +1134,32 @@ impl Settings {
                 .table
                 .insert("monitors".into(), Value::Table(monitors));
         }
+        if !self.unknown.is_empty() {
+            writer
+                .table
+                .insert(UNKNOWN.into(), Value::Table(self.unknown.clone()));
+        }
         let body = toml::to_string(&writer.table).expect("settings table always serialises");
         format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
     }
 
-    /// Loads `path`. A missing file gives defaults; a file that isn't TOML is renamed to
-    /// `<name>.bad` and gives defaults.
+    /// Loads `path`, and the shortcuts from `seraphim.keys.toml` beside it when it's there.
+    /// A missing file gives defaults; a file that isn't TOML is renamed to `<name>.bad`
+    /// and gives defaults.
     pub fn load(path: &Path) -> Loaded {
+        let mut loaded = Self::load_conf(path);
+        match Keymap::load(&path.with_file_name(keymap::FILE)) {
+            Ok(Some((keys, fixes))) => {
+                loaded.settings.shortcuts = keys;
+                loaded.fixes.extend(fixes);
+            }
+            Ok(None) => {}
+            Err(fix) => loaded.fixes.push(fix),
+        }
+        loaded
+    }
+
+    fn load_conf(path: &Path) -> Loaded {
         let text = match fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -1215,9 +1202,11 @@ impl Settings {
     }
 
     /// Writes `path` atomically: a temp file in the same folder, flushed, then renamed over
-    /// the old file. Creates the folder if needed.
+    /// the old file. Creates the folder if needed. The shortcuts go to `seraphim.keys.toml`
+    /// beside it.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        write_atomic(path, self.to_toml().as_bytes())
+        write_atomic(path, self.to_toml().as_bytes())?;
+        self.shortcuts.save(&path.with_file_name(keymap::FILE))
     }
 }
 
@@ -1405,8 +1394,8 @@ fn corrupt(path: &Path, error: impl std::fmt::Display) -> Loaded {
     }
 }
 
-/// A free name beside `path` for keeping a file aside: `seraphim.conf.bad`, or
-/// `seraphim.conf.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
+/// A free name beside `path` for keeping a file aside: `seraphim.conf.toml.bad`, or
+/// `seraphim.conf.toml.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
 /// copy is never replaced.
 pub fn aside_path(path: &Path, suffix: &str) -> PathBuf {
     let with = |extra: &str| {
@@ -1433,7 +1422,7 @@ pub struct Loaded {
     pub outcome: LoadOutcome,
 }
 
-/// How reading `seraphim.conf` went.
+/// How reading `seraphim.conf.toml` went.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
     Loaded,
@@ -1476,7 +1465,7 @@ pub struct Fix {
 }
 
 impl Fix {
-    fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             message: message.into(),
@@ -1514,7 +1503,6 @@ trait Visitor {
     /// One of a fixed list of numbers; other values snap to the nearest.
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]);
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut);
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String);
     /// A colour, `#rrggbb`.
     fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb);
@@ -1663,27 +1651,6 @@ impl Visitor for Reader<'_> {
         }
     }
 
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
-        match self.get(section, key) {
-            None => {}
-            Some(Value::String(s)) => match s.parse() {
-                Ok(sc) => *v = sc,
-                Err(e) => {
-                    let s = s.clone();
-                    self.fix(section, key, format!("\"{s}\": {e}; using {v}"));
-                }
-            },
-            Some(other) => {
-                let ty = other.type_str();
-                self.fix(
-                    section,
-                    key,
-                    format!("expected text, found {ty}; using default"),
-                );
-            }
-        }
-    }
-
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
         match self.get(section, key) {
             None => {}
@@ -1812,10 +1779,6 @@ impl Visitor for Writer {
 
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C) {
         self.put(section, key, Value::String(v.as_str().to_owned()));
-    }
-
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
-        self.put(section, key, Value::String(v.to_string()));
     }
 
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
@@ -1947,55 +1910,93 @@ mod tests {
     }
 
     #[test]
-    fn a_global_shortcut_on_an_in_app_key_resets() {
-        let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
-        assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
-        assert_eq!(fixes.len(), 1);
+    fn a_section_reset_leaves_the_others() {
+        let mut s = Settings::default();
+        s.preview.widget_fps = 5;
+        s.find_mouse.shake = false;
+        s.window.geometry = Some(WindowGeometry {
+            x: 1,
+            y: 2,
+            width: 800,
+            height: 600,
+            maximized: false,
+        });
+        s.window.hide_from_capture = !s.window.hide_from_capture;
+        s.window.check_updates = !s.window.check_updates;
+        s.safety.warn_audience_drop = !s.safety.warn_audience_drop;
+        s.safety.history_size = 3;
+        assert!(s.reset_section(SettingsSection::Preview));
+        assert_eq!(s.preview, Settings::default().preview);
+        assert!(!s.find_mouse.shake, "Find My Mouse untouched");
+        assert!(s.reset_section(SettingsSection::General));
+        assert!(!s.reset_section(SettingsSection::About));
+        assert_eq!(
+            s.window.hide_from_capture,
+            Settings::default().window.hide_from_capture
+        );
+        assert_ne!(
+            s.window.check_updates,
+            Settings::default().window.check_updates,
+            "under About, which has no reset"
+        );
+        assert!(s.window.geometry.is_some(), "the window's place stays");
+        assert!(s.reset_section(SettingsSection::Safety));
+        assert_eq!(
+            s.safety.history_size,
+            Settings::default().safety.history_size
+        );
+        assert_ne!(
+            s.safety.warn_audience_drop,
+            Settings::default().safety.warn_audience_drop,
+            "shown under Show, so Safety's reset leaves it"
+        );
+        assert!(!s.reset_section(SettingsSection::Debug));
     }
 
     #[test]
-    fn the_countdowns_two_shortcuts_cant_be_the_same() {
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+S\"\nclock_reset = \"ctrl+alt+s\"\n";
-        let (s, fixes) = Settings::from_toml(text).unwrap();
-        assert_eq!(s.shortcuts.clock_start, "Ctrl+Alt+S");
-        assert_eq!(s.shortcuts.clock_reset, "", "Reset's unset");
-        assert!(!fixes.is_empty());
+    fn the_old_shortcuts_section_is_read() {
+        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\npanic = \"Ctrl+Alt+F9\"\n";
+        let (s, fixes) = Settings::from_toml(old).expect("reads");
+        assert_eq!(s.shortcuts.text(Action::ToggleWidget), "Ctrl+Shift+Alt+W");
+        assert_eq!(s.shortcuts.text(Action::Panic), "Ctrl+Alt+F9");
+        assert!(fixes.is_empty(), "{fixes:?}");
+        assert!(
+            !s.to_toml().contains("[shortcuts]"),
+            "saved in seraphim.keys.toml"
+        );
     }
 
     #[test]
-    fn a_countdown_shortcut_on_another_global_one_is_unset() {
-        // Ctrl+Shift+I is Identify's by default.
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Shift+I\"\nclock_reset = \"Ctrl+Alt+R\"\n";
-        let (s, fixes) = Settings::from_toml(text).unwrap();
-        assert_eq!(s.shortcuts.clock_start, "");
-        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
-        assert_eq!(fixes.len(), 1, "{fixes:?}");
-    }
-
-    #[test]
-    fn a_countdown_shortcut_on_an_in_app_key_is_unset() {
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Enter\"\nclock_reset = \"Ctrl+Alt+R\"\n";
-        let (s, _) = read(text);
-        assert_eq!(s.shortcuts.clock_start, "");
-        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
-    }
-
-    #[test]
-    fn an_in_app_key_put_back_never_clashes_with_another_shortcut() {
-        // Identify's default is Ctrl+Shift+I; Blackout Here already has it.
-        let text = "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+W\"\nblackout_here = \"Ctrl+Shift+I\"\n";
-        let (s, _) = read(text);
-        assert_ne!(s.shortcuts.identify, s.shortcuts.blackout_here);
-    }
-
-    #[test]
-    fn the_old_widget_shortcut_moves_off_the_quit_key() {
-        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\n";
-        let (s, _) = Settings::from_toml(old).expect("reads");
-        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+W");
-        let mine = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Alt+F9\"\n";
-        let (s, _) = Settings::from_toml(mine).expect("reads");
-        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+F9");
+    fn the_shortcuts_file_wins_and_is_saved_beside() {
+        let dir = std::env::temp_dir().join(format!("seraphim-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let conf = dir.join("seraphim.conf.toml");
+        fs::write(
+            &conf,
+            "schema_version = 1\n[shortcuts]\npanic = \"Ctrl+Alt+F9\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join(keymap::FILE),
+            "[global]\npanic = [\"Ctrl+Alt+F8\"]\n",
+        )
+        .unwrap();
+        let loaded = Settings::load(&conf);
+        assert_eq!(loaded.settings.shortcuts.text(Action::Panic), "Ctrl+Alt+F8");
+        let mut s = loaded.settings;
+        s.shortcuts
+            .set(Action::Undo, vec!["Ctrl+Alt+Z".parse().unwrap()]);
+        s.save(&conf).unwrap();
+        let back = Settings::load(&conf).settings;
+        assert_eq!(back.shortcuts, s.shortcuts);
+        // A broken one is set aside; the keys seraphim.conf.toml had (none now) are used.
+        fs::write(dir.join(keymap::FILE), "[global\n").unwrap();
+        let loaded = Settings::load(&conf);
+        assert_eq!(loaded.settings.shortcuts, Keymap::default());
+        assert!(loaded.fixes.iter().any(|f| f.key == keymap::FILE));
+        assert!(dir.join("seraphim.keys.toml.bad").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2034,6 +2035,7 @@ mod tests {
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
         s.ui.show_preview = true;
+        s.ui.video_preview = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Custom;
@@ -2060,7 +2062,6 @@ mod tests {
             height: 716,
             maximized: false,
         });
-        s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
         s.find_mouse = FindMouseSettings {
             enabled: false,
             double_ctrl: FindMouseCtrl::Right,
@@ -2156,7 +2157,7 @@ mod tests {
         assert_eq!(s.window.remember_geometry, d.window.remember_geometry);
         assert_eq!(s.window.geometry, None);
         assert_eq!(s.ui.view, d.ui.view);
-        assert_eq!(s.shortcuts.identify, d.shortcuts.identify);
+        assert_eq!(s.shortcuts, d.shortcuts);
         assert_eq!(fixes.len(), 5, "{fixes:?}");
     }
 
@@ -2165,7 +2166,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-retired-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
             format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
@@ -2179,12 +2180,27 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_are_reported_and_ignored() {
+    fn unknown_keys_are_kept_in_their_own_section() {
         let (s, fixes) =
-            read("schema_version = 1\nstray = 1\n[ui]\nwobble = true\n[future]\nx = 1\n");
-        assert_eq!(s, Settings::default());
+            read("schema_version = 1\nstray = 1\n[ui]\nwobble = true\nfps = 30\n[future]\nx = 1\n");
         let keys: Vec<_> = fixes.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["future.x", "stray", "ui.wobble"]);
+        let saved = s.to_toml();
+        assert!(
+            saved.contains("[unknown]") && saved.contains("[unknown.ui]"),
+            "{saved}"
+        );
+        assert!(!saved.contains("[future]"), "moved, not left in place");
+        // Read back: the same, still kept.
+        let (back, _) = read(&saved);
+        assert_eq!(back, s);
+        // A version that knows `ui.wobble` would find it in [ui] again; a value in [ui]
+        // itself wins over the kept one.
+        let (s, _) = read("schema_version = 1\n[ui]\nfps = 60\n[unknown.ui]\nfps = 15\n");
+        assert_eq!(s.ui.fps, 60);
+        let (s, _) = read("schema_version = 1\n[unknown.ui]\nfps = 15\n");
+        assert_eq!(s.ui.fps, 15);
+        assert!(s.unknown.is_empty(), "known now: not kept");
     }
 
     #[test]
@@ -2221,15 +2237,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_shortcuts_reset() {
-        let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Alt+W\"\nfind_mouse = \"Ctrl+K\"\n",
-        );
-        assert_eq!(s.shortcuts, ShortcutSettings::default());
-        assert_eq!(fixes.len(), 1);
-    }
-
-    #[test]
     fn newer_schema_is_read_leniently() {
         let (s, fixes) = read("schema_version = 7\n[ui]\npinned = true\n");
         assert!(s.ui.pinned);
@@ -2240,7 +2247,7 @@ mod tests {
     fn load_save_and_corrupt_file() {
         let dir = std::env::temp_dir().join(format!("seraphim-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let path = dir.join("nested").join("seraphim.conf");
+        let path = dir.join("nested").join("seraphim.conf.toml");
 
         let loaded = Settings::load(&path);
         assert_eq!(loaded.outcome, LoadOutcome::Missing);
@@ -2263,7 +2270,7 @@ mod tests {
         else {
             panic!("expected a renamed corrupt file, got {:?}", loaded.outcome);
         };
-        assert_eq!(backup, dir.join("nested").join("seraphim.conf.bad"));
+        assert_eq!(backup, dir.join("nested").join("seraphim.conf.toml.bad"));
         assert!(backup.exists());
         assert!(!path.exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -2274,7 +2281,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-newer-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         let text = "schema_version = 3\n[ui]\npinned = true\n[future]\nx = 1\n";
         fs::write(&path, text).unwrap();
 
@@ -2290,7 +2297,7 @@ mod tests {
                 loaded.outcome
             );
         };
-        assert_eq!(backup, &dir.join("seraphim.conf.v3"));
+        assert_eq!(backup, &dir.join("seraphim.conf.toml.v3"));
         assert_eq!(fs::read_to_string(backup).unwrap(), text);
         assert!(loaded.outcome.may_overwrite());
 
@@ -2305,7 +2312,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-ansi-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
         fs::write(&path, bytes).unwrap();
         let loaded = Settings::load(&path);
@@ -2326,15 +2333,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-aside-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         for n in 1..=3 {
             fs::write(&path, format!("broken {n} [")).unwrap();
             Settings::load(&path);
         }
         let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
-        assert_eq!(read("seraphim.conf.bad"), "broken 1 [");
-        assert_eq!(read("seraphim.conf.bad.2"), "broken 2 [");
-        assert_eq!(read("seraphim.conf.bad.3"), "broken 3 [");
+        assert_eq!(read("seraphim.conf.toml.bad"), "broken 1 [");
+        assert_eq!(read("seraphim.conf.toml.bad.2"), "broken 2 [");
+        assert_eq!(read("seraphim.conf.toml.bad.3"), "broken 3 [");
         fs::remove_dir_all(&dir).unwrap();
     }
 

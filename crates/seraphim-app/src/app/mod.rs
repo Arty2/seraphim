@@ -56,6 +56,7 @@ use audio::NowPlaying;
 use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT};
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
+pub(crate) use keys::typing_id;
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
 use outputs::Output;
 use restack::Overlay;
@@ -339,7 +340,7 @@ pub struct Startup {
     /// Started by Windows (`--tray`): the window starts hidden, in the tray.
     pub in_tray: bool,
     pub dirs: DataDirs,
-    /// How `seraphim.conf` was read.
+    /// How `seraphim.conf.toml` was read.
     pub settings_load: String,
     /// Values fixed while reading it.
     pub settings_fixes: Vec<String>,
@@ -379,7 +380,7 @@ pub struct SeraphimApp {
     widget_size: egui::Vec2,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
-    /// When `seraphim.conf` was last written.
+    /// When `seraphim.conf.toml` was last written.
     last_save: Option<std::time::Instant>,
     /// Each screen's output window (pattern, or clock over media), by display name; open
     /// while the screen's layers take the screen (see `Screen::takes_input`).
@@ -398,8 +399,15 @@ pub struct SeraphimApp {
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
+    /// The video read along with its screen for the Show panel's Media picture
+    /// (Settings → Show → Play Videos and Cameras in the Show Panel), and its newest frame.
+    live_video: Option<crate::media::LiveVideo>,
+    pub live_video_tex: Option<egui::TextureHandle>,
+    /// The screen's position as last seen, and when: the picture runs on from it
+    /// between the player's reports.
+    live_seen: Option<(f64, std::time::Instant)>,
     /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
-    /// and cameras play only with mpv.
+    /// play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
@@ -414,7 +422,7 @@ pub struct SeraphimApp {
     /// pixels and size.
     turning: Option<Receiver<TurnedPicture>>,
     /// The cameras Windows has, once listed (a worker lists them when asked).
-    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
+    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<seraphim_win::media::Camera>>>>,
     /// The video is paused (on every screen that shows it).
     pub video_paused: bool,
     /// "This video can't play" has been said for the current video.
@@ -477,6 +485,8 @@ pub struct SeraphimApp {
     task_manager_checked: Option<std::time::Instant>,
     /// Update check answers (`None` while it's off).
     update_rx: Option<seraphim_win::update::UpdateCheck>,
+    /// The channel the running check asks for: a change starts it again.
+    update_channel: seraphim_core::settings::UpdateChannel,
     /// A newer release than this build, if one was found.
     pub update: Option<seraphim_core::update::Release>,
     /// How the last check went, for Settings → Debug.
@@ -492,19 +502,19 @@ pub struct SeraphimApp {
     pub demo_focus: Option<crate::demo::Focus>,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
-    /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
+    /// Applied changes kept for Undo (Settings → Safety), in `seraphim.history.toml`.
     pub history: seraphim_core::history::History,
-    /// What each screen shows and which ones the audience sees (`show.json`).
+    /// What each screen shows and which ones the audience sees (`seraphim.show.toml`).
     pub show: seraphim_core::show::Show,
     /// What's on disk, to save when `show` changes.
     show_saved: seraphim_core::show::Show,
-    /// When `show.json` was last written.
+    /// When `seraphim.show.toml` was last written.
     show_last_save: Option<std::time::Instant>,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
-    /// `show.json` may be written (false when one is there that couldn't be read).
+    /// `seraphim.show.toml` may be written (false when one is there that couldn't be read).
     show_writable: bool,
-    /// Watches `show.json` and `seraphim.conf`: one deleted while Seraphim runs resets
+    /// Watches `seraphim.show.toml` and `seraphim.conf.toml`: one deleted while Seraphim runs resets
     /// to defaults ([`Self::files_gone`]). None in the demo, or when it couldn't start.
     file_watch: Option<seraphim_core::filewatch::FileWatch>,
     /// Displays changed: each screen's output window and mask bars are put back over
@@ -572,6 +582,9 @@ pub struct SeraphimApp {
     recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
     typed: Option<(String, String)>,
+    /// The screen whose Show panel Timer has the keys (a focus-Timer global shortcut),
+    /// by display name, until the panel closes or another screen is picked.
+    pub timer_focus: Option<String>,
     /// Previews being made.
     thumbs_asked: std::collections::HashSet<String>,
     /// Decoding off the UI thread.
@@ -594,15 +607,15 @@ pub struct SeraphimApp {
     was_focused: bool,
     /// When Esc was last pressed, for Esc twice (widget ↔ full window).
     last_escape: Option<std::time::Instant>,
-    /// The capture exclusion last set on the window (Settings → Window & Tray).
+    /// The capture exclusion last set on the window (Settings → General).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<(
         seraphim_core::settings::Accent,
         [seraphim_core::settings::Rgb; 3],
     )>,
-    /// Output windows fading out before they close, and when they're done.
-    closing_outputs: Vec<(std::time::Instant, Output)>,
+    /// Output windows fading out before they close: when they're done, and their screen.
+    closing_outputs: Vec<(std::time::Instant, String, Output)>,
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
@@ -799,7 +812,9 @@ impl SeraphimApp {
         let mut settings = settings;
         let show_loaded = seraphim_core::show::Show::load(&startup.dirs.show_file());
         if !show_loaded.writable {
-            tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
+            tracing::warn!(
+                "seraphim.show.toml couldn't be read or moved aside; it won't be saved over"
+            );
         }
         let show_writable = show_loaded.writable;
         // The demo writes no files, so there's nothing to watch.
@@ -928,6 +943,9 @@ impl SeraphimApp {
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
+            live_video: None,
+            live_video_tex: None,
+            live_seen: None,
             mpv: mpv_exe.is_some(),
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
@@ -966,6 +984,7 @@ impl SeraphimApp {
             shots: None,
             demo_focus: None,
             update_rx: None,
+            update_channel: seraphim_core::settings::UpdateChannel::default(),
             update: None,
             update_status: "not checked".to_owned(),
             windows: Vec::new(),
@@ -991,6 +1010,7 @@ impl SeraphimApp {
             recent_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             typed: None,
+            timer_focus: None,
             media_workers: crate::media::Workers::default(),
             // The demo plays the soundboard too (a sound touches no settings of Windows'),
             // but not while it walks through the views for screenshots.
@@ -1081,9 +1101,18 @@ impl SeraphimApp {
         self.identify.is_some() || self.identify_demo
     }
 
-    /// Starts or stops the update check to match Settings → Window & Tray.
+    /// Starts or stops the update check to match Settings → About, and starts it again
+    /// (at once) when the channel changes.
     fn sync_update_check(&mut self, ctx: &Context) {
         let wanted = self.settings.window.check_updates && !self.is_demo();
+        let channel = self.settings.window.update_channel;
+        if self.update_rx.is_some() && wanted && channel != self.update_channel {
+            self.update_rx = None;
+            self.update = None;
+            self.update_channel = channel;
+            self.dispatch(ctx, Command::CheckUpdates);
+            return;
+        }
         if wanted == self.update_rx.is_some() {
             return;
         }
@@ -1095,8 +1124,10 @@ impl SeraphimApp {
             return;
         }
         let repaint = ctx.clone();
+        self.update_channel = channel;
         self.update_rx = seraphim_win::update::start(
             seraphim_core::update::REPO,
+            channel == seraphim_core::settings::UpdateChannel::PreRelease,
             std::time::Duration::from_secs(5),
             std::time::Duration::from_secs(24 * 60 * 60),
             move || repaint.request_repaint(),
@@ -1134,7 +1165,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Applies Settings → Window & Tray → Hide from screen captures when it changed.
+    /// Applies Settings → General → Hide from screen captures when it changed.
     fn capture_setting(&mut self) {
         let want = self.settings.window.hide_from_capture;
         if self.capture_excluded == Some(want) {
@@ -1146,7 +1177,7 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Window & Tray → Accent, Preview and Live Color when they
+    /// Applies Settings → Appearance → Accent, Preview and Live Color when they
     /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
     /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
@@ -1369,7 +1400,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Writes `seraphim.conf` if anything changed, at most every 0.5 s (dragging a value
+    /// Writes `seraphim.conf.toml` if anything changed, at most every 0.5 s (dragging a value
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
@@ -1396,7 +1427,7 @@ impl SeraphimApp {
 
     /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
     /// or paused; 1 fps thumbnails in the Tabular view; otherwise the toolbar's rate at
-    /// the tiles' size, slowed down in the background as Settings → Preview says.
+    /// the tiles' size, slowed down in the background as Settings → Previews says.
     fn preview_targets(&self, ctx: &Context) -> Vec<Target> {
         let s = &self.settings;
         // The widget is nothing but previews: they run even with Preview off.
@@ -1524,7 +1555,12 @@ impl eframe::App for SeraphimApp {
         }
         // Faded-out output windows close (dropping them).
         let now = std::time::Instant::now();
-        self.closing_outputs.retain(|(until, _)| *until > now);
+        let closing = self.closing_outputs.len();
+        self.closing_outputs.retain(|(until, ..)| *until > now);
+        if self.closing_outputs.len() != closing {
+            // Seraphim may leave the topmost band now the picture is gone.
+            self.restack(ctx);
+        }
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }
@@ -1607,6 +1643,7 @@ impl eframe::App for SeraphimApp {
         self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
+        self.sync_live_video(ctx);
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
@@ -1630,7 +1667,9 @@ impl eframe::App for SeraphimApp {
         self.mouse_edges();
         self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
-            h.sync(&self.settings.shortcuts);
+            let recording =
+                self.settings_open && crate::dialogs::settings::recording(ctx).is_some();
+            h.sync(&self.settings.shortcuts, recording);
             for action in h.poll() {
                 match action {
                     crate::hotkeys::HotkeyAction::FindMouse => {
@@ -1658,6 +1697,30 @@ impl eframe::App for SeraphimApp {
                         });
                         if let Some(g) = here {
                             self.dispatch(ctx, Command::ToggleBlackout(g));
+                        }
+                    }
+                    crate::hotkeys::HotkeyAction::FocusTimer(n) => {
+                        let key = self
+                            .monitors()
+                            .iter()
+                            .find(|m| m.number == n)
+                            .map(|m| (m.key.clone(), m.gdi_name.clone()));
+                        if let Some((key, gdi)) = key {
+                            if self.hidden {
+                                self.dispatch(ctx, Command::ShowWindow);
+                            }
+                            ctx.send_viewport_cmd(ViewportCommand::Focus);
+                            self.dispatch(ctx, Command::Select(key.clone()));
+                            self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+                            // Floating, the panel is a window of its own: it takes the
+                            // keyboard (its keys come to the window in front).
+                            if !self.settings.ui.patterns_docked {
+                                ctx.send_viewport_cmd_to(
+                                    crate::views::pattern_window::floating_id(),
+                                    ViewportCommand::Focus,
+                                );
+                            }
+                            self.timer_focus = Some(gdi);
                         }
                     }
                     crate::hotkeys::HotkeyAction::ClockStart
@@ -1805,7 +1868,7 @@ impl eframe::App for SeraphimApp {
             }
         }
 
-        // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
+        // Widget mode and back (Ctrl+W), and quit (Ctrl+Shift+W, asking first, as any quit
         // does, when there's something unsaved). Both in the full window and the widget,
         // unless a dialog has the keyboard.
         if !(self.settings_open
@@ -1814,12 +1877,12 @@ impl eframe::App for SeraphimApp {
             || self.exit_prompt
             || self.palette_open)
         {
-            use egui::{Key, KeyboardShortcut, Modifiers};
+            use seraphim_core::keymap::Action;
+            let map = &self.settings.shortcuts;
             ctx.input_mut(|i| {
-                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::W)) {
+                if keys::take(i, map.keys(Action::Quit)) {
                     cmds.push(Command::Quit);
-                } else if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::W)) {
+                } else if keys::take(i, map.keys(Action::WidgetMode)) {
                     cmds.push(Command::WidgetMode);
                 }
             });
@@ -2094,7 +2157,7 @@ impl ScreenEdit {
     }
 }
 
-/// Nicknames and physical sizes from `seraphim.conf`, per monitor.
+/// Nicknames and physical sizes from `seraphim.conf.toml`, per monitor.
 fn apply_prefs(settings: &Settings, monitors: &mut [Monitor]) {
     for m in monitors {
         let p = settings.monitors.get(&m.key.id());

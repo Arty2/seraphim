@@ -98,6 +98,52 @@ pub fn camera_of(source: &str) -> Option<&str> {
     source.strip_prefix(CAMERA_PREFIX)
 }
 
+/// The camera `query` names, among `names` (the cameras Windows has).
+///
+/// The same name, the same but for upper and lower case, or the only one with `query` in
+/// its name (`usb` finds "USB Camera"). No name (or a blank one): the only camera there is.
+///
+/// # Errors
+///
+/// Why none was picked: no camera, none matching, or several matching (named).
+pub fn find_camera<'a>(names: &'a [String], query: Option<&str>) -> Result<&'a str, String> {
+    let query = query.map_or("", str::trim);
+    match names {
+        [] => return Err("no camera found".into()),
+        [only] if query.is_empty() => return Ok(only),
+        _ if query.is_empty() => {
+            return Err(format!("several cameras, name one: {}", names.join(", ")));
+        }
+        _ => {}
+    }
+    if let Some(n) = names.iter().find(|n| *n == query) {
+        return Ok(n);
+    }
+    let lower = query.to_lowercase();
+    if let Some(n) = names.iter().find(|n| n.to_lowercase() == lower) {
+        return Ok(n);
+    }
+    let found: Vec<&String> = names
+        .iter()
+        .filter(|n| n.to_lowercase().contains(&lower))
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "no camera named {query} (cameras: {})",
+            names.join(", ")
+        )),
+        several => Err(format!(
+            "{query} matches several cameras: {}",
+            several
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 /// A web link as typed or pasted, if it is one: trimmed, `http(s)://` and a host.
 pub fn parse_link(text: &str) -> Option<String> {
     let t = text.trim();
@@ -490,6 +536,33 @@ mod tests {
             mpv_seek(-5.0),
             "{\"command\":[\"seek\",-5.0,\"relative\"]}\n"
         );
+    }
+
+    #[test]
+    fn cameras_are_found_by_name() {
+        let names: Vec<String> = ["USB Camera", "OBS Virtual Camera", "Integrated Webcam"]
+            .map(str::to_owned)
+            .to_vec();
+        let find = |q| find_camera(&names, Some(q));
+        assert_eq!(find("USB Camera"), Ok("USB Camera"));
+        assert_eq!(find("usb camera"), Ok("USB Camera"));
+        assert_eq!(find(" webcam "), Ok("Integrated Webcam"));
+        assert!(find("camera").unwrap_err().contains("several"));
+        assert!(find("hdmi").unwrap_err().contains("USB Camera"));
+        assert_eq!(find_camera(&[], Some("usb")), Err("no camera found".into()));
+        // No name with several: refused, naming them; with one: that one.
+        assert!(
+            find_camera(&names, None)
+                .unwrap_err()
+                .contains("Integrated Webcam")
+        );
+        assert!(find(" ").unwrap_err().contains("several cameras"));
+        let one = vec!["USB Camera".to_owned()];
+        assert_eq!(find_camera(&one, None), Ok("USB Camera"));
+        assert_eq!(find_camera(&[], None), Err("no camera found".into()));
+        // The same name beats one it's part of.
+        let names: Vec<String> = ["Cam", "Cam 2"].map(str::to_owned).to_vec();
+        assert_eq!(find_camera(&names, Some("cam")), Ok("Cam"));
     }
 
     #[test]

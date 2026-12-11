@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -187,6 +187,8 @@ const WINDOW_FADE_TIMER: usize = 6;
 const ANIM_TIMER: usize = 2;
 /// The timer that steps a crossfade.
 const FADE_TIMER: usize = 3;
+/// [`PatternWindow::video_position`] with no video: −1.0's bits.
+const NO_POSITION: u64 = 0xBFF0_0000_0000_0000;
 /// A crossfade's steps, ms apart: about 60 a second, what the screen can show.
 const FADE_STEP_MS: u32 = 16;
 /// The shortest delay Windows' timers keep, ms.
@@ -200,6 +202,9 @@ pub struct PatternWindow {
     /// Set when Seraphim itself closes it (dropping the handle), so no
     /// [`PatternEvent::Closed`] says the user did.
     quiet: Arc<AtomicBool>,
+    /// Where its video plays, seconds (an `f64`'s bits; below zero: none, or paused at
+    /// a still), a few times a second.
+    video_at: Arc<AtomicU64>,
 }
 
 struct State {
@@ -225,6 +230,7 @@ struct State {
     events: Sender<PatternEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
     quiet: Arc<AtomicBool>,
+    video_at: Arc<AtomicU64>,
     video_rx: Receiver<VideoMsg>,
     video_spec: Option<VideoSpec>,
     video_as_media: bool,
@@ -275,6 +281,8 @@ impl PatternWindow {
         let (still_tx, still_rx) = std::sync::mpsc::channel();
         let quiet = Arc::new(AtomicBool::new(false));
         let quiet_here = Arc::clone(&quiet);
+        let video_at = Arc::new(AtomicU64::new(NO_POSITION));
+        let video_at_here = Arc::clone(&video_at);
         let thread = std::thread::Builder::new()
             .name("test-pattern".into())
             .spawn(move || {
@@ -298,6 +306,7 @@ impl PatternWindow {
                         events,
                         wake,
                         quiet: quiet_here,
+                        video_at: video_at_here,
                         video_rx,
                         video_spec: None,
                         video_as_media: false,
@@ -331,12 +340,20 @@ impl PatternWindow {
             thread: Some(thread),
             video,
             quiet,
+            video_at,
         })
     }
 
     /// Its window, to keep it just below Seraphim ([`crate::shell::place_below`]).
     pub fn hwnd(&self) -> crate::Hwnd {
         crate::Hwnd(self.hwnd)
+    }
+
+    /// Where its video plays now, seconds (up to a few tenths old); `None` with no
+    /// video playing in it.
+    pub fn video_position(&self) -> Option<f64> {
+        let at = f64::from_bits(self.video_at.load(Ordering::Relaxed));
+        (at >= 0.0).then_some(at)
     }
 
     /// Shows another pattern, or none (the other layers).
@@ -1186,6 +1203,12 @@ fn sync_video(hwnd: HWND) {
 fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, VideoError)>) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
+        // No video now: no position (the timer that reports it has stopped).
+        if video.is_none()
+            && let Some(st) = s.as_ref()
+        {
+            st.video_at.store(NO_POSITION, Ordering::Relaxed);
+        }
         let Some(st) = s.as_mut() else { return };
         st.video = video;
         if let Some((path, why)) = failed {
@@ -1563,6 +1586,13 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             if release == Some(true) {
                 release_video(hwnd);
             }
+            let at = with_video(|v| v.position()).flatten();
+            STATE.with(|s| {
+                if let Some(st) = s.borrow().as_ref() {
+                    st.video_at
+                        .store(at.map_or(NO_POSITION, f64::to_bits), Ordering::Relaxed);
+                }
+            });
             match with_video(Video::tick) {
                 Some(Tick::Failed(why)) => {
                     let old =
@@ -1648,7 +1678,7 @@ fn paint_buffered(hdc: HDC, w: i32, h: i32, draw: impl FnOnce(HDC)) {
 /// smaller when that would be wider than the rectangle.
 fn draw_text(hdc: windows::Win32::Graphics::Gdi::HDC, t: &Text) {
     use windows::Win32::Graphics::Gdi::{
-        CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, DT_CENTER,
+        CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY, DT_CENTER, DT_NOPREFIX,
         DT_SINGLELINE, DT_VCENTER, DrawTextW, FF_DONTCARE, FW_NORMAL, GetTextExtentPoint32W, HFONT,
         OUT_DEFAULT_PRECIS, SetBkMode, SetTextColor, TRANSPARENT,
     };
@@ -1708,7 +1738,7 @@ fn draw_text(hdc: windows::Win32::Graphics::Gdi::HDC, t: &Text) {
             hdc,
             &mut text,
             &mut rc,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
         SelectObject(hdc, old);
         let _ = DeleteObject(f.into());

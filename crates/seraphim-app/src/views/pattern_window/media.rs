@@ -47,26 +47,6 @@ pub(super) fn media_section(
     let chosen = image.is_some() || video.is_some();
     let on = s.media.is_some();
 
-    // File… · Show in Folder, above the stage.
-    ui.horizontal(|ui| {
-        let folder_w = theme::BUTTON_H;
-        if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
-            .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::ChoosePatternImage);
-        }
-        if Btn::icon(Icon::Folder)
-            .tip(&t("pattern-reveal"))
-            .enabled(chosen && !seraphim_core::video::is_stream(&app.settings.test_pattern.image))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::RevealMedia);
-        }
-    });
-
     // The current one, as wide as the section.
     let (big, resp) = ui.allocate_exact_size(vec2(WIDTH, WIDTH * 9.0 / 16.0), egui::Sense::click());
     ui.painter()
@@ -80,20 +60,51 @@ pub(super) fn media_section(
         // mark over it.
         None if chosen => {
             let current = &app.settings.test_pattern.image;
-            if let Some(tex) = app.recent_thumb(current) {
+            let camera = seraphim_core::video::camera_of(current).is_some();
+            let shown = on && !s.staged.media;
+            // In view, its copy plays (Settings → Show); asked for on the next frame.
+            if ui.is_rect_visible(big) {
+                let frame = ui.ctx().cumulative_frame_nr();
+                let before = ui.ctx().data_mut(|d| {
+                    let before = d.get_temp::<u64>(super::media_in_view_id());
+                    d.insert_temp(super::media_in_view_id(), frame);
+                    before.unwrap_or_default()
+                });
+                // Just come into view: one more frame, so the copy starts now.
+                if app.settings.ui.video_preview
+                    && !app.live_video_running()
+                    && frame.saturating_sub(before) > 2
+                {
+                    ui.ctx().request_repaint();
+                }
+            }
+            // A file plays along while its screen plays it; a camera always shows. A
+            // camera that can't be opened twice: the screen's own picture, while on it.
+            let live = app
+                .live_video_tex
+                .as_ref()
+                .filter(|_| camera || shown)
+                .or_else(|| {
+                    (camera && shown)
+                        .then(|| app.previews.texture(&m.gdi_name))
+                        .flatten()
+                });
+            if let Some(tex) = live.or_else(|| app.recent_thumb(current)) {
                 fit_image(ui, big, tex);
             }
-            if video.is_some() {
+            // Over a playing picture, the mark only while the pointer is on it.
+            if video.is_some() && (live.is_none() || resp.hovered()) {
                 let icon = Rect::from_center_size(big.center(), vec2(VIDEO_ICON, VIDEO_ICON));
                 ui.painter().circle_filled(
                     icon.center(),
                     VIDEO_ICON * 0.8,
                     egui::Color32::from_black_alpha(VIDEO_ICON_BACK_ALPHA),
                 );
-                let glyph = if app.video_paused {
-                    Icon::Play
+                // What a click does: Pause while it plays on its screen, else Play.
+                let glyph = if on && !s.staged.media && !app.video_paused {
+                    Icon::Pause
                 } else {
-                    Icon::Video
+                    Icon::Play
                 };
                 glyph.paint(ui, icon, theme::TEXT);
             }
@@ -230,34 +241,52 @@ pub(super) fn media_section(
         }
     });
     ui.add_space(6.0);
+    // Choose… · Show in Folder, above the camera and the link.
+    ui.horizontal(|ui| {
+        let folder_w = theme::BUTTON_H;
+        if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
+            .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::ChoosePatternImage);
+        }
+        if Btn::icon(Icon::Folder)
+            .tip(&t("pattern-reveal"))
+            .enabled(chosen && !seraphim_core::video::is_stream(&app.settings.test_pattern.image))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::RevealMedia);
+        }
+    });
+
     camera_and_link(ui, app, m, out);
 
+    // The rows below share four columns, so their fields and buttons line up: Play over
+    // X, Stop and Loop over Y, the volume over R, Mute and the S field ending together.
+    let gap = ui.spacing().item_spacing.x;
+    let cell = (WIDTH - 3.0 * gap) / 4.0;
     ui.horizontal(|ui| {
         // Play / Pause, Loop and Mute are for videos; pictures have none.
         let tp = &app.settings.test_pattern;
         let is_video = video.is_some();
         // Pause only while a video plays on a screen; Play otherwise (disabled too).
         let playing = is_video && on && !app.video_paused;
-        let (icon, tip) = if playing {
-            (Icon::Pause, "pw-pause-tip")
+        let (icon, label, tip) = if playing {
+            (Icon::Pause, "pw-pause", "pw-pause-tip")
         } else {
-            (Icon::Play, "pw-play-tip")
+            (Icon::Play, "pw-play", "pw-play-tip")
         };
-        if Btn::icon(icon)
+        // Play / Pause with its name, as wide as X below; Stop and Loop over Y.
+        if Btn::new(icon, &t(label))
+            .min_width(cell)
             .tip(&t(tip))
             .enabled(is_video)
             .show(ui)
             .clicked()
         {
-            if on {
-                out.push(Command::ToggleVideoPause);
-            } else {
-                // Off the screen: Play puts it on, playing.
-                if app.video_paused {
-                    out.push(Command::ToggleVideoPause);
-                }
-                edit(out, m, ScreenEdit::Media(true));
-            }
+            play_pause(app, m, s, out);
         }
         if Btn::icon(Icon::Stop)
             .tip(&t("pw-stop-tip"))
@@ -278,11 +307,10 @@ pub(super) fn media_section(
         }
         // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
-        // video plays with sound, as on the canvas.
-        // As wide as the canvas's volume, at the row's right end with Mute.
+        // video plays with sound, as on the canvas. The volume and Mute fill the last two
+        // columns (under R and S), Mute ending the row.
         let mute_w = theme::BUTTON_H;
-        let w = crate::views::audio::VOLUME_W;
-        let gap = ui.spacing().item_spacing.x;
+        let w = 2.0 * cell - mute_w;
         ui.add_space((ui.available_width() - w - mute_w - 2.0 * gap).max(0.0));
         let tip = t("pw-video-volume-tip");
         let picked = ui
@@ -349,12 +377,16 @@ pub(super) fn media_section(
     let line = vec2(WIDTH, theme::BUTTON_H);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let tp = &app.settings.test_pattern;
-        let gap = ui.spacing().item_spacing.x;
-        let label = |ui: &mut Ui, text: &str| {
-            ui.label(RichText::new(text).font(theme::small()).color(theme::TEXT2));
-        };
         let (mut x, mut y) = (tp.offset_x, tp.offset_y);
-        let field_w = 60.0;
+        // Each letter and its field fill one column.
+        let letter_w = 10.0;
+        let field_w = cell - letter_w - gap;
+        let label = |ui: &mut Ui, text: &str| {
+            ui.add_sized(
+                vec2(letter_w, theme::BUTTON_H),
+                egui::Label::new(RichText::new(text).font(theme::small()).color(theme::TEXT2)),
+            );
+        };
         let mut changed = false;
         let mut centre = false;
         for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
@@ -382,15 +414,22 @@ pub(super) fn media_section(
         let deg = i64::from(tp.rotation_deg % 360);
         let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
         let mut v: i64 = ui.data(|d| d.get_temp(key)).unwrap_or(deg);
+        // Videos turn only with mpv: Windows' own player can't, so without it R is off
+        // for a video (a picture turns either way).
+        let turns = app.mpv || video.is_none();
         let r = ui
-            .add_sized(
-                vec2(ROTATION_W, theme::BUTTON_H),
-                egui::DragValue::new(&mut v)
-                    .range(ROTATION_TYPED)
-                    .speed(1.0)
-                    .suffix("°"),
-            )
-            .on_hover_text(t("pw-rotate-tip"));
+            .add_enabled_ui(turns, |ui| {
+                ui.add_sized(
+                    vec2(field_w, theme::BUTTON_H),
+                    egui::DragValue::new(&mut v)
+                        .range(ROTATION_TYPED)
+                        .speed(1.0)
+                        .suffix("°"),
+                )
+            })
+            .inner
+            .on_hover_text(t("pw-rotate-tip"))
+            .on_disabled_hover_text(t("pw-rotate-mpv-tip"));
         let turn = |v: i64| u32::try_from(v.rem_euclid(360)).unwrap_or(0);
         if r.double_clicked() {
             ui.data_mut(|d| d.remove::<i64>(key));
@@ -410,7 +449,7 @@ pub(super) fn media_section(
         let mut pct = tp.scale_pct;
         let r = ui
             .add_sized(
-                vec2((ui.available_width() - gap).max(48.0), theme::BUTTON_H),
+                vec2(field_w, theme::BUTTON_H),
                 egui::DragValue::new(&mut pct)
                     .range(seraphim_core::settings::IMAGE_SCALE)
                     .speed(1.0)
@@ -427,8 +466,22 @@ pub(super) fn media_section(
     ui.add_space(6.0);
 }
 
+/// Play / Pause (its button, and Space over the section): on the screen, it pauses or
+/// plays; off it, Play puts it on, playing.
+pub(super) fn play_pause(app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
+    if s.media.is_some() {
+        out.push(Command::ToggleVideoPause);
+    } else {
+        if app.video_paused {
+            out.push(Command::ToggleVideoPause);
+        }
+        edit(out, m, ScreenEdit::Media(true));
+    }
+}
+
 /// A camera as the media (No Camera first), and a web video by its link (YouTube and
-/// others, through yt-dlp). Both play with mpv only: without it they're off, and say why.
+/// others, through yt-dlp). A link plays with mpv only; a camera with mpv or, without it,
+/// Windows' own player (at the camera's own size).
 pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let current = seraphim_core::video::camera_of(&app.settings.test_pattern.image);
@@ -445,37 +498,59 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
             let pick = Btn::new(icon, &label)
                 .chevron()
                 .min_width(WIDTH - CAMERA_SIZE_W - gap)
-                .enabled(app.mpv)
-                .tip(&t(if app.mpv {
-                    "pw-camera-tip"
-                } else {
-                    "pw-camera-mpv-tip"
-                }))
+                .tip(&t("pw-camera-tip"))
                 .show(ui);
             let size = app.settings.test_pattern.camera_size();
-            let size_label =
-                size.map_or_else(|| t("pw-camera-size-own"), |(w, h)| format!("{w} × {h}"));
+            // Without mpv the camera sends its own size: Native, nothing to pick.
+            let size_label = match size.filter(|_| app.mpv) {
+                Some((w, h)) => format!("{w} × {h}"),
+                None => t("pw-camera-size-own"),
+            };
             let size_pick = Btn::text(&size_label)
                 .chevron()
                 .min_width(CAMERA_SIZE_W)
                 .enabled(app.mpv)
-                .tip(&t("pw-camera-size-tip"))
+                .tip(&t(if app.mpv {
+                    "pw-camera-size-tip"
+                } else {
+                    "pw-camera-size-mpv-tip"
+                }))
                 .show(ui);
             (pick, size_pick)
         })
         .inner;
+    // The current camera's own size, once the cameras are listed: marked * in the menu.
+    let native = current.and_then(|name| {
+        app.cameras
+            .lock()
+            .ok()?
+            .as_ref()?
+            .iter()
+            .find(|c| c.name == name)?
+            .native
+    });
+    if size_pick.clicked() && current.is_some() && native.is_none() {
+        out.push(Command::ListCameras);
+    }
     egui::Popup::menu(&size_pick)
         .frame(crate::widgets::popup_frame())
         .show(|ui| {
             let size = app.settings.test_pattern.camera_size();
-            let own = t("pw-camera-size-own");
-            let choices: Vec<(Option<(u32, u32)>, String)> = std::iter::once((None, own))
-                .chain(
-                    seraphim_core::settings::CAMERA_SIZES
-                        .iter()
-                        .map(|&(w, h)| (Some((w, h)), format!("{w} × {h}"))),
-                )
-                .collect();
+            // The sizes offered, largest first, with the camera's own among them.
+            let mut sizes = seraphim_core::settings::CAMERA_SIZES.to_vec();
+            if let Some(n) = native
+                && !sizes.contains(&n)
+            {
+                sizes.push(n);
+                sizes.sort_by_key(|&(w, h)| std::cmp::Reverse(u64::from(w) * u64::from(h)));
+            }
+            let choices: Vec<(Option<(u32, u32)>, String)> =
+                std::iter::once((None, t("pw-camera-size-own")))
+                    .chain(sizes.into_iter().map(|(w, h)| {
+                        let star = if native == Some((w, h)) { " *" } else { "" };
+                        (Some((w, h)), format!("{w} × {h}{star}"))
+                    }))
+                    .collect();
             for (choice, label) in choices {
                 let on = choice == size;
                 if crate::widgets::menu_row(ui, None, &label, on.then_some("✓"), true).clicked() {
@@ -507,7 +582,7 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
                     let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-none"), None, false);
                 }
                 Some(list) => {
-                    for device in list {
+                    for device in list.into_iter().map(|c| c.name) {
                         let on = current == Some(device.as_str());
                         if crate::widgets::menu_row(
                             ui,
@@ -656,9 +731,6 @@ pub(super) fn file_name(name: &str) -> String {
 
 /// The camera size button's width: room for `3840 × 2160` and its ▾.
 pub(super) const CAMERA_SIZE_W: f32 = 118.0;
-
-/// The rotation field's width, as the offsets': room for `359°`.
-pub(super) const ROTATION_W: f32 = 60.0;
 
 /// The angles the rotation field takes (typed or dragged), wrapped into a turn after:
 /// `-90` is 270°.

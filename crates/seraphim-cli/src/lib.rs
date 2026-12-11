@@ -57,6 +57,10 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
   media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
                                       use, 2-5: the ones before it); off takes it off
+  media <monitor> camera [<name>]     A camera as the media, Live; part of its name will
+                                      do when only one camera has it (\"usb\"); no name:
+                                      the only camera there is
+  cameras                             The cameras Windows has, and the one in use
   audience <monitor> [on|off|toggle]
   timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
@@ -70,17 +74,24 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
+  preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
+                                      and throws away what waited in Preview
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
+  reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
+                                      what waits in Preview thrown away, every blackout
+                                      (the panic eye's too) lifted; or only the one named
   state                               What every screen shows (layers, clock, media;
                                       sections in Preview: `preview`, those holding
                                       something: `waiting`), what the soundboard plays and
-                                      loops, the music, the Sync offset
+                                      loops, the music, the Sync offset, whether
+                                      Preview is on (`preview_on`), how
+                                      many display changes are queued (`queued`)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
-  --data <dir>  Folder holding seraphim.conf and profiles\\ (default: Seraphim's own)
+  --data <dir>  Folder holding seraphim.conf.toml and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
   --format      json (default) or table, for people at a terminal
   --start       A control command that only asks or takes something away starts
@@ -300,8 +311,9 @@ impl Args {
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
-                | "state" | "screenshot" | "sound" | "media" | "sync",
+                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
+                | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
+                | "reset",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -405,7 +417,7 @@ pub fn version() -> Value {
     json!({ "version": VERSION, "seraphim": seraphim_core::VERSION })
 }
 
-/// Runs a command. `data` is the folder with `seraphim.conf` and `profiles\`, if known.
+/// Runs a command. `data` is the folder with `seraphim.conf.toml` and `profiles\`, if known.
 pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Result<Value, CliError> {
     let settings = data.map(read_settings).unwrap_or_default();
     match command {
@@ -564,7 +576,7 @@ fn with_prefs(monitors: &mut [Monitor], settings: &Settings) {
     }
 }
 
-/// `seraphim.conf`, read only (a broken file is left alone, not moved aside).
+/// `seraphim.conf.toml`, read only (a broken file is left alone, not moved aside).
 fn read_settings(data: &Path) -> Settings {
     std::fs::read_to_string(data.join(seraphim_core::paths::SETTINGS_FILE))
         .ok()
@@ -585,7 +597,7 @@ fn read_profiles(data: Option<&Path>) -> (Vec<Profile>, Vec<String>) {
         return (profiles, unreadable);
     };
     for path in entries.flatten().map(|e| e.path()) {
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
         let name = path
@@ -594,7 +606,7 @@ fn read_profiles(data: Option<&Path>) -> (Vec<Profile>, Vec<String>) {
             .unwrap_or_default();
         match std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|t| Profile::from_json(&t).map_err(|e| e.to_string()))
+            .and_then(|t| Profile::from_toml(&t).map_err(|e| e.to_string()))
         {
             Ok(p) => profiles.push(p),
             Err(e) => unreadable.push(format!("{name}: {e}")),
@@ -654,7 +666,7 @@ impl From<seraphim_core::model::Mode> for ModeOut {
 
 #[derive(Serialize)]
 struct MonitorOut {
-    /// Stable across reboots and ports: the key in seraphim.conf and profiles.
+    /// Stable across reboots and ports: the key in seraphim.conf.toml and profiles.
     id: String,
     /// Windows' "Display N".
     number: u32,

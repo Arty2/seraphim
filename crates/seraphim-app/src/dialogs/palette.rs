@@ -9,8 +9,9 @@ use egui::{
 use seraphim_core::patterns::Pattern;
 
 use crate::app::{Command, SeraphimApp};
-use crate::dialogs::settings::{SECTIONS, shortcut_keys};
+use crate::dialogs::settings::SECTIONS;
 use crate::theme;
+use seraphim_core::keymap::Action;
 
 /// One action: its name, its keys (empty for none) and what it does.
 struct Entry {
@@ -146,30 +147,33 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// Every action the search offers, in the order an empty search lists them.
 fn entries(app: &SeraphimApp) -> Vec<Entry> {
     let t = |id: &str| app.i18n.t(id);
-    let keys = |id: &str| shortcut_keys(id).unwrap_or_default().to_owned();
+    let keys = |a: Action| app.settings.shortcuts.text(a);
     let mut v = Vec::new();
     let mut add = |label: String, keys: String, cmd: Command| v.push(Entry { label, keys, cmd });
-    let sc = &app.settings.shortcuts;
-    add(t("sc-identify"), sc.identify.to_string(), Command::Identify);
+    add(t("sc-identify"), keys(Action::Identify), Command::Identify);
     if !app.read_only() {
-        add(t("sc-apply"), keys("sc-apply"), Command::Apply);
+        add(t("sc-apply"), keys(Action::Apply), Command::Apply);
         add(t("discard"), String::new(), Command::DiscardStaged);
-        add(t("sc-undo"), keys("sc-undo"), Command::Undo);
-        add(t("sc-redo"), keys("sc-redo"), Command::Redo);
+        add(t("sc-undo"), keys(Action::Undo), Command::Undo);
+        add(t("sc-redo"), keys(Action::Redo), Command::Redo);
     }
-    add(t("sc-view"), keys("sc-view"), Command::ToggleView);
-    add(t("sc-preview"), keys("sc-preview"), Command::TogglePreview);
+    add(t("sc-view"), keys(Action::SwitchView), Command::ToggleView);
+    add(
+        t("sc-preview"),
+        keys(Action::Previews),
+        Command::TogglePreview,
+    );
     add(
         t("sc-interactive"),
-        keys("sc-interactive"),
+        keys(Action::Interactive),
         Command::ToggleInteractive,
     );
     add(
         t("sc-inspector"),
-        keys("sc-inspector"),
+        keys(Action::Inspector),
         Command::ToggleInspector,
     );
-    add(t("sc-panic"), sc.panic.to_string(), Command::Panic);
+    add(t("sc-panic"), keys(Action::Panic), Command::Panic);
     add(
         t("manage-profiles-title"),
         String::new(),
@@ -187,10 +191,10 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
     );
     add(
         t("sc-widget-toggle"),
-        keys("sc-widget-toggle"),
+        keys(Action::WidgetMode),
         Command::WidgetMode,
     );
-    add(t("quit"), keys("sc-quit"), Command::Quit);
+    add(t("quit"), keys(Action::Quit), Command::Quit);
     for p in &app.profiles {
         let label = app
             .i18n

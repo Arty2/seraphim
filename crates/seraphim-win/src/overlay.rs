@@ -12,9 +12,9 @@ use seraphim_core::model::IRect;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
-    DEFAULT_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-    DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect, FrameRect, HDC,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DEFAULT_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect, FrameRect,
+    HDC, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -301,7 +301,7 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             hdc,
             &mut number,
             &mut sq,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
 
         // The names: the mark and the title over the smaller lines, left-aligned in the
@@ -327,7 +327,7 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             hdc,
             &mut title,
             &mut title_rect,
-            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
         let sub_font = font(side * 13 / 100, FW_NORMAL.0 as i32);
         SelectObject(hdc, sub_font.into());
@@ -344,7 +344,7 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                 hdc,
                 &mut sub,
                 &mut sub_rect,
-                DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+                DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
             );
         }
         SelectObject(hdc, old);
@@ -411,7 +411,7 @@ unsafe fn paint_map(hdc: HDC, area: RECT, side: i32, own: u32, screens: &[(u32, 
                 hdc,
                 &mut text,
                 &mut rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
         }
         SelectObject(hdc, old);

@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 /// Name of the marker file that switches on portable mode.
 pub const PORTABLE_MARKER: &str = "portable";
 /// Name of the settings file.
-pub const SETTINGS_FILE: &str = "seraphim.conf";
+pub const SETTINGS_FILE: &str = "seraphim.conf.toml";
 
 /// Where Seraphim keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirs {
-    /// Holds `seraphim.conf`, `profiles\` and `images\`.
+    /// Holds `seraphim.conf.toml`, `profiles\` and `images\`.
     pub root: PathBuf,
     /// The app's own folder (where `seraphim.exe` is): `sounds\` and `patterns\` go
     /// beside it, to be easy to find and switch.
@@ -51,7 +51,7 @@ impl DataDirs {
         })
     }
 
-    /// `seraphim.conf`.
+    /// `seraphim.conf.toml`.
     pub fn settings_file(&self) -> PathBuf {
         self.root.join(SETTINGS_FILE)
     }
@@ -68,7 +68,7 @@ impl DataDirs {
 
     /// Applied changes kept for Undo.
     pub fn history_file(&self) -> PathBuf {
-        self.root.join("history.json")
+        self.root.join("seraphim.history.toml")
     }
 
     /// The soundboard's sounds, numbered by button (`seraphim_core::sounds`), in
@@ -92,7 +92,7 @@ impl DataDirs {
 
     /// What each screen shows (clock, mask, pattern, blackout) and the audience marks.
     pub fn show_file(&self) -> PathBuf {
-        self.root.join("show.json")
+        self.root.join("seraphim.show.toml")
     }
 }
 
@@ -111,7 +111,7 @@ mod tests {
         assert!(!d.portable);
         assert_eq!(
             d.settings_file(),
-            roaming.join("Seraphim").join("seraphim.conf")
+            roaming.join("Seraphim").join("seraphim.conf.toml")
         );
         assert_eq!(d.logs, local.join("Seraphim").join("logs"));
         // Your own sounds with your settings, in %APPDATA%.

@@ -38,8 +38,11 @@ monitor is connected through a dock or an adapter.
 
 - **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
   a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
-- **Media:** a picture or video, fitted, sized, moved and turned as you like; cameras and
-  web links play with [mpv](https://mpv.io) when it's installed.
+  Type the numbers over a screen's tile or its Show panel and press Enter; the keypad's
+  + − * / add or take away minutes.
+- **Media:** a picture, a video or a camera, fitted, sized, moved and turned as you like.
+  The Show panel's picture plays along with the screen. Web links play with
+  [mpv](https://mpv.io) when it's installed; cameras play with mpv or with Windows.
 - **Masks:** bars that crop a screen to 16:9, 4:3, 2.39:1 or a shape of your own.
 - **Patterns:** a framing grid, color bars, a checkerboard, solid colors, and Sync, a
   clock face for checking that sound and picture arrive together. Add your own as SVG
@@ -60,13 +63,16 @@ that put it full screen. Right-click a preview to move the pointer straight to t
 
 **Arrange screens and save setups.** Drag monitors into place and change resolution,
 refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
-with Undo and Redo. Profiles save a whole setup, and find each monitor by its serial
+with Undo and Redo, then applied with Apply. Each applied change is undone after a short
+countdown unless you choose to keep it. Profiles save a whole setup, and find each monitor by its serial
 number whichever port it's on. Two monitors or projectors can be joined into one screen,
 with an overlap for projectors that blend their edges.
 
 **Stay out of the way.** The widget is a small window of live previews that stays on top.
 Seraphim can sit in the tray and start with Windows. Ctrl+K finds any action by name, and
-Find My Mouse shows where the pointer is when you've lost it.
+Find My Mouse shows where the pointer is when you've lost it. Every shortcut can be
+changed, and each action can have up to three. They are saved in their own file,
+`seraphim.keys.toml`, so you can copy them to another computer.
 
 **Script it.** `seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
 a running Seraphim (blackouts, timers, media, patterns, sounds, profiles) from a script
@@ -74,13 +80,13 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
-- **Seraphim doesn't change display settings yet.** Arranging, scale and profiles only
-  queue changes, and brightness and contrast are read but not set. Both come with builds
-  that have Apply, once applying has been tested on enough hardware. See
+- **Changing display settings is new and has not been tested on many monitors.** Apply
+  sets the arrangement, scale, profiles, brightness and contrast. See
   [what works](docs/status.md).
 - Windows only, 11 24H2 or later, x64.
 - Videos play best with mpv installed; without it, Windows' own player plays fewer
-  formats and can't turn a video or boost its volume.
+  formats, can't turn a video or boost its volume, and shows a camera only at its own
+  size.
 - Windows may say the program is unknown, as it isn't signed yet: choose More info, then
   Run anyway.
 - Planned and not built yet: running the Show panel from a phone or tablet on the same

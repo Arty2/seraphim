@@ -2,24 +2,24 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.3.5 · unreleased
+## v0.4.5 · 2026-12-11
 
 ### New
 - The Show panel: each screen's timer, media, masks and patterns, set up in Preview and sent Live, with Black beside them; the panic eye mutes the sound too
-- Timers: countdowns typed as `15`, `7m30` or `18:30`, a clock, a stopwatch with laps, Heads Up and Time's Up bells, overtime, and a message on its own
-- Media: pictures and videos at any size, offset and angle, video volume up to 200 %, and cameras and web links through mpv
+- Timers: countdowns typed as `15`, `7m30` or `18:30` over a screen's tile or Show panel (the numpad's + − * / adjust them), a clock, a stopwatch with laps, Heads Up and Time's Up bells, overtime, and a message on its own
+- Media: pictures and videos at any size, offset and angle, video volume up to 200 %, web links through mpv, and cameras with mpv or Windows' own player; the Show panel's Media picture plays along with the screen
 - Patterns are SVG files you can add your own to (07–99): a framing Grid, SMPTE Color Bars, a Checkerboard naming each square, and Sync, a clock face for checking sound against picture
 - The soundboard: sounds and M3U playlists as numbered files beside the app, Loop, fades, and waiting music on button 0 that Seraphim makes as it plays
 - Joined monitors: Gap for screens with frames, and Overlap Desktop for projectors that blend their edges
-- Ctrl+K finds any action by name; number keys select a monitor; right-click a preview for Move Pointer Here; Tabular sorts by column
-- Preview, Live and accent colors of your own; a warning in the Inspector when Duplicate may not work or the color signal is YCbCr
-- `seraphim-cli` does what the app does (sounds, the music, media, Live and Preview, panic) and starts Seraphim in the tray when it isn't running
+- Shortcuts: up to 3 keys for each action, in-app ones too, kept in `seraphim.keys.toml` to copy to another PC (every file Seraphim keeps is TOML now: `seraphim.conf.toml`, `seraphim.show.toml`, the profiles); the global ones are now Ctrl+Alt+Shift+W, I, B and K (browsers and Excel use the old ones), and Find My Mouse is double Ctrl; Ctrl+K finds any action by name; Ctrl+Alt+1 … 9 select a monitor
+- Settings in clearer groups (General, Appearance, App Windows, Mouse) with Reset on each, and an update channel for test versions beside Check for Updates; Preview, Live and accent colors of your own; right-click a preview for Move Pointer Here; Tabular sorts by column; a warning in the Inspector when Duplicate may not work or the color signal is YCbCr, and beside a global shortcut another app has
+- `seraphim-cli` does what the app does (sounds, the music, media, cameras with `media 1 camera [<name>]` (no name: the only one) and `cameras`, `reset` for a known start (Queue, Preview, blackouts), `state`'s `queued`, Live and Preview, `preview on|off`, panic) and starts Seraphim in the tray when it isn't running
 - For scripts: `seraphim-cli queue` (was `stage`) and `sound stop all` (was `sound stop`); stopping every sound is Ctrl+Shift+0 (Ctrl+0 is the music)
 
 ### Fixed
-- Blackouts, masks and patterns stay over the taskbar and over windows that come to the front
+- Blackouts, masks and patterns stay over the taskbar and over windows that come to the front; a pattern going off no longer flashes over Seraphim
 - Copy did nothing anywhere (Settings → Debug, the Inspector, Ctrl+C in fields)
-- A countdown stopped while a file dialog was open
+- A countdown stopped while a file dialog was open; an & in a screen's message vanished
 - Applying emptied Undo and Redo, and reverting threw the change away instead of leaving it in the Queue
 - A file dragged from Explorer went to the wrong tile or soundboard button
 

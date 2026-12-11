@@ -98,6 +98,11 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     escape_closes(ui, out);
 }
 
+/// The floating panel's own window.
+pub fn floating_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("patterns")
+}
+
 /// Floating: a window of its own (where the system allows; otherwise egui draws it in
 /// Seraphim's window, where it can't be dragged about).
 pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -139,10 +144,8 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             s.visuals.widgets.open.weak_bg_fill = theme::BG2;
         });
     }
-    ui.ctx().show_viewport_immediate(
-        egui::ViewportId::from_hash_of("patterns"),
-        builder,
-        |ui, _| {
+    ui.ctx()
+        .show_viewport_immediate(floating_id(), builder, |ui, _| {
             egui::CentralPanel::default()
                 .frame(panel_frame())
                 .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
@@ -163,8 +166,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::OpenPatternWindow(None));
             }
             escape_closes(ui, out);
-        },
-    );
+        });
     if let Some(style) = style {
         ctx.set_global_style(style);
     }
@@ -240,9 +242,29 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
-    // Not while a field or a focused button has the keyboard.
+    // Not while a field or a focused button has the keyboard. With the pointer over the
+    // panel, or its Timer focused (a global shortcut), the Timer's keys work on its
+    // screen: digits typed make a countdown, the numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
-    if free && ui.ui_contains_pointer() {
+    let focused = app.timer_focus.as_deref() == Some(m.gdi_name.as_str());
+    if free && (ui.ui_contains_pointer() || focused) {
+        app.typed_keys(ui.ctx(), &m.gdi_name, out);
+        let frame = ui.ctx().cumulative_frame_nr();
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(crate::app::typing_id(), (m.gdi_name.clone(), frame));
+        });
+        // Space over the Media section plays its video (then pauses and plays it).
+        let over_media = ui
+            .ctx()
+            .data(|d| d.get_temp::<Rect>(media_area_id()))
+            .zip(ui.ctx().pointer_hover_pos())
+            .is_some_and(|(r, p)| r.contains(p));
+        if over_media
+            && app.pattern_video.is_some()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            media::play_pause(app, m, &app.show.screen(&m.key.id()), out);
+        }
         timer_keys(ui.ctx(), app, m, out);
     }
     // A countdown just set with Enter in its field starts with the next Enter, even with
@@ -257,7 +279,7 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
         armed = false;
     }
     if free
-        && (armed || ui.ui_contains_pointer())
+        && (armed || focused || ui.ui_contains_pointer())
         && clock.is_some()
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
     {
@@ -345,6 +367,8 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     }
     // A picture or video dropped on the Media section: into this screen's Preview media.
     if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(media_area_id(), *media));
         if app.settings.ui.patterns_docked {
             // Docked, the drop also reaches the main window's own handling: it leaves
             // this one alone.
@@ -379,6 +403,17 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
+}
+
+/// The Media section's area last drawn, for Space over it.
+fn media_area_id() -> egui::Id {
+    egui::Id::unique("show panel media area")
+}
+
+/// The frame the Media section's picture was last drawn in view: its copy of a video or
+/// camera plays only then ([`SeraphimApp::sync_live_video`]).
+pub fn media_in_view_id() -> egui::Id {
+    egui::Id::unique("show panel media in view")
 }
 
 /// The docked panel's Media section, where a dropped file goes to its screen.

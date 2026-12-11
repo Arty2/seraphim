@@ -74,6 +74,18 @@ pub enum SoundAction {
     Loop(Switch),
 }
 
+/// What `reset` clears; all three when none is named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResetPart {
+    /// The Queue: display changes waiting for Apply (a loaded profile's too).
+    Queue,
+    /// What waits in the Show panel's Preview; Preview stays on or off as it was.
+    Preview,
+    /// Every blackout, the panic eye's too (the sound it muted comes back).
+    Blackouts,
+}
+
 /// One request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "command")]
@@ -102,6 +114,11 @@ pub enum Request {
     Live {
         target: Target,
         section: Option<crate::show::Section>,
+        state: Switch,
+    },
+    /// The Show panel's Preview checkbox: `On` lets sections wait in Preview, `Off` puts
+    /// everything Live and throws away what waited there.
+    Preview {
         state: Switch,
     },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
@@ -138,6 +155,21 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recent: Option<usize>,
     },
+    /// A camera, by its name (see [`crate::video::find_camera`]), becomes the media and
+    /// goes Live on a screen. No name: the only camera there is.
+    Camera {
+        target: Target,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// The cameras Windows has, and the one in use.
+    Cameras,
+    /// A known start for a script: the Queue emptied, Preview's waiting things thrown
+    /// away, every blackout lifted; or only `part`.
+    Reset {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<ResetPart>,
+    },
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
     /// negative), as ↑ ↓ over the pattern do.
     SyncOffset {
@@ -166,12 +198,13 @@ impl Request {
     pub fn starts_seraphim(&self) -> bool {
         use Switch::Off;
         match self {
-            Self::State | Self::Screenshot { .. } => false,
+            Self::State | Self::Screenshot { .. } | Self::Cameras | Self::Reset { .. } => false,
             Self::Blackout { state, .. }
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
             | Self::Music { state }
-            | Self::Live { state, .. } => *state != Off,
+            | Self::Live { state, .. }
+            | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
             Self::Timer { timer, .. } => {
@@ -184,6 +217,7 @@ impl Request {
             Self::Audience { .. }
             | Self::ProfileLoad { .. }
             | Self::SyncOffset { .. }
+            | Self::Camera { .. }
             | Self::MusicShuffle => true,
         }
     }
@@ -321,6 +355,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
         }),
+        ["preview", rest @ ..] if rest.len() <= 1 => Ok(Request::Preview {
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["panic", rest @ ..] if rest.len() <= 1 => Ok(Request::Panic {
             state: parse_switch(rest.first().copied())?,
         }),
@@ -336,6 +373,22 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["pattern", t, p] => Ok(Request::Pattern {
             target: parse_target(t),
             pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
+        }),
+        // A camera's name can have spaces: the rest of the words, quoted or not. None
+        // (or blank): the only camera there is.
+        ["media", t, "camera", name @ ..] => Ok(Request::Camera {
+            target: parse_target(t),
+            name: Some(name.join(" ").trim().to_owned()).filter(|n| !n.is_empty()),
+        }),
+        ["cameras"] => Ok(Request::Cameras),
+        ["reset", rest @ ..] if rest.len() <= 1 => Ok(Request::Reset {
+            part: match rest.first().copied() {
+                None | Some("all") => None,
+                Some("queue") => Some(ResetPart::Queue),
+                Some("preview") => Some(ResetPart::Preview),
+                Some("blackouts") => Some(ResetPart::Blackouts),
+                Some(o) => return Err(format!("{o}: queue, preview, blackouts or all")),
+            },
         }),
         ["media", t, which] => Ok(Request::Media {
             target: parse_target(t),
@@ -544,6 +597,7 @@ mod tests {
             "blackout 1 on",
             "pattern 1 grid",
             "media 1 2",
+            "media 1 camera USB Camera",
             "timer 1 start 15m",
             "sound 3",
             "sound 0",
@@ -561,6 +615,9 @@ mod tests {
             "blackout others 1 off",
             "pattern 1 none",
             "media 1 off",
+            "cameras",
+            "reset",
+            "reset blackouts",
             "timer 1 off",
             "timer 1 pause",
             "timer 1 reset",
@@ -675,6 +732,38 @@ mod tests {
             })
         );
         p("media 1 9").unwrap_err();
+        assert_eq!(
+            p("media 2 camera OBS Virtual Camera"),
+            Ok(Request::Camera {
+                target: Target::Number(2),
+                name: Some("OBS Virtual Camera".into())
+            })
+        );
+        let only = Ok(Request::Camera {
+            target: Target::Number(2),
+            name: None,
+        });
+        assert_eq!(p("media 2 camera"), only);
+        assert_eq!(p("media 2 camera  "), only);
+        assert_eq!(
+            p("media 2 camera  usb "),
+            Ok(Request::Camera {
+                target: Target::Number(2),
+                name: Some("usb".into())
+            })
+        );
+        assert_eq!(p("cameras"), Ok(Request::Cameras));
+        assert_eq!(p("reset"), Ok(Request::Reset { part: None }));
+        assert_eq!(p("reset all"), Ok(Request::Reset { part: None }));
+        assert_eq!(
+            p("reset queue"),
+            Ok(Request::Reset {
+                part: Some(ResetPart::Queue)
+            })
+        );
+        p("reset screens").unwrap_err();
+        p("reset queue preview").unwrap_err();
+        p("cameras now").unwrap_err();
         p("blackout others").unwrap_err();
         p("blackout others on").unwrap_err();
         assert_eq!(
@@ -742,6 +831,19 @@ mod tests {
             Ok(Request::Panic { state: Switch::Off })
         );
         parse(&words("panic 2 on")).unwrap_err();
+        assert_eq!(
+            parse(&words("preview on")),
+            Ok(Request::Preview { state: Switch::On })
+        );
+        assert_eq!(
+            parse(&words("preview")),
+            Ok(Request::Preview {
+                state: Switch::Toggle
+            })
+        );
+        parse(&words("preview 2 on")).unwrap_err();
+        assert!(Request::Preview { state: Switch::On }.starts_seraphim());
+        assert!(!Request::Preview { state: Switch::Off }.starts_seraphim());
         assert_eq!(
             parse(&words("blackout audience")),
             Ok(Request::Blackout {

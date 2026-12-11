@@ -127,7 +127,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 - A display change re-enumerates monitors; `Staging::reconcile` drops staged changes for
   monitors that left.
 - Staged edits never touch the system. Only `win/apply.rs` changes displays, and only in
-  builds with the app's `apply` feature (off by default).
+  builds with the app's `apply` feature (on by default; `--no-default-features` leaves it out).
 
 ## Persistence
 

@@ -96,7 +96,9 @@ impl SeraphimApp {
                     o.win.fade_window(0, ms);
                     let until =
                         std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
-                    self.closing_outputs.push((until, o));
+                    self.closing_outputs.push((until, gdi_name.to_owned(), o));
+                    // Still on its screen while it fades: Seraphim stays above it.
+                    self.restack(ctx);
                     ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms)));
                 }
             }

@@ -367,3 +367,94 @@ fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> 
         size,
     ))
 }
+
+/// A silent second copy of the playing video, read frame by frame on its own thread at
+/// the screen's position, for the Show panel's Media picture. Dropping it ends the
+/// thread.
+#[derive(Debug)]
+pub struct LiveVideo {
+    /// The file it reads.
+    pub name: String,
+    /// Where the screen plays, seconds (an `f64`'s bits).
+    target: Arc<std::sync::atomic::AtomicU64>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    frames: Receiver<egui::ColorImage>,
+}
+
+/// How often the live picture takes a new frame: smooth enough for a small picture,
+/// light on the processor.
+const LIVE_FRAME_MS: u64 = 66;
+/// Its longer side, pixels: the panel's picture at 2× and some.
+const LIVE_SIDE: u32 = 720;
+
+impl LiveVideo {
+    /// Starts reading `path` from `at` seconds. `None` when the thread can't start.
+    pub fn start(ctx: &egui::Context, name: String, path: PathBuf, at: f64) -> Option<Self> {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let target = Arc::new(AtomicU64::new(at.to_bits()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, frames) = channel();
+        let (target_here, stop_here, wake) = (Arc::clone(&target), Arc::clone(&stop), ctx.clone());
+        std::thread::Builder::new()
+            .name("live-video".into())
+            .spawn(move || {
+                let mut reader = match seraphim_win::media::VideoFrames::open(&path, LIVE_SIDE) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        tracing::info!(error = %e, "live video preview not read");
+                        return;
+                    }
+                };
+                while !stop_here.load(Ordering::Relaxed) {
+                    let at = f64::from_bits(target_here.load(Ordering::Relaxed));
+                    match reader.frame_at(at) {
+                        Ok(Some(p)) => {
+                            let mut img = egui::ColorImage::from_rgba_unmultiplied(
+                                [p.width as usize, p.height as usize],
+                                &p.rgba,
+                            );
+                            crate::icons::guard_transparent(&mut img);
+                            if tx.send(img).is_err() {
+                                return;
+                            }
+                            wake.request_repaint();
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            tracing::info!(error = %e, "live video preview stopped");
+                            return;
+                        }
+                    }
+                    // A camera waits for its own frames; a file is read at its pace.
+                    if !reader.is_camera() {
+                        std::thread::sleep(std::time::Duration::from_millis(LIVE_FRAME_MS));
+                    }
+                }
+            })
+            .inspect_err(|e| tracing::warn!(error = %e, "live video thread"))
+            .ok()?;
+        Some(Self {
+            name,
+            target,
+            stop,
+            frames,
+        })
+    }
+
+    /// Where the screen plays now, seconds.
+    pub fn follow(&self, at: f64) {
+        self.target
+            .store(at.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The newest frame read, if any came since last asked.
+    pub fn newest(&self) -> Option<egui::ColorImage> {
+        self.frames.try_iter().last()
+    }
+}
+
+impl Drop for LiveVideo {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}

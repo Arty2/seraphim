@@ -49,8 +49,11 @@ impl SeraphimApp {
                 if self.settings.window.check_updates && !self.is_demo() {
                     let repaint = ctx.clone();
                     self.update_status = "checking".to_owned();
+                    let channel = self.settings.window.update_channel;
+                    self.update_channel = channel;
                     self.update_rx = seraphim_win::update::start(
                         seraphim_core::update::REPO,
+                        channel == seraphim_core::settings::UpdateChannel::PreRelease,
                         std::time::Duration::ZERO,
                         std::time::Duration::from_secs(24 * 60 * 60),
                         move || repaint.request_repaint(),
@@ -263,8 +266,22 @@ impl SeraphimApp {
                     ExitChoice::Cancel => {}
                 }
             }
-            Command::Select(key) => self.selected = Some(key),
-            Command::Deselect => self.selected = None,
+            Command::Select(key) => {
+                // Another monitor chosen: a focused Timer was another screen's.
+                let gdi = self
+                    .monitors()
+                    .iter()
+                    .find(|m| m.key == key)
+                    .map(|m| m.gdi_name.clone());
+                if self.timer_focus.is_some() && self.timer_focus != gdi {
+                    self.timer_focus = None;
+                }
+                self.selected = Some(key);
+            }
+            Command::Deselect => {
+                self.selected = None;
+                self.timer_focus = None;
+            }
             // A toggle: on until clicked again. The demo marks its tiles instead.
             Command::Identify if self.identifying() => {
                 self.identify = None;
@@ -542,10 +559,12 @@ impl SeraphimApp {
                 });
             }
             Command::SetShowPreview(on) => {
-                // Off: only empty sections were in Preview, so no screen changes.
-                if on || self.show.all_live() {
-                    self.settings.ui.show_preview = on;
+                // Off: what waits in Preview is thrown away and every section goes Live;
+                // no screen changes.
+                if !on {
+                    self.show.drop_previews();
                 }
+                self.settings.ui.show_preview = on;
             }
             Command::ToggleAudience(key) => {
                 let id = key.id();
@@ -557,6 +576,9 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
             Command::OpenPatternWindow(target) => {
+                if target.is_none() {
+                    self.timer_focus = None;
+                }
                 let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
                 self.pattern_window = target.map(|k| PatternWindowState {
                     on_top,
@@ -608,9 +630,18 @@ impl SeraphimApp {
                 let spawned = std::thread::Builder::new()
                     .name("cameras".into())
                     .spawn(move || {
-                        let found = seraphim_win::media::cameras();
+                        let mut found = seraphim_win::media::cameras();
                         tracing::info!(cameras = found.len(), "cameras listed");
                         if let Ok(mut l) = list.lock() {
+                            // A camera in use can't be asked its size: the one known
+                            // from before stays.
+                            for c in found.iter_mut().filter(|c| c.native.is_none()) {
+                                c.native = l
+                                    .iter()
+                                    .flatten()
+                                    .find(|old| old.name == c.name)
+                                    .and_then(|old| old.native);
+                            }
                             *l = Some(found);
                         }
                         wake.request_repaint();

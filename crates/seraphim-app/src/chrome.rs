@@ -9,9 +9,11 @@ use egui::{
 use seraphim_core::settings::{PREVIEW_FPS, View};
 
 use crate::app::{Command, SeraphimApp};
+use crate::dialogs::settings::tip_with_keys;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
+use seraphim_core::keymap::Action;
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
@@ -82,7 +84,11 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             brand(ui, app, out);
 
             if Btn::new(view_icon, &view_label)
-                .tip(&t("view-switch-tip"))
+                .tip(&tip_with_keys(
+                    app,
+                    &t("view-switch-tip"),
+                    Action::SwitchView,
+                ))
                 .icon_only(narrow && !keep_view_label)
                 .show(ui)
                 .clicked()
@@ -98,7 +104,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let preview = t("preview");
             if Btn::new(preview_icon, &preview)
                 .on(s.preview)
-                .tip(&t("preview-tip"))
+                .tip(&tip_with_keys(app, &t("preview-tip"), Action::Previews))
                 .icon_only(narrow)
                 .show(ui)
                 .clicked()
@@ -133,7 +139,11 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let r = Btn::new(Icon::Cursor1, &interactive)
                 .on(s.interactive)
                 .enabled(s.preview)
-                .tip(&t("interactive-tip"))
+                .tip(&tip_with_keys(
+                    app,
+                    &t("interactive-tip"),
+                    Action::Interactive,
+                ))
                 .icon_only(narrow)
                 .show(ui);
             if r.clicked() {

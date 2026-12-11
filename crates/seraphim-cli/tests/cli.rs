@@ -22,14 +22,14 @@ fn data_dir(name: &str) -> PathBuf {
     (one.mode.width, one.mode.height) = (one.mode.height, one.mode.width);
     (one.rect.w, one.rect.h) = (one.rect.h, one.rect.w);
     let desk = Profile::from_current("Desk", &ms);
-    std::fs::write(profiles.join("desk.json"), desk.to_json()).unwrap();
+    std::fs::write(profiles.join("desk.toml"), desk.to_toml()).unwrap();
     let mut away = ms.clone();
     for m in &mut away {
         m.key = seraphim_core::model::MonitorKey::new("XYZ", 1, Some(m.number + 900), None, "");
     }
     let away = Profile::from_current("Elsewhere", &away[..2]);
-    std::fs::write(profiles.join("away.json"), away.to_json()).unwrap();
-    std::fs::write(profiles.join("broken.json"), "{").unwrap();
+    std::fs::write(profiles.join("away.toml"), away.to_toml()).unwrap();
+    std::fs::write(profiles.join("broken.toml"), "name = ").unwrap();
     dir
 }
 
@@ -183,6 +183,33 @@ fn arguments() {
     }
 }
 
+/// Every command the help lists under Control reaches the running app, so none is
+/// turned away as unknown before it gets there.
+#[test]
+fn every_control_command_in_the_help_is_taken() {
+    let control = seraphim_cli::USAGE
+        .split_once("\nControl")
+        .and_then(|(_, rest)| rest.split_once("\nOptions:"))
+        .map(|(section, _)| section)
+        .expect("the help has a Control section before Options");
+    let commands: Vec<&str> = control
+        .lines()
+        .filter_map(|l| l.strip_prefix("  "))
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|w| w.chars().all(|c| c.is_ascii_lowercase()))
+        .collect();
+    assert!(commands.contains(&"preview"), "{commands:?}");
+    for command in commands {
+        if let Err(CliError::Usage(message)) = args(&[command]) {
+            assert!(
+                !message.starts_with("unknown command"),
+                "{command}: {message}"
+            );
+        }
+    }
+}
+
 fn exe() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_seraphim-cli"))
 }
@@ -246,7 +273,7 @@ fn a_mirror_change_says_what_it_mirrored() {
     projector.mirror_of = None;
     projector.rect.x = 100_000;
     let p = Profile::from_current("Extended", &ms);
-    std::fs::write(dir.join("profiles").join("extended.json"), p.to_json()).unwrap();
+    std::fs::write(dir.join("profiles").join("extended.toml"), p.to_toml()).unwrap();
     let v = run(&Command::Stage("Extended".into()), &Demo, Some(&dir)).unwrap();
     let m = v["changes"]
         .as_array()
@@ -560,4 +587,88 @@ fn state_and_screenshot() {
     let e = run(&args(&["state"]).unwrap().command, &Demo, None).unwrap_err();
     assert_eq!(e.exit_code(), 3);
     assert_eq!(args(&["screenshot", "2"]).unwrap_err().exit_code(), 2);
+}
+
+/// `media <monitor> camera <name>` sends the whole name (spaces and all); `cameras` asks
+/// for the list, and its table marks the camera in use.
+#[test]
+fn cameras_by_name() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    run(
+        &args(&["media", "2", "camera", "OBS", "Virtual", "Camera"])
+            .unwrap()
+            .command,
+        &app,
+        None,
+    )
+    .unwrap();
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[0]).unwrap();
+    assert_eq!(sent["command"], "camera");
+    assert_eq!(sent["name"], "OBS Virtual Camera");
+    // No name: the only camera (the app refuses when there are several).
+    run(
+        &args(&["media", "1", "camera"]).unwrap().command,
+        &app,
+        None,
+    )
+    .unwrap();
+    let sent: Value = serde_json::from_str(&app.sent.borrow()[1]).unwrap();
+    assert_eq!(sent["command"], "camera");
+    assert!(sent.get("name").is_none());
+
+    let listed = FakeApp {
+        reply: Some(
+            r#"{"version":1,"ok":true,"data":{"cameras":[{"name":"USB Camera","in_use":true},{"name":"Webcam","in_use":false}]}}"#,
+        ),
+        sent: std::cell::RefCell::default(),
+    };
+    let a = args(&["cameras"]).unwrap();
+    let v = run(&a.command, &listed, None).unwrap();
+    assert_eq!(v["data"]["cameras"][1]["name"], "Webcam");
+    assert_eq!(
+        seraphim_cli::table::render(&a.command, &v),
+        "USB Camera  (in use)\nWebcam\n"
+    );
+    // Only asks: without a running app, not found (exit 3), Seraphim not started.
+    let e = run(&a.command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+    // A camera that isn't there: the app's not found, exit 3.
+    let missing = FakeApp {
+        reply: Some(r#"{"version":1,"ok":false,"error":["not_found","no camera named hdmi"]}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    let e = run(
+        &args(&["media", "1", "camera", "hdmi"]).unwrap().command,
+        &missing,
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+}
+
+/// `reset` (all, or one part) is sent as asked and never starts Seraphim: with it
+/// closed, nothing is left over to reset.
+#[test]
+fn reset_for_a_known_start() {
+    let app = FakeApp {
+        reply: Some(r#"{"version":1,"ok":true}"#),
+        sent: std::cell::RefCell::default(),
+    };
+    run(&args(&["reset"]).unwrap().command, &app, None).unwrap();
+    run(&args(&["reset", "blackouts"]).unwrap().command, &app, None).unwrap();
+    let sent: Vec<Value> = app
+        .sent
+        .borrow()
+        .iter()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(sent[0]["command"], "reset");
+    assert!(sent[0].get("part").is_none());
+    assert_eq!(sent[1]["part"], "blackouts");
+    assert_eq!(args(&["reset", "screens"]).unwrap_err().exit_code(), 2);
+    let e = run(&args(&["reset"]).unwrap().command, &Demo, None).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
 }

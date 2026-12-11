@@ -14,8 +14,10 @@ name = "seraphim"
 path = "src/main.rs"
 
 [features]
-# Apply staged display changes (SetDisplayConfig + keep-or-revert countdown). Off until it
-# has been tested on real hardware: without it nothing in Seraphim changes the displays.
+# On in every build (the owner's decision, 2026-12-11): Apply carries out staged display
+# changes (SetDisplayConfig + keep-or-revert countdown), scale and DDC/CI writes. Build
+# with `--no-default-features` for one that never changes the displays.
+default = ["apply"]
 apply = []
 
 [dependencies]

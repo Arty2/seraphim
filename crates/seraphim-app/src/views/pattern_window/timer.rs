@@ -126,9 +126,12 @@ pub(super) fn clock_section(
 
     // Reset · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
+        // Each button's tip names its key: the keys sit as the buttons do (Home over the
+        // mode, Page Up over Start; End under it for Time's Up).
         if Btn::new(Icon::SkipBack, &t("pw-reset"))
             .min_width(third)
             .enabled(timed)
+            .tip(&keyed(&t("pw-reset-tip"), "Ctrl+Enter"))
             .show(ui)
             .clicked()
         {
@@ -142,7 +145,7 @@ pub(super) fn clock_section(
         if Btn::new(icon, &label)
             .on(clock.is_some())
             .min_width(third)
-            .tip(&tip)
+            .tip(&keyed(&tip, "Home"))
             .show(ui)
             .clicked()
         {
@@ -169,6 +172,7 @@ pub(super) fn clock_section(
             if Btn::new(icon, &label)
                 .min_width(third)
                 .enabled(timed)
+                .tip(&keyed(&t("pw-start-tip"), "Page Up · Space · Enter"))
                 .show(ui)
                 .clicked()
             {
@@ -181,7 +185,12 @@ pub(super) fn clock_section(
     // quick way to one. A stopwatch can't be moved.
     let stopwatch = mode == Some(ClockMode::Stopwatch);
     ui.horizontal(|ui| {
-        for (label, secs) in [("−1", -60_i64), ("+1", 60), ("−5", -300), ("+10", 600)] {
+        for (label, secs, key) in [
+            ("−1", -60_i64, "−"),
+            ("+1", 60, "+"),
+            ("−5", -300, "/"),
+            ("+10", 600, "*"),
+        ] {
             let starts_one = clock.is_none() && secs > 0;
             let tip = if stopwatch {
                 app.i18n.t("pw-adjust-stopwatch-tip")
@@ -195,6 +204,7 @@ pub(super) fn clock_section(
                     &[("min", (secs.abs() / 60).into())],
                 )
             };
+            let tip = keyed(&tip, key);
             if Btn::text(label)
                 .min_width(quarter)
                 .enabled((timed && !stopwatch) || starts_one)
@@ -222,11 +232,14 @@ pub(super) fn clock_section(
             .on(heads_up)
             .enabled(cues)
             .min_width(third)
-            .tip(&t(if heads_up {
-                "pw-chime-on-tip"
-            } else {
-                "pw-chime-off-tip"
-            }))
+            .tip(&keyed(
+                &t(if heads_up {
+                    "pw-chime-on-tip"
+                } else {
+                    "pw-chime-off-tip"
+                }),
+                "Page Down",
+            ))
             .show(ui)
             .clicked()
         {
@@ -237,11 +250,14 @@ pub(super) fn clock_section(
             .on(ending)
             .enabled(cues)
             .min_width(third)
-            .tip(&t(if ending {
-                "pw-bells-on-tip"
-            } else {
-                "pw-bells-off-tip"
-            }))
+            .tip(&keyed(
+                &t(if ending {
+                    "pw-bells-on-tip"
+                } else {
+                    "pw-bells-off-tip"
+                }),
+                "End",
+            ))
             .show(ui)
             .clicked()
         {
@@ -280,6 +296,11 @@ pub(super) fn focus_typed_id(gdi: &str) -> egui::Id {
     egui::Id::unique(("focus typed countdown", gdi))
 }
 
+/// A tip with its key after it: `Start the countdown (Page Up)`.
+fn keyed(tip: &str, key: &str) -> String {
+    format!("{tip} ({key})")
+}
+
 /// The timer's next mode, for its mode button and Home: the last countdown here (none
 /// yet), then the clock, then the stopwatch, then the countdown again.
 pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
@@ -292,8 +313,9 @@ pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up or Space starts or pauses
-/// (a running stopwatch's button is Lap, so this is how it pauses), Home
-/// switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// (a running stopwatch's button is Lap, so this is how it pauses), Ctrl+Enter resets,
+/// Home switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5
+/// put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -317,6 +339,9 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
         if (i.consume_key(none, Key::PageUp) || space) && clock.is_some() {
             edit(out, m, ScreenEdit::StartPause);
+        }
+        if clock.is_some() && i.consume_key(Modifiers::CTRL, Key::Enter) {
+            edit(out, m, ScreenEdit::Reset);
         }
         if i.consume_key(none, Key::Home) {
             edit(

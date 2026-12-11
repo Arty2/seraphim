@@ -37,7 +37,7 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     p.line_segment([pos2(c.x, c.y - arm), pos2(c.x, c.y + arm)], thin);
 }
 
-/// The pointer over `m`'s preview `r` (the monitor as it is now), when Settings → Preview
+/// The pointer over `m`'s preview `r` (the monitor as it is now), when Settings → Previews
 /// → Pointer in Previews is Larger: an arrow as big as it is over a window, wherever
 /// the real pointer is on that screen. (Actual: the capture draws it; Off: neither.)
 pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
