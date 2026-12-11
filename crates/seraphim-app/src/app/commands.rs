@@ -263,7 +263,18 @@ impl SeraphimApp {
                     ExitChoice::Cancel => {}
                 }
             }
-            Command::Select(key) => self.selected = Some(key),
+            Command::Select(key) => {
+                // Another monitor chosen: a focused Timer was another screen's.
+                let gdi = self
+                    .monitors()
+                    .iter()
+                    .find(|m| m.key == key)
+                    .map(|m| m.gdi_name.clone());
+                if self.timer_focus.is_some() && self.timer_focus != gdi {
+                    self.timer_focus = None;
+                }
+                self.selected = Some(key);
+            }
             Command::Deselect => {
                 self.selected = None;
                 self.timer_focus = None;

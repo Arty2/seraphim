@@ -98,6 +98,11 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     escape_closes(ui, out);
 }
 
+/// The floating panel's own window.
+pub fn floating_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("patterns")
+}
+
 /// Floating: a window of its own (where the system allows; otherwise egui draws it in
 /// Seraphim's window, where it can't be dragged about).
 pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -139,10 +144,8 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             s.visuals.widgets.open.weak_bg_fill = theme::BG2;
         });
     }
-    ui.ctx().show_viewport_immediate(
-        egui::ViewportId::from_hash_of("patterns"),
-        builder,
-        |ui, _| {
+    ui.ctx()
+        .show_viewport_immediate(floating_id(), builder, |ui, _| {
             egui::CentralPanel::default()
                 .frame(panel_frame())
                 .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
@@ -163,8 +166,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::OpenPatternWindow(None));
             }
             escape_closes(ui, out);
-        },
-    );
+        });
     if let Some(style) = style {
         ctx.set_global_style(style);
     }

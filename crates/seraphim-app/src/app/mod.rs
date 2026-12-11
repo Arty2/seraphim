@@ -1694,6 +1694,14 @@ impl eframe::App for SeraphimApp {
                             ctx.send_viewport_cmd(ViewportCommand::Focus);
                             self.dispatch(ctx, Command::Select(key.clone()));
                             self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+                            // Floating, the panel is a window of its own: it takes the
+                            // keyboard (its keys come to the window in front).
+                            if !self.settings.ui.patterns_docked {
+                                ctx.send_viewport_cmd_to(
+                                    crate::views::pattern_window::floating_id(),
+                                    ViewportCommand::Focus,
+                                );
+                            }
                             self.timer_focus = Some(gdi);
                         }
                     }
