@@ -1,5 +1,3 @@
-<p align="center"><img src="./assets/icon/seraphim-app.svg" width="96" height="96" alt="ꙮ, the Seraphim logo"></p>
-
 # ꙮ SERAPHIM
 
 **Seraphim** is a show-control app for Windows 11 that works with the desktop you already
