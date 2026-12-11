@@ -313,8 +313,9 @@ pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up or Space starts or pauses
-/// (a running stopwatch's button is Lap, so this is how it pauses), Home
-/// switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5 put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// (a running stopwatch's button is Lap, so this is how it pauses), Ctrl+Enter resets,
+/// Home switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5
+/// put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -338,6 +339,9 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
         if (i.consume_key(none, Key::PageUp) || space) && clock.is_some() {
             edit(out, m, ScreenEdit::StartPause);
+        }
+        if clock.is_some() && i.consume_key(Modifiers::CTRL, Key::Enter) {
+            edit(out, m, ScreenEdit::Reset);
         }
         if i.consume_key(none, Key::Home) {
             edit(

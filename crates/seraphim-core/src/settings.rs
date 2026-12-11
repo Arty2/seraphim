@@ -1097,7 +1097,7 @@ impl Settings {
                 slot.clear();
                 fixes.push(Fix::new(
                     "shortcuts",
-                    "an optional shortcut was another global shortcut's; unset",
+                    "an optional shortcut used keys another shortcut has; unset",
                 ));
             } else if let Some(s) = parsed {
                 taken.push(s);

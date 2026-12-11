@@ -400,7 +400,7 @@ pub struct SeraphimApp {
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
     /// The video read along with its screen for the Show panel's Media picture
-    /// (Settings → Show → Play Videos in the Show Panel), and its newest frame.
+    /// (Settings → Show → Play Videos and Cameras in the Show Panel), and its newest frame.
     live_video: Option<crate::media::LiveVideo>,
     pub live_video_tex: Option<egui::TextureHandle>,
     /// The screen's position as last seen, and when: the picture runs on from it

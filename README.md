@@ -40,8 +40,11 @@ monitor is connected through a dock or an adapter.
 
 - **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
   a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
-- **Media:** a picture or video, fitted, sized, moved and turned as you like; cameras and
-  web links play with [mpv](https://mpv.io) when it's installed.
+  Type the numbers over a screen's tile or its Show panel and press Enter; the keypad's
+  + − * / add or take away minutes.
+- **Media:** a picture, a video or a camera, fitted, sized, moved and turned as you like.
+  The Show panel's picture plays along with the screen. Web links play with
+  [mpv](https://mpv.io) when it's installed; cameras play with mpv or with Windows.
 - **Masks:** bars that crop a screen to 16:9, 4:3, 2.39:1 or a shape of your own.
 - **Patterns:** a framing grid, color bars, a checkerboard, solid colors, and Sync, a
   clock face for checking that sound and picture arrive together. Add your own as SVG
@@ -62,7 +65,8 @@ that put it full screen. Right-click a preview to move the pointer straight to t
 
 **Arrange screens and save setups.** Drag monitors into place and change resolution,
 refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
-with Undo and Redo. Profiles save a whole setup, and find each monitor by its serial
+with Undo and Redo, then applied with Apply. Each applied change is undone after a short
+countdown unless you choose to keep it. Profiles save a whole setup, and find each monitor by its serial
 number whichever port it's on. Two monitors or projectors can be joined into one screen,
 with an overlap for projectors that blend their edges.
 
@@ -76,9 +80,8 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
-- **Changing display settings is new and not yet tested on many monitors.** Apply sets
-  the arrangement, scale and profiles you queued, and brightness and contrast; each change
-  asks you to keep it and goes back by itself if you don't answer. See
+- **Changing display settings is new and has not been tested on many monitors.** Apply
+  sets the arrangement, scale, profiles, brightness and contrast. See
   [what works](docs/status.md).
 - Windows only, 11 24H2 or later, x64.
 - Videos play best with mpv installed; without it, Windows' own player plays fewer

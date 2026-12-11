@@ -307,11 +307,10 @@ pub(super) fn media_section(
         }
         // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
-        // video plays with sound, as on the canvas.
-        // As wide as the canvas's volume, at the row's right end with Mute.
-        // From R's column to Mute, which ends the row.
+        // video plays with sound, as on the canvas. The volume and Mute fill the last two
+        // columns (under R and S), Mute ending the row.
         let mute_w = theme::BUTTON_H;
-        let w = 2.0 * cell + gap - mute_w - gap;
+        let w = 2.0 * cell - mute_w;
         ui.add_space((ui.available_width() - w - mute_w - 2.0 * gap).max(0.0));
         let tip = t("pw-video-volume-tip");
         let picked = ui

@@ -279,7 +279,7 @@ fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut
         armed = false;
     }
     if free
-        && (armed || ui.ui_contains_pointer())
+        && (armed || focused || ui.ui_contains_pointer())
         && clock.is_some()
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
     {
