@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
-use crate::shortcut::{Key, Shortcut};
+use crate::keymap::{self, Action, Keymap};
 
 /// Bumped when the lenient reader can't take a change, or a stored value moves on once.
 ///
@@ -266,7 +266,8 @@ pub struct Settings {
     pub safety: SafetySettings,
     pub window: WindowSettings,
     pub profiles: ProfileSettings,
-    pub shortcuts: ShortcutSettings,
+    /// Every shortcut, kept in `shortcuts.toml` beside `seraphim.conf`.
+    pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
@@ -632,40 +633,6 @@ pub struct ProfileSettings {
     pub match_by: MatchBy,
 }
 
-/// Settings → Shortcuts: the global shortcuts.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ShortcutSettings {
-    pub toggle_widget: Shortcut,
-    pub identify: Shortcut,
-    /// Another Find My Mouse trigger.
-    pub find_mouse: Shortcut,
-    /// The panic eye: black out the audience screens (or all), or bring them back.
-    pub panic: Shortcut,
-    /// Black out the monitor under the pointer, or bring it back.
-    pub blackout_here: Shortcut,
-    /// Start or pause the countdown on the pattern window's monitor; empty for none.
-    pub clock_start: String,
-    /// Reset that countdown; empty for none.
-    pub clock_reset: String,
-    /// Screen 1 … 5's Timer: brings Seraphim forward with that screen selected and its
-    /// Show panel's Timer focused (its keys then work there); empty for none. Unset by
-    /// default: Ctrl+Alt is AltGr on many layouts, where a global Ctrl+Alt+digit would
-    /// take a character (`{`, `#`, `@`) from every app.
-    pub focus_timer: [String; FOCUS_TIMER_SCREENS],
-}
-
-/// How many screens have a global shortcut to focus their Timer.
-pub const FOCUS_TIMER_SCREENS: usize = 5;
-
-/// The keys of the focus-Timer shortcuts in `seraphim.conf`, screen 1 first.
-const FOCUS_TIMER_KEYS: [&str; FOCUS_TIMER_SCREENS] = [
-    "focus_timer_1",
-    "focus_timer_2",
-    "focus_timer_3",
-    "focus_timer_4",
-    "focus_timer_5",
-];
-
 /// Find My Mouse: a ring on the tile previews where the pointer is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindMouseSettings {
@@ -758,7 +725,7 @@ impl Default for Settings {
             profiles: ProfileSettings {
                 match_by: MatchBy::default(),
             },
-            shortcuts: ShortcutSettings::default(),
+            shortcuts: Keymap::default(),
             find_mouse: FindMouseSettings::default(),
             mouse_edges: MouseEdges::default(),
             show_usage: false,
@@ -783,45 +750,6 @@ impl Default for Settings {
             monitors: BTreeMap::new(),
             window_actions: crate::winactions::WindowActions::default(),
             sounds: SoundSettings::default(),
-        }
-    }
-}
-
-/// The global widget-mode shortcut: Ctrl+Alt+W. Ctrl+W (widget mode) and Ctrl+Shift+W
-/// (quit) are Seraphim's own keys in its window, and a global shortcut would take them.
-const TOGGLE_WIDGET: Shortcut = Shortcut {
-    ctrl: true,
-    shift: false,
-    alt: true,
-    win: false,
-    key: Key::Letter('W'),
-};
-
-impl Default for ShortcutSettings {
-    fn default() -> Self {
-        Self {
-            toggle_widget: TOGGLE_WIDGET,
-            identify: Shortcut::ctrl_shift(Key::Letter('I')),
-            find_mouse: Shortcut::ctrl_shift(Key::Letter('L')),
-            // Ctrl+Alt+Shift: free in browsers and Office (Ctrl+Shift+B is the bookmarks
-            // bar, Ctrl+Shift+K a browser console), so pressing them on stage is no risk.
-            panic: Shortcut {
-                ctrl: true,
-                shift: true,
-                alt: true,
-                win: false,
-                key: Key::Letter('B'),
-            },
-            blackout_here: Shortcut {
-                ctrl: true,
-                shift: true,
-                alt: true,
-                win: false,
-                key: Key::Letter('K'),
-            },
-            clock_start: String::new(),
-            clock_reset: String::new(),
-            focus_timer: Default::default(),
         }
     }
 }
@@ -884,18 +812,6 @@ impl Settings {
 
         let pr = &mut self.profiles;
         v.choice("profiles", "match_by", &mut pr.match_by);
-
-        let k = &mut self.shortcuts;
-        v.shortcut("shortcuts", "toggle_widget", &mut k.toggle_widget);
-        v.shortcut("shortcuts", "identify", &mut k.identify);
-        v.shortcut("shortcuts", "find_mouse", &mut k.find_mouse);
-        v.shortcut("shortcuts", "panic", &mut k.panic);
-        v.shortcut("shortcuts", "blackout_here", &mut k.blackout_here);
-        v.string("shortcuts", "clock_start", &mut k.clock_start);
-        v.string("shortcuts", "clock_reset", &mut k.clock_reset);
-        for (key, slot) in FOCUS_TIMER_KEYS.iter().zip(k.focus_timer.iter_mut()) {
-            v.string("shortcuts", key, slot);
-        }
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
@@ -1015,96 +931,6 @@ impl Settings {
         );
     }
 
-    /// Checks rules that span several values. Called after reading.
-    fn check_cross_field(&mut self, fixes: &mut Vec<Fix>) {
-        // A global shortcut on one of Seraphim's own window keys would take that key.
-        // Checked before duplicates: a default put back may clash with another shortcut.
-        let defaults = ShortcutSettings::default();
-        let k = &mut self.shortcuts;
-        for (slot, default) in [
-            (&mut k.toggle_widget, defaults.toggle_widget),
-            (&mut k.identify, defaults.identify),
-            (&mut k.find_mouse, defaults.find_mouse),
-            (&mut k.panic, defaults.panic),
-            (&mut k.blackout_here, defaults.blackout_here),
-        ] {
-            if slot.is_in_app() {
-                *slot = default;
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "a global shortcut was one of Seraphim's own keys; reset to its default",
-                ));
-            }
-        }
-        // The countdown's and the focus-Timer ones are unset by default: one on an own
-        // key is unset again.
-        for slot in [&mut k.clock_start, &mut k.clock_reset]
-            .into_iter()
-            .chain(k.focus_timer.iter_mut())
-        {
-            if slot.trim().parse::<Shortcut>().is_ok_and(|s| s.is_in_app()) {
-                slot.clear();
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "a countdown shortcut was one of Seraphim's own keys; unset",
-                ));
-            }
-        }
-        // One key can't both start and reset the countdown: Reset's is unset.
-        let start = k.clock_start.trim().parse::<Shortcut>().ok();
-        if start.is_some() && start == k.clock_reset.trim().parse::<Shortcut>().ok() {
-            k.clock_reset.clear();
-            fixes.push(Fix::new(
-                "shortcuts",
-                "the countdown's Start / Pause and Reset shortcuts were the same; Reset unset",
-            ));
-        }
-        let k = &self.shortcuts;
-        let all = [
-            k.toggle_widget,
-            k.identify,
-            k.find_mouse,
-            k.panic,
-            k.blackout_here,
-        ];
-        let has_duplicates = (0..all.len()).any(|i| all[i + 1..].contains(&all[i]));
-        if has_duplicates {
-            fixes.push(Fix::new(
-                "shortcuts",
-                "two global shortcuts are the same; all reset to defaults",
-            ));
-            self.shortcuts = ShortcutSettings::default();
-        }
-        // A countdown key that's another global shortcut's would fail to register (one
-        // of the two silently lost): the countdown's is unset.
-        let k = &mut self.shortcuts;
-        let globals = [
-            k.toggle_widget,
-            k.identify,
-            k.find_mouse,
-            k.panic,
-            k.blackout_here,
-        ];
-        // The optional ones in turn: one already taken (by a global shortcut or an
-        // optional one before it) is unset.
-        let mut taken: Vec<Shortcut> = globals.to_vec();
-        for slot in [&mut k.clock_start, &mut k.clock_reset]
-            .into_iter()
-            .chain(k.focus_timer.iter_mut())
-        {
-            let parsed = slot.trim().parse::<Shortcut>().ok();
-            if parsed.is_some_and(|s| taken.contains(&s)) {
-                slot.clear();
-                fixes.push(Fix::new(
-                    "shortcuts",
-                    "an optional shortcut used keys another shortcut has; unset",
-                ));
-            } else if let Some(s) = parsed {
-                taken.push(s);
-            }
-        }
-    }
-
     /// Puts what Settings shows in `section` back to its defaults, leaving everything
     /// else (and what isn't shown there, like the window's place). Whether the section
     /// has anything to reset (About and Debug don't).
@@ -1126,9 +952,12 @@ impl Settings {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
-                self.shortcuts.clock_start = d.shortcuts.clock_start;
-                self.shortcuts.clock_reset = d.shortcuts.clock_reset;
-                self.shortcuts.focus_timer = d.shortcuts.focus_timer;
+                self.shortcuts.reset(Action::globals().filter(|a| {
+                    matches!(
+                        a,
+                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
+                    )
+                }));
             }
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
@@ -1136,33 +965,14 @@ impl Settings {
                 self.safety.warn_audience_drop = warn;
             }
             SettingsSection::Profiles => self.profiles = d.profiles,
+            // The countdown's and the Timers' are under Show.
             SettingsSection::Shortcuts => {
-                let k = &mut self.shortcuts;
-                k.toggle_widget = d.shortcuts.toggle_widget;
-                k.identify = d.shortcuts.identify;
-                k.find_mouse = d.shortcuts.find_mouse;
-                k.panic = d.shortcuts.panic;
-                k.blackout_here = d.shortcuts.blackout_here;
-                // An optional one on a default's keys would clash now: unset it.
-                let defaults = [
-                    k.toggle_widget,
-                    k.identify,
-                    k.find_mouse,
-                    k.panic,
-                    k.blackout_here,
-                ];
-                for slot in [&mut k.clock_start, &mut k.clock_reset]
-                    .into_iter()
-                    .chain(k.focus_timer.iter_mut())
-                {
-                    if slot
-                        .trim()
-                        .parse::<Shortcut>()
-                        .is_ok_and(|s| defaults.contains(&s))
-                    {
-                        slot.clear();
-                    }
-                }
+                self.shortcuts.reset(Action::ALL.into_iter().filter(|a| {
+                    !matches!(
+                        a,
+                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
+                    )
+                }))
             }
             SettingsSection::FindMouse => self.find_mouse = d.find_mouse,
         }
@@ -1207,11 +1017,16 @@ impl Settings {
         if before_2 && settings.find_mouse.on_screen == FindMouseScreen::WhenHidden {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
         }
-        // Up to v0.2.0 the widget's global shortcut was Ctrl+Shift+W, now the in-app quit.
-        if settings.shortcuts.toggle_widget == Shortcut::ctrl_shift(Key::Letter('W')) {
-            settings.shortcuts.toggle_widget = TOGGLE_WIDGET;
-        }
         let mut fixes = reader.fixes;
+        // Up to this version the global shortcuts were here; now in `shortcuts.toml`,
+        // which wins when it's there.
+        match table.get("shortcuts") {
+            Some(Value::Table(t)) => {
+                settings.shortcuts = Keymap::from_settings_section(t, &mut fixes);
+            }
+            Some(_) => fixes.push(Fix::new("shortcuts", "not a table; defaults")),
+            None => {}
+        }
         if let Some(v) = table.get("monitors") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
@@ -1219,7 +1034,9 @@ impl Settings {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
         }
         for (section, value) in &table {
-            if section == "schema_version" || section == "monitors" || section == "window_apps" {
+            if ["schema_version", "monitors", "window_apps", "shortcuts"]
+                .contains(&section.as_str())
+            {
                 continue;
             }
             match value {
@@ -1235,7 +1052,6 @@ impl Settings {
                 _ => fixes.push(Fix::new(section.clone(), "unknown key; ignored")),
             }
         }
-        settings.check_cross_field(&mut fixes);
         Ok((settings, fixes))
     }
 
@@ -1269,9 +1085,23 @@ impl Settings {
         format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
     }
 
-    /// Loads `path`. A missing file gives defaults; a file that isn't TOML is renamed to
-    /// `<name>.bad` and gives defaults.
+    /// Loads `path`, and the shortcuts from `shortcuts.toml` beside it when it's there.
+    /// A missing file gives defaults; a file that isn't TOML is renamed to `<name>.bad`
+    /// and gives defaults.
     pub fn load(path: &Path) -> Loaded {
+        let mut loaded = Self::load_conf(path);
+        match Keymap::load(&path.with_file_name(keymap::FILE)) {
+            Ok(Some((keys, fixes))) => {
+                loaded.settings.shortcuts = keys;
+                loaded.fixes.extend(fixes);
+            }
+            Ok(None) => {}
+            Err(fix) => loaded.fixes.push(fix),
+        }
+        loaded
+    }
+
+    fn load_conf(path: &Path) -> Loaded {
         let text = match fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -1314,9 +1144,11 @@ impl Settings {
     }
 
     /// Writes `path` atomically: a temp file in the same folder, flushed, then renamed over
-    /// the old file. Creates the folder if needed.
+    /// the old file. Creates the folder if needed. The shortcuts go to `shortcuts.toml`
+    /// beside it.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        write_atomic(path, self.to_toml().as_bytes())
+        write_atomic(path, self.to_toml().as_bytes())?;
+        self.shortcuts.save(&path.with_file_name(keymap::FILE))
     }
 }
 
@@ -1575,7 +1407,7 @@ pub struct Fix {
 }
 
 impl Fix {
-    fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             message: message.into(),
@@ -1613,7 +1445,6 @@ trait Visitor {
     /// One of a fixed list of numbers; other values snap to the nearest.
     fn one_of(&mut self, section: &'static str, key: &'static str, v: &mut u32, allowed: &[u32]);
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C);
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut);
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String);
     /// A colour, `#rrggbb`.
     fn color(&mut self, section: &'static str, key: &'static str, v: &mut Rgb);
@@ -1762,27 +1593,6 @@ impl Visitor for Reader<'_> {
         }
     }
 
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
-        match self.get(section, key) {
-            None => {}
-            Some(Value::String(s)) => match s.parse() {
-                Ok(sc) => *v = sc,
-                Err(e) => {
-                    let s = s.clone();
-                    self.fix(section, key, format!("\"{s}\": {e}; using {v}"));
-                }
-            },
-            Some(other) => {
-                let ty = other.type_str();
-                self.fix(
-                    section,
-                    key,
-                    format!("expected text, found {ty}; using default"),
-                );
-            }
-        }
-    }
-
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
         match self.get(section, key) {
             None => {}
@@ -1911,10 +1721,6 @@ impl Visitor for Writer {
 
     fn choice<C: Choice>(&mut self, section: &'static str, key: &'static str, v: &mut C) {
         self.put(section, key, Value::String(v.as_str().to_owned()));
-    }
-
-    fn shortcut(&mut self, section: &'static str, key: &'static str, v: &mut Shortcut) {
-        self.put(section, key, Value::String(v.to_string()));
     }
 
     fn string(&mut self, section: &'static str, key: &'static str, v: &mut String) {
@@ -2046,22 +1852,6 @@ mod tests {
     }
 
     #[test]
-    fn a_global_shortcut_on_an_in_app_key_resets() {
-        let (s, fixes) = read("schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+3\"\n");
-        assert_eq!(s.shortcuts.identify, ShortcutSettings::default().identify);
-        assert_eq!(fixes.len(), 1);
-    }
-
-    #[test]
-    fn the_countdowns_two_shortcuts_cant_be_the_same() {
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+S\"\nclock_reset = \"ctrl+alt+s\"\n";
-        let (s, fixes) = Settings::from_toml(text).unwrap();
-        assert_eq!(s.shortcuts.clock_start, "Ctrl+Alt+S");
-        assert_eq!(s.shortcuts.clock_reset, "", "Reset's unset");
-        assert!(!fixes.is_empty());
-    }
-
-    #[test]
     fn a_section_reset_leaves_the_others() {
         let mut s = Settings::default();
         s.preview.widget_fps = 5;
@@ -2099,49 +1889,49 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_timer_shortcut_already_taken_is_unset() {
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+1\"\nfocus_timer_1 = \"Ctrl+Alt+1\"\nfocus_timer_2 = \"Ctrl+Alt+2\"\nfocus_timer_3 = \"Ctrl+Alt+2\"\n";
-        let (s, fixes) = Settings::from_toml(text).unwrap();
-        assert_eq!(s.shortcuts.focus_timer[0], "", "the countdown's had it");
-        assert_eq!(s.shortcuts.focus_timer[1], "Ctrl+Alt+2");
-        assert_eq!(s.shortcuts.focus_timer[2], "", "screen 2's had it");
-        assert!(!fixes.is_empty());
+    fn the_old_shortcuts_section_is_read() {
+        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\npanic = \"Ctrl+Alt+F9\"\n";
+        let (s, fixes) = Settings::from_toml(old).expect("reads");
+        assert_eq!(s.shortcuts.text(Action::ToggleWidget), "Ctrl+Shift+Alt+W");
+        assert_eq!(s.shortcuts.text(Action::Panic), "Ctrl+Alt+F9");
+        assert!(fixes.is_empty(), "{fixes:?}");
+        assert!(
+            !s.to_toml().contains("[shortcuts]"),
+            "saved in shortcuts.toml"
+        );
     }
 
     #[test]
-    fn a_countdown_shortcut_on_another_global_one_is_unset() {
-        // Ctrl+Shift+I is Identify's by default.
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Shift+I\"\nclock_reset = \"Ctrl+Alt+R\"\n";
-        let (s, fixes) = Settings::from_toml(text).unwrap();
-        assert_eq!(s.shortcuts.clock_start, "");
-        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
-        assert_eq!(fixes.len(), 1, "{fixes:?}");
-    }
-
-    #[test]
-    fn a_countdown_shortcut_on_an_in_app_key_is_unset() {
-        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Enter\"\nclock_reset = \"Ctrl+Alt+R\"\n";
-        let (s, _) = read(text);
-        assert_eq!(s.shortcuts.clock_start, "");
-        assert_eq!(s.shortcuts.clock_reset, "Ctrl+Alt+R");
-    }
-
-    #[test]
-    fn an_in_app_key_put_back_never_clashes_with_another_shortcut() {
-        // Identify's default is Ctrl+Shift+I; Blackout Here already has it.
-        let text = "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+W\"\nblackout_here = \"Ctrl+Shift+I\"\n";
-        let (s, _) = read(text);
-        assert_ne!(s.shortcuts.identify, s.shortcuts.blackout_here);
-    }
-
-    #[test]
-    fn the_old_widget_shortcut_moves_off_the_quit_key() {
-        let old = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Shift+W\"\n";
-        let (s, _) = Settings::from_toml(old).expect("reads");
-        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+W");
-        let mine = "schema_version = 1\n[shortcuts]\ntoggle_widget = \"Ctrl+Alt+F9\"\n";
-        let (s, _) = Settings::from_toml(mine).expect("reads");
-        assert_eq!(s.shortcuts.toggle_widget.to_string(), "Ctrl+Alt+F9");
+    fn the_shortcuts_file_wins_and_is_saved_beside() {
+        let dir = std::env::temp_dir().join(format!("seraphim-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let conf = dir.join("seraphim.conf");
+        fs::write(
+            &conf,
+            "schema_version = 1\n[shortcuts]\npanic = \"Ctrl+Alt+F9\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join(keymap::FILE),
+            "[global]\npanic = [\"Ctrl+Alt+F8\"]\n",
+        )
+        .unwrap();
+        let loaded = Settings::load(&conf);
+        assert_eq!(loaded.settings.shortcuts.text(Action::Panic), "Ctrl+Alt+F8");
+        let mut s = loaded.settings;
+        s.shortcuts
+            .set(Action::Undo, vec!["Ctrl+Alt+Z".parse().unwrap()]);
+        s.save(&conf).unwrap();
+        let back = Settings::load(&conf).settings;
+        assert_eq!(back.shortcuts, s.shortcuts);
+        // A broken one is set aside; the keys seraphim.conf had (none now) are used.
+        fs::write(dir.join(keymap::FILE), "[global\n").unwrap();
+        let loaded = Settings::load(&conf);
+        assert_eq!(loaded.settings.shortcuts, Keymap::default());
+        assert!(loaded.fixes.iter().any(|f| f.key == keymap::FILE));
+        assert!(dir.join("shortcuts.toml.bad").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2207,8 +1997,6 @@ mod tests {
             height: 716,
             maximized: false,
         });
-        s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
-        s.shortcuts.focus_timer[1] = "Ctrl+Alt+2".into();
         s.find_mouse = FindMouseSettings {
             enabled: false,
             double_ctrl: FindMouseCtrl::Right,
@@ -2304,7 +2092,7 @@ mod tests {
         assert_eq!(s.window.remember_geometry, d.window.remember_geometry);
         assert_eq!(s.window.geometry, None);
         assert_eq!(s.ui.view, d.ui.view);
-        assert_eq!(s.shortcuts.identify, d.shortcuts.identify);
+        assert_eq!(s.shortcuts, d.shortcuts);
         assert_eq!(fixes.len(), 5, "{fixes:?}");
     }
 
@@ -2366,15 +2154,6 @@ mod tests {
         );
         assert_eq!(redacted_id("DEL-A1D2-7F2K3J3"), "DEL-A1D2-<serial>");
         assert_eq!(redacted_id("DEL-A1D2"), "<id>");
-    }
-
-    #[test]
-    fn duplicate_shortcuts_reset() {
-        let (s, fixes) = read(
-            "schema_version = 1\n[shortcuts]\nidentify = \"Ctrl+Alt+W\"\nfind_mouse = \"Ctrl+K\"\n",
-        );
-        assert_eq!(s.shortcuts, ShortcutSettings::default());
-        assert_eq!(fixes.len(), 1);
     }
 
     #[test]

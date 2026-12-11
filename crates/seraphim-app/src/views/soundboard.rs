@@ -94,7 +94,11 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Co
                     crate::widgets::Kind::Quiet
                 })
                 .on(on)
-                .tip(&app.i18n.t("inspector-tip"))
+                .tip(&crate::dialogs::settings::tip_with_keys(
+                    app,
+                    &app.i18n.t("inspector-tip"),
+                    seraphim_core::keymap::Action::Inspector,
+                ))
                 .show(ui)
         })
         .inner;

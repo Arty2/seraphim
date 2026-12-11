@@ -19,6 +19,7 @@ pub mod gamut;
 pub mod glyphs;
 pub mod history;
 pub mod join;
+pub mod keymap;
 pub mod layout;
 pub mod model;
 pub mod music;

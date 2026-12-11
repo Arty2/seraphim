@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use seraphim_core::settings::ShortcutSettings;
+use seraphim_core::keymap::{Action, Keymap};
 use seraphim_core::shortcut::{Key, Shortcut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub struct Hotkeys {
     ids: Arc<Mutex<Vec<(u32, HotkeyAction)>>>,
     rx: Receiver<HotkeyAction>,
     /// What's registered, to re-register only when Settings change.
-    current: Option<ShortcutSettings>,
+    current: Option<Keymap>,
     /// The shortcuts that couldn't be registered (another app has them), for Settings'
     /// warning signs.
     failed: Vec<Shortcut>,
@@ -69,47 +69,48 @@ impl Hotkeys {
         })
     }
 
-    /// Registers the shortcuts from Settings, replacing earlier ones if they changed.
-    /// A shortcut another app already owns is logged and skipped.
-    pub fn sync(&mut self, s: &ShortcutSettings) {
-        if self.current.as_ref() == Some(s) {
+    /// Registers the global shortcuts from Settings, replacing earlier ones if they
+    /// changed. A shortcut another app already owns is logged and skipped. `paused`
+    /// (Settings recording a key): none, so the keys pressed reach Settings rather than
+    /// black out a screen; registered again after.
+    pub fn sync(&mut self, keys: &Keymap, paused: bool) {
+        if paused {
+            if self.current.is_some() {
+                let _ = self.manager.unregister_all(&self.registered);
+                self.registered.clear();
+                if let Ok(mut guard) = self.ids.lock() {
+                    guard.clear();
+                }
+                // The warning signs stay as they were.
+                self.current = None;
+            }
+            return;
+        }
+        if self.current.as_ref() == Some(keys) {
             return;
         }
         let _ = self.manager.unregister_all(&self.registered);
         self.registered.clear();
         self.failed.clear();
         let mut ids = Vec::new();
-        // The countdown's are unset until chosen (and need Ctrl, Alt or Win, as all do);
-        // one on Seraphim's own window keys, or on another global shortcut's, is left out,
-        // as Settings refuses it.
-        let globals = [
-            s.find_mouse,
-            s.identify,
-            s.toggle_widget,
-            s.panic,
-            s.blackout_here,
-        ];
-        let optional = |text: &str| {
-            text.trim()
-                .parse::<Shortcut>()
-                .ok()
-                .filter(|k| !k.is_in_app() && !globals.contains(k))
-        };
-        let focus = s
-            .focus_timer
-            .iter()
-            .zip(1..)
-            .filter_map(|(text, n)| optional(text).map(|k| (k, HotkeyAction::FocusTimer(n))));
-        let all = [
-            Some((s.find_mouse, HotkeyAction::FindMouse)),
-            Some((s.identify, HotkeyAction::Identify)),
-            Some((s.toggle_widget, HotkeyAction::ToggleWidget)),
-            Some((s.panic, HotkeyAction::Panic)),
-            Some((s.blackout_here, HotkeyAction::BlackoutHere)),
-            optional(&s.clock_start).map(|k| (k, HotkeyAction::ClockStart)),
-            optional(&s.clock_reset).map(|k| (k, HotkeyAction::ClockReset)),
-        ];
-        for (shortcut, action) in all.into_iter().flatten().chain(focus) {
+        // The keymap keeps its rules (no fixed key, none on two actions) when read and
+        // when changed in Settings.
+        let all = keys.iter().filter_map(|(a, k)| {
+            let action = match a {
+                Action::ToggleWidget => HotkeyAction::ToggleWidget,
+                Action::Identify => HotkeyAction::Identify,
+                Action::FindMouse => HotkeyAction::FindMouse,
+                Action::Panic => HotkeyAction::Panic,
+                Action::BlackoutHere => HotkeyAction::BlackoutHere,
+                Action::ClockStart => HotkeyAction::ClockStart,
+                Action::ClockReset => HotkeyAction::ClockReset,
+                Action::FocusTimer(n) => HotkeyAction::FocusTimer(u32::from(n)),
+                // In-app: egui's, while Seraphim has the keyboard.
+                _ => return None,
+            };
+            Some((k, action))
+        });
+        for (shortcut, action) in all {
             let Some(hk) = to_hotkey(shortcut) else {
                 tracing::warn!("global shortcut {shortcut} can't be registered");
                 continue;
@@ -128,7 +129,7 @@ impl Hotkeys {
         if let Ok(mut guard) = self.ids.lock() {
             *guard = ids;
         }
-        self.current = Some(s.clone());
+        self.current = Some(keys.clone());
     }
 
     /// Whether this shortcut couldn't be registered: another app already has it.

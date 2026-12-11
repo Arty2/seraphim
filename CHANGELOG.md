@@ -6,13 +6,13 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - The Show panel: each screen's timer, media, masks and patterns, set up in Preview and sent Live, with Black beside them; the panic eye mutes the sound too
-- Timers: countdowns typed as `15`, `7m30` or `18:30`, a clock, a stopwatch with laps, Heads Up and Time's Up bells, overtime, and a message on its own
+- Timers: countdowns typed as `15`, `7m30` or `18:30` over a screen's tile or Show panel (the numpad's + − * / adjust them), a clock, a stopwatch with laps, Heads Up and Time's Up bells, overtime, and a message on its own
 - Media: pictures and videos at any size, offset and angle, video volume up to 200 %, web links through mpv, and cameras with mpv or Windows' own player; the Show panel's Media picture plays along with the screen
 - Patterns are SVG files you can add your own to (07–99): a framing Grid, SMPTE Color Bars, a Checkerboard naming each square, and Sync, a clock face for checking sound against picture
 - The soundboard: sounds and M3U playlists as numbered files beside the app, Loop, fades, and waiting music on button 0 that Seraphim makes as it plays
 - Joined monitors: Gap for screens with frames, and Overlap Desktop for projectors that blend their edges
-- Ctrl+K finds any action by name; Ctrl+Alt+1 … 9 select a monitor; digits typed over a screen's tile or Show panel set its countdown, the numpad's + − * / adjust it; right-click a preview for Move Pointer Here; Tabular sorts by column
-- Preview, Live and accent colors of your own, and Reset on each Settings section; a warning in the Inspector when Duplicate may not work or the color signal is YCbCr, and beside a global shortcut another app has
+- Shortcuts: up to 3 keys for each action, in-app ones too, kept in `shortcuts.toml` to copy to another PC; the global ones are now Ctrl+Alt+Shift+W, I, B and K (browsers and Excel use the old ones), and Find My Mouse is double Ctrl; Ctrl+K finds any action by name; Ctrl+Alt+1 … 9 select a monitor
+- Preview, Live and accent colors of your own, and Reset on each Settings section; right-click a preview for Move Pointer Here; Tabular sorts by column; a warning in the Inspector when Duplicate may not work or the color signal is YCbCr, and beside a global shortcut another app has
 - `seraphim-cli` does what the app does (sounds, the music, media, Live and Preview, `preview on|off`, panic) and starts Seraphim in the tray when it isn't running
 - For scripts: `seraphim-cli queue` (was `stage`) and `sound stop all` (was `sound stop`); stopping every sound is Ctrl+Shift+0 (Ctrl+0 is the music)
 

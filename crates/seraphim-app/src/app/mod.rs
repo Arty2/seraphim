@@ -1651,7 +1651,9 @@ impl eframe::App for SeraphimApp {
         self.mouse_edges();
         self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
-            h.sync(&self.settings.shortcuts);
+            let recording =
+                self.settings_open && crate::dialogs::settings::recording(ctx).is_some();
+            h.sync(&self.settings.shortcuts, recording);
             for action in h.poll() {
                 match action {
                     crate::hotkeys::HotkeyAction::FindMouse => {
@@ -1850,7 +1852,7 @@ impl eframe::App for SeraphimApp {
             }
         }
 
-        // Ctrl+W: widget mode and back; Ctrl+Shift+W: quit (asking first, as any quit
+        // Widget mode and back (Ctrl+W), and quit (Ctrl+Shift+W, asking first, as any quit
         // does, when there's something unsaved). Both in the full window and the widget,
         // unless a dialog has the keyboard.
         if !(self.settings_open
@@ -1859,12 +1861,12 @@ impl eframe::App for SeraphimApp {
             || self.exit_prompt
             || self.palette_open)
         {
-            use egui::{Key, KeyboardShortcut, Modifiers};
+            use seraphim_core::keymap::Action;
+            let map = &self.settings.shortcuts;
             ctx.input_mut(|i| {
-                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::W)) {
+                if keys::take(i, map.keys(Action::Quit)) {
                     cmds.push(Command::Quit);
-                } else if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::W)) {
+                } else if keys::take(i, map.keys(Action::WidgetMode)) {
                     cmds.push(Command::WidgetMode);
                 }
             });

@@ -131,9 +131,11 @@ impl SeraphimApp {
     /// chosen in Settings. The window stays where it is.
     fn reset_settings(&mut self, ctx: &Context) {
         tracing::info!("seraphim.conf deleted: settings are reset to their defaults");
-        // Not news: the What's New dot stays as it was.
+        // Not news: the What's New dot stays as it was. The shortcuts have their own
+        // file, still there: they stay too.
         let defaults = seraphim_core::settings::Settings {
             last_seen_version: self.settings.last_seen_version.clone(),
+            shortcuts: self.settings.shortcuts.clone(),
             ..Default::default()
         };
         let had_image = !self.settings.test_pattern.image.is_empty();

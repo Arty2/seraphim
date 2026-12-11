@@ -198,7 +198,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             |ui| f(ui),
         );
     };
-    let interactive_tip = t("interactive-tip");
+    let interactive_tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &t("interactive-tip"),
+        seraphim_core::keymap::Action::Interactive,
+    );
     place(ui, rect.min + vec2(6.0, 6.0), &mut |ui| {
         if Btn::icon(Icon::Cursor1)
             .on(app.settings.ui.interactive)

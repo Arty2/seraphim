@@ -1,9 +1,42 @@
 //! Keyboard shortcuts in the app, Esc twice, and widget mode.
 
 use egui::{Context, ViewportCommand};
+use seraphim_core::keymap::Action;
 use seraphim_core::settings::{CanvasUnits, View};
+use seraphim_core::shortcut::Shortcut;
 
 use super::{Command, ScreenEdit, SeraphimApp, WidgetRestore};
+
+/// Takes a press of one of `keys` from this frame's input: exactly those modifiers
+/// (Ctrl+Z isn't taken by Ctrl+Shift+Z). By the key typed, or, when that's no letter
+/// or digit (Shift+1 typing `!`, a Greek letter), by the key's place.
+pub fn take(i: &mut egui::InputState, keys: &[Shortcut]) -> bool {
+    let mut hit = false;
+    i.events.retain(|e| {
+        let egui::Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            modifiers,
+            ..
+        } = e
+        else {
+            return true;
+        };
+        let typed = crate::dialogs::settings::to_key(*key);
+        let at = typed.or_else(|| physical_key.and_then(crate::dialogs::settings::to_key));
+        let matched = keys.iter().any(|k| {
+            !k.win
+                && Some(k.key) == at
+                && k.ctrl == modifiers.ctrl
+                && k.shift == modifiers.shift
+                && k.alt == modifiers.alt
+        });
+        hit |= matched;
+        !matched
+    });
+    hit
+}
 
 impl SeraphimApp {
     /// Esc pressed twice in quick succession, with nothing else to close: between the
@@ -68,8 +101,9 @@ impl SeraphimApp {
         {
             return;
         }
+        let keys = &self.settings.shortcuts;
         let ctrl = Modifiers::COMMAND;
-        // Over a monitor's tile: Ctrl+B blacks out that screen; over one with a clock or
+        // Over a monitor's tile: Ctrl+B (as Settings has it) blacks out that screen; over one with a clock or
         // countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and the
         // arrows add or take off time (↑ +10 min, ↓ −5, → +1, ← −1). They win over the
         // keys' other uses (Apply, nudging) while the pointer is there.
@@ -77,11 +111,9 @@ impl SeraphimApp {
         if !ctx.egui_wants_keyboard_input()
             && let Some(g) = self.hovered_screen(ctx)
         {
-            ctx.input_mut(|i| {
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::B)) {
-                    out.push(Command::ToggleBlackout(g.clone()));
-                }
-            });
+            if ctx.input_mut(|i| take(i, keys.keys(Action::BlackoutTile))) {
+                out.push(Command::ToggleBlackout(g.clone()));
+            }
             // Digits typed for another tile are dropped when the pointer moves on (the
             // Show panel's own, for its screen, too: the pointer is on a tile now).
             if self.typed.as_ref().is_some_and(|(t, _)| *t != g) {
@@ -162,35 +194,31 @@ impl SeraphimApp {
             }
         }
         let table = [
-            (ctrl, Key::T, Command::ToggleView),
-            (ctrl, Key::P, Command::TogglePreview),
-            (ctrl, Key::I, Command::ToggleInteractive),
-            (ctrl, Key::J, Command::ToggleInspector),
-            (ctrl, Key::K, Command::OpenPalette(true)),
+            (Action::SwitchView, Command::ToggleView),
+            (Action::Previews, Command::TogglePreview),
+            (Action::Interactive, Command::ToggleInteractive),
+            (Action::Inspector, Command::ToggleInspector),
+            (Action::Palette, Command::OpenPalette(true)),
         ];
         ctx.input_mut(|i| {
-            for (mods, key, cmd) in table {
-                if i.consume_shortcut(&KeyboardShortcut::new(mods, key)) {
+            for (a, cmd) in table {
+                if take(i, keys.keys(a)) {
                     out.push(cmd);
                 }
             }
         });
-        // Ctrl+Enter and Ctrl+Z belong to a text field while one is being typed in, and
-        // there's no staging while read-only.
+        // Apply's and Undo's keys belong to a text field while one is being typed in,
+        // and there's no staging while read-only.
         if !ctx.egui_wants_keyboard_input() && !self.read_only() {
             ctx.input_mut(|i| {
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
-                    out.push(Command::Apply);
-                }
-                let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-                // Ctrl+Shift+Z before Ctrl+Z, which would take it otherwise.
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl_shift, Key::Z))
-                    || i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Y))
-                {
-                    out.push(Command::Redo);
-                }
-                if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Z)) {
-                    out.push(Command::Undo);
+                for (a, cmd) in [
+                    (Action::Apply, Command::Apply),
+                    (Action::Redo, Command::Redo),
+                    (Action::Undo, Command::Undo),
+                ] {
+                    if take(i, keys.keys(a)) {
+                        out.push(cmd);
+                    }
                 }
             });
         }

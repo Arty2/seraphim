@@ -3,6 +3,7 @@
 
 use crate::dialogs::settings::tip_with_keys;
 use egui::{Align, Frame, Layout, Margin, Panel, Ui};
+use seraphim_core::keymap::Action;
 
 use seraphim_core::model::MonitorKey;
 use seraphim_core::staging::Change;
@@ -43,14 +44,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let on = app.identifying();
                 let identify = Btn::new(Icon::DataReference, &labels.identify)
                     .on(on)
-                    .tip(&format!(
-                        "{}  {}",
-                        t(if on {
+                    .tip(&tip_with_keys(
+                        app,
+                        &t(if on {
                             "identify-off-tip"
                         } else {
                             "identify-tip"
                         }),
-                        app.settings.shortcuts.identify
+                        Action::Identify,
                     ))
                     .icon_only(fit.identify_icon())
                     .enabled(!app.monitors().is_empty())
@@ -106,7 +107,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     history_list(ui, app, &history, out);
                     if Btn::icon(Icon::Redo)
-                        .tip(&tip_with_keys(&t("redo-step-tip"), "sc-redo"))
+                        .tip(&tip_with_keys(app, &t("redo-step-tip"), Action::Redo))
                         .enabled(app.staging.can_redo())
                         .show(ui)
                         .clicked()
@@ -115,7 +116,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     let can_undo = app.staging.can_undo() || !app.history.is_empty();
                     if Btn::icon(Icon::Undo)
-                        .tip(&tip_with_keys(&t("undo-step-tip"), "sc-undo"))
+                        .tip(&tip_with_keys(app, &t("undo-step-tip"), Action::Undo))
                         .enabled(can_undo)
                         .show(ui)
                         .clicked()
@@ -244,7 +245,7 @@ impl Labels {
             profile: profile_label(app),
             apply: t("apply"),
             apply_tip: if cfg!(feature = "apply") {
-                tip_with_keys(&t("apply-tip"), "sc-apply")
+                tip_with_keys(app, &t("apply-tip"), Action::Apply)
             } else {
                 t("apply-off-tip")
             },

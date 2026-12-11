@@ -72,7 +72,9 @@ with an overlap for projectors that blend their edges.
 
 **Stay out of the way.** The widget is a small window of live previews that stays on top.
 Seraphim can sit in the tray and start with Windows. Ctrl+K finds any action by name, and
-Find My Mouse shows where the pointer is when you've lost it.
+Find My Mouse shows where the pointer is when you've lost it. Every shortcut can be
+changed, and each action can have up to three. They are saved in their own file,
+`shortcuts.toml`, so you can copy them to another computer.
 
 **Script it.** `seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
 a running Seraphim (blackouts, timers, media, patterns, sounds, profiles) from a script

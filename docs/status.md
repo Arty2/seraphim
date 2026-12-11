@@ -29,7 +29,9 @@ real monitors.
   cameras through Windows' player without mpv (`media::camera_source`), the camera's
   Native size marked *; the Media picture playing a silent copy of a video or camera
   while in view (`media::VideoFrames`, `PatternWindow::video_position`,
-  `ui.video_preview`).
+  `ui.video_preview`); shortcuts in `shortcuts.toml` (`keymap::Keymap`: several keys
+  per action, in-app ones configurable, unknown actions dropped, the old `[shortcuts]`
+  section read once with its old defaults moved to Ctrl+Alt+Shift).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
