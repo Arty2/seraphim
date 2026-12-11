@@ -939,6 +939,20 @@ impl Show {
         true
     }
 
+    /// Preview switched off with something waiting in it: what waits is thrown away (as
+    /// each section's Reset), and every section goes Live. The screens show nothing new.
+    pub fn drop_previews(&mut self) {
+        for s in self.screens.values_mut() {
+            for x in Section::ALL {
+                if s.staged.get(x) && s.has(x) {
+                    s.clear(x);
+                }
+            }
+            s.staged = Staged::default();
+        }
+        self.screens.retain(|_, s| s.worth_keeping());
+    }
+
     /// The show reset (its file deleted): no audience, and every screen clear but for
     /// its blackout.
     pub fn keep_only_blackouts(&mut self) {
@@ -2154,6 +2168,12 @@ mod tests {
         let before = show.clone();
         assert!(!show.all_live());
         assert_eq!(show, before);
+        // Switched off anyway: the waiting mask is thrown away, the Live pattern stays.
+        show.drop_previews();
+        assert!(!show.holds_in_preview());
+        assert!(show.screen("a").staged.is_none());
+        assert_eq!(show.live("a").mask, None);
+        assert_eq!(show.live("a").pattern, Some(Pattern::Grid));
     }
 
     #[test]

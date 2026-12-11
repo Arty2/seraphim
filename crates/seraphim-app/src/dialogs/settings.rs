@@ -334,16 +334,31 @@ fn page(
                 // Each section starts with a large title over a full-width line, so the
                 // sections stand apart in the one long page.
                 let searching = !search(ui).is_empty();
+                // A section's Reset (its own settings back to their defaults), asked for
+                // in a heading; done after the page, which holds the settings.
+                let mut reset: Option<Section> = None;
                 let mut heading = |ui: &mut Ui, section: Section, id: &str| {
                     if searching {
                         return;
                     }
                     ui.add_space(26.0);
-                    let resp = ui.label(
-                        RichText::new(app.i18n.t(id))
-                            .font(egui::FontId::new(20.0, theme::semibold()))
-                            .color(theme::TEXT),
-                    );
+                    let resp = ui
+                        .horizontal(|ui| {
+                            let title = ui.label(
+                                RichText::new(app.i18n.t(id))
+                                    .font(egui::FontId::new(20.0, theme::semibold()))
+                                    .color(theme::TEXT),
+                            );
+                            if !matches!(section, Section::About | Section::Debug) {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if section_reset(ui, app, section) {
+                                        reset = Some(section);
+                                    }
+                                });
+                            }
+                            title
+                        })
+                        .inner;
                     let (line, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
                     ui.painter().hline(
@@ -570,6 +585,12 @@ fn page(
                     Some(&t("set-warn-audience-sub")),
                     &mut s.safety.warn_audience_drop,
                 );
+                toggle_row(
+                    ui,
+                    &t("set-video-preview"),
+                    Some(&t("set-video-preview-sub")),
+                    &mut s.ui.video_preview,
+                );
 
                 // The countdown's: typed, unset by default. Each field shows its own example,
                 // and the same keys in both are refused (one key can't do both).
@@ -607,12 +628,56 @@ fn page(
                     } else {
                         t("sc-clock-sub")
                     };
+                    let clash = parsed.as_ref().is_ok_and(|k| app.shortcut_clashes(*k));
                     row(ui, &t(id), Some(&sub), |ui| {
                         ui.add(
                             crate::widgets::field(slot)
                                 .hint_text(example)
                                 .desired_width(CONTROL_W),
                         );
+                        if clash {
+                            clash_sign(ui, app);
+                        }
+                    });
+                }
+                // Each screen's Timer, focused from anywhere: typed, unset by default.
+                let mut taken: Vec<Shortcut> = globals.to_vec();
+                taken.extend(start_keys);
+                taken.extend(reset_keys);
+                for (k, slot) in s.shortcuts.focus_timer.iter_mut().enumerate() {
+                    let n = k + 1;
+                    let parsed = slot.trim().parse::<Shortcut>();
+                    let bad = !slot.trim().is_empty() && parsed.is_err();
+                    let sub = if bad {
+                        t("sc-not-a-shortcut")
+                    } else if let Some(keys) = parsed
+                        .as_ref()
+                        .ok()
+                        .filter(|keys| keys.is_in_app() || taken.contains(keys))
+                    {
+                        app.i18n
+                            .t_args("shortcut-taken", &[("keys", keys.to_string().into())])
+                    } else {
+                        t("sc-focus-timer-sub")
+                    };
+                    let clash = parsed
+                        .as_ref()
+                        .is_ok_and(|keys| app.shortcut_clashes(*keys));
+                    if let Ok(keys) = parsed {
+                        taken.push(keys);
+                    }
+                    let label = app
+                        .i18n
+                        .t_args("sc-focus-timer", &[("n", (n as i64).into())]);
+                    row(ui, &label, Some(&sub), |ui| {
+                        ui.add(
+                            crate::widgets::field(slot)
+                                .hint_text(format!("Ctrl+Alt+{n}"))
+                                .desired_width(CONTROL_W),
+                        );
+                        if clash {
+                            clash_sign(ui, app);
+                        }
                     });
                 }
                 heading(ui, Section::Safety, "nav-safety");
@@ -861,6 +926,9 @@ fn page(
                     ui.add_space(20.0);
                     ui.label(RichText::new(t("settings-search-none")).color(theme::TEXT3));
                 }
+                if let Some(section) = reset {
+                    s.reset_section(section);
+                }
             });
     });
 
@@ -1012,50 +1080,72 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.add_space(4.0);
     let mut remove = None;
     let mut set = None;
-    egui::Grid::new("window_apps_grid")
-        .num_columns(4)
-        .spacing(vec2(12.0, 4.0))
-        .striped(true)
-        .show(ui, |ui| {
-            for (exe, p) in &a.apps {
-                ui.label(RichText::new(exe).font(egui::FontId::monospace(12.0)));
-                let buf_id = Id::unique(("window_app_keys", exe.as_str()));
-                let mut text: String = ui
-                    .ctx()
-                    .data(|d| d.get_temp(buf_id))
-                    .unwrap_or_else(|| p.to_string());
-                let bad = text.parse::<Preferred>().is_err();
-                let resp = ui.add(
-                    crate::widgets::field(&mut text)
-                        .desired_width(120.0)
-                        .text_color(if bad { theme::DANGER } else { theme::TEXT }),
-                );
-                if resp.changed()
-                    && let Ok(v) = text.parse::<Preferred>()
-                {
-                    set = Some((exe.clone(), v));
-                }
-                if resp.has_focus() {
-                    ui.ctx().data_mut(|d| d.insert_temp(buf_id, text));
-                } else {
-                    ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
-                }
-                ui.label(
-                    RichText::new(preset_note(exe).unwrap_or(""))
-                        .font(theme::small())
-                        .color(theme::TEXT3),
-                );
-                if Btn::icon(Icon::TrashCan)
-                    .kind(Kind::Quiet)
-                    .tip(&t("window-apps-remove"))
-                    .show(ui)
-                    .clicked()
-                {
-                    remove = Some(exe.clone());
-                }
-                ui.end_row();
-            }
-        });
+    // A table across the page: the app, its keystroke (room for `Ctrl+Shift+F11`), the
+    // known app's note in the rest, Remove at the end; every other row shaded.
+    let gap = 12.0;
+    let width = ui.available_width();
+    let exe_w = (width * APP_COLUMN_SHARE).max(120.0);
+    let keys_w = (width * KEYS_COLUMN_SHARE).max(160.0);
+    let note_w = (width - exe_w - keys_w - theme::BUTTON_H - 3.0 * gap).max(0.0);
+    for (k, (exe, p)) in a.apps.iter().enumerate() {
+        let (row, _) = ui.allocate_exact_size(vec2(width, theme::BUTTON_H + 4.0), Sense::hover());
+        if k % 2 == 1 {
+            ui.painter()
+                .rect_filled(row, egui::CornerRadius::ZERO, ui.visuals().faint_bg_color);
+        }
+        let mut cells = ui.new_child(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        let ui = &mut cells;
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_sized(
+            vec2(exe_w, theme::BUTTON_H),
+            egui::Label::new(RichText::new(exe).font(egui::FontId::monospace(12.0))).truncate(),
+        );
+        let buf_id = Id::unique(("window_app_keys", exe.as_str()));
+        let mut text: String = ui
+            .ctx()
+            .data(|d| d.get_temp(buf_id))
+            .unwrap_or_else(|| p.to_string());
+        let bad = text.parse::<Preferred>().is_err();
+        let resp = ui.add_sized(
+            vec2(keys_w, theme::BUTTON_H),
+            crate::widgets::field(&mut text).text_color(if bad {
+                theme::DANGER
+            } else {
+                theme::TEXT
+            }),
+        );
+        if resp.changed()
+            && let Ok(v) = text.parse::<Preferred>()
+        {
+            set = Some((exe.clone(), v));
+        }
+        if resp.has_focus() {
+            ui.ctx().data_mut(|d| d.insert_temp(buf_id, text));
+        } else {
+            ui.ctx().data_mut(|d| d.remove::<String>(buf_id));
+        }
+        ui.add_sized(
+            vec2(note_w, theme::BUTTON_H),
+            egui::Label::new(
+                RichText::new(preset_note(exe).unwrap_or(""))
+                    .font(theme::small())
+                    .color(theme::TEXT3),
+            )
+            .truncate(),
+        );
+        if Btn::icon(Icon::TrashCan)
+            .kind(Kind::Quiet)
+            .tip(&t("window-apps-remove"))
+            .show(ui)
+            .clicked()
+        {
+            remove = Some(exe.clone());
+        }
+    }
     if let Some(exe) = remove {
         a.apps.remove(&exe);
     }
@@ -1068,15 +1158,14 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
         ui.ctx().data(|d| d.get_temp(new_id)).unwrap_or_default();
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.add(
-            crate::widgets::field(&mut exe)
-                .hint_text("app.exe")
-                .desired_width(160.0),
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_sized(
+            vec2(exe_w, theme::BUTTON_H),
+            crate::widgets::field(&mut exe).hint_text("app.exe"),
         );
-        ui.add(
-            crate::widgets::field(&mut keys)
-                .hint_text("F11")
-                .desired_width(120.0),
+        ui.add_sized(
+            vec2(keys_w, theme::BUTTON_H),
+            crate::widgets::field(&mut keys).hint_text("F11"),
         );
         let parsed = keys.parse::<Preferred>().ok();
         let ok = !exe.trim().is_empty() && parsed.is_some();
@@ -1102,6 +1191,10 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     ui.ctx().data_mut(|d| d.insert_temp(new_id, (exe, keys)));
     ui.add_space(8.0);
 }
+
+/// Maximize Apps: the app's column and the keystroke's, as shares of the page's width.
+const APP_COLUMN_SHARE: f32 = 0.28;
+const KEYS_COLUMN_SHARE: f32 = 0.3;
 
 /// A colour swatch's width in a settings row.
 const COLOR_W: f32 = 48.0;
@@ -1201,7 +1294,7 @@ pub fn shortcut_keys(shortcut_id: &str) -> Option<&'static str> {
 /// In-app shortcuts, fixed; a global one can't take them.
 const APP_SHORTCUTS: &[(&str, &str)] = &[
     ("sc-palette", "Ctrl+K"),
-    ("sc-select", "1 … 9"),
+    ("sc-select", "Ctrl+Alt+1 … 9"),
     ("sc-view", "Ctrl+T"),
     ("sc-preview", "Ctrl+P"),
     ("sc-interactive", "Ctrl+I"),
@@ -1272,6 +1365,9 @@ fn shortcut_row(
             value.to_string()
         };
         let resp = key_cap(ui, &text, recording).on_hover_text(t("shortcut-edit-tip"));
+        if !recording && app.shortcut_clashes(*value) {
+            clash_sign(ui, app);
+        }
         if resp.clicked() {
             ui.ctx().data_mut(|d| {
                 d.insert_temp(rec_id, !recording);
@@ -1341,6 +1437,50 @@ fn shortcut_row(
         };
         done(ui, msg);
     });
+}
+
+/// A section heading's Reset: its settings back to their defaults. It asks again: the
+/// first click turns it red for a few seconds, the second resets. Whether to reset now.
+fn section_reset(ui: &mut Ui, app: &SeraphimApp, section: Section) -> bool {
+    const ASK_SECS: f64 = 4.0;
+    let id = Id::unique(("reset_section_asked", section as u8));
+    let now = ui.input(|i| i.time);
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .is_some_and(|t| now - t < ASK_SECS);
+    let clicked = Btn::icon(Icon::Reset)
+        .kind(if asked { Kind::Danger } else { Kind::Quiet })
+        .tip(&app.i18n.t(if asked {
+            "reset-section-again-tip"
+        } else {
+            "reset-section-tip"
+        }))
+        .show(ui)
+        .clicked();
+    if asked {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(ASK_SECS));
+    }
+    if !clicked {
+        return false;
+    }
+    if asked {
+        ui.ctx().data_mut(|d| d.remove::<f64>(id));
+        true
+    } else {
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+        false
+    }
+}
+
+/// The yellow sign left of a global shortcut another app already has (it couldn't be
+/// registered), with why in its tip.
+fn clash_sign(ui: &mut Ui, app: &SeraphimApp) {
+    let (r, resp) =
+        ui.allocate_exact_size(vec2(theme::ICON_SMALL, theme::ICON_SMALL), Sense::hover());
+    Icon::WarningAlt.paint(ui, r, theme::WARNING);
+    resp.on_hover_text(app.i18n.t("shortcut-clash-tip"));
 }
 
 /// egui's key → a shortcut key (letters, digits, F-keys, Enter, Space, Tab, arrows).
@@ -1535,6 +1675,12 @@ fn about(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     )
                     .color(theme::TEXT3),
                 );
+            } else if app.update_status == "no published release" {
+                // Nothing published (or the repository isn't public): said, so the
+                // button doesn't just go back to how it was.
+                ui.label(RichText::new(t("update-none-published")).color(theme::TEXT3));
+            } else if app.update_status.starts_with("failed") {
+                ui.label(RichText::new(t("update-failed")).color(theme::TEXT3));
             }
         });
     });

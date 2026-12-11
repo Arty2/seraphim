@@ -22,6 +22,9 @@ pub enum HotkeyAction {
     BlackoutHere,
     ClockStart,
     ClockReset,
+    /// Screen n's Timer (n from 1): Seraphim forward, that screen's Show panel Timer
+    /// focused.
+    FocusTimer(u32),
 }
 
 pub struct Hotkeys {
@@ -31,6 +34,9 @@ pub struct Hotkeys {
     rx: Receiver<HotkeyAction>,
     /// What's registered, to re-register only when Settings change.
     current: Option<ShortcutSettings>,
+    /// The shortcuts that couldn't be registered (another app has them), for Settings'
+    /// warning signs.
+    failed: Vec<Shortcut>,
 }
 
 impl Hotkeys {
@@ -59,6 +65,7 @@ impl Hotkeys {
             ids,
             rx,
             current: None,
+            failed: Vec::new(),
         })
     }
 
@@ -70,6 +77,7 @@ impl Hotkeys {
         }
         let _ = self.manager.unregister_all(&self.registered);
         self.registered.clear();
+        self.failed.clear();
         let mut ids = Vec::new();
         // The countdown's are unset until chosen (and need Ctrl, Alt or Win, as all do);
         // one on Seraphim's own window keys, or on another global shortcut's, is left out,
@@ -87,6 +95,11 @@ impl Hotkeys {
                 .ok()
                 .filter(|k| !k.is_in_app() && !globals.contains(k))
         };
+        let focus = s
+            .focus_timer
+            .iter()
+            .zip(1..)
+            .filter_map(|(text, n)| optional(text).map(|k| (k, HotkeyAction::FocusTimer(n))));
         let all = [
             Some((s.find_mouse, HotkeyAction::FindMouse)),
             Some((s.identify, HotkeyAction::Identify)),
@@ -96,7 +109,7 @@ impl Hotkeys {
             optional(&s.clock_start).map(|k| (k, HotkeyAction::ClockStart)),
             optional(&s.clock_reset).map(|k| (k, HotkeyAction::ClockReset)),
         ];
-        for (shortcut, action) in all.into_iter().flatten() {
+        for (shortcut, action) in all.into_iter().flatten().chain(focus) {
             let Some(hk) = to_hotkey(shortcut) else {
                 tracing::warn!("global shortcut {shortcut} can't be registered");
                 continue;
@@ -106,13 +119,21 @@ impl Hotkeys {
                     ids.push((hk.id(), action));
                     self.registered.push(hk);
                 }
-                Err(e) => tracing::warn!("global shortcut {shortcut}: {e}"),
+                Err(e) => {
+                    tracing::warn!("global shortcut {shortcut}: {e}");
+                    self.failed.push(shortcut);
+                }
             }
         }
         if let Ok(mut guard) = self.ids.lock() {
             *guard = ids;
         }
         self.current = Some(s.clone());
+    }
+
+    /// Whether this shortcut couldn't be registered: another app already has it.
+    pub fn clashes(&self, s: Shortcut) -> bool {
+        self.failed.contains(&s)
     }
 
     pub fn poll(&self) -> Vec<HotkeyAction> {

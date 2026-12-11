@@ -56,6 +56,7 @@ use audio::NowPlaying;
 use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT};
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
+pub(crate) use keys::typing_id;
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
 use outputs::Output;
 use restack::Overlay;
@@ -398,8 +399,15 @@ pub struct SeraphimApp {
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
+    /// The video read along with its screen for the Show panel's Media picture
+    /// (Settings → Show → Play Videos in the Show Panel), and its newest frame.
+    live_video: Option<crate::media::LiveVideo>,
+    pub live_video_tex: Option<egui::TextureHandle>,
+    /// The screen's position as last seen, and when: the picture runs on from it
+    /// between the player's reports.
+    live_seen: Option<(f64, std::time::Instant)>,
     /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
-    /// and cameras play only with mpv.
+    /// play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
@@ -414,7 +422,7 @@ pub struct SeraphimApp {
     /// pixels and size.
     turning: Option<Receiver<TurnedPicture>>,
     /// The cameras Windows has, once listed (a worker lists them when asked).
-    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
+    pub cameras: std::sync::Arc<std::sync::Mutex<Option<Vec<seraphim_win::media::Camera>>>>,
     /// The video is paused (on every screen that shows it).
     pub video_paused: bool,
     /// "This video can't play" has been said for the current video.
@@ -572,6 +580,9 @@ pub struct SeraphimApp {
     recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
     typed: Option<(String, String)>,
+    /// The screen whose Show panel Timer has the keys (a focus-Timer global shortcut),
+    /// by display name, until the panel closes or another screen is picked.
+    pub timer_focus: Option<String>,
     /// Previews being made.
     thumbs_asked: std::collections::HashSet<String>,
     /// Decoding off the UI thread.
@@ -601,8 +612,8 @@ pub struct SeraphimApp {
         seraphim_core::settings::Accent,
         [seraphim_core::settings::Rgb; 3],
     )>,
-    /// Output windows fading out before they close, and when they're done.
-    closing_outputs: Vec<(std::time::Instant, Output)>,
+    /// Output windows fading out before they close: when they're done, and their screen.
+    closing_outputs: Vec<(std::time::Instant, String, Output)>,
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
@@ -928,6 +939,9 @@ impl SeraphimApp {
             pattern_image: None,
             pattern_image_tried: false,
             pattern_video: None,
+            live_video: None,
+            live_video_tex: None,
+            live_seen: None,
             mpv: mpv_exe.is_some(),
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
@@ -991,6 +1005,7 @@ impl SeraphimApp {
             recent_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             typed: None,
+            timer_focus: None,
             media_workers: crate::media::Workers::default(),
             // The demo plays the soundboard too (a sound touches no settings of Windows'),
             // but not while it walks through the views for screenshots.
@@ -1524,7 +1539,12 @@ impl eframe::App for SeraphimApp {
         }
         // Faded-out output windows close (dropping them).
         let now = std::time::Instant::now();
-        self.closing_outputs.retain(|(until, _)| *until > now);
+        let closing = self.closing_outputs.len();
+        self.closing_outputs.retain(|(until, ..)| *until > now);
+        if self.closing_outputs.len() != closing {
+            // Seraphim may leave the topmost band now the picture is gone.
+            self.restack(ctx);
+        }
         if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
             crate::demo::redraw(self, ctx);
         }
@@ -1607,6 +1627,7 @@ impl eframe::App for SeraphimApp {
         self.keep_overlays_up(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
+        self.sync_live_video(ctx);
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
@@ -1658,6 +1679,22 @@ impl eframe::App for SeraphimApp {
                         });
                         if let Some(g) = here {
                             self.dispatch(ctx, Command::ToggleBlackout(g));
+                        }
+                    }
+                    crate::hotkeys::HotkeyAction::FocusTimer(n) => {
+                        let key = self
+                            .monitors()
+                            .iter()
+                            .find(|m| m.number == n)
+                            .map(|m| (m.key.clone(), m.gdi_name.clone()));
+                        if let Some((key, gdi)) = key {
+                            if self.hidden {
+                                self.dispatch(ctx, Command::ShowWindow);
+                            }
+                            ctx.send_viewport_cmd(ViewportCommand::Focus);
+                            self.dispatch(ctx, Command::Select(key.clone()));
+                            self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+                            self.timer_focus = Some(gdi);
                         }
                     }
                     crate::hotkeys::HotkeyAction::ClockStart

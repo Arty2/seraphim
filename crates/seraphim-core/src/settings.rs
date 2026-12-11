@@ -647,7 +647,24 @@ pub struct ShortcutSettings {
     pub clock_start: String,
     /// Reset that countdown; empty for none.
     pub clock_reset: String,
+    /// Screen 1 … 5's Timer: brings Seraphim forward with that screen selected and its
+    /// Show panel's Timer focused (its keys then work there); empty for none. Unset by
+    /// default: Ctrl+Alt is AltGr on many layouts, where a global Ctrl+Alt+digit would
+    /// take a character (`{`, `#`, `@`) from every app.
+    pub focus_timer: [String; FOCUS_TIMER_SCREENS],
 }
+
+/// How many screens have a global shortcut to focus their Timer.
+pub const FOCUS_TIMER_SCREENS: usize = 5;
+
+/// The keys of the focus-Timer shortcuts in `seraphim.conf`, screen 1 first.
+const FOCUS_TIMER_KEYS: [&str; FOCUS_TIMER_SCREENS] = [
+    "focus_timer_1",
+    "focus_timer_2",
+    "focus_timer_3",
+    "focus_timer_4",
+    "focus_timer_5",
+];
 
 /// Find My Mouse: a ring on the tile previews where the pointer is.
 #[derive(Debug, Clone, PartialEq)]
@@ -695,6 +712,9 @@ pub struct UiState {
     /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
     /// (the default), every change in the panel goes Live at once.
     pub show_preview: bool,
+    /// The Show panel's Media picture plays a video along with the screen (Windows
+    /// decodes a second, silent copy of it). On by default.
+    pub video_preview: bool,
     pub canvas_units: CanvasUnits,
 }
 
@@ -755,6 +775,7 @@ impl Default for Settings {
                 fps_adaptive: true,
                 patterns_docked: false,
                 show_preview: false,
+                video_preview: true,
                 canvas_units: CanvasUnits::default(),
             },
             last_seen_version: String::new(),
@@ -800,6 +821,7 @@ impl Default for ShortcutSettings {
             },
             clock_start: String::new(),
             clock_reset: String::new(),
+            focus_timer: Default::default(),
         }
     }
 }
@@ -871,6 +893,9 @@ impl Settings {
         v.shortcut("shortcuts", "blackout_here", &mut k.blackout_here);
         v.string("shortcuts", "clock_start", &mut k.clock_start);
         v.string("shortcuts", "clock_reset", &mut k.clock_reset);
+        for (key, slot) in FOCUS_TIMER_KEYS.iter().zip(k.focus_timer.iter_mut()) {
+            v.string("shortcuts", key, slot);
+        }
 
         let f = &mut self.find_mouse;
         v.bool("find_mouse", "enabled", &mut f.enabled);
@@ -896,6 +921,7 @@ impl Settings {
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "patterns_docked", &mut u.patterns_docked);
         v.bool("ui", "show_preview", &mut u.show_preview);
+        v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
@@ -1010,8 +1036,12 @@ impl Settings {
                 ));
             }
         }
-        // The countdown's are unset by default: one on an own key is unset again.
-        for slot in [&mut k.clock_start, &mut k.clock_reset] {
+        // The countdown's and the focus-Timer ones are unset by default: one on an own
+        // key is unset again.
+        for slot in [&mut k.clock_start, &mut k.clock_reset]
+            .into_iter()
+            .chain(k.focus_timer.iter_mut())
+        {
             if slot.trim().parse::<Shortcut>().is_ok_and(|s| s.is_in_app()) {
                 slot.clear();
                 fixes.push(Fix::new(
@@ -1055,19 +1085,88 @@ impl Settings {
             k.panic,
             k.blackout_here,
         ];
-        for slot in [&mut k.clock_start, &mut k.clock_reset] {
-            if slot
-                .trim()
-                .parse::<Shortcut>()
-                .is_ok_and(|s| globals.contains(&s))
-            {
+        // The optional ones in turn: one already taken (by a global shortcut or an
+        // optional one before it) is unset.
+        let mut taken: Vec<Shortcut> = globals.to_vec();
+        for slot in [&mut k.clock_start, &mut k.clock_reset]
+            .into_iter()
+            .chain(k.focus_timer.iter_mut())
+        {
+            let parsed = slot.trim().parse::<Shortcut>().ok();
+            if parsed.is_some_and(|s| taken.contains(&s)) {
                 slot.clear();
                 fixes.push(Fix::new(
                     "shortcuts",
-                    "a countdown shortcut was another global shortcut's; unset",
+                    "an optional shortcut was another global shortcut's; unset",
                 ));
+            } else if let Some(s) = parsed {
+                taken.push(s);
             }
         }
+    }
+
+    /// Puts what Settings shows in `section` back to its defaults, leaving everything
+    /// else (and what isn't shown there, like the window's place). Whether the section
+    /// has anything to reset (About and Debug don't).
+    pub fn reset_section(&mut self, section: SettingsSection) -> bool {
+        let d = Self::default();
+        match section {
+            SettingsSection::About | SettingsSection::Debug => return false,
+            SettingsSection::Window => {
+                let geometry = self.window.geometry.take();
+                self.window = d.window;
+                self.window.geometry = geometry;
+            }
+            SettingsSection::Preview => self.preview = d.preview,
+            SettingsSection::Canvas => {
+                self.canvas = d.canvas;
+                self.window_actions = d.window_actions;
+            }
+            SettingsSection::Show => {
+                self.test_pattern.fade_ms = d.test_pattern.fade_ms;
+                self.safety.warn_audience_drop = d.safety.warn_audience_drop;
+                self.ui.video_preview = d.ui.video_preview;
+                self.shortcuts.clock_start = d.shortcuts.clock_start;
+                self.shortcuts.clock_reset = d.shortcuts.clock_reset;
+                self.shortcuts.focus_timer = d.shortcuts.focus_timer;
+            }
+            SettingsSection::Safety => {
+                let warn = self.safety.warn_audience_drop;
+                self.safety = d.safety;
+                self.safety.warn_audience_drop = warn;
+            }
+            SettingsSection::Profiles => self.profiles = d.profiles,
+            SettingsSection::Shortcuts => {
+                let k = &mut self.shortcuts;
+                k.toggle_widget = d.shortcuts.toggle_widget;
+                k.identify = d.shortcuts.identify;
+                k.find_mouse = d.shortcuts.find_mouse;
+                k.panic = d.shortcuts.panic;
+                k.blackout_here = d.shortcuts.blackout_here;
+                // An optional one on a default's keys would clash now: unset it.
+                let defaults = [
+                    k.toggle_widget,
+                    k.identify,
+                    k.find_mouse,
+                    k.panic,
+                    k.blackout_here,
+                ];
+                for slot in [&mut k.clock_start, &mut k.clock_reset]
+                    .into_iter()
+                    .chain(k.focus_timer.iter_mut())
+                {
+                    if slot
+                        .trim()
+                        .parse::<Shortcut>()
+                        .is_ok_and(|s| defaults.contains(&s))
+                    {
+                        slot.clear();
+                    }
+                }
+            }
+            SettingsSection::FindMouse => self.find_mouse = d.find_mouse,
+        }
+        true
     }
 
     /// Reads settings from TOML text, fixing what it can. Fails only if the text isn't
@@ -1963,6 +2062,53 @@ mod tests {
     }
 
     #[test]
+    fn a_section_reset_leaves_the_others() {
+        let mut s = Settings::default();
+        s.preview.widget_fps = 5;
+        s.find_mouse.shake = false;
+        s.window.geometry = Some(WindowGeometry {
+            x: 1,
+            y: 2,
+            width: 800,
+            height: 600,
+            maximized: false,
+        });
+        s.window.check_updates = !s.window.check_updates;
+        s.safety.warn_audience_drop = !s.safety.warn_audience_drop;
+        s.safety.history_size = 3;
+        assert!(s.reset_section(SettingsSection::Preview));
+        assert_eq!(s.preview, Settings::default().preview);
+        assert!(!s.find_mouse.shake, "Find My Mouse untouched");
+        assert!(s.reset_section(SettingsSection::Window));
+        assert_eq!(
+            s.window.check_updates,
+            Settings::default().window.check_updates
+        );
+        assert!(s.window.geometry.is_some(), "the window's place stays");
+        assert!(s.reset_section(SettingsSection::Safety));
+        assert_eq!(
+            s.safety.history_size,
+            Settings::default().safety.history_size
+        );
+        assert_ne!(
+            s.safety.warn_audience_drop,
+            Settings::default().safety.warn_audience_drop,
+            "shown under Show, so Safety's reset leaves it"
+        );
+        assert!(!s.reset_section(SettingsSection::Debug));
+    }
+
+    #[test]
+    fn a_focus_timer_shortcut_already_taken_is_unset() {
+        let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Alt+1\"\nfocus_timer_1 = \"Ctrl+Alt+1\"\nfocus_timer_2 = \"Ctrl+Alt+2\"\nfocus_timer_3 = \"Ctrl+Alt+2\"\n";
+        let (s, fixes) = Settings::from_toml(text).unwrap();
+        assert_eq!(s.shortcuts.focus_timer[0], "", "the countdown's had it");
+        assert_eq!(s.shortcuts.focus_timer[1], "Ctrl+Alt+2");
+        assert_eq!(s.shortcuts.focus_timer[2], "", "screen 2's had it");
+        assert!(!fixes.is_empty());
+    }
+
+    #[test]
     fn a_countdown_shortcut_on_another_global_one_is_unset() {
         // Ctrl+Shift+I is Identify's by default.
         let text = "schema_version = 1\n[shortcuts]\nclock_start = \"Ctrl+Shift+I\"\nclock_reset = \"Ctrl+Alt+R\"\n";
@@ -2034,6 +2180,7 @@ mod tests {
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
         s.ui.show_preview = true;
+        s.ui.video_preview = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Custom;
@@ -2061,6 +2208,7 @@ mod tests {
             maximized: false,
         });
         s.shortcuts.identify = "Ctrl+Alt+F9".parse().unwrap();
+        s.shortcuts.focus_timer[1] = "Ctrl+Alt+2".into();
         s.find_mouse = FindMouseSettings {
             enabled: false,
             double_ctrl: FindMouseCtrl::Right,

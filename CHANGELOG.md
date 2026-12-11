@@ -3,6 +3,14 @@
 ## v0.3.5 · unreleased
 
 ### Fixed
+- A screen's message with an `&` lost it and underlined the next letter ("Q&A next" showed as "QA next", the A underlined): Windows read it as a shortcut key. Monitor names in Identify had the same
+- The red tint round the timer's digits on tiles and in the Show panel's pictures: their pictures, the cue marks' and the pattern files' previews now get the Iris Xe guard the icons have (no texel fully clear)
+- `seraphim-cli preview [on|off|toggle]`: the Show panel's Preview checkbox from a script (off throws away what waits in Preview, as the Show panel's checkbox now does too); `state` says whether it's on (`preview_on`)
+- Test script: line 471 didn't parse in PowerShell (`$A:`); the blackout toggle check started from on; the Preview / Live checks failed while Preview was off (it's switched on for them and back off after)
+- A pattern going off (clicking Live again in the Show panel's header) flashed above Seraphim's window as it faded: a fading picture now keeps its place in the stack until it's gone
+- Patterns: the chosen tile's outline was cut at the list's edges; it's drawn inside the tile
+- Settings → About: Check for Updates asked the old repository's name; it says when there's no published release or the check failed
+- The volume fields (soundboard, canvas, Show panel) keep their width at 100 % (they grew by the third digit)
 - Show panel, docked: its left padding was missing (the canvas covered it, as the Sections' scroll area counted as content 14 px wider than the panel); and its Hide / Send row ran past the grid's right edge
 - Screenshots (`--screenshots`) are 1600 × 900, so the canvas has room beside the Show panel and the Inspector; CI's runner gets a 1920 × 1080 screen for them (it was 1024 × 768)
 - CI takes one screenshot, the README's (`--screenshots <dir> --scene 15-show-preview`: the scenes before it set up, uncaptured), not all 24; and stops uploading the symbols (`.pdb`) until they're wanted again
@@ -64,6 +72,13 @@
 - With mpv, a video's position and its end weren't noticed during a volume fade
 
 ### Added
+- Settings: Reset on each section's heading (click twice), but About and Debug
+- Settings → Shortcuts: a yellow sign beside a global shortcut Windows refused (another app has it) or that clashes; Focus Timer, one per screen (unset by default: Ctrl+Alt is AltGr on many keyboards), opens that screen's Show panel with its Timer keys on
+- Timer keys over a tile or the Show panel (or its Timer focused): digits typed make a countdown (Enter sets, Enter starts or pauses), the numpad's + − * / add a minute, take one off, add ten, take five off; the Timer's buttons name their keys in their tips
+- Space over the Show panel's Media section plays its video, then pauses and plays it
+- Cameras without mpv: Windows' own player shows them (at the camera's own size; asking for another size needs mpv)
+- The Show panel's Media picture plays the video along with its screen (a silent copy read by Windows at the screen's position) and shows a camera live (a second, shared reading of it; a camera only one app may use shows the screen's own picture while it's on). Only while the picture is in view: scrolled away, or the panel closed, nothing is read. Settings → Show → Play Videos in the Show Panel, on by default; not for links
+- Camera size: Native (the camera's own) when there's no choice; the menu marks the camera's own size with *
 - Settings → Window & Tray: Preview Color and Live Color (each with Reset), and a Custom accent color of your own
 - Deleting `show.json` while Seraphim runs resets the show within two seconds (every screen cleared; a blackout stays). Deleting `seraphim.conf` resets the settings to their defaults. Both are written again at the next change
 - Interactive mode: right-click a preview for Move Pointer Here, which puts the mouse pointer on that spot on the screen, above the window's own menu. A click still only brings the window forward, so the pointer doesn't appear on an audience screen. Not in the demo
@@ -125,6 +140,13 @@
 - Media: a volume for videos, 0–200 % (above 100 boosts a quiet one; with mpv, as Windows' own player stops at 100 %); a change fades over the Fade Time
 
 ### Changed
+- Apply is on in every build (the `apply` feature is default; CI no longer makes an `-apply` build)
+- Monitors are selected with Ctrl+Alt+1 … 9 (plain digits type a countdown)
+- Show panel: Preview can be switched off with something waiting in it: what waits is thrown away (each section's Reset) and all goes Live. Live / Preview labels centred on their buttons; the section rows' switches as large as the header's. Media: Choose… sits above the camera, Play / Pause has its name, the big picture's mark is Play (Pause while it plays), the controls and X / Y / R / S on one four-column grid, R off for a video without mpv (Windows' player can't turn it); Masks: a shorter custom ratio, ◐ at the row's end
+- Patterns: no Preview colour or dashed outline on the swatch above the tiles and in the Inspector
+- The video volume control is as the soundboard's: the number left, ▾ right
+- Settings → Canvas: Apps and Their Keystrokes is Maximize Apps, a full-width table with room for the keys
+- Canvas: the start-up hint sits at the top middle
 - `seraphim-cli panic off` also unmutes the sound the panic muted when the screens were already brought back another way; `panic on` mutes it when the screens were already black
 - Starting Seraphim with `--tray` while it already runs leaves the running one as it is (no window comes forward)
 - Preview is green, as vision mixers mark it (it was the accent); Live stays red

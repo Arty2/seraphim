@@ -11,7 +11,8 @@
 //! - **Windows** plays MP4 (H.264/AAC) everywhere, and HEVC, VP9, AV1 and more when the
 //!   Store's codec extensions are installed. It stretches the video to the child window,
 //!   which is sized and placed for the fit (`seraphim_core::video::video_rect`); looping
-//!   is done here, by starting over when it stops.
+//!   is done here, by starting over when it stops. It shows cameras too (their own size;
+//!   asking for one needs mpv).
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -239,9 +240,12 @@ pub enum VideoError {
     /// Windows' player never started it: usually a codec extension is missing.
     #[error("Windows can't play it (a codec extension may be missing; mpv plays it)")]
     Unsupported,
-    /// A web link or a camera, which only mpv plays, and mpv isn't installed.
-    #[error("links and cameras play with mpv, which isn't installed")]
+    /// A web link, which only mpv plays, and mpv isn't installed.
+    #[error("links play with mpv, which isn't installed")]
     NeedsMpv,
+    /// The camera isn't there, is in use, or Windows' privacy settings keep it from apps.
+    #[error("the camera isn't there, is in use, or is off for apps (Windows' privacy settings)")]
+    CameraUnavailable,
 }
 
 /// What [`Video::tick`] noticed.
@@ -322,8 +326,8 @@ impl Video {
         let stream = core_video::is_stream(&spec.path.to_string_lossy());
         let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
-            // A link or a camera: mpv's, or none.
-            other if stream => {
+            // A link: mpv's, or none (a camera falls through to Windows' player).
+            other if stream && core_video::camera_of(&spec.path.to_string_lossy()).is_none() => {
                 // SAFETY: our own child window, on this thread.
                 let _ = unsafe { DestroyWindow(host) };
                 return Err(match other {
@@ -906,6 +910,9 @@ struct Mf {
     placed: bool,
     /// It ended and isn't looping (Play starts it over).
     ended: bool,
+    /// A camera's source, shut down with the player (the player doesn't shut down a
+    /// source it was handed).
+    camera: Option<windows::Win32::Media::MediaFoundation::IMFMediaSource>,
     /// Media Foundation and COM were started for it on this thread.
     mf_started: bool,
     com_started: bool,
@@ -918,20 +925,29 @@ impl Mf {
         let com_started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         // SAFETY: as above.
         let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok() };
+        let source = spec.path.to_string_lossy();
+        let camera = core_video::camera_of(&source);
         let url = HSTRING::from(spec.path.as_os_str());
+        // A camera has no file: the player starts empty and is given the camera's source.
+        let url = if camera.is_some() {
+            windows::core::PCWSTR::null()
+        } else {
+            windows::core::PCWSTR(url.as_ptr())
+        };
         let mut player: Option<IMFPMediaPlayer> = None;
-        // SAFETY: plain call; the out-pointer is valid for it.
+        // SAFETY: plain call; `url` (null, or the HSTRING above, alive) and the
+        // out-pointer are valid for it.
         let made = unsafe {
             MFPCreateMediaPlayer(
-                &url,
-                !paused,
+                url,
+                !paused && camera.is_none(),
                 Default::default(),
                 None::<&IMFPMediaPlayerCallback>,
                 Some(host),
                 Some(&mut player),
             )
         };
-        let mf = Self {
+        let mut mf = Self {
             player: match (made, player) {
                 (Ok(()), Some(p)) => std::mem::ManuallyDrop::new(p),
                 (Err(e), _) => {
@@ -946,8 +962,9 @@ impl Mf {
             started: Instant::now(),
             began: false,
             running: false,
-            pending_seek: (start > 0.0).then_some(start),
+            pending_seek: (start > 0.0 && camera.is_none()).then_some(start),
             placed: false,
+            camera: None,
             ended: false,
             mf_started,
             com_started,
@@ -960,6 +977,30 @@ impl Mf {
             let _ = mf
                 .player
                 .SetAspectRatioMode(MFVideoARMode_PreservePicture.0 as u32);
+        }
+        if let Some(name) = camera {
+            let Some(src) = crate::media::camera_source(name) else {
+                return Err(VideoError::CameraUnavailable);
+            };
+            // Kept first, so it's shut down whatever happens next.
+            mf.camera = Some(src.clone());
+            let mut item = None;
+            // SAFETY: plain COM calls on this thread's player; the camera source and the
+            // item are released when dropped (the player keeps its own reference).
+            let set = unsafe {
+                mf.player
+                    .CreateMediaItemFromObject(&src, true, 0, Some(&mut item))
+                    .and_then(|()| match &item {
+                        Some(i) => mf.player.SetMediaItem(i),
+                        None => Err(windows::core::Error::empty()),
+                    })
+                    .and_then(|()| if paused { Ok(()) } else { mf.player.Play() })
+            };
+            if let Err(e) = set {
+                return Err(VideoError::Windows(e.to_string()));
+            }
+            tracing::info!("video: camera with Windows");
+            return Ok(mf);
         }
         mf.set_volume(spec.volume_pct);
         tracing::info!("video: playing with Windows");
@@ -1143,6 +1184,9 @@ impl Drop for Mf {
         unsafe {
             let _ = self.player.Stop();
             let _ = self.player.Shutdown();
+            if let Some(camera) = self.camera.take() {
+                let _ = camera.Shutdown();
+            }
             // SAFETY: never used again; released while COM is still up.
             std::mem::ManuallyDrop::drop(&mut self.player)
         };

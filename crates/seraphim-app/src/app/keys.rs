@@ -82,72 +82,14 @@ impl SeraphimApp {
                     out.push(Command::ToggleBlackout(g.clone()));
                 }
             });
-            // Digits typed over a tile: a countdown (`15`: minutes; `1830`: until 18:30),
-            // set with Enter and started with the next; Backspace takes one back, Esc drops them.
-            let none = Modifiers::NONE;
-            let typed = ctx.input_mut(|i| {
-                let mut digits = match &self.typed {
-                    Some((on, d)) if *on == g => d.clone(),
-                    _ => String::new(),
-                };
-                // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
-                // (`timer_keys`), and a plain-digit match would take them.
-                for (n, key) in DIGIT_KEYS.iter().enumerate() {
-                    if !i.modifiers.alt
-                        && i.consume_key(none, *key)
-                        && digits.len() < seraphim_core::show::TYPED_DIGITS
-                    {
-                        digits.push(char::from(b'0' + n as u8));
-                    }
-                }
-                if !digits.is_empty() {
-                    if i.consume_key(none, Key::Backspace) {
-                        digits.pop();
-                    }
-                    if i.consume_key(none, Key::Escape) {
-                        digits.clear();
-                    }
-                    if i.consume_key(none, Key::Enter) {
-                        if let Some(mode) = seraphim_core::show::parse_typed(&digits) {
-                            // Set; Enter again (over the tile) starts it.
-                            out.push(Command::Screen(g.clone(), ScreenEdit::Clock(Some(mode))));
-                        }
-                        digits.clear();
-                    }
-                }
-                digits
-            });
-            if typed.is_empty() {
-                if self.typed.is_some() {
-                    out.push(Command::Typed(None));
-                }
-            } else {
-                let hint = match seraphim_core::show::parse_typed(&typed) {
-                    Some(seraphim_core::show::ClockMode::Until { .. }) => self.i18n.t_args(
-                        "typed-until",
-                        &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
-                    ),
-                    Some(seraphim_core::show::ClockMode::Stopwatch) => {
-                        self.i18n.t("typed-stopwatch")
-                    }
-                    Some(_) => self
-                        .i18n
-                        .t_args("typed-minutes", &[("n", typed.clone().into())]),
-                    None => self
-                        .i18n
-                        .t_args("typed-bad", &[("typed", typed.clone().into())]),
-                };
-                egui::Tooltip::always_open(
-                    ctx.clone(),
-                    egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("typed countdown")),
-                    egui::Id::unique("typed countdown tip"),
-                    egui::PopupAnchor::Pointer,
-                )
-                .show(|ui| ui.label(hint));
-                if self.typed.as_ref() != Some(&(g.clone(), typed.clone())) {
-                    out.push(Command::Typed(Some((g.clone(), typed))));
-                }
+            // Digits typed for another tile are dropped when the pointer moves on (the
+            // Show panel's own, for its screen, too: the pointer is on a tile now).
+            if self.typed.as_ref().is_some_and(|(t, _)| *t != g) {
+                out.push(Command::Typed(None));
             }
+            // Digits typed over a tile: a countdown; the numpad's + − * / adjust it.
+            self.typed_keys(ctx, &g, out);
+            let none = Modifiers::NONE;
             // Insert, Page Up, Home, End, Page Down, Delete (the Show panel's keys).
             if let Some(m) = self.monitors().iter().find(|m| m.gdi_name == g) {
                 crate::views::pattern_window::timer::timer_keys(ctx, self, m, out);
@@ -178,23 +120,45 @@ impl SeraphimApp {
                 });
             }
         } else {
-            if self.typed.is_some() {
-                // Off the tiles, digits typed there are dropped (no surprise countdown
-                // later).
+            // Off the tiles, digits typed there are dropped (no surprise countdown later),
+            // unless the Show panel took them for its screen's Timer this frame or the last.
+            let panel = ctx.data(|d| d.get_temp::<(String, u64)>(typing_id()));
+            let frame = ctx.cumulative_frame_nr();
+            let panel_typing = panel.is_some_and(|(g, at)| {
+                frame.saturating_sub(at) <= 1 && self.typed.as_ref().is_some_and(|(t, _)| *t == g)
+            });
+            if self.typed.is_some() && !panel_typing {
                 out.push(Command::Typed(None));
             }
-            // Off the tiles, 1–9 select that monitor, as a click on its badge does; not
-            // while a control has the keyboard focus.
-            if !ctx.egui_wants_keyboard_input() {
-                ctx.input_mut(|i| {
-                    for (n, key) in DIGIT_KEYS.iter().enumerate().skip(1) {
-                        if i.consume_key(Modifiers::NONE, *key)
-                            && let Some(m) = self.monitors().iter().find(|m| m.number == n as u32)
-                        {
-                            out.push(Command::Select(m.key.clone()));
+        }
+        // Ctrl+Alt+1 … 9 select that monitor, as a click on its badge does (plain digits
+        // type a countdown over a tile or the Show panel). By the physical key: with
+        // AltGr layouts the key reported can be the character typed.
+        if !ctx.egui_wants_keyboard_input() {
+            let picks: Vec<(Key, Modifiers, usize)> = ctx.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Key {
+                            key,
+                            physical_key,
+                            pressed: true,
+                            modifiers,
+                            ..
+                        } if modifiers.ctrl && modifiers.alt && !modifiers.shift => {
+                            let at = physical_key.unwrap_or(*key);
+                            let n = DIGIT_KEYS.iter().position(|d| *d == at)?;
+                            Some((*key, *modifiers, n))
                         }
-                    }
-                });
+                        _ => None,
+                    })
+                    .collect()
+            });
+            for (key, mods, n) in picks {
+                ctx.input_mut(|i| i.consume_key(mods, key));
+                if let Some(m) = self.monitors().iter().find(|m| m.number == n as u32) {
+                    out.push(Command::Select(m.key.clone()));
+                }
             }
         }
         let table = [
@@ -314,6 +278,110 @@ impl SeraphimApp {
         self.restack(ctx);
         tracing::info!("full window");
     }
+
+    /// Keys for the Timer of screen `g`, over its tile or its Show panel (or with that
+    /// Timer focused): digits typed make a countdown (`15`: minutes; `1830`: until 18:30),
+    /// set with Enter and started with the next; Backspace takes one back, Esc drops them.
+    /// The numpad's + − * / add a minute, take one off, add ten, take five off (as the
+    /// Timer's buttons), while a countdown is set.
+    pub(crate) fn typed_keys(&self, ctx: &Context, g: &str, out: &mut Vec<Command>) {
+        use egui::{Key, Modifiers};
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let none = Modifiers::NONE;
+        let counts_down = self
+            .screen_id(g)
+            .and_then(|id| self.show.screen(&id).clock)
+            .is_some_and(|c| c.mode.counts_down());
+        if counts_down {
+            ctx.input_mut(|i| {
+                let mut adjust = |mins: i64| {
+                    out.push(Command::Screen(g.to_owned(), ScreenEdit::Adjust(mins * 60)));
+                };
+                for (key, mins) in [(Key::Plus, 1), (Key::Minus, -1), (Key::Slash, -5)] {
+                    if i.consume_key(none, key) {
+                        adjust(mins);
+                    }
+                }
+                // egui has no key for `*`: the numpad's comes as typed text.
+                let before = i.events.len();
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Text(t) if t == "*"));
+                for _ in i.events.len()..before {
+                    adjust(10);
+                }
+            });
+        }
+        let typed = ctx.input_mut(|i| {
+            let mut digits = match &self.typed {
+                Some((on, d)) if *on == *g => d.clone(),
+                _ => String::new(),
+            };
+            // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+            // (`timer_keys`), and a plain-digit match would take them.
+            for (n, key) in DIGIT_KEYS.iter().enumerate() {
+                if !i.modifiers.alt
+                    && i.consume_key(none, *key)
+                    && digits.len() < seraphim_core::show::TYPED_DIGITS
+                {
+                    digits.push(char::from(b'0' + n as u8));
+                }
+            }
+            if !digits.is_empty() {
+                if i.consume_key(none, Key::Backspace) {
+                    digits.pop();
+                }
+                if i.consume_key(none, Key::Escape) {
+                    digits.clear();
+                }
+                if i.consume_key(none, Key::Enter) {
+                    if let Some(mode) = seraphim_core::show::parse_typed(&digits) {
+                        // Set; Enter again (over the tile) starts it.
+                        out.push(Command::Screen(g.to_owned(), ScreenEdit::Clock(Some(mode))));
+                    }
+                    digits.clear();
+                }
+            }
+            digits
+        });
+        if typed.is_empty() {
+            // Only this screen's: another's (its tile, or a focused Timer) keeps its own.
+            if self.typed.as_ref().is_some_and(|(t, _)| t == g) {
+                out.push(Command::Typed(None));
+            }
+        } else {
+            let hint = match seraphim_core::show::parse_typed(&typed) {
+                Some(seraphim_core::show::ClockMode::Until { .. }) => self.i18n.t_args(
+                    "typed-until",
+                    &[("time", format!("{}:{}", &typed[..2], &typed[2..]).into())],
+                ),
+                Some(seraphim_core::show::ClockMode::Stopwatch) => self.i18n.t("typed-stopwatch"),
+                Some(_) => self
+                    .i18n
+                    .t_args("typed-minutes", &[("n", typed.clone().into())]),
+                None => self
+                    .i18n
+                    .t_args("typed-bad", &[("typed", typed.clone().into())]),
+            };
+            egui::Tooltip::always_open(
+                ctx.clone(),
+                egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("typed countdown")),
+                egui::Id::unique("typed countdown tip"),
+                egui::PopupAnchor::Pointer,
+            )
+            .show(|ui| ui.label(hint));
+            if self.typed.as_ref() != Some(&(g.to_owned(), typed.clone())) {
+                out.push(Command::Typed(Some((g.to_owned(), typed))));
+            }
+        }
+    }
+}
+
+/// Where the Show panel says it took typed digits for a screen's Timer: its display name
+/// and the frame.
+pub(crate) fn typing_id() -> egui::Id {
+    egui::Id::unique("show panel typing")
 }
 
 /// The smallest widget, in points: its buttons (Interactive, frame rate, readout, Pin,

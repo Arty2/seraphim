@@ -43,6 +43,11 @@ impl SeraphimApp {
             .map(|(g, _)| g)
     }
 
+    /// Whether this global shortcut couldn't be registered: another app already has it.
+    pub fn shortcut_clashes(&self, s: seraphim_core::shortcut::Shortcut) -> bool {
+        self.hotkeys.as_ref().is_some_and(|h| h.clashes(s))
+    }
+
     /// The `show.json` id of the monitor with this display name.
     pub fn screen_id(&self, gdi: &str) -> Option<String> {
         self.monitors()

@@ -10,11 +10,10 @@ Windows, and the test scripts have passed on a real PC (2026-11-25). Changing di
 (Apply) has **never been tried on real monitors**.
 
 What the build can and can't change on your PC:
-- **Displays:** in a normal build, nothing: editing only *stages* changes and Apply is
-  switched off. In an **Apply build** (a release or download named `…-apply`, e.g.
-  `v0.2.1-apply.1`), Apply changes the display settings, scale and, over DDC/CI, the
-  monitors' brightness and contrast; each Apply asks you to keep it and goes back by
-  itself after 15 s otherwise. Start with section 4, "Apply".
+- **Displays:** editing only *stages* changes; Apply (in every build since v0.3.5)
+  changes the display settings, scale and, over DDC/CI, the monitors' brightness and
+  contrast; each Apply asks you to keep it and goes back by itself after 15 s otherwise.
+  Start with section 4, "Apply".
 - **Audio:** volume, mute and the default sound output, and, while Seraphim's window is in
   front, the keyboard's volume keys.
 - **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
@@ -298,6 +297,10 @@ screens, Identify side by side) need a second extended screen.
 ### New in v0.3.0 (test these first)
 
 #### This branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
+
+- [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
+- [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
+- [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
       on its title row; no empty strip on the panel's right side.

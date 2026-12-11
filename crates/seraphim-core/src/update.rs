@@ -5,7 +5,7 @@
 //! makes, and Settings → Window & Tray turns it off.
 
 /// Where releases are published.
-pub const REPO: &str = "Arty2/oculi";
+pub const REPO: &str = "Arty2/seraphim";
 
 /// The latest release GitHub reports.
 #[derive(Debug, Clone, PartialEq, Eq)]

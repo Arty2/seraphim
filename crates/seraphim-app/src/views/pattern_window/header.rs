@@ -183,7 +183,10 @@ pub(super) fn top_row(
     let held = app.show.holds_in_preview();
     let set = Section::ALL.iter().any(|x| s.has(*x));
     let w = beside_button(ui);
-    let header_fit = fit(ui, app, w, HEADER_TEXT);
+    // The sections' switches' type size, so every Preview and Live label is the same
+    // size; the header's halves are wider and keep their rings.
+    let section_size = fit(ui, app, w / 2.0, SECTION_TEXT).size;
+    let header_fit = fit(ui, app, w, section_size.min(HEADER_TEXT));
     let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
     ui.horizontal(|ui| {
         let tip = t(if preview {
@@ -213,13 +216,7 @@ pub(super) fn top_row(
             (true, true) => (Icon::CheckboxChecked, "show-preview-held-tip"),
             (true, false) => (Icon::CheckboxChecked, "show-preview-off-tip"),
         };
-        if Btn::icon(icon)
-            .on(preview)
-            .enabled(!preview || !held)
-            .tip(&t(tip))
-            .show(ui)
-            .clicked()
-        {
+        if Btn::icon(icon).on(preview).tip(&t(tip)).show(ui).clicked() {
             out.push(Command::SetShowPreview(!preview));
         }
         let tip = t(match (preview, live) {
@@ -509,12 +506,14 @@ fn switch_half(
     } else {
         0.0
     };
-    let left = r.center().x - (ring + text.size().x) / 2.0;
+    // The label in the middle, its ring to its left: the labels line up with those of
+    // the switches above and below, ringed or not.
+    let left = r.center().x - text.size().x / 2.0;
     if fit.ring {
         icon.paint(
             ui,
             Rect::from_center_size(
-                egui::pos2(left + theme::ICON_SMALL / 2.0, r.center().y),
+                egui::pos2(left - ring + theme::ICON_SMALL / 2.0, r.center().y),
                 vec2(theme::ICON_SMALL, theme::ICON_SMALL),
             ),
             color,
@@ -523,7 +522,7 @@ fn switch_half(
     // Centered on what's drawn (the capitals), not the line's height.
     let ink = text.mesh_bounds.center().y;
     ui.painter()
-        .galley(egui::pos2(left + ring, r.center().y - ink), text, color);
+        .galley(egui::pos2(left, r.center().y - ink), text, color);
     usable && resp.clicked()
 }
 
@@ -570,7 +569,8 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
             })
             .fold(0.0, f32::max)
     };
-    let fit = if theme::ICON_SMALL + RING_GAP + widest(size) <= room {
+    // The label is centred, so the ring needs its room on both sides.
+    let fit = if 2.0 * (theme::ICON_SMALL + RING_GAP) + widest(size) <= room {
         Fit { size, ring: true }
     } else {
         let mut size = size;

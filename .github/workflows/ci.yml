@@ -9,9 +9,7 @@ name: CI
 #     (v0.2.0-alpha.1) publishes a pre-release, for testing. "Run workflow" with a
 #     Release tag does the same without pushing a tag: the release job makes the tag on
 #     the commit it built.
-# Apply (changing the displays) is compiled in only when asked: a tag with `-apply` in
-# its suffix (v0.2.1-apply.1, always a pre-release) or "Run workflow" with Apply ticked.
-# Those builds are named `…-apply` and their release says so. Never on by default.
+# Apply (changing the displays) is in every build: it's the app's default feature.
 # Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
@@ -25,12 +23,8 @@ on:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
-      apply:
-        description: Build with Apply (changes displays; for testing only)
-        type: boolean
-        default: false
       release:
-        description: Publish a release with this new tag (like v0.2.1-apply.1); empty for none
+        description: Publish a release with this new tag (like v0.2.1); empty for none
         type: string
         default: ''
 
@@ -63,8 +57,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The Apply path is off by default; keep it compiling.
-      - run: cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+      # Apply is on by default; keep a build without it compiling too.
+      - run: cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --workspace --locked
       - uses: taiki-e/install-action@v2
         with:
@@ -99,18 +93,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      # Apply only when asked (see the top of this file); APPLY tells the later steps.
+      # Apply is in every build (the app's default feature).
       - name: Build
         shell: pwsh
         run: |
           if ($env:RELEASE_TAG -and $env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') {
-            Write-Error "release tag '$env:RELEASE_TAG' isn't like v0.2.1 or v0.2.1-apply.1"; exit 1
+            Write-Error "release tag '$env:RELEASE_TAG' isn't like v0.2.1 or v0.2.1-alpha.1"; exit 1
           }
-          $tagApply = $env:RELEASE_TAG -like 'v*-*apply*'
-          $apply = $tagApply -or "${{ inputs.apply }}" -eq 'true'
-          $features = if ($apply) { @('--features', 'seraphim-app/apply') } else { @() }
-          "APPLY=$($apply.ToString().ToLower())" >> $env:GITHUB_ENV
-          cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }} @features
+          cargo build --release --locked -p seraphim-app -p seraphim-cli --target ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The app in demo mode (made-up monitors; no display, audio or DDC/CI APIs) walks
@@ -177,8 +167,6 @@ jobs:
         shell: pwsh
         run: |
           $version = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
-          # A manual Apply build says so in its name (an Apply tag already does).
-          if ($env:APPLY -eq 'true' -and $version -notlike '*apply*') { $version += '-apply' }
           $name = "seraphim-$version-windows-${{ matrix.arch }}"
           $dir = "stage/$name"
           New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
@@ -295,16 +283,12 @@ jobs:
             echo
             echo 'Check a download in PowerShell: `Get-FileHash .\<file>.zip -Algorithm SHA256`, or with `sha256sum -c SHA256SUMS.txt`.'
           } > notes.md
-          case "$RELEASE_TAG" in
-            v*-*apply*)
-              {
-                echo
-                echo '> [!WARNING]'
-                echo '> **Apply is switched on in this build: it changes your display settings.** For testing only.'
-                echo '> Every change asks you to keep it, and goes back by itself after the countdown if you do not answer.'
-                echo '> Read TESTING.md, "Apply", before pressing Apply.'
-              } >> notes.md ;;
-          esac
+          {
+            echo
+            echo '> [!WARNING]'
+            echo '> **Apply changes your display settings.** Every change asks you to keep it, and goes back by itself after the countdown if you do not answer.'
+            echo '> Read TESTING.md, "Apply", before pressing Apply.'
+          } >> notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub release
         env:

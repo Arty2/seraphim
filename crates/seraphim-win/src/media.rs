@@ -371,6 +371,23 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
             }
         }
         let sample = last.ok_or(MediaError::NoVideo)?;
+        sample_picture(&reader, stream, &sample, max_side)
+    }
+}
+
+/// A sample read from `reader`'s `stream` (RGB32) as a picture, at most `max_side`.
+///
+/// # Safety
+///
+/// COM and Media Foundation must be running on this thread.
+unsafe fn sample_picture(
+    reader: &IMFSourceReader,
+    stream: u32,
+    sample: &windows::Win32::Media::MediaFoundation::IMFSample,
+    max_side: u32,
+) -> Result<Picture, MediaError> {
+    // SAFETY: plain COM calls; the locked buffer is read within its length and unlocked.
+    unsafe {
         // The format as it is now: a decoder may change size or stride after it starts
         // (1080 becoming 1088, say).
         let ty = reader.GetCurrentMediaType(stream)?;
@@ -398,6 +415,212 @@ pub fn video_frame(path: &Path, at: Option<f64>, max_side: u32) -> Result<Pictur
             Err(_) => picture,
         };
         Ok(shrink(picture, max_side))
+    }
+}
+
+/// A video read frame by frame, without sound, for a small picture that plays along
+/// with the screen (the Show panel's). Lives on the thread that opened it.
+pub struct VideoFrames {
+    // Released before Media Foundation and COM are let go (fields drop in order).
+    reader: IMFSourceReader,
+    /// A camera's source (shut down when done); its frames come as they're sent, with
+    /// no time to follow.
+    camera: Option<windows::Win32::Media::MediaFoundation::IMFMediaSource>,
+    /// When a camera's frame was last made a picture.
+    camera_last: Option<std::time::Instant>,
+    stream: u32,
+    /// The last frame's time, seconds.
+    at: Option<f64>,
+    max_side: u32,
+    _mf: Mf,
+    _com: Com,
+}
+
+impl std::fmt::Debug for VideoFrames {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VideoFrames")
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VideoFrames {
+    /// Whether it reads a camera (its frames come as sent: read them all, so none wait).
+    pub fn is_camera(&self) -> bool {
+        self.camera.is_some()
+    }
+
+    /// A camera's next frame (waits for it: a frame time or so). Every frame is read, so
+    /// none queue up behind; only one in [`CAMERA_EVERY`] is turned into a picture.
+    fn camera_frame(&mut self) -> Result<Option<Picture>, MediaError> {
+        // SAFETY: plain COM calls on this thread's reader.
+        unsafe {
+            let mut flags = 0u32;
+            let mut sample = None;
+            self.reader.ReadSample(
+                self.stream,
+                0,
+                None,
+                Some(&mut flags),
+                None,
+                Some(&mut sample),
+            )?;
+            let due = self.camera_last.is_none_or(|t| t.elapsed() >= CAMERA_EVERY);
+            match sample {
+                Some(sample) if due => {
+                    self.camera_last = Some(std::time::Instant::now());
+                    sample_picture(&self.reader, self.stream, &sample, self.max_side).map(Some)
+                }
+                _ => Ok(None),
+            }
+        }
+    }
+}
+
+impl Drop for VideoFrames {
+    fn drop(&mut self) {
+        if let Some(src) = self.camera.take() {
+            // SAFETY: plain COM call on this thread's source; the reader is let go after.
+            let _ = unsafe { src.Shutdown() };
+        }
+    }
+}
+
+/// A camera's frames made pictures, at most one this often (about 15 a second).
+const CAMERA_EVERY: std::time::Duration = std::time::Duration::from_millis(66);
+/// Behind by more than this, seconds, a [`VideoFrames`] seeks instead of reading on.
+const READ_ON_LIMIT: f64 = 2.0;
+/// Ahead by less than this, seconds (a frame or two), the frame it has is still right.
+const AHEAD_SLACK: f64 = 0.25;
+
+impl VideoFrames {
+    /// Opens `path` (a file, or a camera's source as `seraphim_core::video::camera_source`
+    /// gives it), its frames at most `max_side` on their longer side.
+    ///
+    /// # Errors
+    ///
+    /// When Windows can't read it or it has no picture.
+    pub fn open(path: &Path, max_side: u32) -> Result<Self, MediaError> {
+        let com = Com::start();
+        let mf = Mf::start();
+        // SAFETY: COM and Media Foundation are up for this thread.
+        unsafe {
+            let mut attrs = None;
+            MFCreateAttributes(&mut attrs, 1)?;
+            let attrs = attrs.ok_or(MediaError::NoVideo)?;
+            attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+            let camera = match seraphim_core::video::camera_of(&path.to_string_lossy()) {
+                // Shared with the screen's player where Windows allows it (its Frame
+                // Server); a camera only one app may use gives an error here.
+                Some(name) => Some(camera_source(name).ok_or(MediaError::NoVideo)?),
+                None => None,
+            };
+            let reader = match &camera {
+                Some(src) => {
+                    windows::Win32::Media::MediaFoundation::MFCreateSourceReaderFromMediaSource(
+                        src, &attrs,
+                    )
+                }
+                None => MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), &attrs),
+            };
+            let reader = match reader {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(src) = &camera {
+                        let _ = src.Shutdown();
+                    }
+                    return Err(e.into());
+                }
+            };
+            let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+            // Only the picture: no sound decoded.
+            let _ = reader.SetStreamSelection(
+                windows::Win32::Media::MediaFoundation::MF_SOURCE_READER_ALL_STREAMS.0 as u32,
+                false,
+            );
+            reader.SetStreamSelection(stream, true)?;
+            let want = MFCreateMediaType()?;
+            want.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+            want.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+            reader
+                .SetCurrentMediaType(stream, None, &want)
+                .map_err(|_no_video_stream| MediaError::NoVideo)?;
+            Ok(Self {
+                reader,
+                camera,
+                camera_last: None,
+                stream,
+                at: None,
+                max_side,
+                _mf: mf,
+                _com: com,
+            })
+        }
+    }
+
+    /// The frame at `secs`; `Ok(None)` when the one given last is still it, or past the
+    /// end.
+    ///
+    /// # Errors
+    ///
+    /// When reading fails.
+    pub fn frame_at(&mut self, secs: f64) -> Result<Option<Picture>, MediaError> {
+        if self.camera.is_some() {
+            return self.camera_frame();
+        }
+        let secs = secs.max(0.0);
+        if let Some(at) = self.at
+            && secs <= at + AHEAD_SLACK
+            && secs >= at - AHEAD_SLACK
+        {
+            return Ok(None);
+        }
+        let read_on = self
+            .at
+            .is_some_and(|at| secs > at && secs - at < READ_ON_LIMIT);
+        let target = (secs * TICKS_PER_SEC) as i64;
+        // SAFETY: plain COM calls on this thread's reader.
+        unsafe {
+            if !read_on {
+                let mut pos = PROPVARIANT::default();
+                let inner = &mut *pos.Anonymous.Anonymous;
+                inner.vt = VT_I8;
+                inner.Anonymous.hVal = target;
+                let _ = self.reader.SetCurrentPosition(&GUID::zeroed(), &pos);
+            }
+            let mut last = None;
+            for _ in 0..MAX_FRAMES_PAST_SEEK {
+                let (mut flags, mut ts) = (0u32, 0i64);
+                let mut sample = None;
+                self.reader.ReadSample(
+                    self.stream,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut ts),
+                    Some(&mut sample),
+                )?;
+                if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                    // Past the end: read again from where it's asked next.
+                    self.at = None;
+                    break;
+                }
+                let Some(sample) = sample else {
+                    continue;
+                };
+                self.at = Some(ts as f64 / TICKS_PER_SEC);
+                last = Some(sample);
+                if ts >= target {
+                    break;
+                }
+            }
+            match last {
+                Some(sample) => {
+                    sample_picture(&self.reader, self.stream, &sample, self.max_side).map(Some)
+                }
+                None => Ok(None),
+            }
+        }
     }
 }
 
@@ -496,28 +719,86 @@ fn shrink(p: Picture, max_side: u32) -> Picture {
     }
 }
 
-/// The cameras (video capture devices) Windows has, by their names.
-///
-/// As mpv opens them (`seraphim_core::video::camera_source`). Empty when there are none
-/// or they can't be listed. Takes a moment: call it off the UI thread.
-pub fn cameras() -> Vec<String> {
+/// A camera (video capture device) Windows has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Camera {
+    /// Its name, as mpv opens it (`seraphim_core::video::camera_source`).
+    pub name: String,
+    /// The picture size it sends by default, pixels; `None` when it couldn't be asked
+    /// (in use, or off for apps).
+    pub native: Option<(u32, u32)>,
+}
+
+/// The cameras Windows has, with their own picture sizes. Empty when there are none or
+/// they can't be listed. Takes a moment (each camera is opened to ask its size): call it
+/// off the UI thread.
+pub fn cameras() -> Vec<Camera> {
+    let _com = Com::start();
+    let _mf = Mf::start();
+    camera_devices()
+        .into_iter()
+        .map(|(name, device)| Camera {
+            name,
+            native: native_size(&device),
+        })
+        .collect()
+}
+
+/// The size a camera sends by default: its first stream's current format.
+fn native_size(device: &windows::Win32::Media::MediaFoundation::IMFActivate) -> Option<(u32, u32)> {
+    use windows::Win32::Media::MediaFoundation::IMFMediaSource;
+    // SAFETY: plain COM calls on a device Media Foundation listed, on this thread; the
+    // source is shut down after (the device object stays listed).
+    unsafe {
+        let source: IMFMediaSource = device.ActivateObject().ok()?;
+        let size = (|| {
+            let pd = source.CreatePresentationDescriptor().ok()?;
+            let mut selected = windows::core::BOOL::default();
+            let mut sd = None;
+            pd.GetStreamDescriptorByIndex(0, &mut selected, &mut sd)
+                .ok()?;
+            let ty = sd?.GetMediaTypeHandler().ok()?.GetCurrentMediaType().ok()?;
+            let size = ty.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
+            let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
+            (w > 0 && h > 0).then_some((w, h))
+        })();
+        let _ = source.Shutdown();
+        let _ = device.ShutdownObject();
+        size
+    }
+}
+
+/// The camera named `name` as a Media Foundation source, for Windows' own player (when
+/// mpv isn't there). COM and Media Foundation must be up on this thread. `None` when
+/// there's no such camera or it can't be opened (in use, or refused by privacy settings).
+pub(crate) fn camera_source(
+    name: &str,
+) -> Option<windows::Win32::Media::MediaFoundation::IMFMediaSource> {
+    let (_, device) = camera_devices().into_iter().find(|(n, _)| n == name)?;
+    // SAFETY: a device Media Foundation listed, activated on this thread.
+    unsafe { device.ActivateObject() }
+        .inspect_err(|e| tracing::warn!(error = %e, "camera didn't open"))
+        .ok()
+}
+
+/// The video capture devices, by name. COM and Media Foundation must be up.
+fn camera_devices() -> Vec<(String, windows::Win32::Media::MediaFoundation::IMFActivate)> {
     use windows::Win32::Media::MediaFoundation::{
         IMFActivate, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
         MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID, MFEnumDeviceSources,
     };
     use windows::Win32::System::Com::CoTaskMemFree;
-    let _com = Com::start();
-    let _mf = Mf::start();
-    let mut names = Vec::new();
+    let mut found = Vec::new();
     // SAFETY: COM and Media Foundation are up for this thread; the device array and each
-    // name are freed with CoTaskMemFree as the API asks, and every device is released.
+    // name are freed with CoTaskMemFree as the API asks, and every device is released
+    // (or handed out, owned).
     unsafe {
         let mut attrs = None;
         if MFCreateAttributes(&mut attrs, 1).is_err() {
-            return names;
+            return found;
         }
         let Some(attrs) = attrs else {
-            return names;
+            return found;
         };
         if attrs
             .SetGUID(
@@ -526,15 +807,15 @@ pub fn cameras() -> Vec<String> {
             )
             .is_err()
         {
-            return names;
+            return found;
         }
         let mut devices: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut count = 0u32;
         if MFEnumDeviceSources(&attrs, &mut devices, &mut count).is_err() || devices.is_null() {
-            return names;
+            return found;
         }
         for i in 0..count as usize {
-            // Taken out of the array, so it's released when dropped here.
+            // Taken out of the array, so it's released when dropped.
             let device = std::ptr::replace(devices.add(i), None);
             let Some(device) = device else {
                 continue;
@@ -547,12 +828,12 @@ pub fn cameras() -> Vec<String> {
                 && !name.is_null()
             {
                 if let Ok(n) = name.to_string() {
-                    names.push(n);
+                    found.push((n, device));
                 }
                 CoTaskMemFree(Some(name.0.cast()));
             }
         }
         CoTaskMemFree(Some(devices.cast()));
     };
-    names
+    found
 }

@@ -70,11 +70,14 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live (shown); off: in Preview (not shown)
+  preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
+                                      and throws away what waited in Preview
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
   state                               What every screen shows (layers, clock, media;
                                       sections in Preview: `preview`, those holding
                                       something: `waiting`), what the soundboard plays and
-                                      loops, the music, the Sync offset
+                                      loops, the music, the Sync offset, whether
+                                      Preview is on (`preview_on`)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
 

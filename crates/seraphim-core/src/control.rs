@@ -104,6 +104,11 @@ pub enum Request {
         section: Option<crate::show::Section>,
         state: Switch,
     },
+    /// The Show panel's Preview checkbox: `On` lets sections wait in Preview, `Off` puts
+    /// everything Live and throws away what waited there.
+    Preview {
+        state: Switch,
+    },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
     /// slot, every sound stopped, the waiting music too.
     Sound {
@@ -171,7 +176,8 @@ impl Request {
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
             | Self::Music { state }
-            | Self::Live { state, .. } => *state != Off,
+            | Self::Live { state, .. }
+            | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
             Self::Timer { timer, .. } => {
@@ -319,6 +325,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["blackout", "others"] => Err("blackout others <monitor> [on|off|toggle]".into()),
         ["blackout", "others", t, rest @ ..] if rest.len() <= 1 => Ok(Request::BlackoutOthers {
             target: parse_target(t),
+            state: parse_switch(rest.first().copied())?,
+        }),
+        ["preview", rest @ ..] if rest.len() <= 1 => Ok(Request::Preview {
             state: parse_switch(rest.first().copied())?,
         }),
         ["panic", rest @ ..] if rest.len() <= 1 => Ok(Request::Panic {
@@ -742,6 +751,19 @@ mod tests {
             Ok(Request::Panic { state: Switch::Off })
         );
         parse(&words("panic 2 on")).unwrap_err();
+        assert_eq!(
+            parse(&words("preview on")),
+            Ok(Request::Preview { state: Switch::On })
+        );
+        assert_eq!(
+            parse(&words("preview")),
+            Ok(Request::Preview {
+                state: Switch::Toggle
+            })
+        );
+        parse(&words("preview 2 on")).unwrap_err();
+        assert!(Request::Preview { state: Switch::On }.starts_seraphim());
+        assert!(!Request::Preview { state: Switch::Off }.starts_seraphim());
         assert_eq!(
             parse(&words("blackout audience")),
             Ok(Request::Blackout {

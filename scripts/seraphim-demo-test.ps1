@@ -178,6 +178,7 @@ function Get-Screen {
 # --- Checks and the report --------------------------------------------------------------
 
 $Results = New-Object System.Collections.Generic.List[object]
+$PreviewWasOff = $false
 
 # Runs one check: $Test returns $true (passed) or a string saying what was wrong. A
 # check that throws fails with the error.
@@ -430,6 +431,11 @@ function Restore-Screens {
             Invoke-Cli @('live', "$n", $section, 'off') | Out-Null
         }
     }
+    # Preview back off if the checks switched it on.
+    if ($script:PreviewWasOff) {
+        Invoke-Cli @('preview', 'off') | Out-Null
+        $script:PreviewWasOff = $false
+    }
 }
 
 # --- The checks -------------------------------------------------------------------------
@@ -458,7 +464,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -468,7 +474,7 @@ try {
         # A header line, then a line per monitor (at least).
         if ($rows.Count -gt @($Before.screens).Count) { $true } else { "$($rows.Count) lines for $(@($Before.screens).Count) monitors" }
     }
-    Check "edid $A: decoded, checksum right, the same by number and by id" {
+    Check "edid ${A}: decoded, checksum right, the same by number and by id" {
         $byNumber = Invoke-Cli @('edid', "$A")
         if ($byNumber.Code -ne 0) { return "exit $($byNumber.Code): $($byNumber.Error)" }
         if (-not $byNumber.Json.decoded) { return 'nothing decoded' }
@@ -531,6 +537,8 @@ try {
     $shot = Save-ScreenShot $A 'blackout'
     Check "screen $A is black while blacked out" { if (Test-AllBlack $shot) { $true } else { 'not black' } } $shot
     Check "blackout $A toggled on, then off" {
+        # From off: the check above left it on.
+        Invoke-Cli @('blackout', "$A", 'off') | Out-Null
         Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
         if (-not (Get-Screen (Get-State) $A).blackout) { return 'not black after a toggle' }
         Invoke-Cli @('blackout', "$A", 'toggle') | Out-Null
@@ -594,7 +602,16 @@ try {
             $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
-        # Preview and Live: a section in Preview leaves the screen and comes back.
+        # Preview and Live: a section in Preview leaves the screen and comes back. Preview
+        # is off by default (everything Live), so it's switched on here and back off in
+        # Restore-Screens.
+        if (-not (Get-State).preview_on) {
+            $r = Invoke-Cli @('preview', 'on')
+            if ($r.Code -eq 0) { $script:PreviewWasOff = $true }
+        }
+        Check "preview on lets sections wait in Preview" {
+            if ((Get-State).preview_on) { $true } else { 'Preview is still off' }
+        }
         Check "live $A pattern off puts the pattern in Preview" {
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A

@@ -196,6 +196,16 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::Preview { state } => {
+                let on = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !self.settings.ui.show_preview,
+                };
+                // Off throws away what waits in Preview, as the Show panel's checkbox.
+                self.dispatch(ctx, Command::SetShowPreview(on));
+                Reply::ok()
+            }
             Request::Audience { target, state } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
@@ -492,6 +502,7 @@ impl SeraphimApp {
                 "seed": self.music_seed,
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
+            "preview_on": self.settings.ui.show_preview,
             "media": {
                 "kind": kind,
                 "fit": self.settings.test_pattern.fit,

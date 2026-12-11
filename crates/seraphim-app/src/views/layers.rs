@@ -218,9 +218,12 @@ fn clock_texture(
                 }
             }
         }
+        let mut img = egui::ColorImage::new([w, h], px);
+        // The clear texels round the digits: Iris Xe's driver turns all-clear blocks red.
+        crate::icons::guard_transparent(&mut img);
         ctx.load_texture(
             format!("clock-tile-{screen}-{}x{}", small.w, small.h),
-            egui::ColorImage::new([w, h], px),
+            img,
             egui::TextureOptions::LINEAR,
         )
     });
@@ -270,10 +273,11 @@ fn silhouette_texture(
     if let Some(t) = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(id).get(&key).cloned()) {
         return Some(t);
     }
-    let img = crate::app::marks::mark_silhouette(icon, side, grow)?;
+    let mut img = (*crate::app::marks::mark_silhouette(icon, side, grow)?).clone();
+    crate::icons::guard_transparent(&mut img);
     let tex = ctx.load_texture(
         format!("mark silhouette {} {side} {grow}", icon.name()),
-        (*img).clone(),
+        img,
         egui::TextureOptions::LINEAR,
     );
     ctx.data_mut(|d| {

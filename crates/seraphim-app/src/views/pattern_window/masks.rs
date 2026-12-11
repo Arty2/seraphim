@@ -70,8 +70,8 @@ pub(super) fn mask_section(
                 None => {}
             }
         }
-        let each = (ui.available_width() - theme::BUTTON_H - gap).max(0.0);
-        // A shape of your own, typed: applied with Enter.
+        // A shape of your own, typed: applied with Enter. Room for `2.39:1`, no more.
+        let each = CUSTOM_W.min((ui.available_width() - theme::BUTTON_H - gap).max(0.0));
         let key = egui::Id::unique(("custom mask", m.gdi_name.as_str()));
         let custom_on = match s.mask {
             Some(Mask::Aspect { w, h }) if !MASK_PRESETS.contains(&(w, h)) => Some((w, h)),
@@ -82,10 +82,12 @@ pub(super) fn mask_section(
             .unwrap_or_else(|| custom_on.map_or_else(String::new, |(w, h)| aspect_label(w, h)));
         let parsed = seraphim_core::show::parse_aspect(&typed);
         let bad = !typed.trim().is_empty() && parsed.is_none();
-        let resp = ui.add(
+        // Exactly `each` wide: `desired_width` leaves out the field's margins, which
+        // pushed the colour button past the section's right edge.
+        let resp = ui.add_sized(
+            egui::vec2(each, theme::BUTTON_H),
             crate::widgets::field(&mut typed)
                 .hint_text(t("pw-mask-custom-hint"))
-                .desired_width(each)
                 .text_color(if bad { theme::DANGER } else { theme::TEXT }),
         );
         let resp = resp.on_hover_text(t("pw-mask-custom-tip"));
@@ -96,8 +98,10 @@ pub(super) fn mask_section(
             edit(out, m, ScreenEdit::Mask(Some(Mask::Aspect { w, h })));
         }
         ui.data_mut(|d| d.insert_temp(key, typed));
-        // Black bars (the default) or white.
+        // Black bars (the default) or white, at the row's right end, under the video's
+        // Mute.
         let white = s.mask_white;
+        ui.add_space((ui.available_width() - theme::BUTTON_H).max(0.0));
         if Btn::icon(Icon::Contrast)
             .on(white)
             .tip(&t(if white {
@@ -113,6 +117,9 @@ pub(super) fn mask_section(
     });
     ui.add_space(6.0);
 }
+
+/// The custom shape's field: room for `2.39:1` typed.
+const CUSTOM_W: f32 = 64.0;
 
 /// What a preset shape is used for, as a text id.
 pub(super) fn mask_use(w: u16, h: u16) -> &'static str {

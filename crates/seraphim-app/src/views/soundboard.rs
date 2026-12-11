@@ -349,10 +349,10 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
             idle.bg_fill = egui::Color32::TRANSPARENT;
             idle.weak_bg_fill = egui::Color32::TRANSPARENT;
             idle.bg_stroke = Stroke::NONE;
-            ui.add_sized(
-                at.size(),
-                crate::widgets::percent_field(&mut v, 0..=100, &label),
-            )
+            // The small type, so `100 %` fits the bar; `put` keeps it to exactly `at`, so
+            // a third digit never widens it (and the bar with it).
+            ui.style_mut().override_font_id = Some(theme::small());
+            ui.put(at, crate::widgets::percent_field(&mut v, 0..=100, &label))
         })
         .inner
         .on_hover_text(&tip);
