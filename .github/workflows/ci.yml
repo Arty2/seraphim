@@ -223,9 +223,12 @@ jobs:
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
 
       # Signed SLSA provenance, verifiable with `gh attestation verify`. GitHub only issues
-      # these for public repositories (or private ones on Enterprise Cloud).
+      # these for public repositories (or private ones on Enterprise Cloud). It needs
+      # Sigstore's public log, which can fail on its side: only a release stops for that,
+      # so a test build still uploads its zip and symbols, without provenance.
       - name: Attest build provenance
         if: ${{ !github.event.repository.private }}
+        continue-on-error: ${{ env.RELEASE_TAG == '' }}
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: |
