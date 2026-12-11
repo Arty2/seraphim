@@ -10,7 +10,7 @@ Windows, and the test scripts have passed on a real PC (2026-11-25). Changing di
 (Apply) has **never been tried on real monitors**.
 
 What the build can and can't change on your PC:
-- **Displays:** editing only *stages* changes; Apply (in every build since v0.3.5)
+- **Displays:** editing only *stages* changes; Apply (in every build since v0.4.0)
   changes the display settings, scale and, over DDC/CI, the monitors' brightness and
   contrast; each Apply asks you to keep it and goes back by itself after 15 s otherwise.
   Start with section 4, "Apply".

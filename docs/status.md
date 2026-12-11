@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.3.5, on `main`.** Apply, scale and DDC/CI writes are in every build since
+**v0.4.0, on `main`.** Apply, scale and DDC/CI writes are in every build since
 2026-12-11 (the `apply` feature is a default, by the owner's decision) and untested on
 real monitors.
 
@@ -31,7 +31,8 @@ real monitors.
   while in view (`media::VideoFrames`, `PatternWindow::video_position`,
   `ui.video_preview`); shortcuts in `shortcuts.toml` (`keymap::Keymap`: several keys
   per action, in-app ones configurable, unknown actions dropped, the old `[shortcuts]`
-  section read once with its old defaults moved to Ctrl+Alt+Shift).
+  section read once with its old defaults moved to Ctrl+Alt+Shift); settings this version doesn't
+  know kept in `seraphim.conf`'s `[unknown]` section (`Settings::unknown`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

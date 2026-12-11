@@ -1245,14 +1245,30 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         let stop = || ctx.data_mut(|d| d.remove::<(Action, usize)>(recording_id()));
         // ↺ at the right end, while the keys aren't the defaults.
         if list != a.defaults() {
+            // A default another action has now: yellow, and the tip says whose it is
+            // (a reset takes it from there).
+            let taken = a
+                .defaults()
+                .into_iter()
+                .find_map(|d| keys.owner(d).filter(|o| *o != a).map(|o| (d, o)));
             let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-            let color = if resp.hovered() {
-                theme::TEXT
-            } else {
-                theme::TEXT3
+            let color = match (taken.is_some(), resp.hovered()) {
+                (true, _) => theme::WARNING,
+                (false, true) => theme::TEXT,
+                (false, false) => theme::TEXT3,
             };
             Icon::Reset.paint(ui, r.shrink(4.0), color);
-            if resp.on_hover_text(t("shortcut-reset-tip")).clicked() {
+            let tip = match taken {
+                Some((k, other)) => app.i18n.t_args(
+                    "shortcut-reset-taken-tip",
+                    &[
+                        ("keys", k.to_string().into()),
+                        ("action", action_label(app, other).into()),
+                    ],
+                ),
+                None => t("shortcut-reset-tip"),
+            };
+            if resp.on_hover_text(tip).clicked() {
                 keys.reset([a]);
                 stop();
                 set_message(None);

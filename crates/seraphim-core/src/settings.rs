@@ -283,6 +283,10 @@ pub struct Settings {
     pub window_actions: crate::winactions::WindowActions,
     /// The soundboard's own sounds and its volume.
     pub sounds: SoundSettings,
+    /// Settings this version doesn't know (a newer one wrote them), kept as they were in
+    /// the file's `[unknown]` section, so going back to an older version and forward
+    /// again loses nothing. A version that knows one takes it back from there.
+    pub unknown: Table,
 }
 
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
@@ -625,6 +629,9 @@ pub struct WindowGeometry {
 
 /// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
 /// and gone at the next save.
+/// The section holding settings this version doesn't know.
+const UNKNOWN: &str = "unknown";
+
 const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
 
 /// Settings → Profiles.
@@ -750,6 +757,7 @@ impl Default for Settings {
             monitors: BTreeMap::new(),
             window_actions: crate::winactions::WindowActions::default(),
             sounds: SoundSettings::default(),
+            unknown: Table::new(),
         }
     }
 }
@@ -982,7 +990,25 @@ impl Settings {
     /// Reads settings from TOML text, fixing what it can. Fails only if the text isn't
     /// TOML at all.
     pub fn from_toml(text: &str) -> Result<(Self, Vec<Fix>), toml::de::Error> {
-        let table: Table = text.parse()?;
+        let mut table: Table = text.parse()?;
+        // Kept from an earlier save: back where they belong, unless there's a newer value
+        // there. What this version knows is read; the rest is kept again.
+        if let Some(Value::Table(kept)) = table.remove(UNKNOWN) {
+            for (key, value) in kept {
+                match (table.get_mut(&key), value) {
+                    (Some(Value::Table(section)), Value::Table(values)) => {
+                        for (k, v) in values {
+                            section.entry(k).or_insert(v);
+                        }
+                    }
+                    (None, value) => {
+                        table.insert(key, value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let table = table;
         let mut reader = Reader {
             table: &table,
             fixes: Vec::new(),
@@ -1033,6 +1059,7 @@ impl Settings {
         if let Some(v) = table.get("window_apps") {
             settings.window_actions.apps = read_window_apps(v, &mut fixes);
         }
+        const KEPT: &str = "unknown; kept in [unknown]";
         for (section, value) in &table {
             if ["schema_version", "monitors", "window_apps", "shortcuts"]
                 .contains(&section.as_str())
@@ -1041,15 +1068,24 @@ impl Settings {
             }
             match value {
                 Value::Table(t) => {
-                    for key in t.keys() {
+                    for (key, v) in t {
                         let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
                         if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
-                            fixes
-                                .push(Fix::new(format!("{section}.{key}"), "unknown key; ignored"));
+                            fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            let kept = settings
+                                .unknown
+                                .entry(section.clone())
+                                .or_insert_with(|| Value::Table(Table::new()));
+                            if let Value::Table(kept) = kept {
+                                kept.insert(key.clone(), v.clone());
+                            }
                         }
                     }
                 }
-                _ => fixes.push(Fix::new(section.clone(), "unknown key; ignored")),
+                other => {
+                    fixes.push(Fix::new(section.clone(), KEPT));
+                    settings.unknown.insert(section.clone(), other.clone());
+                }
             }
         }
         Ok((settings, fixes))
@@ -1080,6 +1116,11 @@ impl Settings {
             writer
                 .table
                 .insert("monitors".into(), Value::Table(monitors));
+        }
+        if !self.unknown.is_empty() {
+            writer
+                .table
+                .insert(UNKNOWN.into(), Value::Table(self.unknown.clone()));
         }
         let body = toml::to_string(&writer.table).expect("settings table always serialises");
         format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
@@ -2115,12 +2156,27 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_are_reported_and_ignored() {
+    fn unknown_keys_are_kept_in_their_own_section() {
         let (s, fixes) =
-            read("schema_version = 1\nstray = 1\n[ui]\nwobble = true\n[future]\nx = 1\n");
-        assert_eq!(s, Settings::default());
+            read("schema_version = 1\nstray = 1\n[ui]\nwobble = true\nfps = 30\n[future]\nx = 1\n");
         let keys: Vec<_> = fixes.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["future.x", "stray", "ui.wobble"]);
+        let saved = s.to_toml();
+        assert!(
+            saved.contains("[unknown]") && saved.contains("[unknown.ui]"),
+            "{saved}"
+        );
+        assert!(!saved.contains("[future]"), "moved, not left in place");
+        // Read back: the same, still kept.
+        let (back, _) = read(&saved);
+        assert_eq!(back, s);
+        // A version that knows `ui.wobble` would find it in [ui] again; a value in [ui]
+        // itself wins over the kept one.
+        let (s, _) = read("schema_version = 1\n[ui]\nfps = 60\n[unknown.ui]\nfps = 15\n");
+        assert_eq!(s.ui.fps, 60);
+        let (s, _) = read("schema_version = 1\n[unknown.ui]\nfps = 15\n");
+        assert_eq!(s.ui.fps, 15);
+        assert!(s.unknown.is_empty(), "known now: not kept");
     }
 
     #[test]

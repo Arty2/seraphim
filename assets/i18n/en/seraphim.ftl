@@ -433,6 +433,7 @@ sc-stop-sounds = Stop Every Sound
 shortcut-edit-tip = Click, then press the new keys. Esc cancels. Hover over the right end and click × to remove the key.
 shortcut-press = Press keys…
 shortcut-reset-tip = Go back to the default keys
+shortcut-reset-taken-tip = Go back to the default keys. "{ $action }" uses { $keys } now, so it would lose that key.
 shortcut-needs-modifier = Needs Ctrl or Alt, so other apps keep their own keys.
 shortcut-bad-key = Use a letter, a digit, an F key, Enter, Space, Tab or an arrow key.
 shortcut-taken-by = { $keys } is already used by "{ $action }".
