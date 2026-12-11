@@ -1361,7 +1361,7 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
             shift: mods.shift,
             alt: mods.alt,
             // egui doesn't report the Windows key; Win+… shortcuts can be set in
-            // shortcuts.toml.
+            // seraphim.keys.toml.
             win: false,
             key: k,
         };

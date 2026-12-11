@@ -1,7 +1,7 @@
 //! What each screen shows on top of its desktop, and which screens the audience sees.
 //!
 //! A clock or countdown, a mask, a test pattern, a blackout (docs/archive/plan-v0.2.0.md §2.2),
-//! and `show.json`, which brings it all back after a restart.
+//! and `seraphim.show.toml`, which brings it all back after a restart.
 //!
 //! Layers, bottom to top: media (or black under a clock), clock, mask. A test pattern
 //! covers them all while it's on; a blackout covers everything. Pure: the time comes in
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::IRect;
 use crate::patterns::Pattern;
 
-/// `show.json`'s format version.
+/// `seraphim.show.toml`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// The longest countdown: 99:59:59, all the digits show.
@@ -682,7 +682,7 @@ pub enum Section {
 }
 
 impl Section {
-    /// Its name in scripts and `show.json`: `timer`, `media`, `mask`, `pattern`.
+    /// Its name in scripts and `seraphim.show.toml`: `timer`, `media`, `mask`, `pattern`.
     pub fn name(self) -> &'static str {
         match self {
             Section::Timer => "timer",
@@ -878,7 +878,7 @@ mod pattern_name {
     }
 }
 
-/// Every screen's layers and the audience marks, as saved in `show.json`.
+/// Every screen's layers and the audience marks, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Show {
     /// By [`crate::model::MonitorKey::id`]; screens that aren't connected keep theirs for
@@ -976,8 +976,8 @@ impl Show {
         }
     }
 
-    /// Reads `show.json`. A missing file is an empty show. One that isn't a show (or is
-    /// from a newer Seraphim) is renamed `.bad` (as `history.json` is) and gives an empty
+    /// Reads `seraphim.show.toml`. A missing file is an empty show. One that isn't a show (or is
+    /// from a newer Seraphim) is renamed `.bad` (as `seraphim.history.toml` is) and gives an empty
     /// show. When it can't be read at all (locked by another program), or the rename
     /// fails, the show is empty and [`Loaded::writable`] is false: it mustn't be saved
     /// over.
@@ -992,7 +992,7 @@ impl Show {
             // Perhaps only for now (a sharing violation): leave it be, and don't save.
             Err(_) => return empty(false),
         };
-        match serde_json::from_str::<File>(&text) {
+        match crate::tomlfile::from_str::<File>(&text) {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
                 show: f.show,
                 writable: true,
@@ -1001,7 +1001,7 @@ impl Show {
         }
     }
 
-    /// Writes `show.json` (atomically).
+    /// Writes `seraphim.show.toml` (atomically).
     ///
     /// # Errors
     ///
@@ -1011,12 +1011,12 @@ impl Show {
             schema_version: SCHEMA_VERSION,
             show: self.clone(),
         };
-        let json = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
-        crate::settings::write_atomic(path, json.as_bytes())
+        let text = crate::tomlfile::to_string(&file).map_err(io::Error::other)?;
+        crate::settings::write_atomic(path, text.as_bytes())
     }
 }
 
-/// `show.json` as read, and whether it may be saved over.
+/// `seraphim.show.toml` as read, and whether it may be saved over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loaded {
     pub show: Show,
@@ -2060,7 +2060,7 @@ mod tests {
         assert!(show.is_audience("B"));
         let dir = std::env::temp_dir().join(format!("seraphim-show-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("show.json");
+        let path = dir.join("seraphim.show.toml");
         show.save(&path).unwrap();
         assert_eq!(Show::load(&path).show, show);
         // A countdown carries on across a restart: it counts from when it started.
@@ -2073,7 +2073,7 @@ mod tests {
         assert!(bad.writable, "moved aside, so a new one may be written");
         assert!(
             crate::settings::aside_path(&path, "bad").exists()
-                || dir.join("show.json.bad").exists()
+                || dir.join("seraphim.show.toml.bad").exists()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

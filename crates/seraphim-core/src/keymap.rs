@@ -1,6 +1,6 @@
 //! The global shortcuts: which keys do which action, several per action.
 //!
-//! Kept in a file of their own, `shortcuts.toml` beside `seraphim.conf`, so they can be
+//! Kept in a file of their own, `seraphim.keys.toml` beside `seraphim.conf.toml`, so they can be
 //! copied to another PC alone. Each action is listed by name with its keys:
 //!
 //! ```toml
@@ -20,8 +20,8 @@ use toml::{Table, Value};
 use crate::settings::Fix;
 use crate::shortcut::{Key, Shortcut};
 
-/// The shortcuts' own file, beside `seraphim.conf`.
-pub const FILE: &str = "shortcuts.toml";
+/// The shortcuts' own file, beside `seraphim.conf.toml`.
+pub const FILE: &str = "seraphim.keys.toml";
 
 /// The most keys one action can have.
 pub const MAX_KEYS: usize = 3;
@@ -235,7 +235,7 @@ impl Default for Keymap {
     }
 }
 
-/// Keys `seraphim.conf` had for these up to this version, all defaults then: moved to
+/// Keys `seraphim.conf.toml` had for these up to this version, all defaults then: moved to
 /// the new defaults, which other apps don't use (Ctrl+Shift+I opens a browser's
 /// developer tools, Ctrl+Shift+L is Excel's filter, Ctrl+Alt+W is AltGr+W).
 const OLD_DEFAULTS: [(Action, &str); 4] = [
@@ -347,7 +347,7 @@ impl Keymap {
         }
     }
 
-    /// Reads one table: each action's list of keys (or, as `seraphim.conf` had them,
+    /// Reads one table: each action's list of keys (or, as `seraphim.conf.toml` had them,
     /// one key as a string; empty for none) into `self`. Unknown actions are left out,
     /// unreadable keys too; an action with no key readable keeps its defaults.
     fn read_table(&mut self, table: &Table, global: bool, at: &str, fixes: &mut Vec<Fix>) {
@@ -384,7 +384,7 @@ impl Keymap {
         }
     }
 
-    /// Reads the `[shortcuts]` section `seraphim.conf` had up to this version: one key
+    /// Reads the `[shortcuts]` section `seraphim.conf.toml` had up to this version: one key
     /// per global action. Its old defaults become the new ones.
     pub fn from_settings_section(table: &Table, fixes: &mut Vec<Fix>) -> Self {
         let mut map = Self::default();
@@ -401,7 +401,7 @@ impl Keymap {
         map
     }
 
-    /// Reads `shortcuts.toml`'s text. Fails only if it isn't TOML at all.
+    /// Reads `seraphim.keys.toml`'s text. Fails only if it isn't TOML at all.
     ///
     /// # Errors
     ///
@@ -429,7 +429,7 @@ impl Keymap {
         Ok((map, fixes))
     }
 
-    /// `shortcuts.toml`'s text: every action, with its keys.
+    /// `seraphim.keys.toml`'s text: every action, with its keys.
     pub fn to_toml(&self) -> String {
         let mut table = Table::new();
         table.insert("version".into(), Value::Integer(1));
@@ -451,7 +451,7 @@ impl Keymap {
 
     /// Reads the file at `path`: `Ok(None)` when it isn't there or can't be read. A
     /// file that isn't TOML is moved aside to `<name>.bad`: `Err`, saying so (the keys
-    /// `seraphim.conf` had, or the defaults, are used instead).
+    /// `seraphim.conf.toml` had, or the defaults, are used instead).
     ///
     /// # Errors
     ///

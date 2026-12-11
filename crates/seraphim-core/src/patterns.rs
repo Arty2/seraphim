@@ -57,7 +57,7 @@ impl Pattern {
         }
     }
 
-    /// Its stable name, for files (`show.json`) and scripts: `color_bars`, …; your own
+    /// Its stable name, for files (`seraphim.show.toml`) and scripts: `color_bars`, …; your own
     /// patterns by their number (`07`).
     pub fn name(self) -> std::borrow::Cow<'static, str> {
         std::borrow::Cow::Borrowed(match self {

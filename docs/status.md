@@ -17,8 +17,8 @@ real monitors.
   per section, timers and the stopwatch, media, masks, patterns and Sync; the soundboard's
   Loop, playlists and the waiting music on button 0; monitor joins; Preview, Live and
   accent colours; the panic eye muting the sound; Move Pointer Here; `seraphim-cli` on
-  par with the app and starting it when needed; reacting to a deleted `show.json` or
-  `seraphim.conf`.
+  par with the app and starting it when needed; reacting to a deleted `seraphim.show.toml` or
+  `seraphim.conf.toml`.
 - **Branch `claude/show-panel-feedback`** (Linux-checked only: fmt, core and CLI tests,
   clippy for Windows with and without default features): fixes from the v0.3.5 test runs
   (`DT_NOPREFIX` for the message's `&`, the Iris Xe guard on more textures, `seraphim-cli
@@ -29,10 +29,10 @@ real monitors.
   cameras through Windows' player without mpv (`media::camera_source`), the camera's
   Native size marked *; the Media picture playing a silent copy of a video or camera
   while in view (`media::VideoFrames`, `PatternWindow::video_position`,
-  `ui.video_preview`); shortcuts in `shortcuts.toml` (`keymap::Keymap`: several keys
+  `ui.video_preview`); shortcuts in `seraphim.keys.toml` (`keymap::Keymap`: several keys
   per action, in-app ones configurable, unknown actions dropped, the old `[shortcuts]`
   section read once with its old defaults moved to Ctrl+Alt+Shift); settings this version doesn't
-  know kept in `seraphim.conf`'s `[unknown]` section (`Settings::unknown`).
+  know kept in `seraphim.conf.toml`'s `[unknown]` section (`Settings::unknown`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

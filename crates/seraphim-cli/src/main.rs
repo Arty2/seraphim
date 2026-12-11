@@ -113,7 +113,7 @@ fn fail(e: &CliError, out: Out) -> ExitCode {
     ExitCode::from(e.exit_code() as u8)
 }
 
-/// Seraphim's own data folder (where the app keeps seraphim.conf and profiles), unless
+/// Seraphim's own data folder (where the app keeps seraphim.conf.toml and profiles), unless
 /// running the demo, which has none.
 fn default_data(demo: bool) -> Option<PathBuf> {
     if demo {

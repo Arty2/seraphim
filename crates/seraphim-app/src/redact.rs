@@ -1,7 +1,7 @@
 //! Paths in the log without the user's name in them.
 //!
-//! `C:\Users\Ann\AppData\Roaming\Seraphim\seraphim.conf` is logged as
-//! `%APPDATA%\Seraphim\seraphim.conf`: the log files end up in bug reports, so they carry
+//! `C:\Users\Ann\AppData\Roaming\Seraphim\seraphim.conf.toml` is logged as
+//! `%APPDATA%\Seraphim\seraphim.conf.toml`: the log files end up in bug reports, so they carry
 //! no user or folder names (AGENTS.md, "Logs").
 
 use std::path::Path;
@@ -36,7 +36,7 @@ mod tests {
         };
         let p = std::path::Path::new(&appdata)
             .join("Seraphim")
-            .join("seraphim.conf");
+            .join("seraphim.conf.toml");
         let shown = super::path(&p);
         assert!(shown.starts_with("%APPDATA%"), "{shown}");
         assert!(!shown.contains(&*appdata.to_string_lossy()));

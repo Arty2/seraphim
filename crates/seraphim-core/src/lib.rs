@@ -37,6 +37,7 @@ pub mod shortcut;
 pub mod show;
 pub mod sounds;
 pub mod staging;
+pub mod tomlfile;
 pub mod update;
 pub mod usage;
 pub mod vendors;

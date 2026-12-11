@@ -83,7 +83,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
-  --data <dir>  Folder holding seraphim.conf and profiles\\ (default: Seraphim's own)
+  --data <dir>  Folder holding seraphim.conf.toml and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
   --format      json (default) or table, for people at a terminal
   --start       A control command that only asks or takes something away starts
@@ -408,7 +408,7 @@ pub fn version() -> Value {
     json!({ "version": VERSION, "seraphim": seraphim_core::VERSION })
 }
 
-/// Runs a command. `data` is the folder with `seraphim.conf` and `profiles\`, if known.
+/// Runs a command. `data` is the folder with `seraphim.conf.toml` and `profiles\`, if known.
 pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Result<Value, CliError> {
     let settings = data.map(read_settings).unwrap_or_default();
     match command {
@@ -567,7 +567,7 @@ fn with_prefs(monitors: &mut [Monitor], settings: &Settings) {
     }
 }
 
-/// `seraphim.conf`, read only (a broken file is left alone, not moved aside).
+/// `seraphim.conf.toml`, read only (a broken file is left alone, not moved aside).
 fn read_settings(data: &Path) -> Settings {
     std::fs::read_to_string(data.join(seraphim_core::paths::SETTINGS_FILE))
         .ok()
@@ -588,7 +588,7 @@ fn read_profiles(data: Option<&Path>) -> (Vec<Profile>, Vec<String>) {
         return (profiles, unreadable);
     };
     for path in entries.flatten().map(|e| e.path()) {
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
         let name = path
@@ -597,7 +597,7 @@ fn read_profiles(data: Option<&Path>) -> (Vec<Profile>, Vec<String>) {
             .unwrap_or_default();
         match std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|t| Profile::from_json(&t).map_err(|e| e.to_string()))
+            .and_then(|t| Profile::from_toml(&t).map_err(|e| e.to_string()))
         {
             Ok(p) => profiles.push(p),
             Err(e) => unreadable.push(format!("{name}: {e}")),
@@ -657,7 +657,7 @@ impl From<seraphim_core::model::Mode> for ModeOut {
 
 #[derive(Serialize)]
 struct MonitorOut {
-    /// Stable across reboots and ports: the key in seraphim.conf and profiles.
+    /// Stable across reboots and ports: the key in seraphim.conf.toml and profiles.
     id: String,
     /// Windows' "Display N".
     number: u32,

@@ -1,7 +1,7 @@
 //! Display profiles (PLAN.md §6 "Profiles"): saved setups, matched to the connected
 //! monitors by EDID identity.
 //!
-//! - One JSON file per profile in `profiles\`, with a `schema_version`.
+//! - One TOML file per profile in `profiles\`, with a `schema_version`.
 //! - Matching by "Model + Serial" (default) or "Model Only" (Settings → Profiles).
 //! - Monitors in a profile that aren't connected show as "N missing"; loading applies
 //!   what matches.
@@ -67,7 +67,7 @@ pub struct Profile {
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error("not a Seraphim profile: {0}")]
-    Json(#[from] serde_json::Error),
+    Format(#[from] crate::tomlfile::Error),
     #[error("made by a newer Seraphim (schema {0}); update Seraphim to read it")]
     Newer(u32),
     #[error("{0}")]
@@ -157,18 +157,18 @@ impl Profile {
         out
     }
 
-    /// The profile as its file's JSON.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("profiles always serialise")
+    /// The profile as its file's TOML.
+    pub fn to_toml(&self) -> String {
+        crate::tomlfile::to_string(self).expect("profiles always serialise")
     }
 
-    /// Reads a profile file's JSON.
+    /// Reads a profile file's TOML.
     ///
     /// # Errors
-    /// [`ProfileError::Json`] when it isn't a profile, [`ProfileError::Newer`] when a newer
-    /// Seraphim wrote it.
-    pub fn from_json(text: &str) -> Result<Self, ProfileError> {
-        let p: Profile = serde_json::from_str(text)?;
+    /// [`ProfileError::Format`] when it isn't a profile, [`ProfileError::Newer`] when a
+    /// newer Seraphim wrote it.
+    pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
+        let p: Profile = crate::tomlfile::from_str(text)?;
         if p.schema_version > PROFILE_SCHEMA {
             return Err(ProfileError::Newer(p.schema_version));
         }
@@ -465,7 +465,7 @@ pub fn file_name(name: &str) -> String {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
     let slug = if slug.is_empty() { "profile" } else { slug };
-    format!("{slug}-{hash:08x}.json")
+    format!("{slug}-{hash:08x}.toml")
 }
 
 /// A bundle of profiles for Import / Export.
@@ -477,7 +477,7 @@ struct Bundle {
 
 /// Several profiles in one file, for Export.
 pub fn export_bundle(profiles: &[Profile]) -> String {
-    serde_json::to_string_pretty(&Bundle {
+    crate::tomlfile::to_string(&Bundle {
         schema_version: PROFILE_SCHEMA,
         profiles: profiles.to_vec(),
     })
@@ -486,7 +486,7 @@ pub fn export_bundle(profiles: &[Profile]) -> String {
 
 /// Reads a bundle, or a single profile file.
 pub fn import(text: &str) -> Result<Vec<Profile>, ProfileError> {
-    if let Ok(b) = serde_json::from_str::<Bundle>(text) {
+    if let Ok(b) = crate::tomlfile::from_str::<Bundle>(text) {
         if b.schema_version > PROFILE_SCHEMA {
             return Err(ProfileError::Newer(b.schema_version));
         }
@@ -501,7 +501,7 @@ pub fn import(text: &str) -> Result<Vec<Profile>, ProfileError> {
         }
         return Ok(b.profiles);
     }
-    Profile::from_json(text).map(|p| vec![p])
+    Profile::from_toml(text).map(|p| vec![p])
 }
 
 /// The `profiles\` folder.
@@ -525,12 +525,12 @@ impl ProfileStore {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
                 continue;
             }
             match fs::read_to_string(&path)
                 .map_err(ProfileError::from)
-                .and_then(|t| Profile::from_json(&t))
+                .and_then(|t| Profile::from_toml(&t))
             {
                 Ok(p) => {
                     // A file under another name (copied in by hand, older build) moves to
@@ -576,7 +576,7 @@ impl ProfileStore {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
             Ok(text) => {
-                if let Err(e) = Profile::from_json(&text) {
+                if let Err(e) = Profile::from_toml(&text) {
                     return Err(io::Error::new(
                         io::ErrorKind::AlreadyExists,
                         format!(
@@ -587,7 +587,7 @@ impl ProfileStore {
                 }
             }
         }
-        write_atomic(&path, p.to_json().as_bytes())
+        write_atomic(&path, p.to_toml().as_bytes())
     }
 
     /// Deletes the profile's file; a missing one is fine.
@@ -721,13 +721,13 @@ mod tests {
         join.seam = true;
         join.desktop = true;
         let p = Profile::from_current("Wall", &ms).with_joins(std::slice::from_ref(&join));
-        let back = Profile::from_json(&p.to_json()).unwrap();
+        let back = Profile::from_toml(&p.to_toml()).unwrap();
         assert_eq!(back, p, "joins written and read back");
         // A profile without joins writes no `joins` and reads back empty.
         let plain = Profile::from_current("Desk", &ms);
-        assert!(!plain.to_json().contains("joins"));
+        assert!(!plain.to_toml().contains("joins"));
         assert!(
-            Profile::from_json(&plain.to_json())
+            Profile::from_toml(&plain.to_toml())
                 .unwrap()
                 .joins
                 .is_empty()
@@ -769,7 +769,7 @@ mod tests {
     fn round_trip_and_match_current() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let p = Profile::from_current("Desk — Docked", &ms);
-        let back = Profile::from_json(&p.to_json()).unwrap();
+        let back = Profile::from_toml(&p.to_toml()).unwrap();
         assert_eq!(back, p);
         assert!(matches_current(&p, &ms, &[], MatchBy::ModelAndSerial));
 
@@ -783,16 +783,16 @@ mod tests {
         let ms = vec![mon(1, 10, 0, true)];
         let p = Profile::from_current("Old", &ms);
         let old = p
-            .to_json()
+            .to_toml()
             .replace("\"schema_version\": 2", "\"schema_version\": 1")
             .replacen(
                 "\"displays\"",
                 "\"stored\": { \"layout\": false }, \"audience\": [], \"displays\"",
                 1,
             );
-        let back = Profile::from_json(&old).unwrap();
+        let back = Profile::from_toml(&old).unwrap();
         assert_eq!(back.displays, p.displays);
-        assert!(!back.to_json().contains("stored") && !back.to_json().contains("audience"));
+        assert!(!back.to_toml().contains("stored") && !back.to_toml().contains("audience"));
     }
 
     #[test]
@@ -948,12 +948,12 @@ mod tests {
         let b = Profile::from_current("B", &moved);
         let bundle = export_bundle(&[a.clone(), b.clone()]);
         assert_eq!(import(&bundle).unwrap(), vec![a.clone(), b]);
-        assert_eq!(import(&a.to_json()).unwrap(), vec![a.clone()]);
+        assert_eq!(import(&a.to_toml()).unwrap(), vec![a.clone()]);
         let newer = a
-            .to_json()
-            .replace("\"schema_version\": 2", "\"schema_version\": 9");
+            .to_toml()
+            .replace("schema_version = 2", "schema_version = 9");
         assert!(matches!(import(&newer), Err(ProfileError::Newer(9))));
-        import("not json").unwrap_err();
+        import("not toml =").unwrap_err();
     }
 
     #[test]
@@ -964,7 +964,7 @@ mod tests {
         let ms = vec![mon(1, 10, 0, true)];
         let mut p = Profile::from_current("Desk", &ms);
         store.save(&p).unwrap();
-        fs::write(dir.join("broken.json"), "{").unwrap();
+        fs::write(dir.join("broken.toml"), "{").unwrap();
         let (all, errors) = store.load_all();
         assert_eq!(all.len(), 1);
         assert_eq!(errors.len(), 1);
@@ -973,10 +973,10 @@ mod tests {
         assert!(!store.path_for("Desk").exists());
         assert!(store.path_for("Office").exists());
         // A hand-copied file moves to its canonical name on load.
-        fs::rename(store.path_for("Office"), dir.join("copied.json")).unwrap();
+        fs::rename(store.path_for("Office"), dir.join("copied.toml")).unwrap();
         let (all, _) = store.load_all();
         assert_eq!(all.len(), 1);
-        assert!(store.path_for("Office").exists() && !dir.join("copied.json").exists());
+        assert!(store.path_for("Office").exists() && !dir.join("copied.toml").exists());
         store.delete("Office").unwrap();
         store.delete("Office").unwrap();
         assert!(!store.path_for("Office").exists());
@@ -991,8 +991,8 @@ mod tests {
         let ms = vec![mon(1, 10, 0, true)];
         let p = Profile::from_current("Desk", &ms);
         let newer = p
-            .to_json()
-            .replace("\"schema_version\": 2", "\"schema_version\": 9");
+            .to_toml()
+            .replace("schema_version = 2", "schema_version = 9");
         fs::create_dir_all(&dir).unwrap();
         fs::write(store.path_for("Desk"), &newer).unwrap();
 
@@ -1032,12 +1032,12 @@ mod tests {
         let store = ProfileStore::new(&dir);
         let p = Profile::from_current("Work", &[mon(1, 10, 0, true)]);
         store.save(&p).unwrap();
-        fs::write(dir.join("work-copy.json"), p.to_json()).unwrap();
+        fs::write(dir.join("work-copy.toml"), p.to_toml()).unwrap();
         let (all, errors) = store.load_all();
         assert_eq!(all.len(), 1, "one profile per name");
         assert_eq!(errors.len(), 1);
         assert!(
-            dir.join("work-copy.json").exists(),
+            dir.join("work-copy.toml").exists(),
             "the copy is left alone"
         );
         let _ = fs::remove_dir_all(&dir);

@@ -24,8 +24,8 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
 
 ## Data
 
-- User files: `seraphim.conf`, `profiles\*.json`, `history.json`. Write them only with
-  `settings::write_atomic`. Each has a `schema_version`.
+- User files, all TOML: `seraphim.conf.toml`, `seraphim.keys.toml`, `seraphim.show.toml`,
+  `seraphim.history.toml`, `profiles\*.toml`. Write them only with `settings::write_atomic`. Each has a `schema_version`.
 - Never overwrite a file the app couldn't read or understand: move or copy it aside
   first, or don't save (`LoadOutcome::may_overwrite`, `history::Loaded`).
 - When a saved struct gains a field, update its writer, reader and round-trip test in the

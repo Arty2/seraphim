@@ -22,14 +22,14 @@ fn data_dir(name: &str) -> PathBuf {
     (one.mode.width, one.mode.height) = (one.mode.height, one.mode.width);
     (one.rect.w, one.rect.h) = (one.rect.h, one.rect.w);
     let desk = Profile::from_current("Desk", &ms);
-    std::fs::write(profiles.join("desk.json"), desk.to_json()).unwrap();
+    std::fs::write(profiles.join("desk.toml"), desk.to_toml()).unwrap();
     let mut away = ms.clone();
     for m in &mut away {
         m.key = seraphim_core::model::MonitorKey::new("XYZ", 1, Some(m.number + 900), None, "");
     }
     let away = Profile::from_current("Elsewhere", &away[..2]);
-    std::fs::write(profiles.join("away.json"), away.to_json()).unwrap();
-    std::fs::write(profiles.join("broken.json"), "{").unwrap();
+    std::fs::write(profiles.join("away.toml"), away.to_toml()).unwrap();
+    std::fs::write(profiles.join("broken.toml"), "name = ").unwrap();
     dir
 }
 
@@ -246,7 +246,7 @@ fn a_mirror_change_says_what_it_mirrored() {
     projector.mirror_of = None;
     projector.rect.x = 100_000;
     let p = Profile::from_current("Extended", &ms);
-    std::fs::write(dir.join("profiles").join("extended.json"), p.to_json()).unwrap();
+    std::fs::write(dir.join("profiles").join("extended.toml"), p.to_toml()).unwrap();
     let v = run(&Command::Stage("Extended".into()), &Demo, Some(&dir)).unwrap();
     let m = v["changes"]
         .as_array()

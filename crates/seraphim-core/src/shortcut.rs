@@ -1,4 +1,4 @@
-//! Keyboard shortcuts as stored in `seraphim.conf` (e.g. `"Ctrl+Shift+W"`).
+//! Keyboard shortcuts as stored in `seraphim.conf.toml` (e.g. `"Ctrl+Shift+W"`).
 
 use std::fmt;
 use std::str::FromStr;

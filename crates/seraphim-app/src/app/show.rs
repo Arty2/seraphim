@@ -48,7 +48,7 @@ impl SeraphimApp {
         self.hotkeys.as_ref().is_some_and(|h| h.clashes(s))
     }
 
-    /// The `show.json` id of the monitor with this display name.
+    /// The `seraphim.show.toml` id of the monitor with this display name.
     pub fn screen_id(&self, gdi: &str) -> Option<String> {
         self.monitors()
             .iter()
@@ -61,7 +61,7 @@ impl SeraphimApp {
         self.show.is_audience(&key.id())
     }
 
-    /// Saves `show.json` when the show changed: once a drag ends (an offset or volume
+    /// Saves `seraphim.show.toml` when the show changed: once a drag ends (an offset or volume
     /// changes every frame while it's dragged), and at most every 0.5 s. Without a
     /// context (on exit) it writes at once.
     pub(super) fn save_show(&mut self, ctx: Option<&Context>) {
@@ -85,16 +85,16 @@ impl SeraphimApp {
         match self.show.save(&self.startup.dirs.show_file()) {
             Ok(()) => self.show_saved = self.show.clone(),
             Err(e) => {
-                tracing::error!(error = %e, "saving show.json");
+                tracing::error!(error = %e, "saving seraphim.show.toml");
                 // Don't try again every frame.
                 self.show_saved = self.show.clone();
             }
         }
     }
 
-    /// A data file deleted while Seraphim runs is a reset: `show.json` clears every
+    /// A data file deleted while Seraphim runs is a reset: `seraphim.show.toml` clears every
     /// screen (patterns, media, timers, masks, audience marks; a blackout stays, for
-    /// safety); `seraphim.conf` puts every setting back to its default. Either is written
+    /// safety); `seraphim.conf.toml` puts every setting back to its default. Either is written
     /// again, fresh, at the next change.
     pub(super) fn files_gone(&mut self, ctx: &Context) {
         let Some(gone) = self
@@ -113,9 +113,9 @@ impl SeraphimApp {
         }
     }
 
-    /// `show.json` was deleted: every screen cleared but for its blackout.
+    /// `seraphim.show.toml` was deleted: every screen cleared but for its blackout.
     fn reset_show(&mut self, ctx: &Context) {
-        tracing::info!("show.json deleted: the show is reset");
+        tracing::info!("seraphim.show.toml deleted: the show is reset");
         let screens: Vec<String> = self.monitors().iter().map(|m| m.gdi_name.clone()).collect();
         for g in screens {
             self.edit_screen(ctx, &g, seraphim_core::show::Screen::keep_only_blackout);
@@ -127,10 +127,10 @@ impl SeraphimApp {
         self.show_saved = self.show.clone();
     }
 
-    /// `seraphim.conf` was deleted: every setting back to its default, applied as if
+    /// `seraphim.conf.toml` was deleted: every setting back to its default, applied as if
     /// chosen in Settings. The window stays where it is.
     fn reset_settings(&mut self, ctx: &Context) {
-        tracing::info!("seraphim.conf deleted: settings are reset to their defaults");
+        tracing::info!("seraphim.conf.toml deleted: settings are reset to their defaults");
         // Not news: the What's New dot stays as it was. The shortcuts have their own
         // file, still there: they stay too.
         let defaults = seraphim_core::settings::Settings {

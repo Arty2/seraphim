@@ -81,7 +81,7 @@ impl Kind {
     fn title(self) -> &'static str {
         match self {
             Kind::Browser => "Rehearsal schedule - Browser",
-            Kind::CodeEditor => "show.json - Code",
+            Kind::CodeEditor => "seraphim.show.toml - Code",
             Kind::Spreadsheet => "Cue list.xlsx - Excel",
             Kind::Notepad => "Notes.txt - Notepad",
             Kind::MediaPlayer => "Opening.mp4 - Media Player",

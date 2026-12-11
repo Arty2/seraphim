@@ -197,7 +197,7 @@ cargo run -p seraphim-app
 
 A debug build also logs to the console. Logs are written to
 `%LOCALAPPDATA%\Seraphim\logs\seraphim.<date>.log` and settings to
-`%APPDATA%\Seraphim\seraphim.conf`.
+`%APPDATA%\Seraphim\seraphim.conf.toml`.
 
 **If Seraphim crashes,** it writes `crash-<date>-<time>.txt` to the same `logs` folder:
 what went wrong, where, and a backtrace. A **freeze** of 5 s or more gets one too
@@ -300,7 +300,7 @@ screens, Identify side by side) need a second extended screen.
 
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
-- [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `shortcuts.toml` appears beside `seraphim.conf`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
+- [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
@@ -320,9 +320,9 @@ screens, Identify side by side) need a second extended screen.
       the sign beside Color.
 - [ ] **Colours**: Settings → Window & Tray: Accent Custom with its colour, Preview
       Color and Live Color, each with Reset; they change at once everywhere.
-- [ ] **Deleted files**: with a pattern and a timer on a screen, delete `show.json`
+- [ ] **Deleted files**: with a pattern and a timer on a screen, delete `seraphim.show.toml`
       from the data folder: within two seconds the screens clear (a blackout stays) and
-      nothing crashes. Delete `seraphim.conf`: settings go back to defaults. Both files
+      nothing crashes. Delete `seraphim.conf.toml`: settings go back to defaults. Both files
       come back at the next change.
 
 #### The rest of the v0.3.0 plan (built, not yet tried on Windows)
@@ -1143,7 +1143,7 @@ request #3, in rough order of risk.
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
 - [ ] Close and reopen (and restart the app): it opens at the last section.
-- [ ] Changes save at once (watch `seraphim.conf`); Reset Defaults restores them.
+- [ ] Changes save at once (watch `seraphim.conf.toml`); Reset Defaults restores them.
 - [ ] Start with Windows adds / removes `Seraphim.lnk` in the Startup folder (Win+R,
       `shell:startup`) without asking for administrator rights; it's listed in Task
       Manager → Startup apps, and Seraphim starts after signing out and back in.
@@ -1154,13 +1154,13 @@ request #3, in rough order of risk.
 
 ### Problems indicator
 - [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
-      shortcut another app owns, or start with a garbage `seraphim.conf`): an amber
+      shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
       triangle appears left of the gear (Graphical and Tabular); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness
-- [ ] Quit, put garbage in `seraphim.conf`, start: defaults are used, the file is renamed
-      to `seraphim.conf.bad`, and the log says so.
+- [ ] Quit, put garbage in `seraphim.conf.toml`, start: defaults are used, the file is renamed
+      to `seraphim.conf.toml.bad`, and the log says so.
 - [ ] Put `fps = 24` or `revert_seconds = 3` in it: values are corrected and logged.
 - [ ] Portable mode: create an empty file named `portable` next to `seraphim.exe`
       (`target\debug\`); settings and logs go to a `data\` folder there.

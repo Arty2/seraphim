@@ -340,7 +340,7 @@ pub struct Startup {
     /// Started by Windows (`--tray`): the window starts hidden, in the tray.
     pub in_tray: bool,
     pub dirs: DataDirs,
-    /// How `seraphim.conf` was read.
+    /// How `seraphim.conf.toml` was read.
     pub settings_load: String,
     /// Values fixed while reading it.
     pub settings_fixes: Vec<String>,
@@ -380,7 +380,7 @@ pub struct SeraphimApp {
     widget_size: egui::Vec2,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
-    /// When `seraphim.conf` was last written.
+    /// When `seraphim.conf.toml` was last written.
     last_save: Option<std::time::Instant>,
     /// Each screen's output window (pattern, or clock over media), by display name; open
     /// while the screen's layers take the screen (see `Screen::takes_input`).
@@ -500,19 +500,19 @@ pub struct SeraphimApp {
     pub demo_focus: Option<crate::demo::Focus>,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
-    /// Applied changes kept for Undo (Settings → Safety), in `history.json`.
+    /// Applied changes kept for Undo (Settings → Safety), in `seraphim.history.toml`.
     pub history: seraphim_core::history::History,
-    /// What each screen shows and which ones the audience sees (`show.json`).
+    /// What each screen shows and which ones the audience sees (`seraphim.show.toml`).
     pub show: seraphim_core::show::Show,
     /// What's on disk, to save when `show` changes.
     show_saved: seraphim_core::show::Show,
-    /// When `show.json` was last written.
+    /// When `seraphim.show.toml` was last written.
     show_last_save: Option<std::time::Instant>,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
-    /// `show.json` may be written (false when one is there that couldn't be read).
+    /// `seraphim.show.toml` may be written (false when one is there that couldn't be read).
     show_writable: bool,
-    /// Watches `show.json` and `seraphim.conf`: one deleted while Seraphim runs resets
+    /// Watches `seraphim.show.toml` and `seraphim.conf.toml`: one deleted while Seraphim runs resets
     /// to defaults ([`Self::files_gone`]). None in the demo, or when it couldn't start.
     file_watch: Option<seraphim_core::filewatch::FileWatch>,
     /// Displays changed: each screen's output window and mask bars are put back over
@@ -810,7 +810,9 @@ impl SeraphimApp {
         let mut settings = settings;
         let show_loaded = seraphim_core::show::Show::load(&startup.dirs.show_file());
         if !show_loaded.writable {
-            tracing::warn!("show.json couldn't be read or moved aside; it won't be saved over");
+            tracing::warn!(
+                "seraphim.show.toml couldn't be read or moved aside; it won't be saved over"
+            );
         }
         let show_writable = show_loaded.writable;
         // The demo writes no files, so there's nothing to watch.
@@ -1384,7 +1386,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Writes `seraphim.conf` if anything changed, at most every 0.5 s (dragging a value
+    /// Writes `seraphim.conf.toml` if anything changed, at most every 0.5 s (dragging a value
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
@@ -2141,7 +2143,7 @@ impl ScreenEdit {
     }
 }
 
-/// Nicknames and physical sizes from `seraphim.conf`, per monitor.
+/// Nicknames and physical sizes from `seraphim.conf.toml`, per monitor.
 fn apply_prefs(settings: &Settings, monitors: &mut [Monitor]) {
     for m in monitors {
         let p = settings.monitors.get(&m.key.id());

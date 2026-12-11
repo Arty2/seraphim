@@ -1,10 +1,10 @@
-//! `seraphim.conf`: app settings and remembered toolbar state (PLAN.md §6 "Settings file").
+//! `seraphim.conf.toml`: app settings and remembered toolbar state (PLAN.md §6 "Settings file").
 //!
 //! - TOML with a `schema_version`, written atomically (temp file + rename) on every change.
 //! - Loading is lenient, value by value: out-of-range numbers are clamped to the nearest
 //!   bound, unknown enum values and wrong types fall back to the default, unknown keys are
 //!   ignored. Every such fix is reported so the app can log it.
-//! - A file that doesn't parse at all is renamed to `seraphim.conf.bad` and defaults are used.
+//! - A file that doesn't parse at all is renamed to `seraphim.conf.toml.bad` and defaults are used.
 //!
 //! Every field is described once, in `Settings::visit`; the reader and the writer both
 //! walk that description, so they can't drift apart.
@@ -59,7 +59,7 @@ macro_rules! choice {
         impl Default for $name {
             fn default() -> Self { Self::$default }
         }
-        // As their stored names, in other files too (`show.json`).
+        // As their stored names, in other files too (`seraphim.show.toml`).
         impl serde::Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
                 let name = Self::ALL.iter().find(|(v, _)| v == self).map_or("", |(_, n)| *n);
@@ -258,7 +258,7 @@ pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
-/// Everything in `seraphim.conf`.
+/// Everything in `seraphim.conf.toml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub preview: PreviewSettings,
@@ -266,7 +266,7 @@ pub struct Settings {
     pub safety: SafetySettings,
     pub window: WindowSettings,
     pub profiles: ProfileSettings,
-    /// Every shortcut, kept in `shortcuts.toml` beside `seraphim.conf`.
+    /// Every shortcut, kept in `seraphim.keys.toml` beside `seraphim.conf.toml`.
     pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
@@ -1044,7 +1044,7 @@ impl Settings {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
         }
         let mut fixes = reader.fixes;
-        // Up to this version the global shortcuts were here; now in `shortcuts.toml`,
+        // Up to this version the global shortcuts were here; now in `seraphim.keys.toml`,
         // which wins when it's there.
         match table.get("shortcuts") {
             Some(Value::Table(t)) => {
@@ -1126,7 +1126,7 @@ impl Settings {
         format!("# Seraphim settings. Changes in the app save automatically.\n\n{body}")
     }
 
-    /// Loads `path`, and the shortcuts from `shortcuts.toml` beside it when it's there.
+    /// Loads `path`, and the shortcuts from `seraphim.keys.toml` beside it when it's there.
     /// A missing file gives defaults; a file that isn't TOML is renamed to `<name>.bad`
     /// and gives defaults.
     pub fn load(path: &Path) -> Loaded {
@@ -1185,7 +1185,7 @@ impl Settings {
     }
 
     /// Writes `path` atomically: a temp file in the same folder, flushed, then renamed over
-    /// the old file. Creates the folder if needed. The shortcuts go to `shortcuts.toml`
+    /// the old file. Creates the folder if needed. The shortcuts go to `seraphim.keys.toml`
     /// beside it.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         write_atomic(path, self.to_toml().as_bytes())?;
@@ -1377,8 +1377,8 @@ fn corrupt(path: &Path, error: impl std::fmt::Display) -> Loaded {
     }
 }
 
-/// A free name beside `path` for keeping a file aside: `seraphim.conf.bad`, or
-/// `seraphim.conf.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
+/// A free name beside `path` for keeping a file aside: `seraphim.conf.toml.bad`, or
+/// `seraphim.conf.toml.bad.2`, `.bad.3`, … when earlier ones are still there, so an earlier
 /// copy is never replaced.
 pub fn aside_path(path: &Path, suffix: &str) -> PathBuf {
     let with = |extra: &str| {
@@ -1405,7 +1405,7 @@ pub struct Loaded {
     pub outcome: LoadOutcome,
 }
 
-/// How reading `seraphim.conf` went.
+/// How reading `seraphim.conf.toml` went.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
     Loaded,
@@ -1938,7 +1938,7 @@ mod tests {
         assert!(fixes.is_empty(), "{fixes:?}");
         assert!(
             !s.to_toml().contains("[shortcuts]"),
-            "saved in shortcuts.toml"
+            "saved in seraphim.keys.toml"
         );
     }
 
@@ -1947,7 +1947,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-keys-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let conf = dir.join("seraphim.conf");
+        let conf = dir.join("seraphim.conf.toml");
         fs::write(
             &conf,
             "schema_version = 1\n[shortcuts]\npanic = \"Ctrl+Alt+F9\"\n",
@@ -1966,12 +1966,12 @@ mod tests {
         s.save(&conf).unwrap();
         let back = Settings::load(&conf).settings;
         assert_eq!(back.shortcuts, s.shortcuts);
-        // A broken one is set aside; the keys seraphim.conf had (none now) are used.
+        // A broken one is set aside; the keys seraphim.conf.toml had (none now) are used.
         fs::write(dir.join(keymap::FILE), "[global\n").unwrap();
         let loaded = Settings::load(&conf);
         assert_eq!(loaded.settings.shortcuts, Keymap::default());
         assert!(loaded.fixes.iter().any(|f| f.key == keymap::FILE));
-        assert!(dir.join("shortcuts.toml.bad").exists());
+        assert!(dir.join("seraphim.keys.toml.bad").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2142,7 +2142,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-retired-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
             format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
@@ -2223,7 +2223,7 @@ mod tests {
     fn load_save_and_corrupt_file() {
         let dir = std::env::temp_dir().join(format!("seraphim-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let path = dir.join("nested").join("seraphim.conf");
+        let path = dir.join("nested").join("seraphim.conf.toml");
 
         let loaded = Settings::load(&path);
         assert_eq!(loaded.outcome, LoadOutcome::Missing);
@@ -2246,7 +2246,7 @@ mod tests {
         else {
             panic!("expected a renamed corrupt file, got {:?}", loaded.outcome);
         };
-        assert_eq!(backup, dir.join("nested").join("seraphim.conf.bad"));
+        assert_eq!(backup, dir.join("nested").join("seraphim.conf.toml.bad"));
         assert!(backup.exists());
         assert!(!path.exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -2257,7 +2257,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-newer-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         let text = "schema_version = 3\n[ui]\npinned = true\n[future]\nx = 1\n";
         fs::write(&path, text).unwrap();
 
@@ -2273,7 +2273,7 @@ mod tests {
                 loaded.outcome
             );
         };
-        assert_eq!(backup, &dir.join("seraphim.conf.v3"));
+        assert_eq!(backup, &dir.join("seraphim.conf.toml.v3"));
         assert_eq!(fs::read_to_string(backup).unwrap(), text);
         assert!(loaded.outcome.may_overwrite());
 
@@ -2288,7 +2288,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-ansi-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
         fs::write(&path, bytes).unwrap();
         let loaded = Settings::load(&path);
@@ -2309,15 +2309,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("seraphim-aside-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("seraphim.conf");
+        let path = dir.join("seraphim.conf.toml");
         for n in 1..=3 {
             fs::write(&path, format!("broken {n} [")).unwrap();
             Settings::load(&path);
         }
         let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
-        assert_eq!(read("seraphim.conf.bad"), "broken 1 [");
-        assert_eq!(read("seraphim.conf.bad.2"), "broken 2 [");
-        assert_eq!(read("seraphim.conf.bad.3"), "broken 3 [");
+        assert_eq!(read("seraphim.conf.toml.bad"), "broken 1 [");
+        assert_eq!(read("seraphim.conf.toml.bad.2"), "broken 2 [");
+        assert_eq!(read("seraphim.conf.toml.bad.3"), "broken 3 [");
         fs::remove_dir_all(&dir).unwrap();
     }
 
