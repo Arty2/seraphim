@@ -464,7 +464,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera <name>', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -679,6 +679,9 @@ try {
             if ($st.queued -ne 0) { return "$($st.queued) change(s) still queued" }
             $true
         }
+        # When the checks above failed, the grid may still be Live; it would cover the
+        # timer checks' countdown and fail them too.
+        Invoke-Cli @('pattern', "$A", 'none') | Out-Null
         Check 'reset screens is refused (exit 2)' {
             $r = Invoke-Cli @('reset', 'screens')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }

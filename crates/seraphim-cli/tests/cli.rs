@@ -183,6 +183,33 @@ fn arguments() {
     }
 }
 
+/// Every command the help lists under Control reaches the running app, so none is
+/// turned away as unknown before it gets there.
+#[test]
+fn every_control_command_in_the_help_is_taken() {
+    let control = seraphim_cli::USAGE
+        .split_once("\nControl")
+        .and_then(|(_, rest)| rest.split_once("\nOptions:"))
+        .map(|(section, _)| section)
+        .expect("the help has a Control section before Options");
+    let commands: Vec<&str> = control
+        .lines()
+        .filter_map(|l| l.strip_prefix("  "))
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|w| w.chars().all(|c| c.is_ascii_lowercase()))
+        .collect();
+    assert!(commands.contains(&"preview"), "{commands:?}");
+    for command in commands {
+        if let Err(CliError::Usage(message)) = args(&[command]) {
+            assert!(
+                !message.starts_with("unknown command"),
+                "{command}: {message}"
+            );
+        }
+    }
+}
+
 fn exe() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_seraphim-cli"))
 }

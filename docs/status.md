@@ -12,6 +12,14 @@ real monitors.
 - **Last run on Windows by a person:** 2026-11-25 (build 65f7ca6): both test scripts
   passed (demo 31/31, real 29/29). Scripted runs on 2026-12-10 (build 4c147d4): demo
   66/66, real 18/20 (the two were skipped by mistake; the script was fixed since).
+  Scripted runs on 2026-12-11 (v0.4.2, build 4352c56, `claude/show-panel-feedback`
+  merged): demo 88/99, real 77/85. Every failure traced to two causes, both fixed since
+  (Linux-checked only): `seraphim-cli` turned `preview` away as an unknown command (core
+  parsed it, the CLI's list of control commands left it out; now a test checks every
+  command in the help), which failed the Preview / Live / reset checks and, in the demo,
+  left the grid Live over the paused-countdown check; and the script looked for
+  `camera <name>` in a help that says `camera [<name>]`. The checks by eye were not
+  reported.
 - **Built since, checked on Linux only** (fmt, core and CLI tests, clippy for Windows
   with and without `apply`; CI green on Windows): the Show panel with Preview and Live
   per section, timers and the stopwatch, media, masks, patterns and Sync; the soundboard's

@@ -311,8 +311,9 @@ impl Args {
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
             Some(
-                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "profile"
-                | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras" | "reset",
+                "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
+                | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
+                | "reset",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
