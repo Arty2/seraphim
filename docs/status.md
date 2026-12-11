@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.0, on `main`.** Apply, scale and DDC/CI writes are in every build since
+**v0.4.5, on `main`, released as the pre-release `v0.4.5-beta`.** Apply, scale and DDC/CI writes are in every build since
 2026-12-11 (the `apply` feature is a default, by the owner's decision) and untested on
 real monitors.
 
