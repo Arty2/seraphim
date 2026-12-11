@@ -1,5 +1,3 @@
-<p align="center"><img src="assets/icon/seraphim-app.svg" width="96" height="96" alt="ꙮ, the Seraphim logo"></p>
-
 # ꙮ SERAPHIM
 
 **Seraphim** is a show-control app for Windows 11 that works with the desktop you already
@@ -12,14 +10,6 @@ computer drives a projector or a second screen.
 [Download](https://github.com/Arty2/seraphim/releases) ·
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
-
-<p align="center"><img src="docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
-
-| Tabular view | Profiles | Widget |
-| --- | --- | --- |
-| <img src="docs/screenshots/tabular.png" width="300" alt="The Tabular view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="docs/screenshots/profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="docs/screenshots/widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
-
-The pictures are from demo mode.
 
 ## Get started
 
