@@ -114,5 +114,6 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, then the real monitors, and record the results here. Then
-[plan-next.md](plan-next.md) and the remote control.
+`seraphim.exe --demo`, then the real monitors, and record the results here. Then the
+v0.4.8 UI polish ([plan-next.md](plan-next.md) §0, agreed, no mockups needed), then the
+rest of plan-next.md and the remote control.

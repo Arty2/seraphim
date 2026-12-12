@@ -1,7 +1,66 @@
-# Plan: the version after v0.3.0
+# Plan: what's next
 
-Ideas kept for the next version. Nothing here is built yet; each is mocked up and agreed
-before it is.
+Ideas kept for the next versions. Nothing here is built yet. Section 0 is agreed with the
+owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
+built.
+
+## 0. v0.4.8: UI polish
+
+The polish from the 2026-12-12 review; the fixes from it shipped in v0.4.6–v0.4.7 (timer
+colors too). The owner's answers are in each line.
+
+### Show panel
+- Header buttons in this order: Pin, Dock / Float, then × (floating, and docked in the
+  Tabular view, which has no Show button to close it).
+- Turning Preview on puts the sections with nothing on the screen in Preview.
+- Media: a black / white background toggle, as in Masks, on the fit row. Fit order:
+  Fit (the default), Cover, Stretch, Tile. In Stretch, X, Y and Scale are hidden; Rotation
+  last. While a camera plays, Pause reads Freeze, in a button as wide as the longer word.
+- Timer: −1 disabled at 1:00 or less, −5 at 5:00 or less. In Clock mode, Heads Up, Time's
+  Up and Overtime are disabled (Clear stays), and the time field is disabled and shows the
+  clock's time. A black / white toggle, as in Masks, left of the Timer button.
+- A tile's Show square keeps its plain border whenever it isn't blank.
+
+### Widget
+- Show squares on the widget's tiles, and audience screens' red border.
+- A band kept at the top for the buttons, so they never cover the tiles.
+- Transparent until hovered: a setting under App Windows, off by default until tried on
+  real hardware (the main window is created transparent; a restart applies it).
+- The exit button's tip says Ctrl+Shift+click quits (it stays Ctrl+Shift).
+
+### Toolbars, canvas, Inspector
+- Frame rates: 5 and 10 fps go, in the toolbar and the widget; the widget gets Adaptive,
+  its default (a saved 5 or 10 reads as Adaptive).
+- Top and bottom bars the same height, every button `BUTTON_H`. Graphical and Tabular one
+  width. The gear a real button right of them; the CPU / RAM readout stays right of FPS.
+- The PREVIOUS POSITION outline shows the number square, the nickname, and the model and
+  size under them.
+- One header layout for the canvas tile and the Inspector (number, primary / audience
+  mark, nickname, details); the Inspector keeps port, then graphics card, on line two.
+- A selected audience monitor keeps its red border; its number square turns red too.
+- Bottom bar: Queue, Discard, Apply, History (History disabled with no history, centred
+  under the soundboard); the queued count in a circle; Apply styled like the others with
+  an accent border. With the Inspector closed: only Identify and the status.
+- No hover background on the chevron right of the volume.
+- Soundboard volume changes glide between the values.
+- Seraphim's own window outlined on the tile previews without the grey box (Hide from
+  Screen Captures stays off by default), and the floating Show panel outlined the same.
+
+### Settings and Manage Profiles
+- Safety renamed History; Mouse above Shortcuts; Debug's Recent Warnings and Errors at
+  the top; the unfolded changelog fills the page; App Windows' presets fold away like the
+  changelog; Pause When Minimized or in the Tray goes (previews always pause); under
+  Update Channel, Seraphim's folder and Open Folder.
+- Update channel by build: a tagged pre-release (`-alpha`, `-beta`, `-rc`) starts on
+  Pre-release, a tagged release on Stable, an untagged build on Development (no update
+  checks, and the setting can't be changed). A channel picked by hand is kept.
+- Manage Profiles: Update from Current goes; Save left of Duplicate; Save as New Profile,
+  with the toolbar's icon and a label, where Update was; each display says Extend or
+  Duplicate and its position.
+
+### Known limit to plan for
+- Media's picture is one for all screens: choosing another while Media is in Preview
+  changes the screen's too. Holding the next one in Preview needs a picture per screen.
 
 ## 1. Waiting music: soundboard button 00
 
