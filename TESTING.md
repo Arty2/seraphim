@@ -216,7 +216,43 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: main after the Show panel rework and the waiting music (PRs #11 and #12)
+### Test now: v0.4.6 fixes (built, not yet tried on Windows)
+- [ ] **Show panel from the widget**: widget mode, hover: Pin, Show, exit at the top right;
+      Show opens the panel floating beside the widget, unpinned too; Show again closes it.
+      From the full window (Show button, a tile's square, Ctrl+K) it opens docked.
+- [ ] **A tile's square**: with the panel open for monitor 1, click monitor 2's square:
+      monitor 2 is selected and the panel shows it. The selected monitor's own square, with
+      the floating panel behind Seraphim's window: the panel comes to the front.
+- [ ] **Resizing the floating panel**: drag its top and bottom edges: it gets taller and
+      shorter, never a thin strip, and stays clickable.
+- [ ] **Menus**: the panel's monitor menu (▾), the camera and camera-size menus, and
+      Debug's right-click menu are only as wide as their longest line.
+- [ ] **Tooltips in the Show panel**: hover the buttons near the panel's right edge,
+      floating and docked: the tip wraps inside the panel, with room round its text.
+- [ ] **Frame rate with the panel focused**: Settings → Previews → In the Background: 1
+      fps; click into the floating panel: the canvas previews keep their full rate.
+- [ ] **Widget menus**: widget, Interactive on; right-click a window near the widget's
+      edge: the menu opens whole, outside the widget if needed; pick an item, or press Esc,
+      or click elsewhere: it closes. Right-click the desktop (no window there): Move Pointer
+      Here. Dragging the desktop still moves the widget; double-click returns to the window.
+- [ ] **Widget tips**: hover Pin, Show, exit, the eye and a number: their own tips, not
+      "Drag to move it"; the empty background still says it.
+- [ ] **Apps kept behind Seraphim**: a browser on Seraphim's monitor (Seraphim not
+      maximized); its window menu → F11, and Maximize: it fills the screen behind Seraphim,
+      and its keys still work. Seraphim maximized on that monitor: the browser comes in front.
+- [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic eye): the
+      black stays over the pattern; change the pattern with ← → or the panel: still black.
+- [ ] **Stop, then Play**: a video Live, Stop: the screen fades to black; Play (or Space):
+      the black fades away and the video plays. A blackout set with the eye stays.
+- [ ] **Preview keeps the screen**: Preview on; a countdown and a pattern Live; switch the
+      Pattern section to Preview: the screen doesn't change, the section is empty; pick
+      another pattern: only the Preview picture shows it; Live: the screen changes. Live
+      with nothing picked: the screen keeps its pattern. Reset in Preview: only what waits
+      goes. Preview off with something waiting: it's dropped, the screens as they were.
+      A video waiting in Preview plays in the Media picture.
+- [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
+
+### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)
 Nothing from either is tried on Windows beyond the runs of 2026-12-09 and 12-10 (builds
 before the last fixes). One pass, in this order, on the main build (`seraphim-dev-<sha>`
 from the Actions run of main's latest commit):

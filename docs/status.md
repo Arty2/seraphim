@@ -5,6 +5,23 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.6, on `claude/gallant-archimedes-bxv822`** (Linux-checked only: fmt, core and CLI
+tests, clippy for Windows with the default, all and no features): the fixes of the
+2026-12-12 plan. The Show panel opens from the widget (a Show button) and floats there,
+docked from the full window (`PatternWindowState::opened`; `ui.patterns_docked` is gone);
+opening it for a monitor selects that monitor; menus size to their rows
+(`widgets::fit_menu`, checked by `scripts/gates.sh`); Show panel tooltips wrap inside it;
+previews keep their rate while the floating panel has focus; the floating panel's
+largest height is finite (an infinite one reached Windows as -1 and the panel collapsed
+on resize); overlays are put back in order once a second while a blackout is up over a
+pattern, mask or picture; Play after Stop lifts Stop's black; the widget's preview menus
+open in a window of their own (`widgets::context_menu`), with Move Pointer Here on the
+desktop; a window maximized or sent F11 on Seraphim's screen is kept behind it for a
+moment (`winactions::keep_behind`); a video waiting in Preview plays in the panel; and
+Preview holds the next thing while the screen keeps what it shows (`Screen::on_air`).
+Known limit: Media's picture is one for all screens, so choosing another while Media is
+in Preview changes the screen's too. Needs checking on Windows: TESTING.md "v0.4.6 fixes".
+
 **v0.4.5, on `main`, released as the pre-release `v0.4.5-beta`.** Apply, scale and DDC/CI writes are in every build since
 2026-12-11 (the `apply` feature is a default, by the owner's decision) and untested on
 real monitors.

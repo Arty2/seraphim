@@ -2,6 +2,19 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.6 · unreleased
+
+### New
+- The Show panel opens from the widget (Show, beside Pin) and floats beside it; from the full window it opens docked
+- In the Show panel, switching a section to Preview no longer takes it off the screen: set up the next one there, and Live puts it on
+
+### Fixed
+- Resizing the floating Show panel no longer shrinks it to a strip that can't be clicked
+- Blackouts stay over patterns; Play after Stop brings the picture back from black
+- A window you maximize or send F11 to on Seraphim's screen no longer covers Seraphim
+- The widget's right-click menus open whole, with Move Pointer Here on the desktop; a monitor's square opens the Show panel for that monitor
+- Menus and the Show panel's tooltips fit their text; a video waiting in Preview plays in the Show panel
+
 ## v0.4.5 · 2026-12-11
 
 ### New
