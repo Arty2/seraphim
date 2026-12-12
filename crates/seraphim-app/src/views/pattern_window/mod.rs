@@ -33,6 +33,12 @@ const WIDTH: f32 = 4.0 * 84.0;
 /// padding, so everything lines up on both sides.
 const PANEL_W: f32 = WIDTH + 2.0 * PAD;
 
+/// The floating panel's tallest, points: taller than any screen, and finite. winit turns
+/// a window's largest size into whole pixels for Windows (`ptMaxTrackSize`, an `i32`);
+/// an infinite height came out as -1, and the first drag of an edge shrank the panel to
+/// a sliver that couldn't be clicked.
+const MAX_FLOAT_H: f32 = 8192.0;
+
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
 const DOCKED_W: f32 = PANEL_W + 1.0;
 
@@ -120,7 +126,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_inner_size([PANEL_W, 640.0])
         // Only the height changes.
         .with_min_inner_size([PANEL_W, 240.0])
-        .with_max_inner_size([PANEL_W, f32::INFINITY])
+        .with_max_inner_size([PANEL_W, MAX_FLOAT_H])
         .with_resizable(true)
         // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
         // title still names it on the taskbar (the timer first while one runs).

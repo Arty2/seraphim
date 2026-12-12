@@ -67,8 +67,15 @@ impl SeraphimApp {
             // Always a way out: no minimizing onto a blacked-out screen.
             Command::Minimize if self.minimize_blocked() => {}
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
-            Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
-            Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
+            // A blackout changed by hand is yours: playing again leaves it.
+            Command::ToggleBlackout(gdi) => {
+                self.stop_blackouts.retain(|g| *g != gdi);
+                self.toggle_blackout(ctx, gdi);
+            }
+            Command::FadeBlackout(gdi) => {
+                self.stop_blackouts.retain(|g| *g != gdi);
+                self.fade_blackout(ctx, gdi);
+            }
             Command::BlackoutOthers(keep, on) => {
                 let others: Vec<String> = self
                     .others_than(&keep)
@@ -860,6 +867,9 @@ impl SeraphimApp {
                 self.video_paused = !self.video_paused;
                 for o in self.outputs.values() {
                     o.win.set_video_paused(self.video_paused);
+                }
+                if !self.video_paused {
+                    self.resume_after_stop(ctx, None);
                 }
             }
             Command::SetVideoLoop(on) => {

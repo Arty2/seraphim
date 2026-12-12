@@ -480,6 +480,8 @@ pub struct SeraphimApp {
     /// The foreground window last frame. When it changes the taskbar may have raised
     /// itself over the overlays, so they're put back on top.
     last_foreground: Option<seraphim_win::Hwnd>,
+    /// When the overlays were last put back in order by the once-a-second check.
+    last_restack: Option<std::time::Instant>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -536,6 +538,9 @@ pub struct SeraphimApp {
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
+    /// The screens Stop faded to black: playing again lifts their black
+    /// ([`Self::resume_after_stop`]).
+    stop_blackouts: Vec<String>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
@@ -993,6 +998,7 @@ impl SeraphimApp {
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
             last_foreground: None,
+            last_restack: None,
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -1041,6 +1047,7 @@ impl SeraphimApp {
             identify_demo: false,
             above_overlays: false,
             video_stopping: None,
+            stop_blackouts: Vec::new(),
             bells_checked: None,
             recent_checked: false,
             recent_gone: None,

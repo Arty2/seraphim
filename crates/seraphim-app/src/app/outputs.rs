@@ -277,6 +277,7 @@ impl SeraphimApp {
         for g in &screens {
             if !self.is_blacked_out(g) {
                 self.fade_blackout(ctx, g.clone());
+                self.stop_blackouts.push(g.clone());
             }
         }
         let ms = u64::from(self.settings.test_pattern.fade_ms);
@@ -305,6 +306,30 @@ impl SeraphimApp {
         self.video_paused = true;
         for o in self.outputs.values() {
             o.win.set_video_paused(true);
+        }
+    }
+
+    /// Playing again after Stop: the screens Stop faded to black fade back (a blackout of
+    /// your own stays), and a Stop still fading leaves the media where it is. `only`:
+    /// just that screen (its media put back), else every one.
+    pub(super) fn resume_after_stop(&mut self, ctx: &Context, only: Option<&str>) {
+        if self.stop_blackouts.is_empty() {
+            return;
+        }
+        if only.is_none() {
+            self.video_stopping = None;
+        }
+        let lift: Vec<String> = self
+            .stop_blackouts
+            .iter()
+            .filter(|g| only.is_none_or(|o| o == g.as_str()))
+            .cloned()
+            .collect();
+        self.stop_blackouts.retain(|g| !lift.contains(g));
+        for g in lift {
+            if self.is_blacked_out(&g) {
+                self.fade_blackout(ctx, g);
+            }
         }
     }
 
@@ -383,6 +408,9 @@ impl SeraphimApp {
                     self.video_paused = paused;
                     for o in self.outputs.values() {
                         o.win.set_video_paused(paused);
+                    }
+                    if !paused {
+                        self.resume_after_stop(ctx, None);
                     }
                 }
                 seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),

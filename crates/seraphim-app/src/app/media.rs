@@ -74,6 +74,7 @@ impl SeraphimApp {
                     for o in self.outputs.values() {
                         o.win.set_video_paused(false);
                     }
+                    self.resume_after_stop(ctx, None);
                 }
                 if path.is_file() && before.as_deref() != Some(name.as_str()) {
                     // Its contents, not only its name: a picture renamed .mp4 is taken
