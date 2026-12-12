@@ -1114,7 +1114,6 @@ const SCENES: &[Scene] = &[
         app.dispatch(ctx, Command::OpenSettings(false));
         // The pattern window docked (a floating one is a window of its own, outside the
         // picture), on display 1 with a countdown, its message and the bells at zero.
-        app.settings.ui.patterns_docked = true;
         app.settings.sounds.bells_at_zero = true;
         let Some(m) = app.monitors().iter().find(|m| m.number == 1).cloned() else {
             return;

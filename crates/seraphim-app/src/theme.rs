@@ -102,6 +102,9 @@ pub const TOOLBAR_H: f32 = 50.0;
 pub const BOTTOM_BAR_H: f32 = 60.0;
 pub const INSPECTOR_W: f32 = 310.0;
 pub const BUTTON_H: f32 = 34.0;
+/// A tooltip's padding inside its frame in the Show panel, points: roomier than a
+/// menu's (`menu_margin`), so wrapped lines don't run to the edge.
+pub const TOOLTIP_MARGIN: i8 = 10;
 pub const BUTTON_PAD_X: f32 = 12.0;
 pub const BUTTON_GAP: f32 = 8.0;
 pub const BUTTON_RADIUS: u8 = 6;

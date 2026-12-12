@@ -505,6 +505,21 @@ pub fn menu_begin_fit(ui: &mut Ui) {
     }
 }
 
+/// Shows a menu of [`menu_row`]s as wide as its widest row, in the popup frame.
+///
+/// Every menu that doesn't set its own width goes through here: without a width, egui
+/// lays a menu out at its default area width, far wider than its rows
+/// (`scripts/gates.sh` checks).
+pub fn fit_menu<R>(
+    popup: egui::Popup<'_>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<egui::InnerResponse<R>> {
+    popup.frame(popup_frame()).show(|ui| {
+        menu_begin_fit(ui);
+        add(ui)
+    })
+}
+
 /// A row asks for `need` wide; the menu takes the widest next time ([`menu_begin`]).
 fn menu_need(ui: &Ui, need: f32) {
     let key = ui.scope_id().with("menu width");

@@ -1445,6 +1445,12 @@ impl SeraphimApp {
         if (self.hidden || minimized) && s.preview.pause_when_hidden {
             return Vec::new();
         }
+        // The floating Show panel is Seraphim's too: with it in front, the app is.
+        let panel_focused = views::pattern_window::window_title(ctx, self).is_some()
+            && ctx.input_for(views::pattern_window::floating_id(), |i| {
+                i.viewport().focused.unwrap_or(false)
+            });
+        let focused = focused || panel_focused;
         let background = !focused || occluded || self.hidden || minimized;
         let mut interval_ms = match s.ui.view {
             _ if self.widget.is_some() => 1000 / s.preview.widget_fps.max(1),
@@ -1714,7 +1720,7 @@ impl eframe::App for SeraphimApp {
                             self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
                             // Floating, the panel is a window of its own: it takes the
                             // keyboard (its keys come to the window in front).
-                            if !self.settings.ui.patterns_docked {
+                            if !self.patterns_docked() {
                                 ctx.send_viewport_cmd_to(
                                     crate::views::pattern_window::floating_id(),
                                     ViewportCommand::Focus,
@@ -1892,10 +1898,8 @@ impl eframe::App for SeraphimApp {
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
             views::widget::show(ui, self, &mut cmds);
-            // A pinned Show panel stays up beside the widget.
-            if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
-                views::pattern_window::floating(ui, self, &mut cmds);
-            }
+            // The Show panel floats beside the widget.
+            views::pattern_window::floating(ui, self, &mut cmds);
             chrome::resize_edges(ui, &mut cmds);
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
@@ -2034,12 +2038,27 @@ pub struct PatternWindowState {
     pub on_top: bool,
     /// The monitor it was opened for (shown while none is selected).
     pub last: Option<MonitorKey>,
+    /// Docked beside the Inspector, rather than floating in a window of its own. Each
+    /// opening decides ([`Self::opened`]); Dock / Float changes it while it's open.
+    pub docked: bool,
 }
 
 impl PatternWindowState {
     /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
         selected.or(self.last.as_ref())
+    }
+
+    /// The panel opened for `key`, from the widget (`in_widget`) or the full window,
+    /// replacing `before` (the panel as it was, if open). From the full window it starts
+    /// docked; from the widget it floats, as the widget has nowhere to dock it. Already
+    /// open in the full window, it stays as it was.
+    pub fn opened(before: Option<&Self>, key: MonitorKey, in_widget: bool) -> Self {
+        PatternWindowState {
+            on_top: before.is_some_and(|w| w.on_top),
+            last: Some(key),
+            docked: !in_widget && before.is_none_or(|w| w.docked),
+        }
     }
 }
 
@@ -2070,10 +2089,32 @@ mod pattern_window_tests {
         let w = PatternWindowState {
             on_top: true,
             last: Some(key(1)),
+            docked: false,
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));
         assert_eq!(w.target(None), Some(&key(1)));
+    }
+
+    #[test]
+    fn docked_from_the_window_floating_from_the_widget() {
+        let opened = |before, widget| PatternWindowState::opened(before, key(1), widget);
+        assert!(opened(None, false).docked, "the full window docks it");
+        assert!(!opened(None, true).docked, "the widget floats it");
+        // Floated by hand, opened again for another monitor: still floating.
+        let floating = PatternWindowState {
+            docked: false,
+            ..opened(None, false)
+        };
+        assert!(!opened(Some(&floating), false).docked);
+        // Docked, then opened from the widget: it floats (the widget can't dock it).
+        assert!(!opened(Some(&opened(None, false)), true).docked);
+        // Pinning carries over.
+        let pinned = PatternWindowState {
+            on_top: true,
+            ..opened(None, true)
+        };
+        assert!(opened(Some(&pinned), true).on_top);
     }
 }
 

@@ -1840,37 +1840,35 @@ fn debug_section(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .cursor_range
                 .filter(|r| !r.is_empty())
                 .map(|r| r.slice_str(&report).to_owned());
-            egui::Popup::context_menu(&shown.response)
-                .frame(crate::widgets::popup_frame())
-                .show(|ui| {
-                    if crate::widgets::menu_row(ui, None, &app.i18n.t("copy"), Some("Ctrl+C"), true)
-                        .clicked()
-                    {
-                        out.push(Command::CopyText(
-                            selected.clone().unwrap_or_else(|| report.clone()),
-                        ));
-                        ui.close();
-                    }
-                    if crate::widgets::menu_row(
-                        ui,
-                        None,
-                        &app.i18n.t("select-all"),
-                        Some("Ctrl+A"),
-                        true,
-                    )
+            crate::widgets::fit_menu(egui::Popup::context_menu(&shown.response), |ui| {
+                if crate::widgets::menu_row(ui, None, &app.i18n.t("copy"), Some("Ctrl+C"), true)
                     .clicked()
-                    {
-                        let mut state = shown.state.clone();
-                        state
-                            .cursor
-                            .set_char_range(Some(egui::text::CCursorRange::two(
-                                egui::text::CCursor::new(0),
-                                egui::text::CCursor::new(report.chars().count()),
-                            )));
-                        state.store(ui.ctx(), shown.response.id);
-                        ui.close();
-                    }
-                });
+                {
+                    out.push(Command::CopyText(
+                        selected.clone().unwrap_or_else(|| report.clone()),
+                    ));
+                    ui.close();
+                }
+                if crate::widgets::menu_row(
+                    ui,
+                    None,
+                    &app.i18n.t("select-all"),
+                    Some("Ctrl+A"),
+                    true,
+                )
+                .clicked()
+                {
+                    let mut state = shown.state.clone();
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(report.chars().count()),
+                        )));
+                    state.store(ui.ctx(), shown.response.id);
+                    ui.close();
+                }
+            });
         });
 }
 

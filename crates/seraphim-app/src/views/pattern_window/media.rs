@@ -532,74 +532,68 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
     if size_pick.clicked() && current.is_some() && native.is_none() {
         out.push(Command::ListCameras);
     }
-    egui::Popup::menu(&size_pick)
-        .frame(crate::widgets::popup_frame())
-        .show(|ui| {
-            let size = app.settings.test_pattern.camera_size();
-            // The sizes offered, largest first, with the camera's own among them.
-            let mut sizes = seraphim_core::settings::CAMERA_SIZES.to_vec();
-            if let Some(n) = native
-                && !sizes.contains(&n)
-            {
-                sizes.push(n);
-                sizes.sort_by_key(|&(w, h)| std::cmp::Reverse(u64::from(w) * u64::from(h)));
+    crate::widgets::fit_menu(egui::Popup::menu(&size_pick).gap(4.0), |ui| {
+        let size = app.settings.test_pattern.camera_size();
+        // The sizes offered, largest first, with the camera's own among them.
+        let mut sizes = seraphim_core::settings::CAMERA_SIZES.to_vec();
+        if let Some(n) = native
+            && !sizes.contains(&n)
+        {
+            sizes.push(n);
+            sizes.sort_by_key(|&(w, h)| std::cmp::Reverse(u64::from(w) * u64::from(h)));
+        }
+        let choices: Vec<(Option<(u32, u32)>, String)> =
+            std::iter::once((None, t("pw-camera-size-own")))
+                .chain(sizes.into_iter().map(|(w, h)| {
+                    let star = if native == Some((w, h)) { " *" } else { "" };
+                    (Some((w, h)), format!("{w} × {h}{star}"))
+                }))
+                .collect();
+        for (choice, label) in choices {
+            let on = choice == size;
+            if crate::widgets::menu_row(ui, None, &label, on.then_some("✓"), true).clicked() {
+                out.push(Command::SetCameraSize(choice));
+                ui.close();
             }
-            let choices: Vec<(Option<(u32, u32)>, String)> =
-                std::iter::once((None, t("pw-camera-size-own")))
-                    .chain(sizes.into_iter().map(|(w, h)| {
-                        let star = if native == Some((w, h)) { " *" } else { "" };
-                        (Some((w, h)), format!("{w} × {h}{star}"))
-                    }))
-                    .collect();
-            for (choice, label) in choices {
-                let on = choice == size;
-                if crate::widgets::menu_row(ui, None, &label, on.then_some("✓"), true).clicked() {
-                    out.push(Command::SetCameraSize(choice));
-                    ui.close();
-                }
-            }
-        });
+        }
+    });
     if pick.clicked() {
         out.push(Command::ListCameras);
     }
-    egui::Popup::menu(&pick)
-        .frame(crate::widgets::popup_frame())
-        .width(WIDTH)
-        .show(|ui| {
-            if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
-                .clicked()
-            {
-                out.push(Command::UseCamera(None));
-                ui.close();
+    crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
+        if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
+            .clicked()
+        {
+            out.push(Command::UseCamera(None));
+            ui.close();
+        }
+        let listed = app.cameras.lock().ok().and_then(|l| l.clone());
+        match listed {
+            None => {
+                let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
             }
-            let listed = app.cameras.lock().ok().and_then(|l| l.clone());
-            match listed {
-                None => {
-                    let _ =
-                        crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
-                }
-                Some(list) if list.is_empty() => {
-                    let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-none"), None, false);
-                }
-                Some(list) => {
-                    for device in list.into_iter().map(|c| c.name) {
-                        let on = current == Some(device.as_str());
-                        if crate::widgets::menu_row(
-                            ui,
-                            Some(Icon::Video),
-                            &device,
-                            on.then_some("✓"),
-                            true,
-                        )
-                        .clicked()
-                        {
-                            out.push(Command::UseCamera(Some(device.clone())));
-                            ui.close();
-                        }
+            Some(list) if list.is_empty() => {
+                let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-none"), None, false);
+            }
+            Some(list) => {
+                for device in list.into_iter().map(|c| c.name) {
+                    let on = current == Some(device.as_str());
+                    if crate::widgets::menu_row(
+                        ui,
+                        Some(Icon::Video),
+                        &device,
+                        on.then_some("✓"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        out.push(Command::UseCamera(Some(device.clone())));
+                        ui.close();
                     }
                 }
             }
-        });
+        }
+    });
     // A link: pasted, then Enter.
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();

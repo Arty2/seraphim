@@ -134,18 +134,22 @@ fn show_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command
         })
         .inner;
     if clicked {
-        let target = if open {
-            None
-        } else {
-            app.selected.clone().or_else(|| {
-                app.monitors()
-                    .iter()
-                    .find(|m| m.primary)
-                    .map(|m| m.key.clone())
-            })
-        };
-        out.push(Command::OpenPatternWindow(target));
+        out.push(Command::OpenPatternWindow(show_toggle(app)));
     }
+}
+
+/// What the Show button opens: nothing while the panel is open (it closes), else the
+/// panel for the selected monitor, or the primary when none is selected.
+pub(crate) fn show_toggle(app: &SeraphimApp) -> Option<MonitorKey> {
+    if app.pattern_window.is_some() {
+        return None;
+    }
+    app.selected.clone().or_else(|| {
+        app.monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.key.clone())
+    })
 }
 
 /// A tile being dragged on the Pixels canvas: where it started (desktop px) and where

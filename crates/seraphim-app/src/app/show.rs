@@ -194,6 +194,11 @@ impl SeraphimApp {
             .any(|c| self.show.is_audience(&c.key().id()))
     }
 
+    /// Whether the Show panel is open and docked beside the Inspector.
+    pub fn patterns_docked(&self) -> bool {
+        self.pattern_window.as_ref().is_some_and(|w| w.docked)
+    }
+
     /// The monitor the pattern window works on ([`super::PatternWindowState::target`]).
     pub fn pattern_target(&self) -> Option<&Monitor> {
         let w = self.pattern_window.as_ref()?;

@@ -83,7 +83,7 @@ fn title_id() -> egui::Id {
 
 /// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
 pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if app.pattern_window.is_none() || !app.settings.ui.patterns_docked {
+    if !app.patterns_docked() {
         return;
     }
     let Some((m, _)) = target(app) else {
@@ -106,7 +106,7 @@ pub fn floating_id() -> egui::ViewportId {
 /// Floating: a window of its own (where the system allows; otherwise egui draws it in
 /// Seraphim's window, where it can't be dragged about).
 pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+    if app.pattern_window.is_none() || app.patterns_docked() {
         return;
     }
     let Some((m, title)) = target(app) else {
@@ -208,7 +208,7 @@ fn height_edges(ui: &mut Ui) {
 /// The floating panel's window title as last given to it, while it's open and floating.
 /// (It carries a running timer, so it's read back rather than worked out again.)
 pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
-    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+    if app.pattern_window.is_none() || app.patterns_docked() {
         return None;
     }
     ctx.data(|d| d.get_temp(title_id()))
@@ -242,6 +242,30 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
+    // Tooltips here wrap at the content's width, so they stay inside the panel (a window
+    // of its own, or the main window's right edge) with its padding clear on each side,
+    // and get more room inside. egui reads both from the global style while it shows a
+    // tooltip, so they're set for the panel and put back after.
+    let ctx = ui.ctx().clone();
+    let before = ctx.global_style();
+    ctx.global_style_mut(|s| {
+        s.spacing.tooltip_width = WIDTH;
+        s.spacing.menu_margin = egui::Margin::same(theme::TOOLTIP_MARGIN);
+    });
+    panel_contents(ui, app, m, scroll_id, out);
+    ctx.global_style_mut(|s| {
+        s.spacing.tooltip_width = before.spacing.tooltip_width;
+        s.spacing.menu_margin = before.spacing.menu_margin;
+    });
+}
+
+fn panel_contents(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    scroll_id: &str,
+    out: &mut Vec<Command>,
+) {
     // Not while a field or a focused button has the keyboard. With the pointer over the
     // panel, or its Timer focused (a global shortcut), the Timer's keys work on its
     // screen: digits typed make a countdown, the numpad adjusts it, and the timer keys.
@@ -369,7 +393,7 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
         ui.ctx()
             .data_mut(|d| d.insert_temp(media_area_id(), *media));
-        if app.settings.ui.patterns_docked {
+        if app.patterns_docked() {
             // Docked, the drop also reaches the main window's own handling: it leaves
             // this one alone.
             ui.ctx()

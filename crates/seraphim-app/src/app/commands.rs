@@ -579,13 +579,31 @@ impl SeraphimApp {
                 if target.is_none() {
                     self.timer_focus = None;
                 }
-                let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
-                self.pattern_window = target.map(|k| PatternWindowState {
-                    on_top,
-                    last: Some(k),
+                // The panel follows the selection: opened for a monitor, that monitor is
+                // selected, so it shows that one whichever was selected before.
+                if let Some(k) = &target
+                    && self.selected.as_ref() != Some(k)
+                {
+                    self.dispatch(ctx, Command::Select(k.clone()));
+                }
+                // Floating, it may be open already behind Seraphim's window: brought to
+                // the front, so the click that opened it always shows it.
+                if target.is_some() && self.pattern_window.is_some() && !self.patterns_docked() {
+                    ctx.send_viewport_cmd_to(
+                        crate::views::pattern_window::floating_id(),
+                        ViewportCommand::Focus,
+                    );
+                }
+                let in_widget = self.widget.is_some();
+                self.pattern_window = target.map(|k| {
+                    PatternWindowState::opened(self.pattern_window.as_ref(), k, in_widget)
                 });
             }
-            Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
+            Command::DockPatternWindow(dock) => {
+                if let Some(w) = &mut self.pattern_window {
+                    w.docked = dock;
+                }
+            }
             Command::PinPatternWindow(pin) => {
                 if let Some(w) = &mut self.pattern_window {
                     w.on_top = pin;

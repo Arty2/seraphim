@@ -1,10 +1,10 @@
 //! Widget mode (mockups 10, 11): the monitors' live previews to scale in a small window
-//! with no taskbar button. On hover, Interactive sits top-left, Pin and "exit widget
-//! mode" top-right. With Interactive on, the previews work as on the canvas: hover
-//! outlines a window, click focuses, drag moves (onto another tile: sends it there),
-//! double-click maximizes. Drag the background to move the widget; double-click it or
-//! use the tray icon to return to the full window. Previews run at Settings → Previews →
-//! Widget Frame Rate.
+//! with no taskbar button. On hover, Interactive sits top-left; Pin, Show (the Show
+//! panel, floating beside it) and "exit widget mode" top-right. With Interactive on, the
+//! previews work as on the canvas: hover outlines a window, click focuses, drag moves
+//! (onto another tile: sends it there), double-click maximizes. Drag the background to
+//! move the widget; double-click it or use the tray icon to return to the full window.
+//! Previews run at Settings → Previews → Widget Frame Rate.
 
 use std::collections::HashMap;
 
@@ -40,7 +40,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             if bg.double_clicked() {
                 out.push(Command::WidgetMode);
             }
-            bg.on_hover_text_at_pointer(app.i18n.t("widget-tip"));
 
             let monitors: Vec<&Monitor> = app
                 .monitors()
@@ -55,12 +54,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     theme::small(),
                     theme::TEXT3,
                 );
-            } else {
+            }
+            let mut taken = Vec::new();
+            if !monitors.is_empty() {
                 let hovered = ui.rect_contains_pointer(rect);
-                tiles(ui, app, &monitors, rect, hovered, out);
+                taken = tiles(ui, app, &monitors, rect, hovered, out);
             }
             if ui.rect_contains_pointer(rect) {
                 controls(ui, app, rect, out);
+                taken.push(Rect::from_min_size(
+                    rect.min,
+                    vec2(rect.width(), CONTROLS_H),
+                ));
+            }
+            // "Drag to move it" only over the empty background: over the buttons and
+            // tiles their own tips show.
+            let pointer = ui.ctx().pointer_hover_pos();
+            if pointer.is_some_and(|p| !taken.iter().any(|r| r.contains(p))) {
+                bg.on_hover_text_at_pointer(app.i18n.t("widget-tip"));
             }
         });
 }
@@ -72,7 +83,7 @@ fn tiles(
     rect: Rect,
     hovered: bool,
     out: &mut Vec<Command>,
-) {
+) -> Vec<Rect> {
     let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
     // The whole widget: the buttons show over the previews only while hovered, on a
     // band that fades from dark, so no empty strip is kept for them.
@@ -172,6 +183,11 @@ fn tiles(
     // The capture side sizes frames to the tiles.
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
+    // Each tile with its badge row above it: what has tips of its own.
+    rects
+        .iter()
+        .map(|r| Rect::from_min_max(pos2(r.left(), r.top() - BADGE - 4.0), r.max))
+        .collect()
 }
 
 /// Hover controls over a dark gradient: Interactive and the frame rate (left), the
@@ -243,17 +259,17 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 });
         },
     );
-    // Debug's readout, as on the canvas, left of Pin.
+    // Right to left: exit, Show, Pin, then Debug's readout (as on the canvas).
     super::usage::readout(
         ui,
         app,
-        pos2(rect.right() - 2.0 * s - 20.0, rect.top() + 6.0 + s / 2.0),
+        pos2(rect.right() - 3.0 * s - 26.0, rect.top() + 6.0 + s / 2.0),
         Align2::RIGHT_CENTER,
     );
     let pin_tip = t("sc-pin");
     place(
         ui,
-        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
+        pos2(rect.right() - 3.0 * s - 18.0, rect.top() + 6.0),
         &mut |ui| {
             if Btn::icon(Icon::Pin)
                 .on(app.settings.ui.pinned)
@@ -262,6 +278,22 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 .clicked()
             {
                 out.push(Command::TogglePin);
+            }
+        },
+    );
+    // Show: the Show panel, floating beside the widget.
+    let show_tip = t("show-button-tip");
+    place(
+        ui,
+        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
+        &mut |ui| {
+            if Btn::icon(Icon::FitToScreen)
+                .on(app.pattern_window.is_some())
+                .tip(&show_tip)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
             }
         },
     );
