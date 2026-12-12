@@ -29,6 +29,10 @@ impl SeraphimApp {
         }
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
+        // Media put back on a screen Stop blacked out: its black lifts.
+        if before.media.is_none() && after.media.is_some() {
+            self.resume_after_stop(ctx, Some(gdi_name));
+        }
     }
 
     /// The monitor whose tile the pointer is over (canvas), by display name.
@@ -192,6 +196,11 @@ impl SeraphimApp {
             .changes(self.monitors())
             .iter()
             .any(|c| self.show.is_audience(&c.key().id()))
+    }
+
+    /// Whether the Show panel is open and docked beside the Inspector.
+    pub fn patterns_docked(&self) -> bool {
+        self.pattern_window.as_ref().is_some_and(|w| w.docked)
     }
 
     /// The monitor the pattern window works on ([`super::PatternWindowState::target`]).

@@ -19,7 +19,7 @@ use super::{WIDTH, any_live, edit};
 /// bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let docked = app.settings.ui.patterns_docked;
+    let docked = app.patterns_docked();
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
     // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
     let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
@@ -80,17 +80,15 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             .kind(Kind::Quiet)
             .tip(&t("show-panel-pick-tip"))
             .show(ui);
-        egui::Popup::menu(&pick)
-            .frame(crate::widgets::popup_frame())
-            .show(|ui| {
-                for other in app.monitors().iter().filter(|o| o.mirror_of.is_none()) {
-                    let label = format!("{} · {}", other.number, crate::specs::title(other));
-                    if crate::widgets::menu_row(ui, None, &label, None, true).clicked() {
-                        out.push(Command::Select(other.key.clone()));
-                        ui.close();
-                    }
+        crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
+            for other in app.monitors().iter().filter(|o| o.mirror_of.is_none()) {
+                let label = format!("{} · {}", other.number, crate::specs::title(other));
+                if crate::widgets::menu_row(ui, None, &label, None, true).clicked() {
+                    out.push(Command::Select(other.key.clone()));
+                    ui.close();
                 }
-            });
+            }
+        });
         // Right to left: Close, Pin, Dock / Float.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if close
@@ -268,10 +266,7 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
     let h = (w * aspect).min(w * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
-    let everything = Screen {
-        staged: seraphim_core::show::Staged::default(),
-        ..s.clone()
-    };
+    let everything = s.preview();
     let black = app.is_blacked_out(&m.gdi_name);
     ui.horizontal(|ui| {
         for (screen, live) in [(&everything, false), (&s.live(), true)] {

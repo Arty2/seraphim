@@ -1,7 +1,9 @@
 //! The Show panel: what a screen shows, in four sections (Timer, Media, Masks,
-//! Patterns), each in Preview or Live, under a header that stays put. Floating, it's a
-//! window of its own beside Seraphim's (default); docked, a pane right of the canvas, beside the Inspector. It
-//! works on the selected monitor (its title bar picks another); pinned, it stays on top.
+//! Patterns), each in Preview or Live, under a header that stays put. Opened from the
+//! full window it's docked, a pane right of the canvas beside the Inspector; from the
+//! widget it floats, a window of its own beside it; Dock / Float switches while it's
+//! open. It works on the selected monitor (its title bar picks another); pinned, it
+//! stays on top.
 //! Floating, it has no title bar: its header's title row moves it, and its × closes it.
 //! It closes with Esc, the canvas's Show button or, floating or docked in the Tabular
 //! view, its own ×; it stays open while you work elsewhere.
@@ -33,17 +35,24 @@ const WIDTH: f32 = 4.0 * 84.0;
 /// padding, so everything lines up on both sides.
 const PANEL_W: f32 = WIDTH + 2.0 * PAD;
 
+/// The floating panel's tallest, points: taller than any screen, and finite. winit turns
+/// a window's largest size into whole pixels for Windows (`ptMaxTrackSize`, an `i32`);
+/// an infinite height came out as -1, and the first drag of an edge shrank the panel to
+/// a sliver that couldn't be clicked.
+const MAX_FLOAT_H: f32 = 8192.0;
+
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
 const DOCKED_W: f32 = PANEL_W + 1.0;
 
-/// Whether a section's content is on the screen, waiting on Stage, or not set.
+/// Whether a section's content is waiting in Preview, on the screen, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
-    if !s.has(section) {
-        LiveMark::None
-    } else if s.staged.get(section) {
+    if s.staged.get(section) && s.has(section) {
         LiveMark::Waiting
-    } else {
+    } else if s.on_screen(section) {
+        // Live, or in Preview with nothing waiting: the screen shows its own.
         LiveMark::Live
+    } else {
+        LiveMark::None
     }
 }
 
@@ -83,7 +92,7 @@ fn title_id() -> egui::Id {
 
 /// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
 pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if app.pattern_window.is_none() || !app.settings.ui.patterns_docked {
+    if !app.patterns_docked() {
         return;
     }
     let Some((m, _)) = target(app) else {
@@ -106,7 +115,7 @@ pub fn floating_id() -> egui::ViewportId {
 /// Floating: a window of its own (where the system allows; otherwise egui draws it in
 /// Seraphim's window, where it can't be dragged about).
 pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+    if app.pattern_window.is_none() || app.patterns_docked() {
         return;
     }
     let Some((m, title)) = target(app) else {
@@ -120,7 +129,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_inner_size([PANEL_W, 640.0])
         // Only the height changes.
         .with_min_inner_size([PANEL_W, 240.0])
-        .with_max_inner_size([PANEL_W, f32::INFINITY])
+        .with_max_inner_size([PANEL_W, MAX_FLOAT_H])
         .with_resizable(true)
         // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
         // title still names it on the taskbar (the timer first while one runs).
@@ -208,7 +217,7 @@ fn height_edges(ui: &mut Ui) {
 /// The floating panel's window title as last given to it, while it's open and floating.
 /// (It carries a running timer, so it's read back rather than worked out again.)
 pub fn window_title(ctx: &egui::Context, app: &SeraphimApp) -> Option<String> {
-    if app.pattern_window.is_none() || app.settings.ui.patterns_docked {
+    if app.pattern_window.is_none() || app.patterns_docked() {
         return None;
     }
     ctx.data(|d| d.get_temp(title_id()))
@@ -242,6 +251,30 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
+    // Tooltips here wrap at the content's width, so they stay inside the panel (a window
+    // of its own, or the main window's right edge) with its padding clear on each side,
+    // and get more room inside. egui reads both from the global style while it shows a
+    // tooltip, so they're set for the panel and put back after.
+    let ctx = ui.ctx().clone();
+    let before = ctx.global_style();
+    ctx.global_style_mut(|s| {
+        s.spacing.tooltip_width = WIDTH;
+        s.spacing.menu_margin = egui::Margin::same(theme::TOOLTIP_MARGIN);
+    });
+    panel_contents(ui, app, m, scroll_id, out);
+    ctx.global_style_mut(|s| {
+        s.spacing.tooltip_width = before.spacing.tooltip_width;
+        s.spacing.menu_margin = before.spacing.menu_margin;
+    });
+}
+
+fn panel_contents(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    scroll_id: &str,
+    out: &mut Vec<Command>,
+) {
     // Not while a field or a focused button has the keyboard. With the pointer over the
     // panel, or its Timer focused (a global shortcut), the Timer's keys work on its
     // screen: digits typed make a countdown, the numpad adjusts it, and the timer keys.
@@ -369,7 +402,7 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     if let Some((media, _)) = areas.iter().find(|(_, s)| *s == Section::Media) {
         ui.ctx()
             .data_mut(|d| d.insert_temp(media_area_id(), *media));
-        if app.settings.ui.patterns_docked {
+        if app.patterns_docked() {
             // Docked, the drop also reaches the main window's own handling: it leaves
             // this one alone.
             ui.ctx()

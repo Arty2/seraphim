@@ -86,6 +86,17 @@ unsafe=$(grep -rn --include='*.rs' -E '(^|[^_[:alnum:]])unsafe *(\{|fn|impl|exte
   || fail "unsafe outside seraphim-win:
 $unsafe"
 
+# Menus size themselves (widgets::fit_menu, or a width of their own): egui lays an
+# unsized menu out at its default area width, far wider than its rows.
+menus=$(grep -rn --include='*.rs' -A8 -E 'Popup::(menu|context_menu)\(' crates/seraphim-app/src \
+  | grep -v '/widgets\.rs[:-]' | awk '
+  /Popup::(menu|context_menu)\(/ && /\.rs:[0-9]+:/ { if (site && !sized) print site; site=$0; sized=0 }
+  /fit_menu|\.width\(|menu_begin|set_width|set_min_width|choice_menu_width/ { sized=1 }
+  END { if (site && !sized) print site }')
+[ -z "$menus" ] && ok "every menu sizes itself" \
+  || fail "size these menus (widgets::fit_menu, or .width(…)):
+$menus"
+
 # Never the open-folder icon (AGENTS.md, Work): a plain folder shows a folder,
 # folder--add picks a file. build.rs turns every file in the folder into an icon.
 if need assets/icons/carbon; then

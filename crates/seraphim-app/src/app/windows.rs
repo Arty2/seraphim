@@ -6,6 +6,13 @@ use seraphim_core::settings::View;
 
 use super::SeraphimApp;
 
+/// How long a window that may go full screen is kept behind Seraphim: apps take a moment
+/// after the key (a browser animates into full screen; PowerPoint opens its slide show).
+const KEEP_BEHIND: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How often it's put back behind meanwhile: often enough that it's never seen over
+/// Seraphim for more than a blink.
+const KEEP_BEHIND_STEP: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl SeraphimApp {
     /// Read-only: the Graphical view with the Inspector closed. Monitors can't be picked
     /// or moved, and staging (Staged, Apply, Undo, History) is out of sight; windows on
@@ -44,6 +51,52 @@ impl SeraphimApp {
             seraphim_win::winlist::run(w.hwnd, cmd);
         }
         self.windows_at = None;
+    }
+
+    /// After a window command that can make `hwnd` fill its screen (maximize, a
+    /// keystroke such as F11, borderless, its double-click action): on Seraphim's own
+    /// screen, the window is kept behind Seraphim for a moment, as the app may go full
+    /// screen a little after the key, so it doesn't cover Seraphim.
+    pub(super) fn guard_behind(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) {
+        use seraphim_win::winlist::WindowCommand;
+        let fills = matches!(
+            cmd,
+            WindowCommand::Maximize | WindowCommand::Keys(_) | WindowCommand::Borderless
+        );
+        if !fills || self.is_demo() || self.hidden {
+            return;
+        }
+        let (Some(me), Some(w)) = (
+            self.self_rect,
+            self.windows.iter().find(|w| w.hwnd == hwnd).map(|w| w.rect),
+        ) else {
+            return;
+        };
+        let screens: Vec<IRect> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.rect)
+            .collect();
+        if seraphim_core::winactions::keep_behind(&screens, &w, &me, self.maximized) {
+            self.keep_behind = Some((hwnd, std::time::Instant::now() + KEEP_BEHIND));
+        }
+    }
+
+    /// Keeps the window [`Self::guard_behind`] chose just behind Seraphim until its time
+    /// is up. It keeps the keyboard, so its keys still work.
+    pub(super) fn keep_behind_tick(&mut self, ctx: &egui::Context) {
+        let Some((hwnd, until)) = self.keep_behind else {
+            return;
+        };
+        if std::time::Instant::now() >= until {
+            self.keep_behind = None;
+            return;
+        }
+        if let Some(me) = self.hwnd {
+            seraphim_win::shell::place_below(seraphim_win::Hwnd(hwnd), me);
+        }
+        ctx.request_repaint_after(KEEP_BEHIND_STEP);
     }
 
     /// Demo mode: a window command on the made-up windows.

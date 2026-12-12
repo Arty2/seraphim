@@ -134,18 +134,22 @@ fn show_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command
         })
         .inner;
     if clicked {
-        let target = if open {
-            None
-        } else {
-            app.selected.clone().or_else(|| {
-                app.monitors()
-                    .iter()
-                    .find(|m| m.primary)
-                    .map(|m| m.key.clone())
-            })
-        };
-        out.push(Command::OpenPatternWindow(target));
+        out.push(Command::OpenPatternWindow(show_toggle(app)));
     }
+}
+
+/// What the Show button opens: nothing while the panel is open (it closes), else the
+/// panel for the selected monitor, or the primary when none is selected.
+pub(crate) fn show_toggle(app: &SeraphimApp) -> Option<MonitorKey> {
+    if app.pattern_window.is_some() {
+        return None;
+    }
+    app.selected.clone().or_else(|| {
+        app.monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.key.clone())
+    })
 }
 
 /// A tile being dragged on the Pixels canvas: where it started (desktop px) and where
@@ -1409,29 +1413,33 @@ pub(crate) fn interactive(
     if !map.iter().any(|(t, _)| *t == inner) {
         return;
     }
-    // `empty_passes`: away from any window the tile is left to what's under it (the
-    // widget's own drag and double-click), unless a window drag is under way.
-    if empty_passes
+    // `empty_passes`: away from any window, a drag is left to what's under it (the
+    // widget moves), unless a window drag is under way; clicks still come here, for
+    // Move Pointer Here, and a double-click there does the widget's own (back to the
+    // full window).
+    let desktop_only = empty_passes
         && ui
             .ctx()
             .data(|d| d.get_temp::<WinDrag>(win_drag_id()))
             .is_none()
-    {
-        let over_window = ui
+        && !ui
             .ctx()
             .pointer_hover_pos()
             .filter(|p| inner.contains(*p))
             .and_then(|p| to_desktop(map, p))
             .is_some_and(|at| app.windows.iter().any(|w| contains(&w.rect, at)));
-        if !over_window {
-            return;
-        }
-    }
     let resp = ui.interact(
         inner,
         Id::unique(("interactive", &now.key)),
-        Sense::click_and_drag(),
+        if desktop_only {
+            Sense::click()
+        } else {
+            Sense::click_and_drag()
+        },
     );
+    if desktop_only && resp.double_clicked() {
+        out.push(Command::WidgetMode);
+    }
     // A click brings the window under it forward (once it's clearly not a double-click);
     // a double-click runs that window's double-click action without bringing it forward.
     // The pointer stays where it is: on a screen the audience sees it would show.
@@ -1473,8 +1481,8 @@ pub(crate) fn interactive(
         ui.ctx().data_mut(|d| d.insert_temp(menu_id, hit));
     }
     if let Some((spot, hwnd)) = ui.ctx().data(|d| d.get_temp::<PointerMenu>(menu_id)) {
-        let shown = resp.context_menu(|ui| {
-            crate::widgets::menu_begin(ui);
+        // In the widget, in a window of its own: the widget is too small to hold it.
+        let shown = crate::widgets::context_menu(&resp, empty_passes, |ui| {
             if crate::widgets::menu_row(
                 ui,
                 Some(Icon::Cursor1),
@@ -1493,7 +1501,7 @@ pub(crate) fn interactive(
                 window_menu(ui, app, w, out);
             }
         });
-        if shown.is_none() {
+        if !shown {
             ui.ctx().data_mut(|d| d.remove::<PointerMenu>(menu_id));
         }
     }

@@ -62,7 +62,7 @@ impl SeraphimApp {
             || self.staged_open
             || self.history_open
             || self.confirm.is_some()
-            || (self.pattern_window.is_some() && self.settings.ui.patterns_docked)
+            || self.patterns_docked()
             || ctx.egui_wants_keyboard_input();
         if busy {
             self.last_escape = None;
@@ -267,6 +267,10 @@ impl SeraphimApp {
         let Some(outer) = outer else {
             return;
         };
+        // A docked Show panel has nowhere to go in the widget: it floats instead.
+        if let Some(w) = &mut self.pattern_window {
+            w.docked = false;
+        }
         self.widget = Some(WidgetRestore {
             rect: outer,
             maximized: self.maximized,

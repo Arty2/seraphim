@@ -67,8 +67,15 @@ impl SeraphimApp {
             // Always a way out: no minimizing onto a blacked-out screen.
             Command::Minimize if self.minimize_blocked() => {}
             Command::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
-            Command::ToggleBlackout(gdi) => self.toggle_blackout(ctx, gdi),
-            Command::FadeBlackout(gdi) => self.fade_blackout(ctx, gdi),
+            // A blackout changed by hand is yours: playing again leaves it.
+            Command::ToggleBlackout(gdi) => {
+                self.stop_blackouts.retain(|g| *g != gdi);
+                self.toggle_blackout(ctx, gdi);
+            }
+            Command::FadeBlackout(gdi) => {
+                self.stop_blackouts.retain(|g| *g != gdi);
+                self.fade_blackout(ctx, gdi);
+            }
             Command::BlackoutOthers(keep, on) => {
                 let others: Vec<String> = self
                     .others_than(&keep)
@@ -115,6 +122,7 @@ impl SeraphimApp {
                     self.demo_window(hwnd, preferred.into());
                 } else {
                     seraphim_win::winlist::run_preferred(hwnd, preferred);
+                    self.guard_behind(hwnd, preferred.into());
                 }
                 self.windows_at = None;
             }
@@ -126,6 +134,7 @@ impl SeraphimApp {
                     self.demo_window(hwnd, cmd);
                 } else {
                     seraphim_win::winlist::run(hwnd, cmd);
+                    self.guard_behind(hwnd, cmd);
                 }
                 self.windows_at = None;
             }
@@ -554,7 +563,7 @@ impl SeraphimApp {
                 self.edit_screen(ctx, &gdi, |s| {
                     edit.apply(s, now);
                     if direct {
-                        s.staged = seraphim_core::show::Staged::default();
+                        s.stage_all(false);
                     }
                 });
             }
@@ -579,13 +588,31 @@ impl SeraphimApp {
                 if target.is_none() {
                     self.timer_focus = None;
                 }
-                let on_top = self.pattern_window.as_ref().is_some_and(|w| w.on_top);
-                self.pattern_window = target.map(|k| PatternWindowState {
-                    on_top,
-                    last: Some(k),
+                // The panel follows the selection: opened for a monitor, that monitor is
+                // selected, so it shows that one whichever was selected before.
+                if let Some(k) = &target
+                    && self.selected.as_ref() != Some(k)
+                {
+                    self.dispatch(ctx, Command::Select(k.clone()));
+                }
+                // Floating, it may be open already behind Seraphim's window: brought to
+                // the front, so the click that opened it always shows it.
+                if target.is_some() && self.pattern_window.is_some() && !self.patterns_docked() {
+                    ctx.send_viewport_cmd_to(
+                        crate::views::pattern_window::floating_id(),
+                        ViewportCommand::Focus,
+                    );
+                }
+                let in_widget = self.widget.is_some();
+                self.pattern_window = target.map(|k| {
+                    PatternWindowState::opened(self.pattern_window.as_ref(), k, in_widget)
                 });
             }
-            Command::DockPatternWindow(dock) => self.settings.ui.patterns_docked = dock,
+            Command::DockPatternWindow(dock) => {
+                if let Some(w) = &mut self.pattern_window {
+                    w.docked = dock;
+                }
+            }
             Command::PinPatternWindow(pin) => {
                 if let Some(w) = &mut self.pattern_window {
                     w.on_top = pin;
@@ -842,6 +869,9 @@ impl SeraphimApp {
                 self.video_paused = !self.video_paused;
                 for o in self.outputs.values() {
                     o.win.set_video_paused(self.video_paused);
+                }
+                if !self.video_paused {
+                    self.resume_after_stop(ctx, None);
                 }
             }
             Command::SetVideoLoop(on) => {

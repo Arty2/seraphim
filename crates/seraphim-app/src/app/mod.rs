@@ -406,6 +406,9 @@ pub struct SeraphimApp {
     /// The screen's position as last seen, and when: the picture runs on from it
     /// between the player's reports.
     live_seen: Option<(f64, std::time::Instant)>,
+    /// A video waiting in Preview, which no screen plays: when the panel's copy of it
+    /// started, the clock it plays by.
+    preview_started: Option<(String, std::time::Instant)>,
     /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
     /// play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
@@ -480,6 +483,11 @@ pub struct SeraphimApp {
     /// The foreground window last frame. When it changes the taskbar may have raised
     /// itself over the overlays, so they're put back on top.
     last_foreground: Option<seraphim_win::Hwnd>,
+    /// When the overlays were last put back in order by the once-a-second check.
+    last_restack: Option<std::time::Instant>,
+    /// A window that was just maximized or sent a full-screen key on Seraphim's screen,
+    /// kept behind Seraphim until then ([`Self::keep_behind_tick`]).
+    keep_behind: Option<(isize, std::time::Instant)>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -536,6 +544,9 @@ pub struct SeraphimApp {
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
+    /// The screens Stop faded to black: playing again lifts their black
+    /// ([`Self::resume_after_stop`]).
+    stop_blackouts: Vec<String>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
@@ -946,6 +957,7 @@ impl SeraphimApp {
             live_video: None,
             live_video_tex: None,
             live_seen: None,
+            preview_started: None,
             mpv: mpv_exe.is_some(),
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
@@ -993,6 +1005,8 @@ impl SeraphimApp {
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
             last_foreground: None,
+            last_restack: None,
+            keep_behind: None,
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -1041,6 +1055,7 @@ impl SeraphimApp {
             identify_demo: false,
             above_overlays: false,
             video_stopping: None,
+            stop_blackouts: Vec::new(),
             bells_checked: None,
             recent_checked: false,
             recent_gone: None,
@@ -1445,6 +1460,12 @@ impl SeraphimApp {
         if (self.hidden || minimized) && s.preview.pause_when_hidden {
             return Vec::new();
         }
+        // The floating Show panel is Seraphim's too: with it in front, the app is.
+        let panel_focused = views::pattern_window::window_title(ctx, self).is_some()
+            && ctx.input_for(views::pattern_window::floating_id(), |i| {
+                i.viewport().focused.unwrap_or(false)
+            });
+        let focused = focused || panel_focused;
         let background = !focused || occluded || self.hidden || minimized;
         let mut interval_ms = match s.ui.view {
             _ if self.widget.is_some() => 1000 / s.preview.widget_fps.max(1),
@@ -1641,6 +1662,7 @@ impl eframe::App for SeraphimApp {
             self.restack(ctx);
         }
         self.keep_overlays_up(ctx);
+        self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.sync_live_video(ctx);
@@ -1714,7 +1736,7 @@ impl eframe::App for SeraphimApp {
                             self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
                             // Floating, the panel is a window of its own: it takes the
                             // keyboard (its keys come to the window in front).
-                            if !self.settings.ui.patterns_docked {
+                            if !self.patterns_docked() {
                                 ctx.send_viewport_cmd_to(
                                     crate::views::pattern_window::floating_id(),
                                     ViewportCommand::Focus,
@@ -1892,10 +1914,8 @@ impl eframe::App for SeraphimApp {
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
             views::widget::show(ui, self, &mut cmds);
-            // A pinned Show panel stays up beside the widget.
-            if self.pattern_window.as_ref().is_some_and(|w| w.on_top) {
-                views::pattern_window::floating(ui, self, &mut cmds);
-            }
+            // The Show panel floats beside the widget.
+            views::pattern_window::floating(ui, self, &mut cmds);
             chrome::resize_edges(ui, &mut cmds);
             for cmd in cmds {
                 self.dispatch(&ctx, cmd);
@@ -2034,12 +2054,27 @@ pub struct PatternWindowState {
     pub on_top: bool,
     /// The monitor it was opened for (shown while none is selected).
     pub last: Option<MonitorKey>,
+    /// Docked beside the Inspector, rather than floating in a window of its own. Each
+    /// opening decides ([`Self::opened`]); Dock / Float changes it while it's open.
+    pub docked: bool,
 }
 
 impl PatternWindowState {
     /// The monitor it works on: the selected one, else the one it was opened for.
     pub fn target<'a>(&'a self, selected: Option<&'a MonitorKey>) -> Option<&'a MonitorKey> {
         selected.or(self.last.as_ref())
+    }
+
+    /// The panel opened for `key`, from the widget (`in_widget`) or the full window,
+    /// replacing `before` (the panel as it was, if open). From the full window it starts
+    /// docked; from the widget it floats, as the widget has nowhere to dock it. Already
+    /// open in the full window, it stays as it was.
+    pub fn opened(before: Option<&Self>, key: MonitorKey, in_widget: bool) -> Self {
+        PatternWindowState {
+            on_top: before.is_some_and(|w| w.on_top),
+            last: Some(key),
+            docked: !in_widget && before.is_none_or(|w| w.docked),
+        }
     }
 }
 
@@ -2070,10 +2105,34 @@ mod pattern_window_tests {
         let w = PatternWindowState {
             on_top: true,
             last: Some(key(1)),
+            docked: false,
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));
         assert_eq!(w.target(None), Some(&key(1)));
+    }
+
+    #[test]
+    fn docked_from_the_window_floating_from_the_widget() {
+        let opened = |before: Option<&PatternWindowState>, widget| {
+            PatternWindowState::opened(before, key(1), widget)
+        };
+        assert!(opened(None, false).docked, "the full window docks it");
+        assert!(!opened(None, true).docked, "the widget floats it");
+        // Floated by hand, opened again for another monitor: still floating.
+        let floating = PatternWindowState {
+            docked: false,
+            ..opened(None, false)
+        };
+        assert!(!opened(Some(&floating), false).docked);
+        // Docked, then opened from the widget: it floats (the widget can't dock it).
+        assert!(!opened(Some(&opened(None, false)), true).docked);
+        // Pinning carries over.
+        let pinned = PatternWindowState {
+            on_top: true,
+            ..opened(None, true)
+        };
+        assert!(opened(Some(&pinned), true).on_top);
     }
 }
 
@@ -2096,9 +2155,10 @@ pub enum ScreenEdit {
     MaskWhite(bool),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
-    /// Hold a section on Stage (true) or put it Live.
+    /// A section to Preview (true; the screen keeps what it shows and the section starts
+    /// empty), or Live (what waits in it goes on the screen).
     Stage(seraphim_core::show::Section, bool),
-    /// Every section on Stage, or every one Live.
+    /// Every section to Preview, or every one Live.
     StageAll(bool),
     /// A section back as it started (nothing set), in Preview.
     Clear(seraphim_core::show::Section),
@@ -2140,8 +2200,9 @@ impl ScreenEdit {
             ScreenEdit::Message(m) => s.message.clone_from(m),
             ScreenEdit::Mask(m) => s.mask = *m,
             ScreenEdit::MaskWhite(white) => s.mask_white = *white,
-            ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
-            ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
+            ScreenEdit::Stage(section, true) => s.to_preview(*section),
+            ScreenEdit::Stage(section, false) => s.go_live(*section),
+            ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {

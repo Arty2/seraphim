@@ -74,6 +74,7 @@ impl SeraphimApp {
                     for o in self.outputs.values() {
                         o.win.set_video_paused(false);
                     }
+                    self.resume_after_stop(ctx, None);
                 }
                 if path.is_file() && before.as_deref() != Some(name.as_str()) {
                     // Its contents, not only its name: a picture renamed .mp4 is taken
@@ -353,12 +354,34 @@ impl SeraphimApp {
         let camera = name
             .as_deref()
             .is_some_and(|n| seraphim_core::video::camera_of(n).is_some());
+        // Waiting in Preview on the panel's screen: no screen plays it, so the copy plays
+        // from the start by its own clock.
+        let waiting = self
+            .pattern_target()
+            .map(|m| self.show.screen(&m.key.id()))
+            .is_some_and(|s| s.media.is_some() && s.staged.media);
         // A file follows the screen that plays it; a camera has no time to follow.
+        let screen_at = name
+            .as_ref()
+            .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()));
+        let own_clock = match (&name, screen_at, waiting) {
+            (Some(n), None, true) if !camera => {
+                let started = match &self.preview_started {
+                    Some((was, at)) if was == n => *at,
+                    _ => std::time::Instant::now(),
+                };
+                self.preview_started = Some((n.clone(), started));
+                Some(started.elapsed().as_secs_f64())
+            }
+            _ => {
+                self.preview_started = None;
+                None
+            }
+        };
         let at = if camera {
             Some(0.0)
         } else {
-            name.as_ref()
-                .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()))
+            screen_at.or(own_clock)
         };
         let (Some(name), Some(at)) = (name, at) else {
             self.live_video = None;
@@ -546,7 +569,7 @@ impl SeraphimApp {
         // On the docked Show panel's Media section: the panel takes it (`DropMedia`).
         let on_panel: Option<egui::Rect> = ctx
             .data(|d| d.get_temp(crate::views::pattern_window::media_drop_id()))
-            .filter(|_| self.pattern_window.is_some() && self.settings.ui.patterns_docked);
+            .filter(|_| self.patterns_docked());
         if on_panel.is_some_and(|r| at.is_some_and(|p| r.contains(p))) {
             return;
         }

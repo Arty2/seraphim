@@ -10,7 +10,7 @@ members = [
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.4.5"
+version = "0.4.6"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -18,8 +18,8 @@ repository = "https://github.com/Arty2/seraphim"
 rust-version = "1.97"
 
 [workspace.dependencies]
-seraphim-core = { path = "crates/seraphim-core", version = "0.4.5" }
-seraphim-win = { path = "crates/seraphim-win", version = "0.4.5" }
+seraphim-core = { path = "crates/seraphim-core", version = "0.4.6" }
+seraphim-win = { path = "crates/seraphim-win", version = "0.4.6" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

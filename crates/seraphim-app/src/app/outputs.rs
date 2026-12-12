@@ -254,10 +254,10 @@ impl SeraphimApp {
             .values()
             .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
         // Only clocks on connected screens have tiles to tick on.
-        let on_tiles = self
-            .monitors()
-            .iter()
-            .any(|m| self.show.screen(&m.key.id()).clock.is_some());
+        let on_tiles = self.monitors().iter().any(|m| {
+            let s = self.show.screen(&m.key.id());
+            s.clock.is_some() || s.on_air.clock.is_some()
+        });
         if any || on_tiles {
             // The next second, on the screens and on the tiles.
             ctx.request_repaint_after(CLOCK_TICK);
@@ -277,6 +277,7 @@ impl SeraphimApp {
         for g in &screens {
             if !self.is_blacked_out(g) {
                 self.fade_blackout(ctx, g.clone());
+                self.stop_blackouts.push(g.clone());
             }
         }
         let ms = u64::from(self.settings.test_pattern.fade_ms);
@@ -305,6 +306,30 @@ impl SeraphimApp {
         self.video_paused = true;
         for o in self.outputs.values() {
             o.win.set_video_paused(true);
+        }
+    }
+
+    /// Playing again after Stop: the screens Stop faded to black fade back (a blackout of
+    /// your own stays), and a Stop still fading leaves the media where it is. `only`:
+    /// just that screen (its media put back), else every one.
+    pub(super) fn resume_after_stop(&mut self, ctx: &Context, only: Option<&str>) {
+        if self.stop_blackouts.is_empty() {
+            return;
+        }
+        if only.is_none() {
+            self.video_stopping = None;
+        }
+        let lift: Vec<String> = self
+            .stop_blackouts
+            .iter()
+            .filter(|g| only.is_none_or(|o| o == g.as_str()))
+            .cloned()
+            .collect();
+        self.stop_blackouts.retain(|g| !lift.contains(g));
+        for g in lift {
+            if self.is_blacked_out(&g) {
+                self.fade_blackout(ctx, g);
+            }
         }
     }
 
@@ -337,6 +362,7 @@ impl SeraphimApp {
             p.mask = from.mask;
             p.mask_white = from.mask_white;
             p.staged = from.staged;
+            p.on_air.clone_from(&from.on_air);
         });
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);
@@ -383,6 +409,9 @@ impl SeraphimApp {
                     self.video_paused = paused;
                     for o in self.outputs.values() {
                         o.win.set_video_paused(paused);
+                    }
+                    if !paused {
+                        self.resume_after_stop(ctx, None);
                     }
                 }
                 seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),

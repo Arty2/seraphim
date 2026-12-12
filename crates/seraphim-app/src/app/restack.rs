@@ -98,8 +98,18 @@ impl SeraphimApp {
             return;
         }
         let front = seraphim_win::shell::foreground();
-        if front != self.last_foreground {
+        // A blackout over a pattern, mask or picture on screen: put back in order every
+        // second too, not only when another window comes to the front, so whatever
+        // raises one of them (Windows or the app showing in it) never leaves it over
+        // the black for long.
+        let under_black = !self.blackouts.is_empty()
+            && (!self.outputs.is_empty() || self.masks.values().any(|v| !v.is_empty()));
+        let due = self
+            .last_restack
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1));
+        if front != self.last_foreground || (under_black && due) {
             self.last_foreground = front;
+            self.last_restack = Some(std::time::Instant::now());
             self.restack(ctx);
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
