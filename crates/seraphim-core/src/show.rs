@@ -1222,9 +1222,9 @@ impl Band {
     }
 }
 
-/// The message's colour under the clock: a light grey, so it reads below the digits
-/// without competing with them.
-pub const MESSAGE_RGB: [u8; 3] = [0xa8, 0xa8, 0xa8];
+/// The colour of a message on its own, with no clock: the clock's white. With a clock the
+/// message, the laps and PAUSED take the digits' colour ([`Band::rgb`]).
+pub const MESSAGE_RGB: [u8; 3] = WHITE;
 
 /// A paused countdown's digits and PAUSED: Carbon yellow 30.
 pub const YELLOW: [u8; 3] = [0xf1, 0xc2, 0x1b];
@@ -1440,8 +1440,8 @@ pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) ->
             });
         }
     }
-    // A stopwatch's laps, newest first, on a line above the count, in the message's
-    // grey; as many as fit the area's width, then `…`.
+    // A stopwatch's laps, newest first, on a line above the count, in the digits'
+    // colour; as many as fit the area's width, then `…`.
     if !face.laps.is_empty() {
         let lap_h = h * LAP_PCT / 100;
         let lap_scale = lap_h as f32 / cap;
@@ -1481,7 +1481,7 @@ pub fn clock_art_in(font: &crate::glyphs::Font<'_>, face: &Face, area: IRect) ->
                 out.push(ClockGlyph {
                     kind: GlyphKind::Lap,
                     mask,
-                    rgb: MESSAGE_RGB,
+                    rgb,
                 });
             }
             pen += font.advance(g) * lap_scale;
@@ -1965,7 +1965,7 @@ mod tests {
         let f = c.face(at(440, 0));
         assert_eq!(f.laps, vec!["1:52", "1:50", "1:53"], "newest first");
         assert_eq!(lap_text(3725), "1:02:05");
-        // Drawn above the count, in grey.
+        // Drawn above the count, in the digits' colour.
         if crate::glyphs::test_font() {
             let art = clock_art(&f, IRect::new(0, 0, 1920, 1080));
             let laps: Vec<&ClockGlyph> = art
@@ -1976,7 +1976,7 @@ mod tests {
             assert!(!laps.is_empty());
             assert!(
                 laps.iter()
-                    .all(|g| g.mask.rect.bottom() <= art.digits.y && g.rgb == MESSAGE_RGB)
+                    .all(|g| g.mask.rect.bottom() <= art.digits.y && g.rgb == f.band.rgb())
             );
         }
         // Reset clears them.

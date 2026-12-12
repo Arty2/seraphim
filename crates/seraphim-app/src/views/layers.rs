@@ -132,16 +132,28 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             icon.paint(ui, back(r), Color32::from_rgb(cr, cg, cb));
         }
         if face.paused {
-            message(ui, &p, &app.i18n.t("show-paused"), back(line));
+            message(
+                ui,
+                &p,
+                &app.i18n.t("show-paused"),
+                back(line),
+                tint(face.band.rgb()),
+            );
         } else if !screen.message.is_empty() {
-            message(ui, &p, &screen.message, back(line));
+            message(ui, &p, &screen.message, back(line), tint(face.band.rgb()));
         }
     } else if !screen.message.is_empty() {
         let area = screen
             .mask
             .map_or(IRect::new(0, 0, w as i32, h as i32), |mk| mk.visible(w, h));
         let line = seraphim_core::show::message_alone(area);
-        message(ui, &p, &screen.message, map(line));
+        message(
+            ui,
+            &p,
+            &screen.message,
+            map(line),
+            tint(seraphim_core::show::MESSAGE_RGB),
+        );
     }
     if let Some(mask) = screen.mask {
         let [mr, mg, mb] = screen.mask_rgb();
@@ -233,16 +245,13 @@ fn clock_texture(
     (tex, ink, art.digits, art.message)
 }
 
-/// The clock's message on the tile, as the screen draws it: grey, centred in its line at
+/// The clock's message on the tile, as the screen draws it: in the clock's colour, centred in its line at
 /// most 80 % of the line's height, smaller when that's too wide.
-fn message(ui: &Ui, p: &egui::Painter, text: &str, line: Rect) {
+fn message(ui: &Ui, p: &egui::Painter, text: &str, line: Rect, color: Color32) {
     let size = (line.height() * 0.8).max(1.0);
     let galley = |size: f32| {
-        ui.painter().layout_no_wrap(
-            text.to_owned(),
-            egui::FontId::proportional(size),
-            MESSAGE_GREY,
-        )
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(size), color)
     };
     let mut g = galley(size);
     let room = line.width() * 0.95;
@@ -250,14 +259,13 @@ fn message(ui: &Ui, p: &egui::Painter, text: &str, line: Rect) {
         g = galley((size * room / g.size().x).max(1.0));
     }
     let at = line.center() - g.size() / 2.0;
-    p.galley(at, g, MESSAGE_GREY);
+    p.galley(at, g, color);
 }
 
-/// The message's grey, as the screen draws it.
-const MESSAGE_GREY: Color32 = {
-    let [r, g, b] = seraphim_core::show::MESSAGE_RGB;
+/// A screen's text colour as an egui colour.
+fn tint([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
-};
+}
 
 /// A cue mark's silhouette ([`crate::app::marks::mark_silhouette`]) as a texture, made once per
 /// icon and size.

@@ -670,7 +670,7 @@ pub(super) fn render_whole(
                 (!screen.message.is_empty()).then(|| seraphim_win::pattern::Text {
                     text: screen.message.clone(),
                     rect,
-                    rgb: seraphim_core::show::MESSAGE_RGB,
+                    rgb: face.band.rgb(),
                 })
             };
             let countdown = c.mode.counts_down();
