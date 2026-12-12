@@ -78,12 +78,13 @@ pub(super) fn media_section(
                     ui.ctx().request_repaint();
                 }
             }
-            // A file plays along while its screen plays it; a camera always shows. A
-            // camera that can't be opened twice: the screen's own picture, while on it.
+            // A file plays along while its screen plays it, or while it waits in Preview
+            // (by its own clock); a camera always shows. A camera that can't be opened
+            // twice: the screen's own picture, while on it.
             let live = app
                 .live_video_tex
                 .as_ref()
-                .filter(|_| camera || shown)
+                .filter(|_| camera || on)
                 .or_else(|| {
                     (camera && shown)
                         .then(|| app.previews.texture(&m.gdi_name))

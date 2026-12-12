@@ -406,6 +406,9 @@ pub struct SeraphimApp {
     /// The screen's position as last seen, and when: the picture runs on from it
     /// between the player's reports.
     live_seen: Option<(f64, std::time::Instant)>,
+    /// A video waiting in Preview, which no screen plays: when the panel's copy of it
+    /// started, the clock it plays by.
+    preview_started: Option<(String, std::time::Instant)>,
     /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
     /// play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
@@ -954,6 +957,7 @@ impl SeraphimApp {
             live_video: None,
             live_video_tex: None,
             live_seen: None,
+            preview_started: None,
             mpv: mpv_exe.is_some(),
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,

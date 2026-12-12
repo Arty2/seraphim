@@ -354,12 +354,34 @@ impl SeraphimApp {
         let camera = name
             .as_deref()
             .is_some_and(|n| seraphim_core::video::camera_of(n).is_some());
+        // Waiting in Preview on the panel's screen: no screen plays it, so the copy plays
+        // from the start by its own clock.
+        let waiting = self
+            .pattern_target()
+            .map(|m| self.show.screen(&m.key.id()))
+            .is_some_and(|s| s.media.is_some() && s.staged.media);
         // A file follows the screen that plays it; a camera has no time to follow.
+        let screen_at = name
+            .as_ref()
+            .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()));
+        let own_clock = match (&name, screen_at, waiting) {
+            (Some(n), None, true) if !camera => {
+                let started = match &self.preview_started {
+                    Some((was, at)) if was == n => *at,
+                    _ => std::time::Instant::now(),
+                };
+                self.preview_started = Some((n.clone(), started));
+                Some(started.elapsed().as_secs_f64())
+            }
+            _ => {
+                self.preview_started = None;
+                None
+            }
+        };
         let at = if camera {
             Some(0.0)
         } else {
-            name.as_ref()
-                .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()))
+            screen_at.or(own_clock)
         };
         let (Some(name), Some(at)) = (name, at) else {
             self.live_video = None;
