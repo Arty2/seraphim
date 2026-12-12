@@ -216,7 +216,7 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: v0.4.6 fixes (built, not yet tried on Windows)
+### Test now: v0.4.7 fixes (built, not yet tried on Windows)
 - [ ] **Show panel from the widget**: widget mode, hover: Pin, Show, exit at the top right;
       Show opens the panel floating beside the widget, unpinned too; Show again closes it.
       From the full window (Show button, a tile's square, Ctrl+K) it opens docked.
