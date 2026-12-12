@@ -665,6 +665,43 @@ pub struct Screen {
     /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
     #[serde(default, rename = "preview", skip_serializing_if = "Staged::is_none")]
     pub staged: Staged,
+    /// What the screen still shows for the sections in Preview, while their own fields
+    /// above hold what waits to go Live ([`Self::to_preview`], [`Self::go_live`]).
+    #[serde(default, skip_serializing_if = "OnAir::is_empty")]
+    pub on_air: OnAir,
+}
+
+/// What a screen shows for its sections held in Preview: switching a section to Preview
+/// leaves the screen as it was, and Live replaces it with what was set up meanwhile.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct OnAir {
+    #[serde(default, with = "pattern_name")]
+    pub pattern: Option<Pattern>,
+    #[serde(default)]
+    pub media: Option<Media>,
+    #[serde(default)]
+    pub clock: Option<Clock>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
+    #[serde(default)]
+    pub mask: Option<Mask>,
+}
+
+impl OnAir {
+    /// Nothing on the screen for any section in Preview.
+    pub fn is_empty(&self) -> bool {
+        *self == OnAir::default()
+    }
+
+    /// Whether the screen shows something for section `s`.
+    pub fn has(&self, s: Section) -> bool {
+        match s {
+            Section::Timer => self.clock.is_some() || !self.message.is_empty(),
+            Section::Media => self.media.is_some(),
+            Section::Mask => self.mask.is_some(),
+            Section::Pattern => self.pattern.is_some(),
+        }
+    }
 }
 
 /// A section of a screen's layers, as the Show panel has them.
@@ -764,22 +801,124 @@ impl Staged {
 }
 
 impl Screen {
-    /// What the screen shows: its layers without the sections held on Stage.
+    /// What the screen shows: its Live sections, and for those in Preview what was on
+    /// the screen when they went to Preview ([`OnAir`]).
     pub fn live(&self) -> Screen {
         let st = self.staged;
+        let air = &self.on_air;
         Screen {
             blackout: self.blackout,
-            pattern: self.pattern.filter(|_| !st.pattern),
-            media: self.media.clone().filter(|_| !st.media),
-            clock: self.clock.clone().filter(|_| !st.timer),
+            pattern: if st.pattern {
+                air.pattern
+            } else {
+                self.pattern
+            },
+            media: if st.media {
+                air.media.clone()
+            } else {
+                self.media.clone()
+            },
+            clock: if st.timer {
+                air.clock.clone()
+            } else {
+                self.clock.clone()
+            },
             message: if st.timer {
-                String::new()
+                air.message.clone()
             } else {
                 self.message.clone()
             },
-            mask: self.mask.filter(|_| !st.mask),
+            mask: if st.mask { air.mask } else { self.mask },
             mask_white: self.mask_white,
             staged: Staged::default(),
+            on_air: OnAir::default(),
+        }
+    }
+
+    /// What the Preview picture shows: each section in Preview as it would go Live (what
+    /// waits, or the screen's own when nothing waits), the others as they are.
+    pub fn preview(&self) -> Screen {
+        let mut p = self.live();
+        for x in Section::ALL {
+            if self.staged.get(x) && self.has(x) {
+                p.take_section(self, x);
+            }
+        }
+        p
+    }
+
+    /// Section `s` as `from` has it in its own fields.
+    fn take_section(&mut self, from: &Screen, s: Section) {
+        match s {
+            Section::Timer => {
+                self.clock = from.clock.clone();
+                self.message = from.message.clone();
+            }
+            Section::Media => self.media = from.media.clone(),
+            Section::Mask => self.mask = from.mask,
+            Section::Pattern => self.pattern = from.pattern,
+        }
+    }
+
+    /// Section `s` to Preview: the screen keeps showing it, and the section starts empty,
+    /// for what comes next.
+    pub fn to_preview(&mut self, s: Section) {
+        if self.staged.get(s) {
+            return;
+        }
+        match s {
+            Section::Timer => {
+                self.on_air.clock = self.clock.take();
+                self.on_air.message = std::mem::take(&mut self.message);
+            }
+            Section::Media => self.on_air.media = self.media.take(),
+            Section::Mask => self.on_air.mask = self.mask.take(),
+            Section::Pattern => self.on_air.pattern = self.pattern.take(),
+        }
+        self.staged.set(s, true);
+    }
+
+    /// Section `s` Live: what waits in it goes on the screen. With nothing waiting, the
+    /// screen keeps what it shows, and the section holds it again.
+    pub fn go_live(&mut self, s: Section) {
+        if !self.staged.get(s) {
+            return;
+        }
+        let air = std::mem::take(&mut self.on_air);
+        let mut rest = air.clone();
+        if !self.has(s) {
+            match s {
+                Section::Timer => {
+                    self.clock = air.clock;
+                    self.message = air.message;
+                }
+                Section::Media => self.media = air.media,
+                Section::Mask => self.mask = air.mask,
+                Section::Pattern => self.pattern = air.pattern,
+            }
+        }
+        match s {
+            Section::Timer => {
+                rest.clock = None;
+                rest.message.clear();
+            }
+            Section::Media => rest.media = None,
+            Section::Mask => rest.mask = None,
+            Section::Pattern => rest.pattern = None,
+        }
+        self.on_air = rest;
+        self.staged.set(s, false);
+    }
+
+    /// Every section to Preview (`true`) or Live, as [`Self::to_preview`] and
+    /// [`Self::go_live`].
+    pub fn stage_all(&mut self, preview: bool) {
+        for x in Section::ALL {
+            if preview {
+                self.to_preview(x);
+            } else {
+                self.go_live(x);
+            }
         }
     }
 
@@ -820,8 +959,10 @@ impl Screen {
     }
 
     /// Takes what's set in a section away (as a new screen has it) and puts the section
-    /// in Preview.
+    /// in Preview. In Preview already, only what waits goes: the screen keeps what it
+    /// shows.
     pub fn clear(&mut self, s: Section) {
+        let live = !self.staged.get(s);
         match s {
             Section::Timer => {
                 self.clock = None;
@@ -830,11 +971,24 @@ impl Screen {
             Section::Media => self.media = None,
             Section::Mask => {
                 self.mask = None;
-                self.mask_white = false;
+                // The bars' colour is the screen's: kept while the screen shows them.
+                if live {
+                    self.mask_white = false;
+                }
             }
             Section::Pattern => self.pattern = None,
         }
         self.staged.set(s, true);
+    }
+
+    /// Whether a section shows something on the screen (Live, or kept on the screen
+    /// while it's in Preview).
+    pub fn on_screen(&self, s: Section) -> bool {
+        if self.staged.get(s) {
+            self.on_air.has(s)
+        } else {
+            self.has(s)
+        }
     }
 
     /// Nothing on it, and nothing held on Stage: the desktop shows.
@@ -846,6 +1000,7 @@ impl Screen {
             && self.message.is_empty()
             && self.mask.is_none()
             && self.staged.is_none()
+            && self.on_air.is_empty()
     }
 
     /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
@@ -933,7 +1088,7 @@ impl Show {
             return false;
         }
         for s in self.screens.values_mut() {
-            s.staged = Staged::default();
+            s.stage_all(false);
         }
         self.screens.retain(|_, s| s.worth_keeping());
         true
@@ -948,7 +1103,8 @@ impl Show {
                     s.clear(x);
                 }
             }
-            s.staged = Staged::default();
+            // Nothing waits now: each section holds what the screen shows again.
+            s.stage_all(false);
         }
         self.screens.retain(|_, s| s.worth_keeping());
     }
@@ -2142,6 +2298,78 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains(r#""preview""#), "{json}");
         assert!(Staged::all(true).get(Section::Media));
+    }
+
+    #[test]
+    fn preview_holds_the_next_thing_and_the_screen_keeps_its_own() {
+        let grid = Some(Pattern::Grid);
+        let mut s = Screen {
+            pattern: grid,
+            clock: Some(Clock::new(ClockMode::Minutes { secs: 600 })),
+            message: "Doors open".into(),
+            ..Default::default()
+        };
+        let before = s.live();
+        // To Preview: the screen doesn't change, and the section starts empty.
+        s.to_preview(Section::Pattern);
+        s.to_preview(Section::Timer);
+        assert_eq!(s.live(), before, "switching to Preview leaves the screen");
+        assert!(!s.has(Section::Pattern) && !s.has(Section::Timer));
+        assert!(s.on_screen(Section::Pattern) && !s.holds_in_preview());
+        // Set up out of sight: still not on the screen, but in the Preview picture.
+        s.pattern = Some(Pattern::ColorBars);
+        assert_eq!(s.live().pattern, grid);
+        assert_eq!(s.preview().pattern, Some(Pattern::ColorBars));
+        assert_eq!(
+            s.preview().message,
+            "Doors open",
+            "nothing waits in the timer"
+        );
+        // Saved and read back with what's on the screen.
+        let back: Screen = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        // Live: what waited goes on the screen, and the section is Live again.
+        s.go_live(Section::Pattern);
+        assert_eq!(s.live().pattern, Some(Pattern::ColorBars));
+        assert!(!s.staged.get(Section::Pattern));
+        // Live with nothing waiting: the screen keeps its own, held by the section again.
+        s.go_live(Section::Timer);
+        assert_eq!(s.live().message, "Doors open");
+        assert_eq!(s.message, "Doors open");
+        assert!(s.staged.is_none() && s.on_air.is_empty());
+    }
+
+    #[test]
+    fn a_reset_in_preview_takes_only_what_waits() {
+        let mut s = Screen {
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            mask_white: true,
+            ..Default::default()
+        };
+        s.to_preview(Section::Mask);
+        s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        s.clear(Section::Mask);
+        assert_eq!(s.live().mask, Some(Mask::Aspect { w: 16, h: 9 }));
+        assert!(s.mask_white, "the screen's bars keep their colour");
+        // Preview switched off with something waiting: thrown away, the screen as it was.
+        let mut show = Show::default();
+        show.update("a", |x| {
+            *x = s.clone();
+            x.media = Some(Media {
+                path: "next.mp4".into(),
+                fit: crate::settings::ImageFit::default(),
+                looping: true,
+                muted: true,
+                position_secs: 0.0,
+                paused: false,
+            });
+            x.staged.set(Section::Media, true);
+        });
+        assert!(show.holds_in_preview());
+        show.drop_previews();
+        assert_eq!(show.live("a").mask, Some(Mask::Aspect { w: 16, h: 9 }));
+        assert_eq!(show.live("a").media, None);
+        assert!(show.screen("a").staged.is_none() && show.screen("a").on_air.is_empty());
     }
 
     #[test]

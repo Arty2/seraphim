@@ -2114,7 +2114,9 @@ mod pattern_window_tests {
 
     #[test]
     fn docked_from_the_window_floating_from_the_widget() {
-        let opened = |before, widget| PatternWindowState::opened(before, key(1), widget);
+        let opened = |before: Option<&PatternWindowState>, widget| {
+            PatternWindowState::opened(before, key(1), widget)
+        };
         assert!(opened(None, false).docked, "the full window docks it");
         assert!(!opened(None, true).docked, "the widget floats it");
         // Floated by hand, opened again for another monitor: still floating.
@@ -2153,9 +2155,10 @@ pub enum ScreenEdit {
     MaskWhite(bool),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
-    /// Hold a section on Stage (true) or put it Live.
+    /// A section to Preview (true; the screen keeps what it shows and the section starts
+    /// empty), or Live (what waits in it goes on the screen).
     Stage(seraphim_core::show::Section, bool),
-    /// Every section on Stage, or every one Live.
+    /// Every section to Preview, or every one Live.
     StageAll(bool),
     /// A section back as it started (nothing set), in Preview.
     Clear(seraphim_core::show::Section),
@@ -2197,8 +2200,9 @@ impl ScreenEdit {
             ScreenEdit::Message(m) => s.message.clone_from(m),
             ScreenEdit::Mask(m) => s.mask = *m,
             ScreenEdit::MaskWhite(white) => s.mask_white = *white,
-            ScreenEdit::Stage(section, staged) => s.staged.set(*section, *staged),
-            ScreenEdit::StageAll(staged) => s.staged = seraphim_core::show::Staged::all(*staged),
+            ScreenEdit::Stage(section, true) => s.to_preview(*section),
+            ScreenEdit::Stage(section, false) => s.go_live(*section),
+            ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {

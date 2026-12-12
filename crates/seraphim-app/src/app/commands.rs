@@ -563,7 +563,7 @@ impl SeraphimApp {
                 self.edit_screen(ctx, &gdi, |s| {
                     edit.apply(s, now);
                     if direct {
-                        s.staged = seraphim_core::show::Staged::default();
+                        s.stage_all(false);
                     }
                 });
             }

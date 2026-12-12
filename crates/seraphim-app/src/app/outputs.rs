@@ -254,10 +254,10 @@ impl SeraphimApp {
             .values()
             .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
         // Only clocks on connected screens have tiles to tick on.
-        let on_tiles = self
-            .monitors()
-            .iter()
-            .any(|m| self.show.screen(&m.key.id()).clock.is_some());
+        let on_tiles = self.monitors().iter().any(|m| {
+            let s = self.show.screen(&m.key.id());
+            s.clock.is_some() || s.on_air.clock.is_some()
+        });
         if any || on_tiles {
             // The next second, on the screens and on the tiles.
             ctx.request_repaint_after(CLOCK_TICK);
@@ -362,6 +362,7 @@ impl SeraphimApp {
             p.mask = from.mask;
             p.mask_white = from.mask_white;
             p.staged = from.staged;
+            p.on_air.clone_from(&from.on_air);
         });
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);

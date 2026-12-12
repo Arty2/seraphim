@@ -42,14 +42,15 @@ const MAX_FLOAT_H: f32 = 8192.0;
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
 const DOCKED_W: f32 = PANEL_W + 1.0;
 
-/// Whether a section's content is on the screen, waiting on Stage, or not set.
+/// Whether a section's content is waiting in Preview, on the screen, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
-    if !s.has(section) {
-        LiveMark::None
-    } else if s.staged.get(section) {
+    if s.staged.get(section) && s.has(section) {
         LiveMark::Waiting
-    } else {
+    } else if s.on_screen(section) {
+        // Live, or in Preview with nothing waiting: the screen shows its own.
         LiveMark::Live
+    } else {
+        LiveMark::None
     }
 }
 
