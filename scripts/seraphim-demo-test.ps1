@@ -602,7 +602,8 @@ try {
             $r = Invoke-Cli @('pattern', "$A", 'no_such_pattern')
             if ($r.Code -eq 3) { $true } else { "exit $($r.Code)" }
         }
-        # Preview and Live: a section in Preview leaves the screen and comes back. Preview
+        # Preview and Live: a section in Preview keeps showing what the screen shows (it
+        # starts empty, for what comes next) and goes Live again. Preview
         # is off by default (everything Live), so it's switched on here and back off in
         # Restore-Screens.
         if (-not (Get-State).preview_on) {
@@ -612,21 +613,25 @@ try {
         Check "preview on lets sections wait in Preview" {
             if ((Get-State).preview_on) { $true } else { 'Preview is still off' }
         }
-        Check "live $A pattern off puts the pattern in Preview" {
+        Check "live $A pattern off puts the pattern in Preview (the screen keeps showing it)" {
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A
-            if (-not $s.pattern -and (@($s.preview) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
+            if ($s.pattern -and (@($s.preview) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
         }
-        Check "live $A pattern on shows it again" {
+        Check "live $A pattern on takes it out of Preview" {
             Invoke-Cli @('live', "$A", 'pattern', 'on') | Out-Null
             $s = Get-Screen (Get-State) $A
-            if ($s.pattern -and @($s.preview | Where-Object { $_ }).Count -eq 0) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
+            if ($s.pattern -and @($s.preview) -notcontains 'pattern') { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
         }
         Check "live $A all off, then all on" {
             Invoke-Cli @('live', "$A", 'all', 'off') | Out-Null
-            if ((Get-Screen (Get-State) $A).pattern) { return 'all off: the pattern still shows' }
+            $s = Get-Screen (Get-State) $A
+            if (-not $s.pattern) { return 'all off: the pattern left the screen' }
+            if (@($s.preview) -notcontains 'pattern') { return 'all off: the pattern is not in Preview' }
             Invoke-Cli @('live', "$A", 'all', 'on') | Out-Null
-            if ((Get-Screen (Get-State) $A).pattern) { $true } else { 'all on: the pattern is gone' }
+            $s = Get-Screen (Get-State) $A
+            if (-not $s.pattern) { return 'all on: the pattern is gone' }
+            if (@($s.preview | Where-Object { $_ }).Count -gt 0) { "all on: still in Preview: $(@($s.preview) -join ',')" } else { $true }
         }
         Check 'an unknown section is a usage error (exit 2)' {
             $r = Invoke-Cli @('live', "$A", 'clock', 'on')
@@ -665,7 +670,7 @@ try {
             $st = Get-State
             $black = @($st.screens | Where-Object { $_.blackout } | ForEach-Object { $_.number })
             if ($black.Count -gt 0) { return "still black: $($black -join ', ')" }
-            if (@(& $heldOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern waiting in Preview went too' }
+            if (@(& $previewOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern in Preview went too' }
             $true
         }
         Check 'reset (all) throws away what waits in Preview and empties the Queue' {
@@ -675,7 +680,8 @@ try {
             $st = Get-State
             $s = Get-Screen $st $A
             if ($s.blackout) { return 'still black' }
-            if ($s.pattern -or @(& $heldOf $s).Count -gt 0) { return "Preview still holds '$(@(& $heldOf $s) -join ',')'" }
+            # The pattern the screen shows stays on it; only what waited goes, and Preview empties.
+            if (@(& $previewOf $s).Count -gt 0) { return "Preview still holds '$(@(& $previewOf $s) -join ',')'" }
             if ($st.queued -ne 0) { return "$($st.queued) change(s) still queued" }
             $true
         }

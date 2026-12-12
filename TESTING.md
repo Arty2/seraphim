@@ -298,7 +298,7 @@ of the first saved profile (skipped with none; an unknown one refused), `watch`'
 line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
-refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the pattern leaves the screen, `state` lists it under `preview`, it comes back; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
+refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
 (demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
