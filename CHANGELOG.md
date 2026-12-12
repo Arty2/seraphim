@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.6 · 2026-12-12
+## v0.4.7 · 2026-12-12
 
 ### New
 - The Show panel opens from the widget (Show, beside Pin) and floats beside it; from the full window it opens docked
