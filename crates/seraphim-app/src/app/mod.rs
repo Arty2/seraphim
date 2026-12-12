@@ -482,6 +482,9 @@ pub struct SeraphimApp {
     last_foreground: Option<seraphim_win::Hwnd>,
     /// When the overlays were last put back in order by the once-a-second check.
     last_restack: Option<std::time::Instant>,
+    /// A window that was just maximized or sent a full-screen key on Seraphim's screen,
+    /// kept behind Seraphim until then ([`Self::keep_behind_tick`]).
+    keep_behind: Option<(isize, std::time::Instant)>,
     /// Task Manager is open: blackouts are hidden and can't be added (PLAN.md §1).
     pub task_manager: bool,
     task_manager_checked: Option<std::time::Instant>,
@@ -999,6 +1002,7 @@ impl SeraphimApp {
             fading_out: Vec::new(),
             last_foreground: None,
             last_restack: None,
+            keep_behind: None,
             task_manager: false,
             task_manager_checked: None,
             #[cfg(feature = "apply")]
@@ -1654,6 +1658,7 @@ impl eframe::App for SeraphimApp {
             self.restack(ctx);
         }
         self.keep_overlays_up(ctx);
+        self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.sync_live_video(ctx);

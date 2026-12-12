@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::model::IRect;
 use crate::shortcut::{Shortcut, ShortcutError};
 
 /// Keystrokes every app's menu offers, before the user's own: full screen in browsers
@@ -190,6 +191,20 @@ impl WindowActions {
     }
 }
 
+/// Whether a window that went full screen should be kept behind Seraphim.
+///
+/// Yes when it's on the screen Seraphim's window is on (by the middle of each) and
+/// Seraphim isn't maximized there (behind a maximized Seraphim it couldn't be seen).
+pub fn keep_behind(screens: &[IRect], window: &IRect, seraphim: &IRect, maximized: bool) -> bool {
+    let middle = |r: &IRect| (r.x + r.w / 2, r.y + r.h / 2);
+    let (wx, wy) = middle(window);
+    let (sx, sy) = middle(seraphim);
+    !maximized
+        && screens
+            .iter()
+            .any(|s| s.contains(wx, wy) && s.contains(sx, sy))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,5 +280,25 @@ mod tests {
             .collect();
         assert_eq!(names[0], "F");
         assert_eq!(a.bad_custom(), ["nonsense+key"]);
+    }
+
+    #[test]
+    fn only_a_window_on_seraphims_screen_is_kept_behind() {
+        let left = IRect::new(0, 0, 1920, 1080);
+        let right = IRect::new(1920, 0, 2560, 1440);
+        let screens = [left, right];
+        let seraphim = IRect::new(200, 100, 1200, 800);
+        assert!(keep_behind(&screens, &left, &seraphim, false));
+        assert!(
+            !keep_behind(&screens, &right, &seraphim, false),
+            "another screen"
+        );
+        assert!(
+            !keep_behind(&screens, &left, &seraphim, true),
+            "Seraphim maximized: the window stays in front"
+        );
+        // By the middle: a window mostly on the right screen isn't on Seraphim's.
+        let spilling = IRect::new(1500, 0, 1500, 1000);
+        assert!(!keep_behind(&screens, &spilling, &seraphim, false));
     }
 }

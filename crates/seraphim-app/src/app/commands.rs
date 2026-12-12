@@ -122,6 +122,7 @@ impl SeraphimApp {
                     self.demo_window(hwnd, preferred.into());
                 } else {
                     seraphim_win::winlist::run_preferred(hwnd, preferred);
+                    self.guard_behind(hwnd, preferred.into());
                 }
                 self.windows_at = None;
             }
@@ -133,6 +134,7 @@ impl SeraphimApp {
                     self.demo_window(hwnd, cmd);
                 } else {
                     seraphim_win::winlist::run(hwnd, cmd);
+                    self.guard_behind(hwnd, cmd);
                 }
                 self.windows_at = None;
             }

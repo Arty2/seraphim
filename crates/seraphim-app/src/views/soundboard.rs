@@ -27,6 +27,9 @@ pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 
 /// The volume control's height, at the bar's bottom.
 const VOLUME_H: f32 = 30.0;
+/// Room kept round the volume field for its hover and focus outline, points: egui draws
+/// a field's stroke and its hover growth just outside the field's own rect.
+const OUTLINE_ROOM: f32 = 3.0;
 /// The volume menu's width and row height: just room for "100 %".
 const MENU_W: f32 = 64.0;
 
@@ -345,7 +348,9 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     // Its width fixed: the field doesn't grow as the value gets a digit, nor while typed.
     let resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            ui.set_clip_rect(at.intersect(ui.clip_rect()));
+            // Clipped a little outside it, so its hover and focus outline (drawn just
+            // outside the field) isn't cut off.
+            ui.set_clip_rect(at.expand(OUTLINE_ROOM).intersect(ui.clip_rect()));
             ui.spacing_mut().interact_size.x = at.width();
             // No box of its own, like the sound buttons above it: a fill only while
             // hovered (and the field while typed in).

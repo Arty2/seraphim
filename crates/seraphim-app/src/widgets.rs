@@ -520,6 +520,110 @@ pub fn fit_menu<R>(
     })
 }
 
+/// A right-click menu on `resp`, as wide as its rows; with `own_window`, in a small
+/// window of its own at the pointer. Returns whether it's open.
+///
+/// egui draws a menu inside the window it belongs to, so in the small widget one is cut
+/// off at the widget's edges; a window of its own isn't. It closes when a row closes it
+/// (`ui.close()`), with Esc, or when another window is clicked. Where the system gives
+/// egui no windows of its own, it's an ordinary menu.
+pub fn context_menu(resp: &Response, own_window: bool, add: impl FnOnce(&mut Ui)) -> bool {
+    let ctx = resp.ctx.clone();
+    if !own_window || ctx.embed_viewports() {
+        return resp
+            .context_menu(|ui| {
+                menu_begin(ui);
+                add(ui);
+            })
+            .is_some();
+    }
+    let key = resp.id.with("menu window");
+    if resp.secondary_clicked()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        // In points on the desktop: the window's own corner plus the pointer in it.
+        let corner = ctx
+            .input(|i| i.viewport().inner_rect.map(|r| r.min))
+            .unwrap_or(egui::Pos2::ZERO);
+        let open = MenuWindow {
+            at: corner + p.to_vec2(),
+            size: vec2(MENU_MIN_W, MENU_WINDOW_FIRST_H),
+            focused: false,
+        };
+        ctx.data_mut(|d| d.insert_temp(key, open));
+    }
+    let Some(mut open) = ctx.data(|d| d.get_temp::<MenuWindow>(key)) else {
+        return false;
+    };
+    let builder = egui::ViewportBuilder::default()
+        .with_title("Seraphim")
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_taskbar(false)
+        .with_window_level(egui::WindowLevel::AlwaysOnTop)
+        .with_position(open.at)
+        .with_inner_size(open.size);
+    let mut close = false;
+    // egui may call the window's contents more than once a frame: drawn the first time.
+    let mut add = Some(add);
+    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(key), builder, |ui, _| {
+        let content = ui.max_rect();
+        let size = ui
+            .scope_builder(egui::UiBuilder::new().closable().max_rect(content), |ui| {
+                let shown = popup_frame().show(ui, |ui| {
+                    menu_begin_fit(ui);
+                    if let Some(add) = add.take() {
+                        add(ui);
+                    }
+                });
+                close |= ui.should_close();
+                shown.response.rect.size()
+            })
+            .inner;
+        // Sized to the menu: taken up next frame.
+        if (size - open.size).length() > 0.5 {
+            open.size = size;
+            ui.ctx().request_repaint();
+        }
+        let (focused, esc, asked) = ui.input(|i| {
+            (
+                i.viewport().focused,
+                i.key_pressed(egui::Key::Escape),
+                i.viewport().close_requested(),
+            )
+        });
+        match focused {
+            Some(true) => open.focused = true,
+            // Another window clicked once it had the focus.
+            Some(false) if open.focused => close = true,
+            _ => {}
+        }
+        close |= esc || asked;
+    });
+    ctx.data_mut(|d| {
+        if close {
+            d.remove::<MenuWindow>(key);
+        } else {
+            d.insert_temp(key, open);
+        }
+    });
+    !close
+}
+
+/// A right-click menu shown in a window of its own ([`context_menu`]).
+#[derive(Debug, Clone, Copy)]
+struct MenuWindow {
+    /// Its top-left corner on the desktop, points.
+    at: egui::Pos2,
+    /// Its size, as the menu measured last frame.
+    size: Vec2,
+    /// It has had the focus: losing it now means another window was clicked.
+    focused: bool,
+}
+
+/// A menu window's height before its menu has been measured, points: about two rows.
+const MENU_WINDOW_FIRST_H: f32 = 80.0;
+
 /// A row asks for `need` wide; the menu takes the widest next time ([`menu_begin`]).
 fn menu_need(ui: &Ui, need: f32) {
     let key = ui.scope_id().with("menu width");
