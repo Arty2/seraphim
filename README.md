@@ -28,19 +28,23 @@ double-click `seraphim.exe--demo.bat`). Seraphim needs Windows 11 24H2 or later.
 
 ## What it does
 
-**See every screen.** The Graphical view draws your monitors as they sit on the desk, to
+### See every screen
+
+The Graphical view draws your monitors as they sit on the desk, to
 scale in pixels or in real size, each with a live preview of what it shows. The Tabular
 view lists them one row each. The Inspector shows what a monitor reports about itself:
 model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
-Identify puts each monitor's number on its screen. A cut corner on a number means the
+<kbd>Identify</kbd> puts each monitor's number on its screen. A cut corner on a number means the
 monitor is connected through a dock or an adapter.
 
-**Run the show.** Each screen has a Show panel with four sections:
+### Run the show
+
+Each screen has a Show panel with four sections:
 
 - **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
   a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
-  Type the numbers over a screen's tile or its Show panel and press Enter; the keypad's
-  + − * / add or take away minutes.
+  Type the numbers over a screen's tile or its Show panel and press <kbd>Enter</kbd>; the keypad's
+  <kbd>+</kbd> <kbd>−</kbd> <kbd>*</kbd> <kbd>/</kbd> add or take away minutes.
 - **Media:** a picture, a video or a camera, fitted, sized, moved and turned as you like.
   The Show panel's picture plays along with the screen. Web links play with
   [mpv](https://mpv.io) when it's installed; cameras play with mpv or with Windows.
@@ -49,47 +53,57 @@ monitor is connected through a dock or an adapter.
   clock face for checking that sound and picture arrive together. Add your own as SVG
   files.
 
-Set things up in Preview and send them Live when you're ready, or turn Preview off and
+Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
 every change shows at once. Mark the screens the audience sees: the panic eye blacks
 them all out in one click (and mutes the sound), and brings them back with another.
 
-**Play sound cues.** The soundboard plays your sounds and playlists from Ctrl+1 … Ctrl+9,
-fading in and out. Button 0 plays waiting music that Seraphim makes as it goes, never
+### Play sound cues
+
+The soundboard plays your sounds and playlists from <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>,
+fading in and out. Button <kbd>0</kbd> plays waiting music that Seraphim makes as it goes, never
 quite the same twice.
 
-**Handle other apps' windows.** In Interactive mode, the previews work like the screens
+### Handle other apps' windows
+
+In Interactive mode, the previews work like the screens
 themselves: click to focus a window, drag it, even onto another screen, double-click to
 maximize. Right-click a window to bring it forward, make it borderless or send it the keys
 that put it full screen. Right-click a preview to move the pointer straight to that spot.
 
-**Arrange screens and save setups.** Drag monitors into place and change resolution,
+### Arrange screens and save setups
+
+Drag monitors into place and change resolution,
 refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
-with Undo and Redo, then applied with Apply. Each applied change is undone after a short
+with <kbd>Undo</kbd> and <kbd>Redo</kbd>, then applied with <kbd>Apply</kbd>. Each applied change is undone after a short
 countdown unless you choose to keep it. Profiles save a whole setup, and find each monitor by its serial
 number whichever port it's on. Two monitors or projectors can be joined into one screen,
 with an overlap for projectors that blend their edges.
 
-**Stay out of the way.** The widget is a small window of live previews that stays on top.
-Seraphim can sit in the tray and start with Windows. Ctrl+K finds any action by name, and
-Find My Mouse shows where the pointer is when you've lost it. Every shortcut can be
+### Stay out of the way
+
+The widget is a small window of live previews that stays on top.
+Seraphim can sit in the tray and start with Windows. <kbd>Ctrl</kbd>+<kbd>K</kbd> finds any action by name, and
+<kbd>Find My Mouse</kbd> shows where the pointer is when you've lost it. Every shortcut can be
 changed, and each action can have up to three. They are saved in their own file,
 `seraphim.keys.toml`, so you can copy them to another computer.
 
-**Script it.** `seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
+### Script it
+
+`seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
 a running Seraphim (blackouts, timers, media, patterns, sounds, profiles) from a script
 or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
-- **Changing display settings is new and has not been tested on many monitors.** Apply
+- **Changing display settings is new and has not been tested on many monitors.** <kbd>Apply</kbd>
   sets the arrangement, scale, profiles, brightness and contrast. See
   [what works](docs/status.md).
 - Windows only, 11 24H2 or later, x64.
 - Videos play best with mpv installed; without it, Windows' own player plays fewer
   formats, can't turn a video or boost its volume, and shows a camera only at its own
   size.
-- Windows may say the program is unknown, as it isn't signed yet: choose More info, then
-  Run anyway.
+- Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
+  <kbd>Run anyway</kbd>.
 - Planned and not built yet: running the Show panel from a phone or tablet on the same
   network ([proposal](docs/proposals/remote-control.md)).
 
