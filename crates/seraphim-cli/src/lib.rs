@@ -73,7 +73,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
-                                      on: Live (shown); off: in Preview (not shown)
+                                      on: Live; off: in Preview (the screen keeps what it shows)
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
