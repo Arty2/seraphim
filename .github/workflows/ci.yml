@@ -302,8 +302,10 @@ jobs:
           {
             echo
             echo '> [!WARNING]'
-            echo '> **Apply changes your display settings.** Every change asks you to keep it, and goes back by itself after the countdown if you do not answer.'
-            echo '> Read TESTING.md, "Apply", before pressing Apply.'
+            echo '> **Seraphim is not code-signed yet, so Windows may block it.** Allow it once:'
+            echo '> - **SmartScreen** ("Windows protected your PC"): choose **More info**, then **Run anyway**.'
+            echo '> - **Downloaded zip**: before extracting, right-click the `.zip`, choose **Properties**, tick **Unblock** under Security, then OK. Or in PowerShell: `Unblock-File .\<file>.zip`.'
+            echo '> - Check the download against the SHA-256 above if you want to be sure it is the one published here.'
           } >> notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub release
