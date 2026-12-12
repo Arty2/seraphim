@@ -20,6 +20,15 @@ colors too). The owner's answers are in each line.
   Up and Overtime are disabled (Clear stays), and the time field is disabled and shows the
   clock's time. A black / white toggle, as in Masks, left of the Timer button.
 - A tile's Show square keeps its plain border whenever it isn't blank.
+- Masks win over Media and are drawn over Media and the Timer (today they are not).
+- Opening the panel from closed always opens it docked. Undocking always floats it on
+  the monitor the main window is on; no position is remembered across monitors.
+- Docked to a monitor's side, it uses the monitor's full height and keeps its width.
+- Pinned (on top), its playback keeps its frame rate: it must not drop.
+- Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
+  camera filters the System NPU provides (Windows Studio Effects: background blur, eye
+  contact, automatic framing). Disabled when the device offers none; None is the default.
+  Needs a mockup before it's built.
 
 ### Widget
 - Show squares on the widget's tiles, and audience screens' red border.
