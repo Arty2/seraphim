@@ -1,10 +1,14 @@
 # Plan: what's next
 
-Ideas kept for the next versions. Nothing here is built yet. Section 0 is agreed with the
+Ideas kept for the next versions. Nothing here is built yet. Order agreed 2026-12-13:
+v0.4.8 the polish (section 0); v0.4.9 the updater alone (section A, it can break
+upgrades); v0.4.10 the rest (section B); then waiting music, then remote control. Built
+sections moved to [archive/plan-next-built.md](archive/plan-next-built.md).
+Section 0 is agreed with the
 owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
 built.
 
-## 0. v0.4.8: UI polish
+## 0. v0.4.8: UI polish (release 1 of 3)
 
 The polish from the 2026-12-12 review; the fixes from it shipped in v0.4.6–v0.4.7 (timer
 colors too). The owner's answers are in each line.
@@ -25,10 +29,6 @@ colors too). The owner's answers are in each line.
   the monitor the main window is on; no position is remembered across monitors.
 - Docked to a monitor's side, it uses the monitor's full height and keeps its width.
 - Pinned (on top), its playback keeps its frame rate: it must not drop.
-- Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
-  camera filters the System NPU provides (Windows Studio Effects: background blur, eye
-  contact, automatic framing). Disabled when the device offers none; None is the default.
-  Needs a mockup before it's built.
 
 ### Widget
 - Show squares on the widget's tiles, and audience screens' red border.
@@ -81,11 +81,6 @@ Show panel and canvas
 Canvas and toolbar
 - The circle that toggles main / audience monitor shows the hand pointer on hover.
 - The Pixels / Physical toggle loses its text label; the tooltip stays.
-- A monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
-  moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
-  the layout. One delay control in Settings → General (default 3 s; 0 means no grace, so
-  no separate on / off); the layout is only rearranged once the delay passes without it
-  returning.
 
 Settings
 - The Screen X timer shortcuts (`sc-focus-timer-*`) go from Shortcuts; their saved keys
@@ -95,7 +90,15 @@ Settings
 - Turning the changelog on or off animates the toggles in the General section oddly:
   find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
 
-Updates
+Tests
+- Combination tests: media, masks, timer, patterns, video and camera together, in
+  Preview and Live: that masks stay over media and the timer, that a section's Reset
+  leaves the others, that Live swaps and the long-click clear work with several
+  sections set, and that none of it changes another monitor's state. In the core's
+  state tests, and in `--demo` screenshots for the picture.
+
+## A. v0.4.9: the updater (release 2 of 3)
+
 - Update by user action, not by opening the site: a button downloads the latest release
   zip into Seraphim's folder, checks its SHA-256, unzips it beside the running copy, and
   offers a restart into it (the old copy kept until the new one starts, to roll back).
@@ -105,19 +108,33 @@ Updates
   GitHub URL, from the update channel set in Settings (Stable or Pre-release; a
   Development build has no checks and no download); never on its own. Decided
   2026-12-13: proceed as written. Needs a mockup.
+- Provenance: before unzipping, check the SHA-256 and the build-provenance attestation the
+  CI publishes for the zip; refuse and say why if either fails.
+- Swap on restart: unzip into a new folder beside the running copy; a small step at the
+  next launch renames the folders and keeps the old one for rollback, so a failed update
+  never leaves a broken app (Windows can't overwrite a running exe).
+- Always ask: show the version and its changelog, then "Install and restart?"; never
+  silent.
 
-Tests
-- Combination tests: media, masks, timer, patterns, video and camera together, in
-  Preview and Live: that masks stay over media and the timer, that a section's Reset
-  leaves the others, that Live swaps and the long-click clear work with several
-  sections set, and that none of it changes another monitor's state. In the core's
-  state tests, and in `--demo` screenshots for the picture.
+## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 
-### Known limit to plan for
+- Disconnect grace: a monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
+  moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
+  the layout. One delay control in Settings → General (default 3 s; 0 means no grace, so
+  no separate on / off); the layout is only rearranged once the delay passes without it
+  returning.
+- Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
+  camera filters the System NPU provides (Windows Studio Effects: background blur, eye
+  contact, automatic framing). Disabled when the device offers none; None is the default.
+  Needs a mockup before it's built.
+- Media's picture per screen (the known limit below), so a screen's Preview can hold the
+  next picture without changing the Live one.
+
+### Known limit this answers
 - Media's picture is one for all screens: choosing another while Media is in Preview
   changes the screen's too. Holding the next one in Preview needs a picture per screen.
 
-## 1. Waiting music: soundboard button 00
+## 1. Then: waiting music: soundboard button 00
 
 Worked out in [plan-show-panel.md](archive/plan-show-panel.md) (Ctrl+0 plays it; Stop All
 moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it started.
@@ -133,7 +150,7 @@ moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it starte
 - Open: its key (Ctrl+0 is "stop all"), and whether its number 00 can be replaced by
   a file `00_…` in the sounds folder.
 
-## 2. Remote control: the Show panel on another device
+## 2. Last: remote control: the Show panel on another device
 
 Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs), kept for later;
 the notes below are the starting point it answered.
@@ -148,64 +165,3 @@ the notes below are the starting point it answered.
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.
-
-## 3. Show panel: Preview off by default
-
-- Changes in the Show panel go Live at once, as in OBS with Studio Mode off. A switch
-  in the panel's header turns **Preview** on, for setting something up while it's
-  hidden; with it on, the panel works as it does now (Preview | Live, double-click to
-  Live, the dashed border).
-- The switch is remembered in settings. With Preview off, the header shows only the
-  Live picture and the per-section Preview | Live switches are hidden.
-- Built: the header is two even columns. Left: the Preview picture over Preview and a
-  square checkbox button (`checkbox`, `checkbox--checked`) that turns Preview on or
-  off. Right: the Live picture over Live and Black. No labels on the pictures. Off, the
-  Preview picture is crossed out corner to corner and Preview is dimmed (neither does
-  anything); Live is lit. The checkbox turns Preview off only when nothing set waits in
-  Preview (anywhere), so it never shows anything new; its tip says so.
-- Each section's title row uses the same columns: the title on the left; the Preview |
-  Live switch (one piece, square where its halves meet) and Reset (`reset`) on the
-  right. With Preview off, the title and Reset only.
-
-## 4. Canvas: move the pointer from a preview
-
-- In **Interactive** mode only, right-click on a tile's live preview → **Move Pointer
-  Here** moves the mouse pointer to the same spot on that screen (as PowerToys' Mouse
-  Jump). Not on a plain click: the pointer would show on the audience's screen each time. Outside Interactive,
-  clicks select and drag tiles as now.
-- Works for duplicates (the source's spot) and rotated or scaled screens; not on a
-  duplicate staged to extend (dimmed and not interactive until Apply).
-- Built: the click also still brings the window there forward. The widget does the
-  same over a window (elsewhere its clicks drag the widget, as before).
-
-## 5. Panic: the canvas's eye also silences sound
-
-- The panic eye, top left of the canvas (`views/canvas.rs`, `panic_eye`), keeps what it
-  does (blacks out the audience screens, or every screen when none is marked; a click
-  fades, a double-click switches at once) and also mutes the sound: Windows' mute, as
-  the audio row's Mute button, so a video's sound goes too.
-- Its tooltip and the Shortcuts list say so; `seraphim-cli` gets the same in one
-  command.
-- Built: it fades the sound with the screens (a double-click: at once). Clicking it
-  again brings the screens back and unmutes, unless the sound was muted before. Its
-  icon is the solid eye (`view--filled`, `view--off--filled`), unlike the tiles'
-  outlined ones. `seraphim-cli panic [on|off|toggle]`.
-
-## 6. Duplicates: warnings before Apply
-
-Ideas from the NVIDIA and AMD control panels, for screens that duplicate another.
-
-- **Warn when a duplicate can't work**, before it's staged: the two screens on
-  different graphics cards (CCD clones share a source on one adapter), one behind a
-  DisplayLink dock, or very different refresh rates or HDR (both run at what they share).
-- **Warn on Limited RGB range** (read-only): when a screen gets Limited (16–235) or
-  YCbCr output, the usual cause of washed-out projectors, say so in the Inspector and
-  where to change it (the NVIDIA or AMD panel); Seraphim doesn't change it.
-- Built: the warnings under the Inspector's Duplicate row (core `duplicate`), shown
-  once a duplicate is picked, before Apply. Windows reports the encoding (RGB or
-  YCbCr) but not whether RGB is sent limited, so the note shows for YCbCr only.
-
-
-Decided against: a software mirror (an output showing another screen's live capture);
-duplicating stays Windows' own, staged through Apply. A scaling mode for duplicates
-(the warnings are enough; scaling stays in the NVIDIA / AMD panel).
