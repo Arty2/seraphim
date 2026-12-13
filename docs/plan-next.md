@@ -83,8 +83,9 @@ Canvas and toolbar
 - The Pixels / Physical toggle loses its text label; the tooltip stays.
 - A monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
   moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
-  the layout. A setting in Manage Profiles turns it on or off (and sets the delay); the
-  layout is only rearranged once the delay passes without it returning.
+  the layout. One delay control in Settings → General (default 3 s; 0 means no grace, so
+  no separate on / off); the layout is only rearranged once the delay passes without it
+  returning.
 
 Settings
 - The Screen X timer shortcuts (`sc-focus-timer-*`) go from Shortcuts; their saved keys
@@ -101,7 +102,9 @@ Updates
   Decide before building: the download is the update check's second outgoing request,
   so AGENTS.md's boundary line ("the only outgoing request is the update check") is
   reworded to cover it, over WinHTTP again, no HTTP crates; only from the release's
-  GitHub URL; never on Development builds or on its own. Needs a mockup.
+  GitHub URL, from the update channel set in Settings (Stable or Pre-release; a
+  Development build has no checks and no download); never on its own. Decided
+  2026-12-13: proceed as written. Needs a mockup.
 
 Tests
 - Combination tests: media, masks, timer, patterns, video and camera together, in
