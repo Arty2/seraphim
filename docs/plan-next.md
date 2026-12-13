@@ -67,6 +67,49 @@ colors too). The owner's answers are in each line.
   with the toolbar's icon and a label, where Update was; each display says Extend or
   Duplicate and its position.
 
+### Added 2026-12-13
+
+Show panel and canvas
+- Camera dropdown: with only one camera, a click toggles between that camera and no
+  camera, instead of opening a list.
+- Long-click (hold) a tile's Show square on the canvas: stops everything previewed on
+  that monitor (Preview cleared, as Reset on every section).
+- The mute / unmute button's waveform animates only while sound plays; with no sound
+  it's the plain icon.
+- M3U playlists: a click stops the playlist, a double-click goes to the next item.
+
+Canvas and toolbar
+- The circle that toggles main / audience monitor shows the hand pointer on hover.
+- The Pixels / Physical toggle loses its text label; the tooltip stays.
+- A monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
+  moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
+  the layout. A setting in Manage Profiles turns it on or off (and sets the delay); the
+  layout is only rearranged once the delay passes without it returning.
+
+Settings
+- The Screen X timer shortcuts (`sc-focus-timer-*`) go from Shortcuts; their saved keys
+  are dropped from `seraphim.keys.toml` (writer, reader, round-trip test together).
+- The note "Seraphim uses the internet only to check for new versions"
+  (`about-offline`) goes from About.
+- Turning the changelog on or off animates the toggles in the General section oddly:
+  find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
+
+Updates
+- Update by user action, not by opening the site: a button downloads the latest release
+  zip into Seraphim's folder, checks its SHA-256, unzips it beside the running copy, and
+  offers a restart into it (the old copy kept until the new one starts, to roll back).
+  Decide before building: the download is the update check's second outgoing request,
+  so AGENTS.md's boundary line ("the only outgoing request is the update check") is
+  reworded to cover it, over WinHTTP again, no HTTP crates; only from the release's
+  GitHub URL; never on Development builds or on its own. Needs a mockup.
+
+Tests
+- Combination tests: media, masks, timer, patterns, video and camera together, in
+  Preview and Live: that masks stay over media and the timer, that a section's Reset
+  leaves the others, that Live swaps and the long-click clear work with several
+  sections set, and that none of it changes another monitor's state. In the core's
+  state tests, and in `--demo` screenshots for the picture.
+
 ### Known limit to plan for
 - Media's picture is one for all screens: choosing another while Media is in Preview
   changes the screen's too. Holding the next one in Preview needs a picture per screen.
