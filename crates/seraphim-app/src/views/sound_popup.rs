@@ -257,7 +257,7 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
     if let Some(n) = app.sound_notes.get(&slot) {
         problem(ui, n);
     }
-    let Some(tracks) = app.slot_list(slot) else {
+    let Some(tracks) = app.slot_list(slot).filter(|t| !t.entries.is_empty()) else {
         return;
     };
     let length = |k: usize| {

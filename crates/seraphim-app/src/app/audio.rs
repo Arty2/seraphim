@@ -192,8 +192,9 @@ impl SeraphimApp {
             .or_else(|| self.sound_lengths.get(&entry.location).copied().flatten())
     }
 
-    /// Each frame: lengths read come in, and the user's sound files not yet read (a new
-    /// file, a playlist's entries without `#EXTINF` lengths) are read, off the UI thread.
+    /// Each frame: lengths read come in. When the sounds were listed again, the user's
+    /// files are read afresh (one replaced under the same name may differ), off the UI
+    /// thread: single files and playlists' entries without `#EXTINF` lengths.
     pub(super) fn sound_lengths_step(&mut self, ctx: &Context) {
         for found in self.sound_lengths_rx.try_iter().collect::<Vec<_>>() {
             for (path, length) in found {
@@ -201,6 +202,12 @@ impl SeraphimApp {
                 self.sound_lengths.insert(path, length);
             }
         }
+        let revision = self.folders.sounds_revision;
+        if self.sound_lengths_for == Some(revision) {
+            return;
+        }
+        self.sound_lengths_for = Some(revision);
+        self.sound_lengths.clear();
         let slots = seraphim_core::sounds::slots(&self.folders.sound_files);
         let mut want: Vec<String> = Vec::new();
         for file in slots.iter().skip(seraphim_core::sounds::BUILT_IN).flatten() {

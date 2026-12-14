@@ -619,6 +619,9 @@ pub struct SeraphimApp {
     sound_lengths: std::collections::HashMap<String, Option<std::time::Duration>>,
     /// Paths whose lengths are being read.
     sound_lengths_asked: std::collections::HashSet<String>,
+    /// The sounds' revision the lengths were last looked at for
+    /// ([`crate::folders::Folders::sounds_revision`]).
+    sound_lengths_for: Option<u64>,
     sound_lengths_tx: std::sync::mpsc::Sender<SoundLengths>,
     sound_lengths_rx: Receiver<SoundLengths>,
     /// Whether sounds play at all (not while the demo walks the views for screenshots).
@@ -1114,6 +1117,7 @@ impl SeraphimApp {
             sound_puts_rx,
             sound_lengths: std::collections::HashMap::new(),
             sound_lengths_asked: std::collections::HashSet::new(),
+            sound_lengths_for: None,
             sound_lengths_tx,
             sound_lengths_rx,
             plays_sounds,
