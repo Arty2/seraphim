@@ -90,6 +90,10 @@ Settings
 - Turning the changelog on or off animates the toggles in the General section oddly:
   find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
 
+Tooltips
+- Every button's tooltip ends with its shortcut (Reset, Live, Freeze and the like),
+  read from `seraphim.keys.toml` so a remapped key shows; no tip for a button with no key.
+
 Tests
 - Combination tests: media, masks, timer, patterns, video and camera together, in
   Preview and Live: that masks stay over media and the timer, that a section's Reset
