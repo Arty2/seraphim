@@ -99,7 +99,7 @@ Tests
   Preview and Live: that masks stay over media and the timer, that a section's Reset
   leaves the others, that Live swaps and the long-click clear work with several
   sections set, and that none of it changes another monitor's state. In the core's
-  state tests, and in `--demo` screenshots for the picture.
+  state tests only: no screenshots or pixel diffs in CI.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
@@ -127,6 +127,9 @@ Tests
   the layout. One delay control in Settings → General (default 3 s; 0 means no grace, so
   no separate on / off); the layout is only rearranged once the delay passes without it
   returning.
+- Disconnect log: each monitor disconnect and reconnect is logged with its time in
+  Settings → Debug (no names, serials or ids), so a flaky cable shows and the grace delay
+  can be tuned.
 - Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
   camera filters the System NPU provides (Windows Studio Effects: background blur, eye
   contact, automatic framing). Disabled when the device offers none; None is the default.
