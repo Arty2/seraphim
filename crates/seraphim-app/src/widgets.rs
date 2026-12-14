@@ -1674,15 +1674,18 @@ pub fn volume_combo(
                 Sense::click(),
             );
             let r = chevron_rect;
-            let resp = resp.on_hover_text(tip);
-            if resp.hovered() {
-                ui.painter()
-                    .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
-            }
+            let resp = resp
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            // No background on hover (it read as a separate button): the ▾ brightens.
             Icon::ChevronDown.paint(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
-                theme::TEXT3,
+                if resp.hovered() {
+                    theme::TEXT
+                } else {
+                    theme::TEXT3
+                },
             );
             egui::Popup::menu(&resp)
                 .frame(popup_frame())

@@ -552,7 +552,9 @@ fn cells(
                 "audience-hold-tip"
             })
         );
-        let resp = resp.on_hover_text(tip);
+        let resp = resp
+            .on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if held && can_stage {
             out.push(Command::StagePrimary(m.key.clone()));
         }

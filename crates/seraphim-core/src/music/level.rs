@@ -13,8 +13,23 @@ pub const DUCK_TO: f32 = 0.3;
 /// Seconds to go down to it when a cue starts, and back up after it ends.
 pub const DUCK_DOWN_S: f32 = 0.3;
 pub const DUCK_UP_S: f32 = 1.0;
-/// Seconds a change of the soundboard's volume takes: quick, but no zipper noise.
-const VOLUME_S: f32 = 0.05;
+/// Seconds a change of the soundboard's volume takes, for the music and sounds alike.
+///
+/// Heard as a glide from one level to the next, not a jump (nor zipper noise). The
+/// sounds take this long for any change ([`glide`]); the music moves at this rate, the
+/// whole range in this long.
+pub const VOLUME_GLIDE_S: f32 = 0.3;
+
+/// The volume `secs` into a glide from `from` to `to` ([`VOLUME_GLIDE_S`] long), in a
+/// straight line; `to` once it's over.
+pub fn glide(from: f32, to: f32, secs: f32) -> f32 {
+    let t = secs / VOLUME_GLIDE_S;
+    if t >= 1.0 {
+        to
+    } else {
+        from + (to - from) * t.max(0.0)
+    }
+}
 
 /// The music's level, sample by sample.
 #[derive(Debug, Clone)]
@@ -82,7 +97,7 @@ impl Level {
             (1.0 - DUCK_TO) * per / DUCK_DOWN_S,
             (1.0 - DUCK_TO) * per / DUCK_UP_S,
         );
-        let volume_step = per / VOLUME_S;
+        let volume_step = per / VOLUME_GLIDE_S;
         for frame in samples.chunks_mut(CHANNELS) {
             self.fade = if self.fading_out {
                 (self.fade - fade_step).max(0.0)
@@ -106,6 +121,15 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_volume_change_glides() {
+        assert_eq!(glide(0.2, 0.8, 0.0), 0.2, "starts where it was");
+        let mid = glide(0.2, 0.8, VOLUME_GLIDE_S / 2.0);
+        assert!((mid - 0.5).abs() < 1e-6, "{mid}");
+        assert_eq!(glide(0.2, 0.8, VOLUME_GLIDE_S * 3.0), 0.8, "then stays");
+        assert_eq!(glide(0.8, 0.2, VOLUME_GLIDE_S), 0.2, "down as up");
+    }
 
     /// Runs `secs` of ones through `level`; the last gain.
     fn run(level: &mut Level, secs: f32) -> f32 {
@@ -147,7 +171,13 @@ mod tests {
         let mut block = vec![1.0; 2 * CHANNELS];
         l.apply(&mut block);
         assert!(block[CHANNELS] - block[0] < 0.01, "no jump");
-        assert!((run(&mut l, 0.1) - 1.0).abs() < 1e-3);
+        // At the glide's rate (the whole range in VOLUME_GLIDE_S), half the range takes
+        // half of it.
+        assert!(
+            run(&mut l, VOLUME_GLIDE_S / 4.0) < 0.9,
+            "on its way: a glide"
+        );
+        assert!((run(&mut l, VOLUME_GLIDE_S / 4.0 + 0.01) - 1.0).abs() < 1e-3);
     }
 
     #[test]

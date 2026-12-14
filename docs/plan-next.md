@@ -29,12 +29,9 @@ colors too). The owner's answers are in each line.
   size under them.
 - One header layout for the canvas tile and the Inspector (number, primary / audience
   mark, nickname, details); the Inspector keeps port, then graphics card, on line two.
-- A selected audience monitor keeps its red border; its number square turns red too.
 - Bottom bar: Queue, Discard, Apply, History (History disabled with no history, centred
   under the soundboard); the queued count in a circle; Apply styled like the others with
   an accent border. With the Inspector closed: only Identify and the status.
-- No hover background on the chevron right of the volume.
-- Soundboard volume changes glide between the values.
 - Seraphim's own window outlined on the tile previews without the grey box (Hide from
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 
@@ -62,8 +59,6 @@ Show panel and canvas
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
 
 Canvas and toolbar
-- The circle that toggles main / audience monitor shows the hand pointer on hover.
-- The Pixels / Physical toggle loses its text label; the tooltip stays.
 
 Settings
 - Turning the changelog on or off animates the toggles in the General section oddly:

@@ -857,16 +857,17 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    // An audience screen's tile has a red (tally) border; a blacked-out one a black
-    // border; the selected one the accent over either.
+    // An audience screen's tile has a red (tally) border, selected or not (its number
+    // square shows the selection then); a blacked-out one a black border; the selected
+    // one the accent.
     let audience = app.is_audience(&m.key);
     let black = app.is_blacked_out(&m.gdi_name);
-    let border = if selected {
+    let border = if audience && !black {
+        theme::DANGER
+    } else if selected {
         theme::accent()
     } else if black {
         Color32::BLACK
-    } else if audience {
-        theme::DANGER
     } else {
         theme::LINE2
     };
@@ -1042,7 +1043,10 @@ fn header(
     out: &mut Vec<Command>,
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
-    let (fill, stroke) = if selected {
+    // Selected: the accent, or red for an audience screen, as its border stays.
+    let (fill, stroke) = if selected && app.is_audience(&m.key) {
+        (theme::DANGER, theme::DANGER)
+    } else if selected {
         (theme::accent(), theme::accent())
     } else if app.is_blacked_out(&m.gdi_name) {
         (Color32::BLACK, Color32::BLACK)
@@ -1172,7 +1176,10 @@ fn header(
     };
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
     let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
-    let resp = resp.on_hover_text(tip);
+    // It's clicked (double-clicked, held): the hand says so.
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     if held && can_stage {
         out.push(Command::StagePrimary(m.key.clone()));
     }
@@ -1321,11 +1328,13 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         .request_repaint_after(std::time::Duration::from_millis(50));
 }
 
+/// Pixels / Physical, bottom left: the icon alone; the tip names both and which is on.
 fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let (icon, label) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
         CanvasUnits::Physical => (Icon::RulerAlt, app.i18n.t("units-physical")),
     };
+    let tip = format!("{label}\n{}", app.i18n.t("units-tip"));
     let corner = Rect::from_min_size(
         pos2(rect.left() + 12.0, rect.bottom() - 12.0 - theme::BUTTON_H),
         vec2(200.0, theme::BUTTON_H),
@@ -1335,12 +1344,7 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
             egui::UiBuilder::new()
                 .max_rect(corner)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| {
-                Btn::new(icon, &label)
-                    .tip(&app.i18n.t("units-tip"))
-                    .show(ui)
-                    .clicked()
-            },
+            |ui| Btn::icon(icon).tip(&tip).show(ui).clicked(),
         )
         .inner;
     if clicked {

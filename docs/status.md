@@ -89,7 +89,11 @@ squares and the audience's red border on its tiles; the buttons' band kept clear
 tiles; transparent until hovered (`window.widget_transparent`, off by default, under App
 Windows; the window is made see-through only when it's on at start); the exit tip names
 Ctrl+Shift+click. Frame rates: 5 and 10 fps gone; the widget has Adaptive, its default
-(`preview.widget_fps_adaptive`); a saved 5 or 10 reads as Adaptive. Next: the rest of the Show panel group (full height docked to a side,
+(`preview.widget_fps_adaptive`); a saved 5 or 10 reads as Adaptive. Canvas: a selected
+audience monitor keeps its red border and its number square turns red; the main /
+audience mark shows the hand; Pixels / Physical is an icon with its name in the tip; the
+volume's ▾ has no hover background; soundboard volume changes glide
+(`music::level::VOLUME_GLIDE_S`, sounds and music alike). Next: the rest of the Show panel group (full height docked to a side,
 pinned frame rate: Windows only), then
 toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
