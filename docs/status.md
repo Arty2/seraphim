@@ -110,7 +110,9 @@ Duplicate of another. Tooltips: the panic eye, a tile's blackout eye, Quit and t
 buttons end with their keys from the keymap (`tip_with_keys`); the Timer's Start and Reset
 add a global key set for them in Settings. With one camera listed, the camera button
 turns it on and off (no ▾, no list; the cameras are listed again on each click, the first
-click still opens the list). Next: then tooltips, the Show panel and canvas
+click still opens the list). The mute button already showed the waveform only while the
+output's peak is above silence; the Table's Sound cell now shows the plain speaker, not
+flat bars, when nothing plays. Next: then tooltips, the Show panel and canvas
 additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

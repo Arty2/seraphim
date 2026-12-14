@@ -40,8 +40,6 @@ colors too). The owner's answers are in each line.
 Show panel and canvas
 - Long-click (hold) a tile's Show square on the canvas: stops everything previewed on
   that monitor (Preview cleared, as Reset on every section).
-- The mute / unmute button's waveform animates only while sound plays; with no sound
-  it's the plain icon.
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
 
 Tests
