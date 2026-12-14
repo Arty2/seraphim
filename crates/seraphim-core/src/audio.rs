@@ -1,4 +1,4 @@
-//! Audio output state (design/audio.md): the default playback device, its volume and mute,
+//! Audio output state (its design is in git history, design/audio.md at 7dfb656): the default playback device, its volume and mute,
 //! whether anything is playing, and which outputs belong to which monitor.
 //!
 //! Windows stays the source of truth: nothing here is stored in settings or profiles.

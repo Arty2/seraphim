@@ -1,4 +1,4 @@
-//! Audio controls (design/audio.md): volume slider · volume dropdown · output dropdown ·
+//! Audio controls (its design is in git history, design/audio.md at 7dfb656): volume slider · volume dropdown · output dropdown ·
 //! mute, in the canvas's bottom-right corner or the Tabular view's Audio bar. On the
 //! canvas, the output is linked to its monitor by an S-curve, or shown as a round badge
 //! with an activity equalizer when it's another device.

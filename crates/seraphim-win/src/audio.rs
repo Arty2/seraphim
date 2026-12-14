@@ -1,4 +1,4 @@
-//! Audio output control (design/audio.md): the default playback device's volume and
+//! Audio output control (its design is in git history, design/audio.md at 7dfb656): the default playback device's volume and
 //! mute, the list of outputs, switching the default output, and whether anything plays.
 //!
 //! Everything runs on one COM (MTA) worker thread, which sleeps until something happens.
