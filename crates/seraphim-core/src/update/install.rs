@@ -32,31 +32,18 @@ pub const APP_EXE: &str = "seraphim.exe";
 const HEADER: &str = "seraphim update";
 
 /// Why an update couldn't be put in place.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum InstallError {
     /// The zip has no `seraphim.exe` at its top.
+    #[error("the zip holds no seraphim.exe")]
     NotARelease,
     /// Nothing staged, or no swap to finish or undo.
+    #[error("no update staged")]
     NothingStaged,
     /// A file couldn't be written, moved or removed (Seraphim's folder read-only, a
     /// file in use).
-    Io(io::Error),
-}
-
-impl From<io::Error> for InstallError {
-    fn from(e: io::Error) -> Self {
-        InstallError::Io(e)
-    }
-}
-
-impl std::fmt::Display for InstallError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            InstallError::NotARelease => f.write_str("the zip holds no seraphim.exe"),
-            InstallError::NothingStaged => f.write_str("no update staged"),
-            InstallError::Io(e) => e.fmt(f),
-        }
-    }
+    #[error(transparent)]
+    Io(#[from] io::Error),
 }
 
 fn dir(app: &Path) -> PathBuf {
@@ -82,6 +69,11 @@ fn remove_dir(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
+}
+
+/// Removes a folder if it can: what's left of an update that no longer counts.
+fn tidy(path: &Path) {
+    let _ = std::fs::remove_dir_all(path);
 }
 
 fn remove_file(path: &Path) -> io::Result<()> {
@@ -248,23 +240,34 @@ fn put_back(app: &Path, journal: &Journal) -> io::Result<()> {
 /// Undoes an unconfirmed swap: every file back as before it, and the staged update
 /// dropped. `Ok(false)` if there was none to undo (the new copy confirmed it first).
 pub fn undo(app: &Path) -> Result<bool, InstallError> {
-    let undoing = dir(app).join(UNDOING);
-    // Only one of undo and confirm takes the journal.
-    match std::fs::rename(dir(app).join(SWAP), &undoing) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound && !undoing.is_file() => return Ok(false),
-        // An undo cut short before: carry on from it.
-        Err(_) if undoing.is_file() => {}
-        Err(e) => return Err(e.into()),
+    if !claim(app)? {
+        return Ok(false);
     }
+    let undoing = dir(app).join(UNDOING);
     let journal = std::fs::read_to_string(&undoing)?;
     let journal = Journal::parse(&journal).ok_or(InstallError::NothingStaged)?;
     put_back(app, &journal)?;
     remove_file(&dir(app).join(NEXT_TAG))?;
-    remove_dir(&dir(app).join(NEXT))?;
-    remove_dir(&dir(app).join(PREVIOUS))?;
     remove_file(&undoing)?;
+    // Every file is back; what's left is only tidied. A running exe moved into `next\`
+    // (a rollback from inside the copy it takes out) can be renamed but not deleted: it
+    // goes when the next update is staged.
+    tidy(&dir(app).join(NEXT));
+    tidy(&dir(app).join(PREVIOUS));
     Ok(true)
+}
+
+/// Takes a waiting swap for [`undo`], so the new copy can no longer [`confirm`] it
+/// (only one of them gets the journal). `Ok(false)` if it was confirmed already. An
+/// undo cut short before is taken again.
+pub fn claim(app: &Path) -> Result<bool, InstallError> {
+    let undoing = dir(app).join(UNDOING);
+    match std::fs::rename(dir(app).join(SWAP), &undoing) {
+        Ok(()) => Ok(true),
+        Err(_) if undoing.is_file() => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// The new copy is up: the swap stands, its old files kept for [`rollback`]. `Ok(None)`
@@ -281,7 +284,7 @@ pub fn confirm(app: &Path) -> Result<Option<String>, InstallError> {
         .and_then(|t| Journal::parse(&t))
         .map(|j| j.to);
     remove_file(&dir(app).join(NEXT_TAG))?;
-    remove_dir(&dir(app).join(NEXT))?;
+    tidy(&dir(app).join(NEXT));
     Ok(to)
 }
 
@@ -304,7 +307,7 @@ pub fn rollback(app: &Path) -> Result<String, InstallError> {
         .map_err(|_why| InstallError::NothingStaged)?;
     let journal = Journal::parse(&text).ok_or(InstallError::NothingStaged)?;
     // As if that swap were never confirmed.
-    remove_dir(&dir(app).join(NEXT))?;
+    tidy(&dir(app).join(NEXT));
     std::fs::rename(dir(app).join(PREVIOUS_LIST), dir(app).join(SWAP))?;
     undo(app)?;
     Ok(journal.from)
@@ -445,6 +448,19 @@ mod tests {
             Some("v1 licence")
         );
         assert_eq!(read(&app, "TESTING.md"), None);
+        let _ = std::fs::remove_dir_all(app);
+    }
+
+    #[test]
+    fn a_claimed_swap_cant_be_confirmed() {
+        let app = v1("claim");
+        stage(&app, &v2(), "v2").unwrap();
+        swap(&app, "v1").unwrap();
+        assert!(claim(&app).unwrap());
+        assert_eq!(confirm(&app).unwrap(), None, "the new copy came too late");
+        assert!(undo(&app).unwrap(), "the claimed undo carries on");
+        assert_eq!(read(&app, "seraphim.exe").as_deref(), Some("v1 exe"));
+        assert!(!claim(&app).unwrap(), "nothing left to claim");
         let _ = std::fs::remove_dir_all(app);
     }
 

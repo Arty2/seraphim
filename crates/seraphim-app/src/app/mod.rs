@@ -430,6 +430,8 @@ pub struct SeraphimApp {
     pub mpv_found: Option<PathBuf>,
     /// When mpv was last looked for.
     mpv_looked: std::time::Instant,
+    /// A look for mpv (and yt-dlp beside it) running on a worker.
+    mpv_look: Option<std::sync::mpsc::Receiver<(Option<PathBuf>, Option<PathBuf>)>>,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
     /// Where yt-dlp is, to download links with.
@@ -994,6 +996,7 @@ impl SeraphimApp {
             mpv: uses_mpv,
             mpv_found: mpv_exe,
             mpv_looked: std::time::Instant::now(),
+            mpv_look: None,
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
             downloading: Vec::new(),
@@ -1768,7 +1771,9 @@ impl eframe::App for SeraphimApp {
         if let Some(h) = &mut self.hotkeys {
             let recording =
                 self.settings_open && crate::dialogs::settings::recording(ctx).is_some();
-            h.sync(&self.settings.shortcuts, recording);
+            // Handing over to an update: the new copy registers them.
+            let handing_over = matches!(self.updater, updater::Updater::HandingOver { .. });
+            h.sync(&self.settings.shortcuts, recording || handing_over);
             for action in h.poll() {
                 match action {
                     crate::hotkeys::HotkeyAction::FindMouse => {

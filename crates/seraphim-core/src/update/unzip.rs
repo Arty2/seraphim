@@ -13,17 +13,22 @@ pub struct File {
 }
 
 /// Why a zip was refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ZipError {
     /// Cut short (an unfinished download): its directory or a file's data is missing.
+    #[error("zip truncated")]
     Truncated,
     /// Encrypted, Zip64 or packed in a way a release zip isn't.
+    #[error("zip packed in an unsupported way")]
     Unsupported,
     /// A path that could land outside its folder, or one Windows can't hold.
+    #[error("unsafe path in the zip")]
     BadPath,
     /// A size or CRC-32 that doesn't match its data.
+    #[error("zip corrupt")]
     Corrupt,
     /// More than [`MAX_TOTAL`] unpacked.
+    #[error("zip too large")]
     TooLarge,
 }
 

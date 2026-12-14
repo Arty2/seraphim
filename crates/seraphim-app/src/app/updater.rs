@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use egui::{Context, ViewportCommand};
-use seraphim_core::update::{Refusal, attest, install, unzip};
+use seraphim_core::update::install;
 
 use super::SeraphimApp;
 
@@ -29,8 +29,8 @@ pub enum Updater {
     },
     /// Checked and staged: this tag, waiting for Install and Restart.
     Ready(String),
-    /// Refused or failed: the Fluent id of why, and a detail (an error's text) if any.
-    Failed(&'static str, String),
+    /// Refused or failed: the Fluent id of why (the detail went to the log).
+    Failed(&'static str),
     /// The new copy is starting; this one quits once it confirms.
     HandingOver {
         child: std::process::Child,
@@ -39,44 +39,18 @@ pub enum Updater {
 }
 
 impl Updater {
+    /// Failed for the reason `id` (a Fluent id), with `detail` logged.
+    fn failed(id: &'static str, detail: &dyn std::fmt::Display) -> Self {
+        tracing::warn!(reason = id, detail = %detail, "update failed");
+        Updater::Failed(id)
+    }
+
     /// Whether it's working: downloading, or handing over to the new copy.
     pub fn busy(&self) -> bool {
         matches!(
             self,
             Updater::Downloading { .. } | Updater::HandingOver { .. }
         )
-    }
-}
-
-/// The Fluent id saying why a download was refused, and the detail.
-fn refusal_text(r: &Refusal) -> (&'static str, String) {
-    match r {
-        Refusal::NoZip => ("update-refused-no-zip", String::new()),
-        Refusal::Network(e) => ("update-refused-network", e.clone()),
-        Refusal::Hash => ("update-refused-hash", String::new()),
-        Refusal::Attestation(a) => (
-            match a {
-                attest::Refused::Missing => "update-refused-no-attestation",
-                attest::Refused::OtherBuilder => "update-refused-other-builder",
-                attest::Refused::OtherFile => "update-refused-other-file",
-                attest::Refused::Unreadable
-                | attest::Refused::NotFulcio
-                | attest::Refused::BadSignature
-                | attest::Refused::NotLogged => "update-refused-attestation",
-            },
-            format!("{a:?}"),
-        ),
-        Refusal::Zip(z) => (
-            match z {
-                unzip::ZipError::Truncated => "update-refused-truncated",
-                unzip::ZipError::Unsupported
-                | unzip::ZipError::BadPath
-                | unzip::ZipError::Corrupt
-                | unzip::ZipError::TooLarge => "update-refused-zip",
-            },
-            format!("{z:?}"),
-        ),
-        Refusal::Install(e) => ("update-refused-folder", e.to_string()),
     }
 }
 
@@ -97,7 +71,7 @@ impl SeraphimApp {
         };
         let app = self.startup.dirs.app.clone();
         if !install::writable(&app) {
-            self.updater = Updater::Failed("update-refused-folder", String::new());
+            self.updater = Updater::failed("update-refused-folder", &"");
             return;
         }
         let wake = ctx.clone();
@@ -110,7 +84,7 @@ impl SeraphimApp {
                     total: 0,
                 };
             }
-            Err(e) => self.updater = Updater::Failed("update-refused-network", e.to_string()),
+            Err(e) => self.updater = Updater::failed("update-refused-network", &e),
         }
     }
 
@@ -126,13 +100,11 @@ impl SeraphimApp {
             }
             match finished {
                 Some(Ok(tag)) => {
-                    tracing::info!("update: {tag} checked and staged");
+                    tracing::info!(tag, "update: checked and staged");
                     self.updater = Updater::Ready(tag);
                 }
                 Some(Err(r)) => {
-                    let (id, detail) = refusal_text(&r);
-                    tracing::warn!("update refused: {id} {detail}");
-                    self.updater = Updater::Failed(id, detail);
+                    self.updater = Updater::failed(crate::messages::update_refusal(&r), &r);
                 }
                 None => {}
             }
@@ -153,7 +125,7 @@ impl SeraphimApp {
         if let Err(e) = install::swap(&app, seraphim_core::VERSION) {
             tracing::warn!(error = %e, "update: swap failed, undone");
             self.relock(ctx);
-            self.updater = Updater::Failed("update-swap-failed", e.to_string());
+            self.updater = Updater::failed("update-swap-failed", &e);
             return;
         }
         match std::process::Command::new(app.join(install::APP_EXE)).spawn() {
@@ -170,7 +142,7 @@ impl SeraphimApp {
                 tracing::warn!(error = %e, "update: the new copy didn't start");
                 let _ = install::undo(&app);
                 self.relock(ctx);
-                self.updater = Updater::Failed("update-did-not-start", e.to_string());
+                self.updater = Updater::failed("update-did-not-start", &e);
             }
         }
     }
@@ -188,8 +160,11 @@ impl SeraphimApp {
             ctx.request_repaint_after(Duration::from_millis(250));
             return;
         }
-        if exited.is_none() && late {
+        // Too late: the swap is taken back before the new copy is stopped, so it can't
+        // confirm in between; then it's stopped, and gone, before its files move.
+        if exited.is_none() && late && matches!(install::claim(&app), Ok(true)) {
             let _ = child.kill();
+            let _ = child.wait();
         }
         // Undo only takes an unconfirmed swap: if the new copy confirmed first, it stands.
         match install::undo(&app) {
@@ -201,13 +176,13 @@ impl SeraphimApp {
             Ok(true) => {
                 tracing::warn!(?exited, "update: the new copy didn't come up; undone");
                 self.relock(ctx);
-                self.updater = Updater::Failed("update-did-not-start", String::new());
+                self.updater = Updater::failed("update-did-not-start", &"");
                 self.dispatch(ctx, super::Command::ShowWindow);
             }
             Err(e) => {
                 tracing::error!(error = %e, "update: undo failed");
                 self.relock(ctx);
-                self.updater = Updater::Failed("update-undo-failed", e.to_string());
+                self.updater = Updater::failed("update-undo-failed", &e);
                 self.dispatch(ctx, super::Command::ShowWindow);
             }
         }
@@ -224,7 +199,7 @@ impl SeraphimApp {
         self.running_marker(false);
         match install::rollback(&app) {
             Ok(version) => {
-                tracing::info!("update: rolled back to {version}");
+                tracing::info!(version, "update: rolled back");
                 match std::process::Command::new(app.join(install::APP_EXE)).spawn() {
                     Ok(_) => {
                         self.handed_over = true;
@@ -233,13 +208,13 @@ impl SeraphimApp {
                     Err(e) => {
                         // Its files are back: the next start is that version.
                         self.relock(ctx);
-                        self.updater = Updater::Failed("update-rollback-restart", e.to_string());
+                        self.updater = Updater::failed("update-rollback-restart", &e);
                     }
                 }
             }
             Err(e) => {
                 self.relock(ctx);
-                self.updater = Updater::Failed("update-rollback-failed", e.to_string());
+                self.updater = Updater::failed("update-rollback-failed", &e);
             }
         }
     }
@@ -253,7 +228,7 @@ impl SeraphimApp {
         let app = self.startup.dirs.app.clone();
         match install::confirm(&app) {
             Ok(Some(tag)) => {
-                tracing::info!("update: now running {tag}");
+                tracing::info!(tag, "update: now running it");
                 self.updated_to = Some(tag);
             }
             Ok(None) => {}
@@ -264,7 +239,12 @@ impl SeraphimApp {
 
     /// Saves what quitting saves, before another copy starts and reads it; after a
     /// handover, quitting writes nothing more (the new copy may have rewritten the files).
+    /// The global shortcuts are let go, for the new copy to take (taken again on the next
+    /// frame if the handover doesn't happen).
     fn save_for_handover(&mut self) {
+        if let Some(h) = &mut self.hotkeys {
+            h.sync(&self.settings.shortcuts, true);
+        }
         #[cfg(feature = "apply")]
         if self.pending.is_some() {
             self.revert_applied();

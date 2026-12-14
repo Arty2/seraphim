@@ -1777,14 +1777,26 @@ fn update_rows(
         .as_ref()
         .filter(|_| app.can_self_update())
     {
+        let failed = match app.updater {
+            crate::app::updater::Updater::Failed(id) if id.starts_with("update-rollback") => {
+                Some(t(id))
+            }
+            _ => None,
+        };
         let sub = match &app.updated_to {
+            _ if failed.is_some() => failed.clone().unwrap_or_default(),
             Some(now) => app.i18n.t_args(
                 "set-previous-version-updated",
                 &[("tag", now.clone().into())],
             ),
             None => t("set-previous-version-sub"),
         };
-        row(ui, &t("set-previous-version"), Some(&sub), |ui| {
+        let color = if failed.is_some() {
+            theme::WARNING
+        } else {
+            theme::TEXT3
+        };
+        row_tinted(ui, &t("set-previous-version"), Some(&sub), color, |ui| {
             let label = app
                 .i18n
                 .t_args("update-go-back", &[("version", previous.clone().into())]);

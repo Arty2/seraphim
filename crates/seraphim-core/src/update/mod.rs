@@ -164,20 +164,26 @@ pub enum Fetch {
     Attestations(String),
 }
 
-/// Why an update wasn't staged. Each is said to the user.
-#[derive(Debug)]
+/// Why an update wasn't staged. Each is said to the user (the app maps it).
+#[derive(Debug, thiserror::Error)]
 pub enum Refusal {
     /// The release has no zip for this processor with a published hash.
+    #[error("no zip with a hash for this processor")]
     NoZip,
     /// A request failed (no connection, an HTTP error).
+    #[error("request failed: {0}")]
     Network(String),
     /// The download's SHA-256 isn't the one GitHub lists.
+    #[error("SHA-256 doesn't match")]
     Hash,
     /// Its build-provenance attestation doesn't check.
+    #[error("attestation refused: {0}")]
     Attestation(attest::Refused),
     /// The zip is cut short, damaged or holds something it shouldn't.
+    #[error("{0}")]
     Zip(unzip::ZipError),
     /// It couldn't be unpacked into Seraphim's folder.
+    #[error("not staged: {0}")]
     Install(install::InstallError),
 }
 

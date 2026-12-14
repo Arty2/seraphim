@@ -206,8 +206,11 @@ pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, Downloa
     }
 }
 
-/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
-/// Seraphim, in an `mpv…` folder there or one level up, then on PATH.
+/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks.
+///
+/// Beside Seraphim, in an `mpv…` folder there or one level up, then on PATH (this
+/// process's, then as saved now, so an install since Seraphim started is found). It
+/// reads folders: call it off the UI thread once Seraphim runs.
 pub fn find_mpv() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -224,9 +227,14 @@ pub fn find_mpv() -> Option<PathBuf> {
                 .collect()
         })
         .unwrap_or_default();
-    let path: Vec<PathBuf> = std::env::var_os("PATH")
+    let mut path: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
+    for p in crate::os::saved_path() {
+        if !path.contains(&p) {
+            path.push(p);
+        }
+    }
     core_video::mpv_candidates(exe_dir.as_deref(), &siblings, &path)
         .into_iter()
         .find(|p| p.is_file())
@@ -582,13 +590,13 @@ impl Drop for Video {
     }
 }
 
-/// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
-/// the video moves with it, and the window it's in cuts it at the screen's edge.
 /// The Windows player's colour round the picture.
 fn ground(white: bool) -> COLORREF {
     COLORREF(if white { 0x00FF_FFFF } else { 0 })
 }
 
+/// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
+/// the video moves with it, and the window it's in cuts it at the screen's edge.
 fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
     // SAFETY: our own child window.
     let _ = unsafe {

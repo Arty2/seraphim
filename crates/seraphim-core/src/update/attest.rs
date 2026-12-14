@@ -47,22 +47,29 @@ const OID_SOURCE_REPO: &str = "1.3.6.1.4.1.57264.1.12";
 /// ecdsa-with-SHA384: how Fulcio's intermediate signs.
 const OID_ECDSA_SHA384: &str = "1.2.840.10045.4.3.3";
 
-/// Why an attestation was refused. Each is said to the user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why an attestation was refused. Each is said to the user (the app maps it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
     /// GitHub lists no attestation for the zip.
+    #[error("no attestation listed")]
     Missing,
     /// It isn't a bundle this can read (or a part of it is missing).
+    #[error("attestation unreadable")]
     Unreadable,
     /// Its certificate wasn't issued by Sigstore's Fulcio.
+    #[error("certificate not issued by Fulcio")]
     NotFulcio,
     /// Its certificate is for another repository, workflow or runner.
+    #[error("certificate for another builder")]
     OtherBuilder,
     /// The statement's signature doesn't check.
+    #[error("bad signature")]
     BadSignature,
     /// The statement is about another file.
+    #[error("attestation for another file")]
     OtherFile,
     /// No entry in Rekor's log that checks, or one from outside the certificate's time.
+    #[error("not in the transparency log")]
     NotLogged,
 }
 

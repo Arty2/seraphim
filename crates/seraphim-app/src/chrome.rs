@@ -646,13 +646,7 @@ pub(crate) fn update_notice(
         _ if !app.can_self_update() => None,
         _ if u.zip.is_none() => Some((t("update-manual"), theme::TEXT3)),
         Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
-        Updater::Failed(id, detail) => {
-            let mut text = t(id);
-            if !detail.is_empty() {
-                text = format!("{text} ({detail})");
-            }
-            Some((text, theme::WARNING))
-        }
+        Updater::Failed(id) => Some((t(id), theme::WARNING)),
         _ => None,
     };
     if let Some((text, color)) = said {

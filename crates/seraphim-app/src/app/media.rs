@@ -454,15 +454,43 @@ impl SeraphimApp {
     pub(super) fn sync_video_player(&mut self, ctx: &Context) {
         const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
         let before = self.mpv.then(|| self.mpv_found.clone()).flatten();
-        if self.settings_open && self.mpv_looked.elapsed() >= LOOK_EVERY && !self.is_demo() {
+        // Looked for on a worker: it reads folders, PATH's among them.
+        if self.settings_open
+            && self.mpv_look.is_none()
+            && self.mpv_looked.elapsed() >= LOOK_EVERY
+            && !self.is_demo()
+        {
             self.mpv_looked = std::time::Instant::now();
-            let found = seraphim_win::video::find_mpv();
-            if found != self.mpv_found {
-                tracing::info!(found = found.is_some(), "video: mpv looked for again");
-                self.ytdlp_exe = seraphim_win::video::find_ytdlp(found.as_deref());
-                self.ytdlp = self.ytdlp_exe.is_some();
-                self.mpv_found = found;
+            let (tx, rx) = channel();
+            let wake = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("find-mpv".into())
+                .spawn(move || {
+                    let mpv = seraphim_win::video::find_mpv();
+                    let ytdlp = seraphim_win::video::find_ytdlp(mpv.as_deref());
+                    let _ = tx.send((mpv, ytdlp));
+                    wake.request_repaint();
+                });
+            if spawned.is_ok() {
+                self.mpv_look = Some(rx);
             }
+        }
+        match self
+            .mpv_look
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv)
+        {
+            Some(Ok((found, ytdlp))) => {
+                self.mpv_look = None;
+                if found != self.mpv_found {
+                    tracing::info!(found = found.is_some(), "video: mpv looked for again");
+                    self.ytdlp = ytdlp.is_some();
+                    self.ytdlp_exe = ytdlp;
+                    self.mpv_found = found;
+                }
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.mpv_look = None,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
         }
         if self.settings_open {
             ctx.request_repaint_after(LOOK_EVERY);

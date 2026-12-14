@@ -90,16 +90,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     column.center(),
                     egui::Vec2::splat(theme::BUTTON_H),
                 );
-                let history = ui
-                    .scope_builder(egui::UiBuilder::new().max_rect(history_rect), |ui| {
-                        // Off with nothing in the history (but closable while open).
-                        Btn::icon(Icon::RecentlyViewed)
-                            .tip(&t("history"))
-                            .on(app.history_open)
-                            .enabled(!app.history.is_empty() || app.history_open)
-                            .show(ui)
-                    })
-                    .inner;
+                // A child of its own: placed there without moving the row's cursor, so
+                // the right-hand group and the status keep their room.
+                let mut at = ui.new_child(egui::UiBuilder::new().max_rect(history_rect));
+                // Off with nothing in the history (but closable while open).
+                let history = Btn::icon(Icon::RecentlyViewed)
+                    .tip(&t("history"))
+                    .on(app.history_open)
+                    .enabled(!app.history.is_empty() || app.history_open)
+                    .show(&mut at);
                 if history.clicked() {
                     out.push(Command::OpenHistory(!app.history_open));
                 }
