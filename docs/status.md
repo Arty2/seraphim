@@ -94,8 +94,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 - Development sessions run on Linux: `cargo test -p seraphim-core` and
   `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc`
   (with and without `--all-features`). The app and `seraphim-win` tests only run on Windows.
-- CI (windows-latest) runs fmt, clippy (both feature sets), all tests and `cargo deny`,
-  and on request builds the zip and demo-mode screenshots.
+- CI (windows-latest) runs fmt, clippy (default features; a plain check without them), all tests and `cargo deny`,
+  and on request builds the zip.
 - Not verified: anything on real monitors since the last Windows run — see
   [`TESTING.md`](../TESTING.md).
 

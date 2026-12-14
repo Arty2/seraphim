@@ -99,7 +99,22 @@ Tests
   Preview and Live: that masks stay over media and the timer, that a section's Reset
   leaves the others, that Live swaps and the long-click clear work with several
   sections set, and that none of it changes another monitor's state. In the core's
-  state tests only: no screenshots or pixel diffs in CI.
+  state tests only: no screenshots or pixel diffs in CI (CI's screenshot step was
+  removed 2026-12-14: slow in software, only for the README's picture).
+
+CI checks to add with the new work
+- A gate in `scripts/gates.sh`: every Fluent key used in the code exists in
+  `seraphim.ftl` and no key is unused, so removed text (`about-offline`,
+  `sc-focus-timer-*`) can't linger. Seconds, no build.
+- Round-trip tests with each saved-struct change (the keys file without the Screen X
+  timer keys; the grace delay in settings, with 0 meaning none).
+- Grace: a core test of the layout holding a disconnected monitor for the delay, then
+  releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
+- Long-click and M3U: core tests of the click / double-click / hold timing as a pure
+  state machine fed timestamps, so no UI or sleeping.
+- Updater (v0.4.9): tests of the hash and attestation refusal, a truncated zip, the
+  swap and the rollback, in a temp folder and with the network faked; a slow real
+  download is never run in CI.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
