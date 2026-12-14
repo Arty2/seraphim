@@ -380,8 +380,9 @@ impl Clock {
         self.ends_at.is_some() && self.paused_at.is_none()
     }
 
-    /// Whether a running countdown has its zero still to come after `now` (Unix seconds):
-    /// its bells may ring.
+    /// Whether a running countdown's zero is still to come: its bells may ring.
+    ///
+    /// `now` is Unix seconds.
     pub fn zero_ahead(&self, now: i64) -> bool {
         self.running() && self.mode.counts_down() && self.ends_at.is_some_and(|end| now < end)
     }

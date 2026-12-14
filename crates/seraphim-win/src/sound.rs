@@ -204,8 +204,10 @@ impl Sounds {
         let _ = self.tx.send(Cmd::Resume);
     }
 
-    /// Whether a sound is likely soon (a countdown that will ring its bells, the waiting
-    /// music playing): the output is kept awake meanwhile, so it's heard from its start.
+    /// Whether a sound is likely soon, so the output is kept awake for it.
+    ///
+    /// A countdown that will ring its bells, the waiting music playing: a sound then is
+    /// heard from its start.
     pub fn expect(&self, likely: bool) {
         let _ = self.tx.send(Cmd::Expect(likely));
     }

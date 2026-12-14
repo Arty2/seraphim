@@ -196,8 +196,9 @@ pub fn middle_cut(name: &str, fits: impl Fn(&str) -> bool) -> String {
     }
 }
 
-/// How quiet, of a recording's loudest sample, still counts as heard in [`audible_span`]:
-/// −50 dB, below a cue's fading tail yet well above a quiet room's dither.
+/// How quiet, of a recording's loudest sample, still counts as heard: −50 dB.
+///
+/// Used by [`audible_span`]: below a cue's fading tail, well above a quiet room's dither.
 pub const HEARD: f32 = 0.003_16;
 
 /// Where a sound is heard in a recording, as seconds from its start; `None` for silence.
