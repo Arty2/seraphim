@@ -41,6 +41,8 @@ pub struct Btn<'a> {
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
+    /// A plain button with an accent outline while enabled (Apply).
+    accent_outline: bool,
     /// Hovered or pressed as Windows reports it (the title bar's Maximize, whose mouse
     /// messages go to Snap Layouts instead of the UI).
     looks: (bool, bool),
@@ -73,6 +75,7 @@ impl<'a> Btn<'a> {
             min_width: 0.0,
             max_width: f32::INFINITY,
             muted_label: false,
+            accent_outline: false,
             unavailable: false,
             looks: (false, false),
         }
@@ -81,6 +84,13 @@ impl<'a> Btn<'a> {
     /// Something this build doesn't do (Apply without the `apply` feature): not
     /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
     /// a button that's only waiting for something.
+    /// A plain button outlined in the accent while enabled: the main action of a row
+    /// that otherwise looks like its neighbours (Apply).
+    pub fn accent_outline(mut self) -> Self {
+        self.accent_outline = true;
+        self
+    }
+
     pub fn unavailable(mut self) -> Self {
         self.unavailable = true;
         self.enabled = false;
@@ -292,6 +302,9 @@ impl<'a> Btn<'a> {
         if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
+        if self.accent_outline && self.enabled && !self.on {
+            stroke = theme::accent();
+        }
         if pressed {
             fill = fill.gamma_multiply(0.8);
         }
@@ -367,11 +380,12 @@ impl<'a> Btn<'a> {
             x += w + theme::BUTTON_GAP;
         }
         if let Some(b) = badge {
+            // A circle up to two digits, a pill beyond.
             let bw = badge_width(b.size().x);
-            let r = Rect::from_min_size(pos2(x, cy - 9.0), vec2(bw, 18.0));
+            let r = Rect::from_min_size(pos2(x, cy - BADGE_D / 2.0), vec2(bw, BADGE_D));
             p.rect_filled(
                 r,
-                CornerRadius::same(9),
+                CornerRadius::same((BADGE_D / 2.0) as u8),
                 theme::faded(theme::accent(), if self.enabled { 1.0 } else { 0.35 }),
             );
             p.galley(
@@ -410,11 +424,12 @@ pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
 }
 
 fn badge_width(text_w: f32) -> f32 {
-    text_w.max(BADGE_TWO_DIGITS) + 10.0
+    (text_w + 8.0).max(BADGE_D)
 }
 
-/// Room for two digits in a count badge, so it keeps its width from 1 to 99.
-const BADGE_TWO_DIGITS: f32 = 14.0;
+/// A count badge's height, and its width up to two digits: a circle, the same size
+/// from 1 to 99.
+const BADGE_D: f32 = 20.0;
 
 /// A vertical divider between button groups (`.vd`).
 pub fn divider(ui: &mut Ui) {

@@ -11,7 +11,7 @@ use seraphim_core::staging::Change;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, menu_item, popup_frame};
+use crate::widgets::{Btn, menu_item, popup_frame};
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::bottom("bottom_bar")
@@ -98,9 +98,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     // Undo · Redo · History, left to right (this row is laid out right to
                     // left). Undo / Redo: staged edits first, then applied changes.
+                    // Off with nothing in the history (but closable while open).
                     let history = Btn::icon(Icon::RecentlyViewed)
                         .tip(&t("history"))
                         .on(app.history_open)
+                        .enabled(!app.history.is_empty() || app.history_open)
                         .show(ui);
                     if history.clicked() {
                         out.push(Command::OpenHistory(!app.history_open));
@@ -265,8 +267,9 @@ fn apply_button<'a>(l: &'a Labels, changes: &[Change], half: Option<f32>) -> Btn
         apply = apply.min_width(w);
     }
     // Not built in: a dashed outline, unlike "nothing to apply yet".
+    // Like its neighbours, with an accent outline while there's something to apply.
     if cfg!(feature = "apply") {
-        apply.kind(Kind::Primary).enabled(!changes.is_empty())
+        apply.accent_outline().enabled(!changes.is_empty())
     } else {
         apply.unavailable()
     }

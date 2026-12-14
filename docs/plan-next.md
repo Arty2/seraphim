@@ -25,13 +25,13 @@ colors too). The owner's answers are in each line.
 ### Toolbars, canvas, Inspector
 - Top and bottom bars the same height, every button `BUTTON_H`. Graphical and Tabular one
   width. The gear a real button right of them; the CPU / RAM readout stays right of FPS.
-- The PREVIOUS POSITION outline shows the number square, the nickname, and the model and
-  size under them.
 - One header layout for the canvas tile and the Inspector (number, primary / audience
   mark, nickname, details); the Inspector keeps port, then graphics card, on line two.
-- Bottom bar: Queue, Discard, Apply, History (History disabled with no history, centred
-  under the soundboard); the queued count in a circle; Apply styled like the others with
-  an accent border. With the Inspector closed: only Identify and the status.
+- Bottom bar: Queue, Discard, Apply, History, History centred under the soundboard
+  (today: Discard · Undo · Redo · History, then Queue and Apply as halves over the
+  Inspector; done: History off with no history, the count in a circle, Apply plain with
+  an accent outline). With the Inspector closed: only Identify and the status. Check
+  the new order on Windows before moving the buttons.
 - Seraphim's own window outlined on the tile previews without the grey box (Hide from
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 

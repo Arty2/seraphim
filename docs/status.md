@@ -121,7 +121,9 @@ tested with timestamps; `widgets::single_or_double` and `long_press` use it. Com
 tests (`seraphim-core/tests/show_combinations.rs`): media (picture, video, camera), masks,
 the timer and patterns together, in Preview and Live; masks over media and the timer,
 a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
-another's. Left of §0: the toolbars and canvas layout items, and the Show panel docked
+another's. The PREVIOUS POSITION outline carries the monitor's number, name, and model
+and size; the bottom bar's queued count is a circle, Apply a plain button with an accent
+outline, and History off with no history. Left of §0: the toolbars and canvas layout items, and the Show panel docked
 full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

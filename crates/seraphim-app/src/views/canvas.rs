@@ -190,7 +190,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let pixels = app.settings.ui.canvas_units == CanvasUnits::Pixels;
     // Monitors whose shape or place differs from now (Pixels only).
     let shift = app.staging.shift(current);
-    let before: Vec<IRect> = if pixels {
+    // Where each moved monitor is now, and which monitor it is (its outline is labelled).
+    let (before, before_of): (Vec<IRect>, Vec<&Monitor>) = if pixels {
         monitors
             .iter()
             .filter_map(|m| {
@@ -198,11 +199,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     .iter()
                     .find(|c| c.key == m.key && c.mirror_of.is_none())?;
                 let r = IRect::new(c.rect.x + shift.0, c.rect.y + shift.1, c.rect.w, c.rect.h);
-                (r != m.rect).then_some(r)
+                (r != m.rect).then_some((r, *m))
             })
-            .collect()
+            .unzip()
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     // Joined pairs: the following screen drawn its gap away from the leading one, or
     // over it by the overlap, to scale (the desktop has them touching).
@@ -277,8 +278,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     let duplicate_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
-    for r in &before_rects {
-        before_outline(ui, *r, &app.i18n.t("before"));
+    for (r, m) in before_rects.iter().zip(&before_of) {
+        before_outline(ui, *r, &app.i18n.t("before"), m);
     }
     let scale = fitted.scale as f32;
     // Dragging (Pixels only): the tile follows the pointer, snapped to touch the others.
@@ -1779,8 +1780,9 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 }
 
 /// The current shape of a monitor whose staged shape or place differs: a dashed outline
-/// with "PREVIOUS POSITION" in its middle.
-fn before_outline(ui: &Ui, r: Rect, label: &str) {
+/// with "PREVIOUS POSITION" in its middle, and in its corner the monitor's number, its
+/// name, and its model and size under them (as its tile's header, greyed).
+fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -1805,6 +1807,39 @@ fn before_outline(ui: &Ui, r: Rect, label: &str) {
     let total = line_h * lines.len() as f32;
     if r.height() < total + 8.0 || r.width() < 70.0 {
         return;
+    }
+    // Which monitor it is, when there's room above the words.
+    let badge = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(22.0, 22.0));
+    if r.height() >= total + 2.0 * (badge.height() + 12.0) {
+        crate::widgets::number_badge(
+            ui,
+            badge,
+            m.number,
+            egui::FontId::new(12.0, theme::semibold()),
+            // As an unselected tile's number.
+            Color32::from_rgb(0x3a, 0x3a, 0x3a),
+            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            m.link().is_dock_or_adapter(),
+        );
+        let text_left = badge.right() + 7.0;
+        let text_w = r.right() - 8.0 - text_left;
+        if text_w > 30.0 {
+            let name = truncated(ui, &specs::title(m), theme::body(), theme::TEXT3, text_w);
+            let name_h = name.size().y;
+            p.galley(pos2(text_left, badge.top() - 2.0), name, theme::TEXT3);
+            // The model (when a nickname took its place) and the size.
+            let under: Vec<String> = m
+                .nickname
+                .is_some()
+                .then(|| m.model())
+                .into_iter()
+                .chain(specs::inches(m))
+                .collect();
+            if !under.is_empty() {
+                let g = truncated(ui, &under.join(" · "), theme::small(), theme::TEXT3, text_w);
+                p.galley(pos2(text_left, badge.top() - 2.0 + name_h), g, theme::TEXT3);
+            }
+        }
     }
     for (i, line) in lines.iter().enumerate() {
         p.text(
