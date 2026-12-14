@@ -85,6 +85,9 @@ pub struct VideoSpec {
     pub camera_size: Option<(u32, u32)>,
     /// White round the picture rather than black (the screen's Media White).
     pub white: bool,
+    /// The mpv to play with (Settings → Show → Video Player, and found); `None` for
+    /// Windows' player. Personal: never in Debug.
+    pub mpv: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -97,6 +100,7 @@ impl std::fmt::Debug for VideoSpec {
             .field("volume_pct", &self.volume_pct)
             .field("offset", &self.offset)
             .field("white", &self.white)
+            .field("mpv", &self.mpv.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -311,7 +315,8 @@ impl std::fmt::Debug for Video {
 
 impl Video {
     /// Starts `spec` in a new child of `parent`, a `w`×`h` window, `start` seconds in.
-    /// Tries mpv first when it's installed.
+    /// Tries `spec.mpv` first when there is one; Windows' player otherwise, or when mpv
+    /// doesn't start.
     ///
     /// # Errors
     ///
@@ -327,7 +332,8 @@ impl Video {
         let parent = HWND(parent as *mut std::ffi::c_void);
         let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
         let stream = core_video::is_stream(&spec.path.to_string_lossy());
-        let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
+        let mpv = spec.mpv.clone();
+        let player = match mpv.map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
             // A link: mpv's, or none (a camera falls through to Windows' player).
             other if stream && core_video::camera_of(&spec.path.to_string_lossy()).is_none() => {
@@ -406,6 +412,12 @@ impl Video {
             Player::Mpv(m) => m.shared.at_end.load(Ordering::Relaxed),
             Player::Windows(m) => m.ended,
         }
+    }
+
+    /// The mpv it was asked to play with (not the player it ended up with: see
+    /// [`Self::engine`]).
+    pub fn mpv(&self) -> Option<&Path> {
+        self.spec.mpv.as_deref()
     }
 
     /// The size its camera was asked for, if it's a camera asked for one.

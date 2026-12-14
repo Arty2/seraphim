@@ -137,7 +137,11 @@ previews, no grey box, and the floating Show panel outlined too (`panel_rect`); 
 floating panel let go against a monitor's side takes its full height
 (`placement::snap_to_side`); a pinned panel keeps its preview rate, Seraphim in the
 background or minimized; Media White round a playing video (`VideoSpec::white`). All of
-§0 needs checking on Windows.
+§0 needs checking on Windows. Since: Settings → Show → Video Player (Auto, mpv, Windows;
+`VideoPlayer`, `video::uses_mpv`), the choice saying what it ends up as ("Auto (mpv)",
+"mpv (not found)") and an mpv row saying where it was found (`video::mpv_place`) with
+its folder, or how to get it; mpv is looked for again every 3 s while Settings is open,
+and a playing video moves to the player that applies (`VideoSpec::mpv`).
 
 **Also in progress, v0.4.9 the updater (plan-next §A, built, Linux-checked only):** Update
 in the update notice downloads the release zip over WinHTTP, checks GitHub's SHA-256 for

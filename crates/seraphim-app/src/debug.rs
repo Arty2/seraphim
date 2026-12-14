@@ -268,6 +268,23 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             }
         }
     }
+    // Where mpv is, by kind only (its path can hold the user's name).
+    let place = app.mpv_found.as_deref().map(|p| {
+        let exe = std::env::current_exe().ok();
+        match seraphim_core::video::mpv_place(p, exe.as_deref().and_then(std::path::Path::parent)) {
+            seraphim_core::video::MpvPlace::Beside => "beside Seraphim".to_owned(),
+            seraphim_core::video::MpvPlace::Folder(_) => "in a folder beside Seraphim's".to_owned(),
+            seraphim_core::video::MpvPlace::Path => "on PATH".to_owned(),
+        }
+    });
+    writeln!(
+        s,
+        "\n[Video player] chosen {:?} | mpv {} | playing with {} | yt-dlp {}",
+        app.settings.test_pattern.video_player,
+        place.as_deref().unwrap_or("not found"),
+        if app.mpv { "mpv" } else { "Windows" },
+        if app.ytdlp { "found" } else { "not found" },
+    )?;
     writeln!(
         s,
         "\n[Update check] {} | {}",

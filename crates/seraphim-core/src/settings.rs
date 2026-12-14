@@ -105,6 +105,19 @@ choice!(
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
+    /// Settings → Show → Video Player: mpv when it's found (Auto), mpv wanted, or always
+    /// Windows' own player. See [`crate::video::uses_mpv`].
+    VideoPlayer {
+        /// mpv if it's installed, else Windows' player.
+        Auto = "auto",
+        /// mpv; Windows' player only while mpv isn't found (and Settings says so).
+        Mpv = "mpv",
+        /// Windows' player, even with mpv installed (web links then don't play).
+        Windows = "windows",
+    }
+    default Auto
+);
+choice!(
     /// Settings → Appearance → Accent Color: Seraphim's cyan, Windows' own accent, or
     /// one of your own ([`WindowSettings::accent_custom`]).
     Accent { Cyan = "cyan", Windows = "windows", Custom = "custom" } default Cyan
@@ -413,6 +426,8 @@ pub struct TestPatternSettings {
     pub rotation_deg: u32,
     /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
     pub camera_size: String,
+    /// Which player plays videos, links and cameras.
+    pub video_player: VideoPlayer,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
     /// negative): to cancel a delay already measured ([`SYNC_OFFSET_MS`]).
     pub sync_offset_ms: i32,
@@ -519,6 +534,7 @@ impl Default for TestPatternSettings {
             video_loop: true,
             video_muted: true,
             video_volume_pct: 100,
+            video_player: VideoPlayer::Auto,
             offset_x: 0,
             offset_y: 0,
             rotation_deg: 0,
@@ -993,6 +1009,11 @@ impl Settings {
             &mut self.test_pattern.video_volume_pct,
             VIDEO_VOLUME,
         );
+        v.choice(
+            "test_pattern",
+            "video_player",
+            &mut self.test_pattern.video_player,
+        );
         v.signed(
             "test_pattern",
             "offset_x",
@@ -1050,6 +1071,7 @@ impl Settings {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
+                self.test_pattern.video_player = d.test_pattern.video_player;
             }
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
@@ -2023,6 +2045,9 @@ mod tests {
             Settings::default().safety.warn_audience_drop,
             "shown under Show, so Safety's reset leaves it"
         );
+        s.test_pattern.video_player = VideoPlayer::Windows;
+        assert!(s.reset_section(SettingsSection::Show));
+        assert_eq!(s.test_pattern.video_player, VideoPlayer::Auto);
         assert!(!s.reset_section(SettingsSection::Debug));
     }
 
@@ -2223,6 +2248,7 @@ mod tests {
             video_loop: false,
             video_muted: false,
             video_volume_pct: 160,
+            video_player: VideoPlayer::Windows,
             offset_x: -120,
             offset_y: 40,
             rotation_deg: 45,

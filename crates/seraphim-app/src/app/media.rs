@@ -444,7 +444,35 @@ impl SeraphimApp {
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
             // Set per screen as its output takes it.
             white: false,
+            mpv: self.mpv.then(|| self.mpv_found.clone()).flatten(),
         })
+    }
+
+    /// Settings → Show → Video Player: looks for mpv again every few seconds while
+    /// Settings is open (it may just have been put in place), and follows the choice;
+    /// playing videos move to the player that now applies.
+    pub(super) fn sync_video_player(&mut self, ctx: &Context) {
+        const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+        let before = self.mpv.then(|| self.mpv_found.clone()).flatten();
+        if self.settings_open && self.mpv_looked.elapsed() >= LOOK_EVERY && !self.is_demo() {
+            self.mpv_looked = std::time::Instant::now();
+            let found = seraphim_win::video::find_mpv();
+            if found != self.mpv_found {
+                tracing::info!(found = found.is_some(), "video: mpv looked for again");
+                self.ytdlp_exe = seraphim_win::video::find_ytdlp(found.as_deref());
+                self.ytdlp = self.ytdlp_exe.is_some();
+                self.mpv_found = found;
+            }
+        }
+        if self.settings_open {
+            ctx.request_repaint_after(LOOK_EVERY);
+        }
+        let choice = self.settings.test_pattern.video_player;
+        self.mpv = seraphim_core::video::uses_mpv(choice, self.mpv_found.is_some());
+        if self.mpv.then(|| self.mpv_found.clone()).flatten() != before {
+            tracing::info!(mpv = self.mpv, ?choice, "video: player changed");
+            self.reopen_patterns(ctx);
+        }
     }
 
     /// Uses a picture or video from the recent list, where it is.

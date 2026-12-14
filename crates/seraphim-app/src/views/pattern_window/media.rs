@@ -554,6 +554,8 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
                 .enabled(app.mpv)
                 .tip(&t(if app.mpv {
                     "pw-camera-size-tip"
+                } else if app.mpv_found.is_some() {
+                    "pw-mpv-off-tip"
                 } else {
                     "pw-camera-size-mpv-tip"
                 }))
@@ -652,8 +654,14 @@ fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let can = app.mpv && app.ytdlp;
+    // mpv installed but Windows' player chosen, or not installed.
+    let no_mpv = if app.mpv_found.is_some() {
+        "pw-mpv-off-tip"
+    } else {
+        "pw-link-mpv-tip"
+    };
     let tip = t(match (app.mpv, app.ytdlp) {
-        (false, _) => "pw-link-mpv-tip",
+        (false, _) => no_mpv,
         (true, false) => "pw-link-ytdlp-tip",
         (true, true) => "pw-link-tip",
     });
@@ -669,11 +677,7 @@ fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
                         .desired_width(WIDTH - theme::BUTTON_H - gap),
                 )
                 .on_hover_text(tip)
-                .on_disabled_hover_text(t(if app.mpv {
-                    "pw-link-ytdlp-tip"
-                } else {
-                    "pw-link-mpv-tip"
-                }));
+                .on_disabled_hover_text(t(if app.mpv { "pw-link-ytdlp-tip" } else { no_mpv }));
             // Download: the typed link, or else the one playing now.
             let playing = Some(app.settings.test_pattern.image.as_str())
                 .filter(|i| seraphim_core::video::parse_link(i).is_some());

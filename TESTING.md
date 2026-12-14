@@ -1160,6 +1160,16 @@ request #3, in rough order of risk.
 - [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the
       version shows the new version with Update and a release-page button.
 
+### Video player
+- [ ] Settings → Show → Video Player: with mpv beside Seraphim it reads Auto (mpv), and the
+      mpv row says where it was found, with its folder and Open Folder. Move mpv away with
+      Settings open: within a few seconds it reads Auto (Windows), the mpv row says "Not
+      found" with Get mpv, and the mpv choice reads "mpv (not found)" (picked: yellow
+      note, Windows' player plays). Put it back: found again, a playing video moves to mpv.
+- [ ] Windows picked with mpv installed: a playing video restarts in Windows' player;
+      the Show panel's link field and camera size say they need mpv and that Windows is
+      picked. Debug → [Video player] says the choice, where mpv is (no path) and the player.
+
 ### Updater (needs two published releases; run the older one from a writable folder)
 - [ ] Update: the button counts up the download in %, then says Install and Restart, with
       "Downloaded and checked…" under it. Nothing in Seraphim's folder changed except a

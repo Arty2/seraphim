@@ -422,9 +422,14 @@ pub struct SeraphimApp {
     /// A video waiting in Preview, which no screen plays: when the panel's copy of it
     /// started, the clock it plays by.
     preview_started: Option<(String, std::time::Instant)>,
-    /// Whether mpv, and yt-dlp for web video, are installed (looked for at startup): links
-    /// play only with mpv; cameras with Windows' player too (at their own size).
+    /// Whether videos play with mpv: it's found and Settings → Show → Video Player allows
+    /// it. Links play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
+    /// Where mpv was found (looked for at startup, and again while Settings is open).
+    /// Personal: never in Debug.
+    pub mpv_found: Option<PathBuf>,
+    /// When mpv was last looked for.
+    mpv_looked: std::time::Instant,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
     pub ytdlp: bool,
     /// Where yt-dlp is, to download links with.
@@ -785,6 +790,8 @@ impl SeraphimApp {
         // Links and cameras play only with mpv (and web video needs yt-dlp too).
         let mpv_exe = seraphim_win::video::find_mpv();
         let ytdlp_exe = seraphim_win::video::find_ytdlp(mpv_exe.as_deref());
+        let uses_mpv =
+            seraphim_core::video::uses_mpv(settings.test_pattern.video_player, mpv_exe.is_some());
         let (downloads_tx, downloads_rx) = channel();
 
         let profile_store = ProfileStore::new(startup.dirs.profiles());
@@ -984,7 +991,9 @@ impl SeraphimApp {
             live_video_tex: None,
             live_seen: None,
             preview_started: None,
-            mpv: mpv_exe.is_some(),
+            mpv: uses_mpv,
+            mpv_found: mpv_exe,
+            mpv_looked: std::time::Instant::now(),
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
             downloading: Vec::new(),
@@ -1734,6 +1743,7 @@ impl eframe::App for SeraphimApp {
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
+        self.sync_video_player(ctx);
         self.confirm_update();
         self.poll_updater(ctx);
         self.watch_task_manager();

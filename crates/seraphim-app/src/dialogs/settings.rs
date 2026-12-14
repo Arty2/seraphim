@@ -595,6 +595,7 @@ fn page(
                     Some(&t("set-video-preview-sub")),
                     &mut s.ui.video_preview,
                 );
+                video_player_rows(ui, app, &mut s.test_pattern.video_player, out);
 
                 heading(ui, Section::Safety, "nav-safety");
                 row(
@@ -1627,6 +1628,91 @@ fn folder_box(ui: &mut Ui, folder: &str) {
         theme::TEXT2,
     );
     resp.on_hover_text(folder);
+}
+
+/// Settings → Show → Video Player, and where mpv is (or how to get it). The choice
+/// says what it ends up as: Auto (mpv) or Auto (Windows), mpv (not found).
+fn video_player_rows(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    choice: &mut seraphim_core::settings::VideoPlayer,
+    out: &mut Vec<Command>,
+) {
+    use seraphim_core::settings::VideoPlayer;
+    use seraphim_core::video::MpvPlace;
+    let t = |id: &str| app.i18n.t(id);
+    let found = app.mpv_found.as_deref();
+    let (sub, color) = match (*choice, found.is_some()) {
+        (VideoPlayer::Windows, _) => (t("set-video-player-windows-sub"), theme::TEXT3),
+        (VideoPlayer::Mpv, false) => (t("set-video-player-missing-sub"), theme::WARNING),
+        (VideoPlayer::Auto, false) => (t("set-video-player-auto-windows-sub"), theme::TEXT3),
+        (_, true) => (t("set-video-player-mpv-sub"), theme::TEXT3),
+    };
+    row_tinted(ui, &t("set-video-player"), Some(&sub), color, |ui| {
+        let opts = [
+            (
+                VideoPlayer::Auto,
+                t(if found.is_some() {
+                    "video-player-auto-mpv"
+                } else {
+                    "video-player-auto-windows"
+                }),
+            ),
+            (
+                VideoPlayer::Mpv,
+                t(if found.is_some() {
+                    "video-player-mpv"
+                } else {
+                    "video-player-mpv-missing"
+                }),
+            ),
+            (VideoPlayer::Windows, t("video-player-windows")),
+        ];
+        if let Some(v) = dropdown(ui, *choice, &opts, CONTROL_W) {
+            *choice = v;
+        }
+    });
+    // Where it is: the folder, with Open Folder; or how to get it.
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
+    match found {
+        Some(path) => {
+            let place = match seraphim_core::video::mpv_place(path, exe_dir) {
+                MpvPlace::Beside => t("mpv-place-beside"),
+                MpvPlace::Folder(name) => app
+                    .i18n
+                    .t_args("mpv-place-folder", &[("folder", name.into())]),
+                MpvPlace::Path => t("mpv-place-path"),
+            };
+            let folder = path
+                .parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default();
+            row(ui, &t("set-mpv"), Some(&place), |ui| {
+                if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                    out.push(Command::Open(folder.clone()));
+                }
+                folder_box(ui, &folder);
+            });
+        }
+        None => {
+            row(ui, &t("set-mpv"), Some(&t("mpv-place-none")), |ui| {
+                if Btn::new(Icon::Launch, &t("mpv-get"))
+                    .tip(&t("mpv-get-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::Open("https://mpv.io/installation/".to_owned()));
+                }
+                if let Some(dir) = exe_dir {
+                    let dir = dir.display().to_string();
+                    if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                        out.push(Command::Open(dir));
+                    }
+                }
+            });
+        }
+    }
 }
 
 /// About's update settings: the automatic check, which releases count, and the folder
