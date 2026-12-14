@@ -36,8 +36,6 @@ colors too). The owner's answers are in each line.
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 
 ### Settings and Manage Profiles
-- The unfolded changelog fills the page; App Windows' presets fold away like the
-  changelog.
 - Manage Profiles: Update from Current goes; Save left of Duplicate; Save as New Profile,
   with the toolbar's icon and a label, where Update was; each display says Extend or
   Duplicate and its position.
@@ -54,10 +52,6 @@ Show panel and canvas
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
 
 Canvas and toolbar
-
-Settings
-- Turning the changelog on or off animates the toggles in the General section oddly:
-  find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
 
 Tooltips
 - Every button's tooltip ends with its shortcut (Reset, Live, Freeze and the like),

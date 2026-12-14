@@ -100,8 +100,10 @@ pause; `preview.pause_when_hidden` is retired); the update channel follows the b
 (`update::BuildKind` from CI's `RELEASE_TAG`: a pre-release tag starts on Pre-release, a
 release on Stable, an untagged build never checks and shows Development) until one is
 picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Folder under
-it. Next: the rest of Settings (changelog filling the page, App Windows' presets folding,
-the toggles sliding) and Manage Profiles, then tooltips, the Show panel and canvas
+it. The unfolded changelog is drawn whole in the page (no scroll of its own) and brought
+to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
+is their place in the page, which shifted when the changelog opened, so a toggle slid
+from another's state). Next: Manage Profiles, then tooltips, the Show panel and canvas
 additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

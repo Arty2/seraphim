@@ -842,6 +842,9 @@ pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f
     ui.painter().layout_job(job)
 }
 
+/// How long after a click a toggle's knob may slide (longer than egui's animation).
+const TOGGLE_SLIDE_S: f64 = 0.5;
+
 /// An on/off switch (`.tog`), 34 × 18.
 pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let sense = if enabled {
@@ -871,7 +874,23 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
         g,
         theme::TEXT2,
     );
-    let t = ui.ctx().animate_bool(resp.id, on);
+    // The knob slides only just after a click. Its id is the widget's place in the
+    // page's order, which shifts when something above opens (the changelog), and a
+    // toggle would otherwise slide from another one's state.
+    let clicked_at = resp.id.with("toggle_clicked_at");
+    let now = ui.input(|i| i.time);
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_at, now));
+    }
+    let recent = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(clicked_at))
+        .is_some_and(|at| now - at < TOGGLE_SLIDE_S);
+    let t = if recent {
+        ui.ctx().animate_bool(resp.id, on)
+    } else {
+        ui.ctx().animate_bool_with_time(resp.id, on, 0.0)
+    };
     let track = if on {
         theme::accent()
     } else {

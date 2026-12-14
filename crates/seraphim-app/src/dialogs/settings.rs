@@ -31,11 +31,6 @@ const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
-/// The changelog's height when unfolded: most of the page, so it reads without
-/// scrolling the page too.
-/// The unfolded changelog is at least this tall, points; it takes the page's whole
-/// height when there's more.
-const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
@@ -944,13 +939,31 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     if !matches_search(ui, &t("window-apps"), Some(&t("window-apps-sub"))) {
         return;
     }
+    // Folded until clicked, like the changelog; unfolded while searching, which found it.
+    let open_id = Id::unique("window_apps_open");
+    let open = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false) || !search(ui).is_empty();
     ui.add_space(8.0);
-    ui.label(RichText::new(t("window-apps")).color(theme::TEXT));
+    let icon = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    if Btn::new(icon, &t("window-apps"))
+        .kind(Kind::Quiet)
+        .show(ui)
+        .clicked()
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
+    }
     ui.label(
         RichText::new(t("window-apps-sub"))
             .font(theme::small())
             .color(theme::TEXT3),
     );
+    if !open {
+        ui.add_space(8.0);
+        return;
+    }
     ui.add_space(4.0);
     let mut remove = None;
     let mut set = None;
@@ -1752,17 +1765,20 @@ fn about(
         } else {
             Icon::ChevronRight
         };
-        if Btn::new(icon, &t("about-changelog"))
+        let resp = Btn::new(icon, &t("about-changelog"))
             .kind(Kind::Quiet)
             .tip(&t(if open {
                 "changelog-hide"
             } else {
                 "changelog-show"
             }))
-            .show(ui)
-            .clicked()
-        {
+            .show(ui);
+        if resp.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
+            // Unfolded, it's brought up to the page's top: it fills the page.
+            if !open {
+                resp.scroll_to_me(Some(Align::TOP));
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let can = app.settings.window.check_updates;
@@ -1819,14 +1835,10 @@ fn about(
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                // As tall as the page shows (three times what it was), so it reads as a
-                // page of its own.
-                let tall = (ui.clip_rect().height() - 24.0).max(CHANGELOG_H);
-                ScrollArea::vertical()
-                    .id_salt("about_changelog")
-                    .max_height(tall)
-                    .auto_shrink([false, true])
-                    .show(ui, crate::chrome::render_changelog);
+                // Whole, in the page: the page's own scroll reads it, and no inner one
+                // catches the wheel.
+                ui.set_width(ui.available_width());
+                crate::chrome::render_changelog(ui);
             });
     }
 }
