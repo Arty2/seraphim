@@ -81,7 +81,7 @@ playing camera; the Timer's −1 / −5 off at 1:00 / 5:00 or less (`Clock::can_
 and Heads Up, Time's Up, Overtime off in Clock mode; a tile's Show square outlined
 whenever it shows something. Black / white grounds for Media and the Timer
 (`Screen::media_white`, `timer_white`, `background_rgb`, `ink`: white digits turn black on
-white); Preview switched on puts the empty sections in Preview (`Show::preview_empty`);
+white; a playing video's player takes the ground too, `VideoSpec::white`); Preview switched on puts the empty sections in Preview (`Show::preview_empty`);
 undocking floats the panel on the main window's monitor, placed afresh each time
 (`placement::float_panel`); a new mask color restacks its bars. Needs checking on
 Windows: all of it, and whether masks still show under media or the timer. Widget: Show

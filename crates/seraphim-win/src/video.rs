@@ -83,6 +83,8 @@ pub struct VideoSpec {
     pub rotation_deg: u32,
     /// A camera asked for this size, pixels; `None` for its own (mpv only).
     pub camera_size: Option<(u32, u32)>,
+    /// White round the picture rather than black (the screen's Media White).
+    pub white: bool,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -94,6 +96,7 @@ impl std::fmt::Debug for VideoSpec {
             .field("muted", &self.muted)
             .field("volume_pct", &self.volume_pct)
             .field("offset", &self.offset)
+            .field("white", &self.white)
             .finish_non_exhaustive()
     }
 }
@@ -451,6 +454,9 @@ impl Video {
                 if old.offset != spec.offset {
                     place_host(self.host, self.screen, spec.offset);
                 }
+                if old.white != spec.white {
+                    m.ground(spec.white);
+                }
             }
             Player::Windows(m) => {
                 if old.muted != spec.muted {
@@ -465,6 +471,10 @@ impl Video {
                         start: Instant::now(),
                         ms: spec.fade_ms,
                     });
+                }
+                if old.white != spec.white {
+                    // SAFETY: plain COM call on this thread's player.
+                    let _ = unsafe { m.player.SetBorderColor(ground(spec.white)) };
                 }
                 m.place(self.host, self.screen, spec);
             }
@@ -562,6 +572,11 @@ impl Drop for Video {
 
 /// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
 /// the video moves with it, and the window it's in cuts it at the screen's edge.
+/// The Windows player's colour round the picture.
+fn ground(white: bool) -> COLORREF {
+    COLORREF(if white { 0x00FF_FFFF } else { 0 })
+}
+
 fn place_host(host: HWND, screen: (u32, u32), offset: (i32, i32)) {
     // SAFETY: our own child window.
     let _ = unsafe {
@@ -717,18 +732,30 @@ impl Mpv {
             return Err(VideoError::MpvStart(e.to_string()));
         }
         tracing::info!("video: playing with mpv");
-        Ok(Self {
+        let mpv = Self {
             process: Some(process),
             tx: Some(tx),
             started: Instant::now(),
             shared,
             told_end: false,
-        })
+        };
+        if spec.white {
+            mpv.ground(true);
+        }
+        Ok(mpv)
     }
 
     fn send(&self, line: String) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(line);
+        }
+    }
+
+    /// Sets the colour round the picture, once it's running: an option an mpv doesn't
+    /// know only fails its reply, where at start it would stop mpv.
+    fn ground(&self, white: bool) {
+        for (name, value) in core_video::mpv_ground(white) {
+            self.send(core_video::mpv_set(name, value.into()));
         }
     }
 
@@ -972,7 +999,7 @@ impl Mf {
         // SAFETY: plain COM calls on this thread's player.
         unsafe {
             let _ = mf.player.SetMute(spec.muted);
-            let _ = mf.player.SetBorderColor(COLORREF(0));
+            let _ = mf.player.SetBorderColor(ground(spec.white));
             // Letterboxed until its size is known and the window is placed.
             let _ = mf
                 .player

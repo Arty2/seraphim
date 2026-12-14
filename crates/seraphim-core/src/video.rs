@@ -331,6 +331,13 @@ pub fn mpv_set(name: &str, value: serde_json::Value) -> String {
     mpv_command(&["set_property".into(), name.into(), value])
 }
 
+/// The properties that colour mpv's ground round the picture: `background-color` on a
+/// newer mpv, `background` on an older one (each ignores the other's).
+pub fn mpv_ground(white: bool) -> [(&'static str, &'static str); 2] {
+    let colour = if white { "#FFFFFF" } else { "#000000" };
+    [("background-color", colour), ("background", colour)]
+}
+
 /// Seeks `delta` seconds from where it plays.
 pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
@@ -363,6 +370,14 @@ pub fn mpv_answer_is_true(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ground_is_set_under_both_names() {
+        let white = mpv_ground(true);
+        assert_eq!(white.map(|(n, _)| n), ["background-color", "background"]);
+        assert!(white.iter().all(|(_, c)| *c == "#FFFFFF"));
+        assert!(mpv_ground(false).iter().all(|(_, c)| *c == "#000000"));
+    }
 
     #[test]
     fn mpv_is_looked_for_beside_and_one_up() {

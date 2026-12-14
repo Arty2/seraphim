@@ -442,6 +442,8 @@ impl SeraphimApp {
             offset: (t.offset_x, t.offset_y),
             rotation_deg: t.rotation_deg % 360,
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
+            // Set per screen as its output takes it.
+            white: false,
         })
     }
 

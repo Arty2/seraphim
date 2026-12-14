@@ -113,7 +113,11 @@ impl SeraphimApp {
             return;
         };
         let state = self.output_state(&screen, &key);
-        let video = self.video_spec();
+        let video = self.video_spec().map(|mut v| {
+            // Media White shows round a video as round a picture.
+            v.white = state.screen.media_white;
+            v
+        });
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
         if let Some(o) = self.outputs.get_mut(gdi_name) {
