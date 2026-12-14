@@ -1,5 +1,7 @@
-//! Audio output control (its design is in git history, design/audio.md at 7dfb656): the default playback device's volume and
+//! Audio output control: the default playback device's volume and
 //! mute, the list of outputs, switching the default output, and whether anything plays.
+//!
+//! Design notes: git history, `design/audio.md` at 7dfb656.
 //!
 //! Everything runs on one COM (MTA) worker thread, which sleeps until something happens.
 //! Windows tells it about changes through two callbacks: the default output's volume and
