@@ -265,7 +265,7 @@ pub(super) fn media_section(
     camera_and_link(ui, app, m, out);
 
     // The rows below share four columns, so their fields and buttons line up: Play over
-    // X, Stop and Loop over Y, the volume over R, Mute and the S field ending together.
+    // X, Stop and Loop over Y, the volume over S, Mute and the R field ending together.
     let gap = ui.spacing().item_spacing.x;
     let cell = (WIDTH - 3.0 * gap) / 4.0;
     ui.horizontal(|ui| {
@@ -274,14 +274,21 @@ pub(super) fn media_section(
         let is_video = video.is_some();
         // Pause only while a video plays on a screen; Play otherwise (disabled too).
         let playing = is_video && on && !app.video_paused;
-        let (icon, label, tip) = if playing {
-            (Icon::Pause, "pw-pause", "pw-pause-tip")
-        } else {
-            (Icon::Play, "pw-play", "pw-play-tip")
+        // A camera has nothing to pause: it freezes on the frame it shows.
+        let camera = seraphim_core::video::camera_of(&tp.image).is_some();
+        let (icon, label, tip) = match (playing, camera) {
+            (true, true) => (Icon::Pause, "pw-freeze", "pw-freeze-tip"),
+            (true, false) => (Icon::Pause, "pw-pause", "pw-pause-tip"),
+            _ => (Icon::Play, "pw-play", "pw-play-tip"),
         };
-        // Play / Pause with its name, as wide as X below; Stop and Loop over Y.
+        // Play / Pause with its name, as wide as X below (or the longest of its words, so
+        // it doesn't change width between them); Stop and Loop over Y.
+        let widest = ["pw-play", "pw-pause", "pw-freeze"]
+            .into_iter()
+            .map(|id| Btn::new(Icon::Pause, &t(id)).width(ui))
+            .fold(cell, f32::max);
         if Btn::new(icon, &t(label))
-            .min_width(cell)
+            .min_width(widest)
             .tip(&t(tip))
             .enabled(is_video)
             .show(ui)
@@ -338,10 +345,10 @@ pub(super) fn media_section(
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;
         let fits = [
-            (ImageFit::Tile, Icon::Grid, "fit-tile"),
-            (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
             (ImageFit::Fit, Icon::CenterToFit, "fit-fit"),
             (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
+            (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
+            (ImageFit::Tile, Icon::Grid, "fit-tile"),
         ];
         let gap = ui.spacing().item_spacing.x;
         let others = (fits.len() - 1) as f32;
@@ -372,9 +379,11 @@ pub(super) fn media_section(
             }
         }
     });
-    // X, Y, R and S, on one row. X / Y: moved from the centre, screen pixels (double-click:
-    // centered); R: turned clockwise, degrees (double-click: 0°); S: the size on top of
-    // its fit, % (double-click: 100 %). Each is dragged or typed.
+    // X, Y, S and R, on one row. X / Y: moved from the centre, screen pixels (double-click:
+    // centered); S: the size on top of its fit, % (double-click: 100 %); R: turned
+    // clockwise, degrees (double-click: 0°). Each is dragged or typed. Stretch shows R
+    // alone.
+    let stretch = app.settings.test_pattern.fit == ImageFit::Stretch;
     let line = vec2(WIDTH, theme::BUTTON_H);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let tp = &app.settings.test_pattern;
@@ -388,29 +397,49 @@ pub(super) fn media_section(
                 egui::Label::new(RichText::new(text).font(theme::small()).color(theme::TEXT2)),
             );
         };
-        let mut changed = false;
-        let mut centre = false;
-        for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
-            label(ui, axis);
+        // Stretched, the picture fills the screen exactly: where and how big don't apply.
+        if !stretch {
+            let mut changed = false;
+            let mut centre = false;
+            for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
+                label(ui, axis);
+                let r = ui
+                    .add_sized(
+                        vec2(field_w, theme::BUTTON_H),
+                        egui::DragValue::new(v)
+                            .range(seraphim_core::settings::MEDIA_OFFSET)
+                            .speed(1.0)
+                            .suffix(" px"),
+                    )
+                    .on_hover_text(t("pw-offset-tip"));
+                changed |= r.changed();
+                centre |= r.double_clicked();
+            }
+            if centre {
+                out.push(Command::SetMediaOffset(0, 0));
+            } else if changed {
+                out.push(Command::SetMediaOffset(x, y));
+            }
+            label(ui, "S");
+            let mut pct = tp.scale_pct;
             let r = ui
                 .add_sized(
                     vec2(field_w, theme::BUTTON_H),
-                    egui::DragValue::new(v)
-                        .range(seraphim_core::settings::MEDIA_OFFSET)
+                    egui::DragValue::new(&mut pct)
+                        .range(seraphim_core::settings::IMAGE_SCALE)
                         .speed(1.0)
-                        .suffix(" px"),
+                        .suffix(" %"),
                 )
-                .on_hover_text(t("pw-offset-tip"));
-            changed |= r.changed();
-            centre |= r.double_clicked();
+                .on_hover_text(t("pw-scale-tip"));
+            if r.changed() {
+                out.push(Command::SetImageScale(pct));
+            }
+            if r.double_clicked() {
+                out.push(Command::SetImageScale(100));
+            }
         }
-        if centre {
-            out.push(Command::SetMediaOffset(0, 0));
-        } else if changed {
-            out.push(Command::SetMediaOffset(x, y));
-        }
-        // R: the same drag-or-type field as the size, in degrees. A drag shows the angle
-        // as it goes and applies it when let go: each new angle reopens the media.
+        // R, last: the same drag-or-type field as the size, in degrees. A drag shows the
+        // angle as it goes and applies it when let go: each new angle reopens the media.
         label(ui, "R");
         let deg = i64::from(tp.rotation_deg % 360);
         let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
@@ -445,23 +474,6 @@ pub(super) fn media_section(
             if i64::from(turn(v)) != deg {
                 out.push(Command::SetMediaRotation(turn(v)));
             }
-        }
-        label(ui, "S");
-        let mut pct = tp.scale_pct;
-        let r = ui
-            .add_sized(
-                vec2(field_w, theme::BUTTON_H),
-                egui::DragValue::new(&mut pct)
-                    .range(seraphim_core::settings::IMAGE_SCALE)
-                    .speed(1.0)
-                    .suffix(" %"),
-            )
-            .on_hover_text(t("pw-scale-tip"));
-        if r.changed() {
-            out.push(Command::SetImageScale(pct));
-        }
-        if r.double_clicked() {
-            out.push(Command::SetImageScale(100));
         }
     });
     ui.add_space(6.0);

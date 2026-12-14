@@ -14,16 +14,9 @@ The polish from the 2026-12-12 review; the fixes from it shipped in v0.4.6–v0.
 colors too). The owner's answers are in each line.
 
 ### Show panel
-- Header buttons in this order: Pin, Dock / Float, then × (floating, and docked in the
-  Tabular view, which has no Show button to close it).
 - Turning Preview on puts the sections with nothing on the screen in Preview.
-- Media: a black / white background toggle, as in Masks, on the fit row. Fit order:
-  Fit (the default), Cover, Stretch, Tile. In Stretch, X, Y and Scale are hidden; Rotation
-  last. While a camera plays, Pause reads Freeze, in a button as wide as the longer word.
-- Timer: −1 disabled at 1:00 or less, −5 at 5:00 or less. In Clock mode, Heads Up, Time's
-  Up and Overtime are disabled (Clear stays), and the time field is disabled and shows the
-  clock's time. A black / white toggle, as in Masks, left of the Timer button.
-- A tile's Show square keeps its plain border whenever it isn't blank.
+- Media: a black / white background toggle, as in Masks, on the fit row.
+- Timer: a black / white toggle, as in Masks, left of the Timer button.
 - Masks win over Media and are drawn over Media and the Timer (today they are not).
 - Opening the panel from closed always opens it docked. Undocking always floats it on
   the monitor the main window is on; no position is remembered across monitors.

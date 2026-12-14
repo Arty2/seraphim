@@ -192,6 +192,9 @@ pub(super) fn clock_section(
             ("+10", 600, "*"),
         ] {
             let starts_one = clock.is_none() && secs > 0;
+            // Taking off: only while more than that is left (−1 off at 1:00, −5 at 5:00).
+            let fits =
+                secs > 0 || clock.is_some_and(|c| c.can_take_off(-secs, seraphim_win::os::now()));
             let tip = if stopwatch {
                 app.i18n.t("pw-adjust-stopwatch-tip")
             } else {
@@ -207,7 +210,7 @@ pub(super) fn clock_section(
             let tip = keyed(&tip, key);
             if Btn::text(label)
                 .min_width(quarter)
-                .enabled((timed && !stopwatch) || starts_one)
+                .enabled(((timed && !stopwatch) || starts_one) && fits)
                 .tip(&tip)
                 .show(ui)
                 .clicked()
@@ -223,9 +226,10 @@ pub(super) fn clock_section(
 
     // Heads Up (the bell at the warning) · Time's Up (the three bells at zero) · at zero,
     // Overtime (counts on) or Fade Out (to black). One setting each for every countdown.
-    // A stopwatch has no zero: none of these apply to it.
+    // The clock and a stopwatch have no zero: none of these apply to them. With no timer
+    // yet they stay on, set for the next countdown.
     let snd = &app.settings.sounds;
-    let cues = mode != Some(ClockMode::Stopwatch);
+    let cues = !matches!(mode, Some(ClockMode::Clock | ClockMode::Stopwatch));
     ui.horizontal(|ui| {
         let heads_up = snd.chime_at_warning;
         if Btn::new(Icon::Notification, &t("pw-heads-up"))

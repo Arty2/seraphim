@@ -82,9 +82,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         paint_blank(ui, inner);
         false
     };
-    // No outline of its own (no Preview or Live colour): only a line while hovered, so
-    // it reads as a button.
-    if resp.hovered() {
+    // A plain line (no Preview or Live colour) whenever it shows something, so its
+    // picture doesn't run into the tile; blank, only while hovered, so it reads as a
+    // button.
+    if showing || resp.hovered() {
         ui.painter().rect_stroke(
             rect,
             CornerRadius::ZERO,

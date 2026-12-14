@@ -337,6 +337,19 @@ impl Clock {
         }
     }
 
+    /// Whether `secs` can be taken off: the countdown shows more than that. Off for a
+    /// minute at 1:00 or less, five at 5:00 or less, and in overtime; a countdown to a
+    /// time of day not started moves round the clock, so always; the clock and a
+    /// stopwatch never.
+    pub fn can_take_off(&self, secs: i64, now: Now) -> bool {
+        match (self.mode, self.ends_at) {
+            (ClockMode::Clock | ClockMode::Stopwatch, _) => false,
+            (ClockMode::Minutes { secs: len }, None) => len > secs,
+            (ClockMode::Until { .. }, None) => true,
+            (_, Some(_)) => self.left(now).is_some_and(|l| l > secs),
+        }
+    }
+
     /// Back to the full length, stopped.
     pub fn reset(&mut self) {
         self.ends_at = None;
@@ -1790,6 +1803,30 @@ mod tests {
         let over = c.face(at(1000 + 15 * 60 + 42, 0));
         assert_eq!((over.digits.as_str(), over.plus), ("00:42", true));
         assert_eq!(over.band, Band::Over);
+    }
+
+    #[test]
+    fn time_is_taken_off_only_while_more_is_left() {
+        let now = at(0, 0);
+        // Not started: by its length.
+        let c = |secs| Clock::new(ClockMode::Minutes { secs });
+        assert!(!c(60).can_take_off(60, now), "−1 at 1:00");
+        assert!(c(61).can_take_off(60, now));
+        assert!(!c(300).can_take_off(300, now), "−5 at 5:00");
+        assert!(c(300).can_take_off(60, now));
+        // Running and paused: by what's left.
+        let mut run = c(600);
+        run.start(at(0, 0));
+        assert!(run.can_take_off(300, at(299, 0)));
+        assert!(!run.can_take_off(300, at(300, 0)), "5:00 left");
+        assert!(!run.can_take_off(60, at(600 + 5, 0)), "in overtime");
+        run.toggle_pause(at(540, 0));
+        assert!(!run.can_take_off(60, at(9_999, 0)), "paused at 1:00");
+        // A time of day moves round the clock; the clock and a stopwatch don't move.
+        let until = Clock::new(ClockMode::Until { minute_of_day: 1 });
+        assert!(until.can_take_off(300, now));
+        assert!(!Clock::new(ClockMode::Clock).can_take_off(60, now));
+        assert!(!Clock::new(ClockMode::Stopwatch).can_take_off(60, now));
     }
 
     #[test]

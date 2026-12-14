@@ -74,9 +74,15 @@ real monitors.
 done so far: the Screen X timer shortcuts (`Action::FocusTimer`, `timer_focus`, their
 saved keys now dropped as unknown) and About's `about-offline` note are gone; a gate in
 `scripts/gates.sh` checks that every text id the code asks for exists in `seraphim.ftl`
-and every id there is named in the code (it found the unused `show-black`). Next: the
-rest of §0 in its order (Show panel, then widget, toolbars and canvas, Settings and Manage
-Profiles, tooltips, combination tests). The version stays 0.4.7 until a build is asked for.
+and every id there is named in the code (it found the unused `show-black`, and it reads
+an id on the line after `t_args(`). Show panel: header Pin, Dock / Float, ×; Media's fits
+Fit, Cover, Stretch, Tile, with X, Y and S hidden in Stretch and R last, and Freeze for a
+playing camera; the Timer's −1 / −5 off at 1:00 / 5:00 or less (`Clock::can_take_off`)
+and Heads Up, Time's Up, Overtime off in Clock mode; a tile's Show square outlined
+whenever it shows something. Next: the rest of the Show panel group (the black / white
+toggles, Preview on, masks over media and timer, docking, pinned frame rate), then widget,
+toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
+version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
 ## Working
 
