@@ -601,7 +601,7 @@ Apply for these (see "Apply" below for that).
       it, also to another monitor; its top and bottom edges make it taller or shorter, not
       wider. The taskbar still names it (the timer first while one runs). The buttons all
       fit (Mute and the volume, the size field, the mask color). Its own × in the title
-      row closes it. Docked in the Graphical view, no ×: the canvas's Show button
+      row closes it. Docked in the Layout view, no ×: the canvas's Show button
       (lit while it's open) or Esc closes it; docked in the Tabular view, the panel's
       own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
       pictures, the screen's Preview | Live runs the full width on its own. Each
@@ -915,7 +915,7 @@ request #3, in rough order of risk.
 - [ ] Window opens centred the first time, with rounded corners and no Windows title bar.
 - [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
 - [ ] Resize from every edge and corner.
-- [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
+- [ ] Layout ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
 - [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
@@ -1180,7 +1180,7 @@ request #3, in rough order of risk.
       up maximized there. Dragging within one preview still just moves it.
 - [ ] Right-click a tile → Bring All Windows Here: windows from the other monitors move
       there at their relative places (administrator windows stay put).
-- [ ] Interactive on (Graphical, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
+- [ ] Interactive on (Layout, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
 - [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
       release moves it there. A maximized window ends up maximized on the new monitor.
@@ -1202,7 +1202,7 @@ request #3, in rough order of risk.
 ### Problems indicator
 - [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
       shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
-      triangle appears left of the gear (Graphical and Tabular); its tooltip counts errors
+      triangle appears left of the gear (Layout and Tabular); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness

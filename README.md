@@ -12,7 +12,7 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
 
-<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
+<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
 
 | Table | Profiles | Widget |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ double-click `seraphim.exe--demo.bat`). Seraphim needs Windows 11 24H2 or later.
 
 ### See every screen
 
-The Graphical view draws your monitors as they sit on the desk, to
+The Layout view draws your monitors as they sit on the desk, to
 scale in pixels or in real size, each with a live preview of what it shows. The Table
 view lists them one row each. The Inspector shows what a monitor reports about itself:
 model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
