@@ -148,14 +148,14 @@ that applies (`VideoSpec::mpv`). The sound and media file dialogs run on a worke
 no owner window, so the main window and the Show panel stay usable while they're open;
 the dialog is kept on top, and Choose again brings it forward.
 
-**Also in progress, v0.4.9 the updater (plan-next §A, built, Linux-checked only):** Update
+**Also in v0.4.8, the updater (plan-next §A, built, Linux-checked only):** Update
 in the update notice downloads the release zip over WinHTTP, checks GitHub's SHA-256 for
 it, its build-provenance attestation (`update::attest`, offline against Sigstore's keys;
 tested on v0.4.7-beta's real one) and the zip (`update::unzip`), and stages it;
 Install and Restart swaps the release's files in (`update::install`, journalled, undone
 if the new copy doesn't confirm within 60 s) and hands over; Settings → About offers Go
-Back. Needs checking on Windows with two published releases (TESTING.md, Updater). The
-version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
+Back. Needs checking on Windows with two published releases (TESTING.md, Updater). Built
+as v0.4.8 (the version bumped and its CHANGELOG written for the `v0.4.8-beta` build).
 
 ## Working
 
