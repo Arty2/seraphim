@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.10, unreleased, on PR 31's branch** (Linux-checked only: gates, fmt, core and CLI
+**v0.4.10, released as the pre-release `v0.4.10-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features). From the v0.4.8 and v0.4.9
 test runs (both scripts passed but one check, a timing slip the script no longer
 depends on):
