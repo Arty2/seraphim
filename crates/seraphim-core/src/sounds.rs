@@ -6,7 +6,8 @@
 //! replacing a file switches its sound, and a missing one leaves its button empty.
 //! Windows plays them, decoding whatever it supports: WAV, MP3, WMA, AAC/M4A, FLAC.
 //! Also how the soundboard's popups show a length ([`clock`]) and a long name
-//! ([`middle_cut`]). Pure: tested here.
+//! ([`middle_cut`]), and where in a recording a sound is heard ([`audible_span`]), which
+//! checks that sounds play whole. Pure: tested here.
 
 /// The fewest buttons there are: the built-in sounds and one empty to add another. More
 /// come as files are added (always one empty after the last), up to [`MAX_SLOTS`].
@@ -195,9 +196,47 @@ pub fn middle_cut(name: &str, fits: impl Fn(&str) -> bool) -> String {
     }
 }
 
+/// How quiet, of a recording's loudest sample, still counts as heard in [`audible_span`]:
+/// −50 dB, below a cue's fading tail yet well above a quiet room's dither.
+pub const HEARD: f32 = 0.003_16;
+
+/// Where a sound is heard in a recording, as seconds from its start; `None` for silence.
+///
+/// `samples` are interleaved, `channels` to a frame, `rate` frames a second. Heard: from
+/// the first frame to the last that reaches [`HEARD`] of the loudest sample.
+pub fn audible_span(samples: &[f32], channels: usize, rate: u32) -> Option<(f64, f64)> {
+    let channels = channels.max(1);
+    let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    if peak <= 0.0 || rate == 0 {
+        return None;
+    }
+    let floor = peak * HEARD;
+    let heard = |frame: &[f32]| frame.iter().any(|s| s.abs() >= floor);
+    let frames: Vec<&[f32]> = samples.chunks(channels).collect();
+    let first = frames.iter().position(|f| heard(f))?;
+    let last = frames.iter().rposition(|f| heard(f))?;
+    let secs = |frame: usize| frame as f64 / f64::from(rate);
+    Some((secs(first), secs(last + 1)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_audible_span_is_where_a_sound_is_heard() {
+        // A second of stereo at 1 kHz: silent, then a tone from 0.25 s to 0.75 s.
+        let rate = 1_000;
+        let mut samples = vec![0.0f32; 2 * rate as usize];
+        for f in 250..750 {
+            samples[2 * f + 1] = if f % 2 == 0 { 0.5 } else { -0.5 };
+        }
+        // Noise far below the tone doesn't count.
+        samples[2 * 900] = 0.5 * HEARD / 2.0;
+        assert_eq!(audible_span(&samples, 2, rate), Some((0.25, 0.75)));
+        assert_eq!(audible_span(&[0.0; 10], 2, rate), None, "silence");
+        assert_eq!(audible_span(&[], 1, rate), None);
+    }
     use std::time::Duration;
 
     #[test]

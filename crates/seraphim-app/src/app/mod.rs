@@ -588,6 +588,8 @@ pub struct SeraphimApp {
     recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
     bells_checked: Option<i64>,
+    /// What the soundboard's player was last told: a sound is likely soon.
+    sound_expected: bool,
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
@@ -1144,6 +1146,7 @@ impl SeraphimApp {
             video_stopping: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,
+            sound_expected: false,
             recent_checked: false,
             recent_gone: None,
             demo_restore: std::collections::HashMap::new(),

@@ -8,19 +8,32 @@
 //! and resumed, and tells how far it has got ([`Sounds::progress`]). A sound that ends, or
 //! can't be played, is reported ([`Sounds::events`]), never stopping anything else. Its
 //! own thread, which pumps messages (MFPlay works through them) and steps the fades.
+//!
+//! A sound is heard whole: while one is likely, a silent stream keeps the output awake
+//! ([`seraphim_core::output_wake`]), and one asked for while the output was quiet waits
+//! for it to wake; one that ends plays out what's still on its way to the output before
+//! it's shut.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use seraphim_core::output_wake::OutputWake;
+use windows::Win32::Media::Audio::{
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+    eConsole, eRender,
+};
 use windows::Win32::Media::MediaFoundation::{
     IMFPMediaPlayer, MF_PD_DURATION, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
     MFCreateSourceReaderFromURL, MFP_MEDIAPLAYER_STATE_PLAYING, MFP_POSITIONTYPE_100NS,
     MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToUInt64};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
@@ -34,6 +47,22 @@ const START_LIMIT: Duration = Duration::from_secs(5);
 const STREAM_START_LIMIT: Duration = Duration::from_secs(20);
 /// Every fade, in and out, and every stop: one second.
 pub const FADE_MS: u32 = 1000;
+/// How long a sound that ended is kept before it's shut: Windows says it ended once the
+/// last of it is sent on, and shutting it at once could drop what's still buffered on
+/// the way to the output.
+const TAIL: Duration = Duration::from_millis(500);
+/// How often the thread wakes while only the silent stream is open: well within
+/// [`SILENCE_BUFFER_100NS`], so the stream never runs dry.
+const SILENCE_TICK: Duration = Duration::from_millis(100);
+/// The silent stream's buffer, in 100 ns: three tenths of a second.
+const SILENCE_BUFFER_100NS: i64 = 3_000_000;
+/// After the silent stream couldn't open (no output, or it went), how long before it's
+/// tried again.
+const SILENCE_RETRY: Duration = Duration::from_secs(5);
+/// `WAVE_FORMAT_IEEE_FLOAT`: 32-bit float samples, as Windows mixes them.
+const FLOAT_FORMAT: u16 = 3;
+/// The silent stream's sample rate: Windows converts it to the output's own.
+const SILENCE_RATE: u32 = 48_000;
 
 /// What happened to a sound, for the soundboard to show or act on. `id` is the one
 /// [`Sounds::play`] gave it, so news of a sound since replaced is told apart.
@@ -89,6 +118,7 @@ enum Cmd {
     Stop,
     Pause,
     Resume,
+    Expect(bool),
 }
 
 /// The player's thread. Dropping it stops the sound and the thread.
@@ -172,6 +202,12 @@ impl Sounds {
         let _ = self.tx.send(Cmd::Resume);
     }
 
+    /// Whether a sound is likely soon (a countdown that will ring its bells, the waiting
+    /// music playing): the output is kept awake meanwhile, so it's heard from its start.
+    pub fn expect(&self, likely: bool) {
+        let _ = self.tx.send(Cmd::Expect(likely));
+    }
+
     /// How far what plays now has got, if anything plays (or is paused).
     pub fn progress(&self) -> Option<Progress> {
         self.progress.lock().ok().and_then(|p| *p)
@@ -195,7 +231,12 @@ struct Voice {
     slot: usize,
     id: u64,
     player: IMFPMediaPlayer,
+    /// When it was told to play, or will be ([`Self::start_at`]).
     started: Instant,
+    /// Waiting for the output to wake: it starts then.
+    start_at: Option<Instant>,
+    /// It ended by itself then: kept for [`TAIL`] so what's buffered still plays.
+    ended_at: Option<Instant>,
     /// How long it may take to start ([`START_LIMIT`], longer for a stream).
     limit: Duration,
     /// It reported playing at least once (before that, "stopped" means "not yet").
@@ -218,6 +259,75 @@ impl Voice {
     fn fade_to(&mut self, to: f32, ms: u32) {
         self.fade = (self.level(), to, Instant::now(), ms);
     }
+
+    /// Steps it one tick: its level, its start when due, its end. False once it's done
+    /// with (faded out, ended and played out, never started, or broken).
+    fn step(
+        &mut self,
+        board: f32,
+        now: Instant,
+        told: &Sender<SoundEvent>,
+        wake: &dyn Fn(),
+    ) -> bool {
+        if let Some(at) = self.ended_at {
+            return now.saturating_duration_since(at) < TAIL;
+        }
+        if let Some(at) = self.start_at {
+            // Replaced or stopped before it started: nothing to fade.
+            if self.leaving {
+                return false;
+            }
+            if self.paused || now < at {
+                return true;
+            }
+            self.start_at = None;
+            self.started = now;
+            // SAFETY: plain COM call on a player owned by this thread.
+            let _ = unsafe { self.player.Play() };
+        }
+        let level = self.level();
+        // SAFETY: plain COM calls on a player owned by this thread.
+        let state = unsafe {
+            let _ = self.player.SetVolume(level * board);
+            self.player.GetState()
+        };
+        let now_playing = state
+            .as_ref()
+            .is_ok_and(|s| *s == MFP_MEDIAPLAYER_STATE_PLAYING);
+        self.began |= now_playing;
+        let ended = self.began && !now_playing && !self.paused;
+        let never = !self.began && !self.paused && self.started.elapsed() > self.limit;
+        let faded = self.leaving && level <= 0.001;
+        if !self.leaving {
+            let event = match (&state, ended, never) {
+                (Err(e), ..) => Some(SoundEvent::Failed {
+                    slot: self.slot,
+                    id: self.id,
+                    why: Failure::Broke(e.message()),
+                }),
+                (_, true, _) => Some(SoundEvent::Ended {
+                    slot: self.slot,
+                    id: self.id,
+                }),
+                (_, _, true) => Some(SoundEvent::Failed {
+                    slot: self.slot,
+                    id: self.id,
+                    why: Failure::NoStart,
+                }),
+                _ => None,
+            };
+            if let Some(e) = event {
+                let _ = told.send(e);
+                wake();
+            }
+        }
+        if ended && !faded && state.is_ok() {
+            self.leaving = true;
+            self.ended_at = Some(now);
+            return true;
+        }
+        !(ended || never || faded || state.is_err())
+    }
 }
 
 impl Drop for Voice {
@@ -227,6 +337,120 @@ impl Drop for Voice {
             let _ = self.player.Stop();
             let _ = self.player.Shutdown();
         }
+    }
+}
+
+/// A silent stream on the default output, keeping it awake while it's open.
+struct Silence {
+    client: IAudioClient,
+    render: IAudioRenderClient,
+    size: u32,
+}
+
+impl Silence {
+    /// Opens and starts it on the output Windows plays sounds on.
+    fn open() -> windows::core::Result<Self> {
+        let block = 2 * 4;
+        let format = WAVEFORMATEX {
+            wFormatTag: FLOAT_FORMAT,
+            nChannels: 2,
+            nSamplesPerSec: SILENCE_RATE,
+            nAvgBytesPerSec: SILENCE_RATE * u32::from(block),
+            nBlockAlign: block,
+            wBitsPerSample: 32,
+            cbSize: 0,
+        };
+        // SAFETY: plain COM calls; the format outlives Initialize.
+        unsafe {
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            // The role Media Foundation's audio renderer plays the sounds on.
+            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+                SILENCE_BUFFER_100NS,
+                0,
+                &format,
+                None,
+            )?;
+            let size = client.GetBufferSize()?;
+            let render: IAudioRenderClient = client.GetService()?;
+            let silence = Self {
+                client,
+                render,
+                size,
+            };
+            // Filled before it starts, so it doesn't run dry at once.
+            silence.top_up()?;
+            silence.client.Start()?;
+            Ok(silence)
+        }
+    }
+
+    /// Fills what's free of its buffer with silence.
+    fn top_up(&self) -> windows::core::Result<()> {
+        // SAFETY: plain COM calls; the buffer is only marked silent, never written.
+        unsafe {
+            let free = self.size - self.client.GetCurrentPadding()?;
+            if free > 0 {
+                let _ = self.render.GetBuffer(free)?;
+                self.render
+                    .ReleaseBuffer(free, AUDCLNT_BUFFERFLAGS_SILENT.0.cast_unsigned())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Silence {
+    fn drop(&mut self) {
+        // SAFETY: plain COM call on a client owned by this thread.
+        let _ = unsafe { self.client.Stop() };
+    }
+}
+
+/// The silent stream, open while [`OutputWake`] wants it.
+#[derive(Default)]
+struct Awake {
+    stream: Option<Silence>,
+    /// When it last failed to open or broke: not tried again for [`SILENCE_RETRY`].
+    failed_at: Option<Instant>,
+}
+
+impl Awake {
+    fn is_open(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// Opens, tops up or closes the stream as `wake` wants, and tells it.
+    fn keep(&mut self, wake: &mut OutputWake, now: Instant) {
+        if !wake.wanted(now) {
+            self.stream = None;
+        } else if let Some(s) = &self.stream {
+            if let Err(e) = s.top_up() {
+                // The output went (unplugged, or another became the default).
+                tracing::info!(error = %e, "soundboard: the silent stream ended");
+                self.stream = None;
+                self.failed_at = Some(now);
+            }
+        } else if self
+            .failed_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= SILENCE_RETRY)
+        {
+            match Silence::open() {
+                Ok(s) => {
+                    self.stream = Some(s);
+                    self.failed_at = None;
+                }
+                Err(e) => {
+                    tracing::info!(error = %e, "soundboard: no silent stream to wake the output");
+                    self.failed_at = Some(now);
+                }
+            }
+        }
+        wake.set_open(self.stream.is_some(), now);
     }
 }
 
@@ -247,6 +471,8 @@ fn run(
         return;
     }
     let mut voices: Vec<Voice> = Vec::new();
+    let mut output = OutputWake::default();
+    let mut awake = Awake::default();
     // The buttons' volume: gliding from one value to the next (`from`, `to`, since).
     let mut volume = (1.0f32, 1.0f32, Instant::now());
     let glide_to = |volume: &mut (f32, f32, Instant), to: f32| {
@@ -258,17 +484,23 @@ fn run(
         *volume = (now, to, Instant::now());
     };
     loop {
-        let cmd = if voices.is_empty() {
-            match rx.recv() {
+        let wait = if !voices.is_empty() {
+            Some(TICK)
+        } else if awake.is_open() {
+            Some(SILENCE_TICK)
+        } else {
+            None
+        };
+        let cmd = match wait {
+            None => match rx.recv() {
                 Ok(c) => Some(c),
                 Err(_) => break,
-            }
-        } else {
-            match rx.recv_timeout(TICK) {
+            },
+            Some(tick) => match rx.recv_timeout(tick) {
                 Ok(c) => Some(c),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-            }
+            },
         };
         match cmd {
             Some(Cmd::Play {
@@ -278,8 +510,13 @@ fn run(
                 volume: v,
             }) => {
                 glide_to(&mut volume, v);
+                // The output woken first; the sound waits for it if it was quiet.
+                let now = Instant::now();
+                output.sounding(now);
+                awake.keep(&mut output, now);
+                let lead = output.lead(now);
                 // Opened first: one that can't be leaves what plays alone.
-                match open(&source) {
+                match open(&source, lead.is_zero()) {
                     Ok(player) => {
                         for old in &mut voices {
                             old.leaving = true;
@@ -292,7 +529,9 @@ fn run(
                             slot,
                             id,
                             player,
-                            started: Instant::now(),
+                            started: now + lead,
+                            start_at: (!lead.is_zero()).then_some(now + lead),
+                            ended_at: None,
                             limit: if source.contains("://") {
                                 STREAM_START_LIMIT
                             } else {
@@ -317,16 +556,19 @@ fn run(
             Some(Cmd::Volume(v)) => glide_to(&mut volume, v),
             Some(Cmd::Pause) => {
                 for v in voices.iter_mut().filter(|v| !v.leaving && !v.paused) {
+                    // One still waiting for the output just doesn't start yet.
                     // SAFETY: plain COM call on a player owned by this thread.
-                    v.paused = unsafe { v.player.Pause() }.is_ok();
+                    v.paused = v.start_at.is_some() || unsafe { v.player.Pause() }.is_ok();
                 }
                 wake();
             }
             Some(Cmd::Resume) => {
                 // Only the sound playing: one replaced while paused stays silent as it goes.
                 for v in voices.iter_mut().filter(|v| v.paused && !v.leaving) {
-                    // SAFETY: plain COM call on a player owned by this thread.
-                    let _ = unsafe { v.player.Play() };
+                    if v.start_at.is_none() {
+                        // SAFETY: plain COM call on a player owned by this thread.
+                        let _ = unsafe { v.player.Play() };
+                    }
                     v.paused = false;
                 }
                 wake();
@@ -337,6 +579,7 @@ fn run(
                     v.fade_to(0.0, FADE_MS);
                 }
             }
+            Some(Cmd::Expect(likely)) => output.set_expecting(likely),
             None => {}
         }
         pump();
@@ -347,47 +590,14 @@ fn run(
             volume.1,
             volume.2.elapsed().as_secs_f32(),
         );
-        voices.retain_mut(|v| {
-            let level = v.level();
-            // SAFETY: plain COM calls on a player owned by this thread.
-            let state = unsafe {
-                let _ = v.player.SetVolume(level * board);
-                v.player.GetState()
-            };
-            let now_playing = state
-                .as_ref()
-                .is_ok_and(|s| *s == MFP_MEDIAPLAYER_STATE_PLAYING);
-            v.began |= now_playing;
-            let ended = v.began && !now_playing && !v.paused;
-            let never = !v.began && !v.paused && v.started.elapsed() > v.limit;
-            let faded = v.leaving && level <= 0.001;
-            if !v.leaving {
-                let event = match (&state, ended, never) {
-                    (Err(e), ..) => Some(SoundEvent::Failed {
-                        slot: v.slot,
-                        id: v.id,
-                        why: Failure::Broke(e.message()),
-                    }),
-                    (_, true, _) => Some(SoundEvent::Ended {
-                        slot: v.slot,
-                        id: v.id,
-                    }),
-                    (_, _, true) => Some(SoundEvent::Failed {
-                        slot: v.slot,
-                        id: v.id,
-                        why: Failure::NoStart,
-                    }),
-                    _ => None,
-                };
-                if let Some(e) = event {
-                    let _ = told.send(e);
-                    wake();
-                    return false;
-                }
-            }
-            !(ended || never || faded || state.is_err())
-        });
+        let now = Instant::now();
+        voices.retain_mut(|v| v.step(board, now, told, wake));
         let current = voices.iter().rev().find(|v| !v.leaving);
+        // The output stays awake while a sound plays, and a while after.
+        if current.is_some() {
+            output.sounding(now);
+        }
+        awake.keep(&mut output, now);
         let now = current.map_or(NONE, |v| v.slot);
         if let Ok(mut p) = progress.lock() {
             *p = current.map(|v| Progress {
@@ -403,6 +613,7 @@ fn run(
         }
     }
     drop(voices);
+    drop(awake);
     // SAFETY: matches the startup above.
     unsafe {
         let _ = MFShutdown();
@@ -410,16 +621,17 @@ fn run(
     }
 }
 
-/// A player for `source` (a file's path or a stream's address), starting at once
-/// (silent until its level is set); why not when it can't be opened.
-fn open(source: &str) -> Result<IMFPMediaPlayer, String> {
+/// A player for `source` (a file's path or a stream's address), starting at once when
+/// `start` (silent until its level is set), else when told to; why not when it can't be
+/// opened.
+fn open(source: &str, start: bool) -> Result<IMFPMediaPlayer, String> {
     let url = HSTRING::from(source);
     let mut player: Option<IMFPMediaPlayer> = None;
     // SAFETY: plain call; the out-pointer is valid for it.
     let made = unsafe {
         MFPCreateMediaPlayer(
             &url,
-            true,
+            start,
             Default::default(),
             None::<&windows::Win32::Media::MediaFoundation::IMFPMediaPlayerCallback>,
             None,
@@ -517,6 +729,137 @@ fn pump() {
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use windows::Win32::Media::Audio::{AUDCLNT_STREAMFLAGS_LOOPBACK, IAudioCaptureClient};
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoTaskMemFree};
+
+    use super::*;
+
+    /// How much shorter than its file a sound may sound in the recording, seconds: its
+    /// last fade dips under `HEARD` a little early, and the recording's own blocks.
+    const SHORTER_BY: f64 = 0.15;
+
+    /// Records what the default output plays (loopback) until `stop`: its samples,
+    /// channels and rate.
+    fn record(stop: &AtomicBool) -> windows::core::Result<(Vec<f32>, usize, u32)> {
+        // SAFETY: COM for this thread, released after.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+        let out = record_on(stop);
+        // SAFETY: matches the call above.
+        unsafe { CoUninitialize() };
+        out
+    }
+
+    fn record_on(stop: &AtomicBool) -> windows::core::Result<(Vec<f32>, usize, u32)> {
+        let mut samples = Vec::new();
+        // SAFETY: plain COM calls; each buffer is read only within the frames it gave,
+        // and the mix format is freed once.
+        unsafe {
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let mix = client.GetMixFormat()?;
+            let (channels, rate, bits) = (
+                usize::from((*mix).nChannels),
+                (*mix).nSamplesPerSec,
+                (*mix).wBitsPerSample,
+            );
+            let made = client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK,
+                2_000_000,
+                0,
+                mix,
+                None,
+            );
+            CoTaskMemFree(Some(mix.cast()));
+            made?;
+            assert_eq!(bits, 32, "Windows mixes in 32-bit float");
+            let capture: IAudioCaptureClient = client.GetService()?;
+            client.Start()?;
+            while !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+                while capture.GetNextPacketSize()? > 0 {
+                    let mut data = std::ptr::null_mut();
+                    let (mut frames, mut flags) = (0u32, 0u32);
+                    capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+                    let n = frames as usize * channels;
+                    if flags & AUDCLNT_BUFFERFLAGS_SILENT.0.cast_unsigned() != 0 || data.is_null() {
+                        samples.resize(samples.len() + n, 0.0);
+                    } else {
+                        samples
+                            .extend_from_slice(std::slice::from_raw_parts(data.cast::<f32>(), n));
+                    }
+                    capture.ReleaseBuffer(frames)?;
+                }
+            }
+            client.Stop()?;
+            Ok((samples, channels, rate))
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a sound output, and plays the shipped sounds aloud"]
+    fn the_shipped_sounds_play_whole() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .expect("assets/sounds is in the repository")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "wav"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty());
+        let sounds = Sounds::start(|| {}).expect("the soundboard's thread starts");
+        for (slot, file) in files.iter().enumerate() {
+            let path = file.to_string_lossy().into_owned();
+            let stop = Arc::new(AtomicBool::new(false));
+            let recording = {
+                let stop = Arc::clone(&stop);
+                std::thread::spawn(move || record(&stop))
+            };
+            // The recorder is listening before the sound starts.
+            std::thread::sleep(Duration::from_millis(300));
+            let id = sounds.play(slot, path.clone(), 1.0);
+            let until = Instant::now() + Duration::from_secs(15);
+            let mut ended = false;
+            while !ended && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+                for e in sounds.events() {
+                    match e {
+                        SoundEvent::Ended { id: i, .. } if i == id => ended = true,
+                        SoundEvent::Failed { id: i, why, .. } if i == id => {
+                            panic!("{path}: {why}")
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            assert!(ended, "{path}: never ended");
+            // Its tail plays out, then a little more.
+            std::thread::sleep(TAIL + Duration::from_millis(300));
+            stop.store(true, Ordering::SeqCst);
+            let (samples, channels, rate) = recording
+                .join()
+                .expect("the recorder doesn't panic")
+                .expect("the output can be recorded");
+            let (start, end) = seraphim_core::sounds::audible_span(&samples, channels, rate)
+                .unwrap_or_else(|| panic!("{path}: nothing heard (is the output muted?)"));
+            let heard = end - start;
+            let length = file_length(&path)
+                .expect("its length is read")
+                .as_secs_f64();
+            assert!(
+                heard >= length - SHORTER_BY,
+                "{path}: heard for {heard:.3} s of {length:.3} s"
+            );
         }
     }
 }

@@ -380,6 +380,12 @@ impl Clock {
         self.ends_at.is_some() && self.paused_at.is_none()
     }
 
+    /// Whether a running countdown has its zero still to come after `now` (Unix seconds):
+    /// its bells may ring.
+    pub fn zero_ahead(&self, now: i64) -> bool {
+        self.running() && self.mode.counts_down() && self.ends_at.is_some_and(|end| now < end)
+    }
+
     /// Whether a running countdown reached zero after `from` and by `to`.
     ///
     /// Both are Unix seconds: the moment to ring its bells, seen once.
@@ -1762,6 +1768,20 @@ mod tests {
         // Nothing moving, or a pattern over it all: no frame of its own.
         assert_eq!(next_frame_in(None, false, false, second), None);
         assert_eq!(next_frame_in(Some(soon), true, true, second), None);
+    }
+
+    #[test]
+    fn zero_is_ahead_only_while_a_countdown_runs_to_it() {
+        let mut c = Clock::new(ClockMode::Minutes { secs: 60 });
+        assert!(!c.zero_ahead(900), "not started");
+        c.ends_at = Some(1_000);
+        assert!(c.zero_ahead(900));
+        assert!(!c.zero_ahead(1_000), "reached");
+        c.paused_at = Some(950);
+        assert!(!c.zero_ahead(960), "paused");
+        let mut watch = Clock::new(ClockMode::Stopwatch);
+        watch.ends_at = Some(1_000);
+        assert!(!watch.zero_ahead(900), "a stopwatch has no zero");
     }
 
     #[test]
