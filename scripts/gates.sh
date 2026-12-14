@@ -116,7 +116,13 @@ if need assets/i18n/en/seraphim.ftl; then
   for id in $ids; do
     grep -rqF --include='*.rs' "\"$id\"" crates || unused="$unused $id"
   done
-  missing=$(grep -rhoE --include='*.rs' --exclude=i18n.rs '\bt(_args)?\(\s*"[a-z][a-zA-Z0-9_-]*"' crates \
+  # rustfmt often puts the id on the line after `t_args(`: join each such line with
+  # the next before matching.
+  missing=$(find crates -name '*.rs' ! -name i18n.rs -exec awk '
+      /(^|[^A-Za-z0-9_])t(_args)?\($/ { held = $0; next }
+      held != "" { $0 = held $0; held = "" }
+      { print }' {} + \
+    | grep -oE '\bt(_args)?\(\s*"[a-z][a-zA-Z0-9_-]*"' \
     | grep -oE '"[^"]+"' | tr -d '"' | sort -u | while read -r id; do
       printf '%s\n' "$ids" | grep -qx "$id" || printf ' %s' "$id"
     done)

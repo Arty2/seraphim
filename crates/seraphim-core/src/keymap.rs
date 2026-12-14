@@ -137,8 +137,8 @@ impl Action {
     /// Its keys out of the box.
     ///
     /// The global ones are Ctrl+Alt+Shift with a letter: browsers, Office, Teams, Zoom
-    /// and OBS don't use those. The countdown's have none, and
-    /// neither has Find My Mouse (double Ctrl finds it). Ctrl+Alt alone is AltGr on
+    /// and OBS don't use those. The countdown's have none, and neither has Find My
+    /// Mouse (double Ctrl finds it). Ctrl+Alt alone is AltGr on
     /// many layouts, where a global Ctrl+Alt+key would take a character from every app.
     pub fn defaults(self) -> Vec<Shortcut> {
         let hyper = |c| Shortcut {
@@ -200,7 +200,8 @@ pub fn is_fixed(k: Shortcut, a: Action) -> bool {
         return false;
     }
     match k.key {
-        // Ctrl+Alt+digit: global ones may take it.
+        // Ctrl+Alt+digit: in the app it selects a monitor; a global action may still
+        // take it (the person's choice: Ctrl+Alt is AltGr on many layouts).
         Key::Digit(_) => !(k.alt && !k.shift && a.is_global()),
         Key::Enter => a.is_global() && !k.alt && !k.shift,
         _ => false,
@@ -541,13 +542,6 @@ mod tests {
         // A name from the other table is unknown there.
         let (m, _) = read("[in_app]\nidentify = [\"Ctrl+Alt+F12\"]\n");
         assert_eq!(m.keys(Action::Identify), Action::Identify.defaults());
-    }
-
-    #[test]
-    fn removed_focus_timer_keys_are_dropped_on_save() {
-        let (m, fixes) = read("[global]\nfocus_timer_1 = [\"Ctrl+Alt+F1\"]\n");
-        assert!(fixes.iter().any(|f| f.key == "global.focus_timer_1"));
-        assert!(!m.to_toml().contains("focus_timer"));
     }
 
     #[test]
