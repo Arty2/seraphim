@@ -361,6 +361,9 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
       panic eye top right; Show tops the soundboard; the soundboard's volume level with the
       canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
+- [ ] **Panic with Shift**: Shift+click the panic eye: the screens fade to black, the
+      sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
+      back, the sound as it was.
 - [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
       select nothing. Its border over its neighbours'; its Show square opens the panel.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the

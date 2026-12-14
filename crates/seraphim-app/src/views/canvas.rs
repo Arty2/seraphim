@@ -145,12 +145,25 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
                 .show(ui)
         })
         .inner;
-    // A click fades; a double-click switches at once.
+    // A click fades; a double-click switches at once. With Shift, the screens only:
+    // the sound stays as it is (Shift as it was at the click, as the single click is
+    // told later).
     use crate::widgets::Clicks;
-    match crate::widgets::single_or_double(ui, &resp) {
-        Some(Clicks::Double) => out.push(Command::Panic),
-        Some(Clicks::Single) => out.push(Command::FadePanic),
-        None => {}
+    let shift_id = resp.id.with("shift");
+    if resp.clicked() {
+        let shift = ui.input(|i| i.modifiers.shift);
+        ui.ctx().data_mut(|d| d.insert_temp(shift_id, shift));
+    }
+    let shift = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(shift_id))
+        .unwrap_or(false);
+    match (crate::widgets::single_or_double(ui, &resp), shift) {
+        (Some(Clicks::Double), false) => out.push(Command::Panic),
+        (Some(Clicks::Single), false) => out.push(Command::FadePanic),
+        (Some(Clicks::Double), true) => out.push(Command::PanicScreens(false)),
+        (Some(Clicks::Single), true) => out.push(Command::PanicScreens(true)),
+        (None, _) => {}
     }
 }
 

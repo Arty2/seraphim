@@ -161,9 +161,15 @@ impl SeraphimApp {
 
     /// Blacks out the audience screens, or every screen when none is marked, and mutes the
     /// sound (Windows' mute, as the audio row's button); the screens all back if they're
-    /// all out already, and the sound too if this muted it (the panic eye, top left of
+    /// all out already, and the sound too if this muted it (the panic eye, top right of
     /// the canvas). `fade`: screens and sound fade out or in instead of at once.
     pub(super) fn panic(&mut self, ctx: &Context, fade: bool) {
+        self.panic_screens(ctx, fade, true);
+    }
+
+    /// As [`Self::panic`]; the sound muted with the screens (and back with them) only
+    /// when `sound`.
+    pub(super) fn panic_screens(&mut self, ctx: &Context, fade: bool, sound: bool) {
         let audience: Vec<String> = self
             .monitors()
             .iter()
@@ -181,7 +187,9 @@ impl SeraphimApp {
         };
         let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
         let muted = self.audio_state.as_ref().is_some_and(|s| s.muted);
-        let mute = if all_out {
+        let mute = if !sound {
+            None
+        } else if all_out {
             // Back: unmuted only if the panic muted it.
             std::mem::take(&mut self.panic_muted).then_some(false)
         } else {

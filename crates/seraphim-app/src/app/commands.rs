@@ -599,6 +599,7 @@ impl SeraphimApp {
             }
             Command::Panic => self.panic(ctx, false),
             Command::FadePanic => self.panic(ctx, true),
+            Command::PanicScreens(fade) => self.panic_screens(ctx, fade, false),
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
             Command::OpenPatternWindow(target) => {

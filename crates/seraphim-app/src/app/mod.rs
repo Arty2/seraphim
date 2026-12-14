@@ -218,6 +218,9 @@ pub enum Command {
     Confirmed(bool),
     /// The panic eye: black out the audience screens (or all), or bring them back.
     Panic,
+    /// The panic eye with Shift: its screens only, the sound left as it is; faded
+    /// (`true`) or at once.
+    PanicScreens(bool),
     /// The pattern window: open (for a monitor), or closed.
     OpenPatternWindow(Option<MonitorKey>),
     /// The pattern window's pin: keep its monitor, or follow the selection.

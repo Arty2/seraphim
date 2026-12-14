@@ -39,7 +39,7 @@ depends on):
   (`sound::open_by_contents`), started on a later step, its media source shut down
   with it.
 - Layout: the Inspector's toggle is top left of the canvas (its panel on the right); the panic
-  eye top right; the Show toggle tops the soundboard in both views, and closes the
+  eye top right (with Shift, `Command::PanicScreens`: the screens only); the Show toggle tops the soundboard in both views, and closes the
   docked Show panel (it has no ×); the soundboard's volume is level with the canvas's
   audio row (`canvas::CORNER`).
   With the Inspector closed nothing is selected (a `Select` then retargets the Show
