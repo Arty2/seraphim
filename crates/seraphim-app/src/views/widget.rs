@@ -60,7 +60,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let hovered = ui.rect_contains_pointer(rect);
                 taken = tiles(ui, app, &monitors, rect, hovered, out);
             }
-            if ui.rect_contains_pointer(rect) {
+            // Kept while one of their menus is open (the frame rate's): the pointer on
+            // its way into the menu is over the menu's own layer, not the widget's, and
+            // without its button the menu would close.
+            if ui.rect_contains_pointer(rect) || egui::Popup::is_any_open(ui.ctx()) {
                 controls(ui, app, rect, out);
                 taken.push(Rect::from_min_size(
                     rect.min,
