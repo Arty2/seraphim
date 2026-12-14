@@ -1168,13 +1168,16 @@ request #3, in rough order of risk.
       (picked: yellow note, Windows' player plays). Put it back and open the dropdown:
       found again, a playing video moves to mpv. Settings never stutters while open.
 - [ ] Without mpv, start Seraphim, then put mpv in place: choosing a video, a link or a
-      camera, or bringing the Show panel's Media section into view, finds it (the link
+      camera, or bringing the Show panel's Media section into view (opening the panel, or
+      scrolling to Media), or coming back to Seraphim with Settings open, finds it (the link
       field opens up; a video just started moves to mpv). With mpv found, none of these
       look again.
 - [ ] Soundboard → Choose a file, and the Show panel's Media → Choose: while the file
       dialog is open, the main window and the Show panel still respond (buttons, Live,
-      the timer). Pick a file: it lands where asked. Click Choose again while the dialog
-      is open: nothing (one dialog at a time).
+      the timer), and the dialog stays above them, a pinned Seraphim too. Pick a file: it
+      lands where asked. Click Choose again while the dialog is open: the dialog comes
+      forward (one dialog at a time). Choose a sound for a button while a dropped sound is
+      still copying onto it: the button says so.
 - [ ] Windows picked with mpv installed: a playing video restarts in Windows' player;
       the Show panel's link field and camera size say they need mpv and that Windows is
       picked. Debug → [Video player] says the choice, where mpv is (no path) and the player.

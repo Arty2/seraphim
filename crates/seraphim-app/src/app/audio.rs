@@ -325,7 +325,9 @@ impl SeraphimApp {
     pub(super) fn put_sound(&mut self, ctx: &Context, slot: usize, path: &std::path::Path) {
         if self.sounds_copying.contains(&slot) {
             // One copy at a time per button: two would each move the other's file aside.
-            tracing::info!("soundboard: button {slot} is still copying a sound");
+            tracing::info!(slot, "soundboard: still copying a sound; this one not put");
+            self.sound_notes
+                .insert(slot, self.i18n.t("sound-still-copying"));
             return;
         }
         let own = self.folders.own_sounds_dir.clone();

@@ -42,15 +42,6 @@ pub(super) fn media_section(
 ) {
     let t = |id: &str| app.i18n.t(id);
     section_head(ui, app, m, s, Section::Media, &t("pw-media"), out);
-    // Just come into view (not drawn last frame) without mpv: look for it, so links and
-    // camera sizes open up if it has been put in place since.
-    let seen_id = egui::Id::unique("media_section_seen_frame");
-    let frame_nr = ui.ctx().cumulative_frame_nr();
-    let last: Option<u64> = ui.data(|d| d.get_temp(seen_id));
-    ui.data_mut(|d| d.insert_temp(seen_id, frame_nr));
-    if app.mpv_found.is_none() && last.is_none_or(|l| l + 1 < frame_nr) {
-        out.push(Command::LookForMpv);
-    }
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
     let chosen = image.is_some() || video.is_some();
@@ -58,6 +49,7 @@ pub(super) fn media_section(
 
     // The current one, as wide as the section.
     let (big, resp) = ui.allocate_exact_size(vec2(WIDTH, WIDTH * 9.0 / 16.0), egui::Sense::click());
+    came_into_view(ui, app, big, out);
     ui.painter()
         .rect_filled(big, egui::CornerRadius::ZERO, theme::BG);
     match image {
@@ -658,6 +650,26 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
 }
 
 /// A link: pasted, then Enter.
+/// Media's picture just came into view (scrolled to, or the panel opened) without mpv
+/// found: look for it, so links and camera sizes open up if it was put in place since.
+/// Kept per window (the panel docked or floating), each counting its own frames.
+fn came_into_view(ui: &Ui, app: &SeraphimApp, r: egui::Rect, out: &mut Vec<Command>) {
+    let ctx = ui.ctx();
+    let seen_id = egui::Id::unique(("media_seen_frame", ctx.viewport_id()));
+    if !ui.is_rect_visible(r) {
+        ui.data_mut(|d| d.remove::<u64>(seen_id));
+        return;
+    }
+    let frame_nr = ctx.cumulative_frame_nr();
+    let last: Option<u64> = ui.data(|d| d.get_temp(seen_id));
+    ui.data_mut(|d| d.insert_temp(seen_id, frame_nr));
+    // Drawn last frame too (or twice this frame): still in view.
+    let still = last.is_some_and(|l| l == frame_nr || l + 1 == frame_nr);
+    if app.mpv_found.is_none() && !still {
+        out.push(Command::LookForMpv);
+    }
+}
+
 fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));

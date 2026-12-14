@@ -15,8 +15,8 @@ pub enum Picked {
     Sound(usize, PathBuf),
     /// A picture or video for Media.
     Media(PathBuf),
-    /// Cancelled.
-    Nothing,
+    /// The dialog closed (after what it chose, if anything).
+    Closed,
 }
 
 impl SeraphimApp {
@@ -225,7 +225,8 @@ impl SeraphimApp {
                 self.i18n.t("filter-videos"),
                 seraphim_core::video::VIDEO_TYPES,
             );
-        self.pick_file(ctx, dialog, Picked::Media);
+        let title = self.i18n.t("file-dialog-media");
+        self.pick_file(ctx, dialog, title, Picked::Media);
     }
 
     /// Looks for mpv (and yt-dlp beside it) on a worker: it reads folders, PATH's among
@@ -251,40 +252,67 @@ impl SeraphimApp {
     }
 
     /// Shows a file dialog on a worker, with no owner window, so the main window and the
-    /// Show panel stay usable while it's open (an owned dialog would block both). What's
-    /// chosen arrives in [`Self::take_picked`]. One at a time.
+    /// Show panel stay usable while it's open (an owned dialog would block both). It's
+    /// kept above every window, a pinned Seraphim's too, and asking again brings it
+    /// forward. What's chosen arrives in [`Self::take_picked`]. One at a time.
     pub(super) fn pick_file(
         &mut self,
         ctx: &Context,
         dialog: rfd::FileDialog,
+        title: String,
         then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
     ) {
-        if self.picking {
+        if let Some((open, _)) = &self.picking {
+            if let Some(h) = seraphim_win::shell::own_window(open) {
+                seraphim_win::shell::bring_forward(h);
+            }
             return;
         }
-        let tx = self.picked_tx.clone();
-        let wake = ctx.clone();
+        /// Says the dialog closed however its thread ends (a panic included), so
+        /// `picking` is never left on.
+        struct Closed(std::sync::mpsc::Sender<Picked>, Context);
+        impl Drop for Closed {
+            fn drop(&mut self) {
+                let _ = self.0.send(Picked::Closed);
+                self.1.request_repaint();
+            }
+        }
+        let closed = Closed(self.picked_tx.clone(), ctx.clone());
+        let dialog = dialog.set_title(&title);
         let spawned = std::thread::Builder::new()
             .name("file-dialog".into())
             .spawn(move || {
-                let picked = dialog.pick_file().map_or(Picked::Nothing, then);
-                let _ = tx.send(picked);
-                wake.request_repaint();
+                if let Some(path) = dialog.pick_file() {
+                    let _ = closed.0.send(then(path));
+                }
+                drop(closed);
             });
         match spawned {
-            Ok(_) => self.picking = true,
+            Ok(_) => {
+                self.picking = Some((title, false));
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
             Err(e) => tracing::warn!(error = %e, "file dialog not shown"),
         }
     }
 
-    /// Takes what a file dialog chose.
+    /// Takes what a file dialog chose; brings a dialog that just opened forward.
     pub(super) fn take_picked(&mut self, ctx: &Context) {
+        if let Some((title, raised @ false)) = &mut self.picking {
+            match seraphim_win::shell::own_window(title) {
+                Some(h) => {
+                    seraphim_win::shell::bring_forward(h);
+                    *raised = true;
+                }
+                // Not up yet.
+                None => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
         for picked in self.picked_rx.try_iter().collect::<Vec<_>>() {
-            self.picking = false;
             match picked {
                 Picked::Sound(slot, path) => self.put_sound(ctx, slot, &path),
                 Picked::Media(path) => self.import_media(ctx, path, None),
-                Picked::Nothing => {}
+                Picked::Closed => self.picking = None,
             }
         }
     }
@@ -546,9 +574,13 @@ impl SeraphimApp {
                 self.mpv_look = None;
                 if found != self.mpv_found {
                     tracing::info!(found = found.is_some(), "video: mpv looked for again");
+                    self.mpv_found = found;
+                }
+                // yt-dlp on its own: it may turn up beside an mpv that stayed put.
+                if ytdlp != self.ytdlp_exe {
+                    tracing::info!(found = ytdlp.is_some(), "video: yt-dlp looked for again");
                     self.ytdlp = ytdlp.is_some();
                     self.ytdlp_exe = ytdlp;
-                    self.mpv_found = found;
                 }
             }
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.mpv_look = None,

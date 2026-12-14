@@ -1053,6 +1053,7 @@ fn dropdown_with<T: PartialEq + Copy>(
     );
     Icon::ChevronDown.paint(ui, chev, theme::TEXT3);
 
+    let was_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     let mut picked = None;
     egui::Popup::menu(&resp)
         .frame(popup_frame())
@@ -1068,7 +1069,10 @@ fn dropdown_with<T: PartialEq + Copy>(
                 }
             }
         });
-    (picked.filter(|v| *v != current), resp.clicked())
+    (
+        picked.filter(|v| *v != current),
+        resp.clicked() && !was_open,
+    )
 }
 
 /// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a

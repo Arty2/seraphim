@@ -142,9 +142,11 @@ background or minimized; Media White round a playing video (`VideoSpec::white`).
 "mpv (not found)") and an mpv row saying where it was found (`video::mpv_place`) with
 its folder, or how to get it; mpv is looked for again on a worker a moment after
 Settings opens and when Video Player is opened, and (only while it isn't found) when a
-video, link or camera is chosen or the Show panel's Media section comes into view, and a playing video moves to the player
+video, link or camera is chosen or the Show panel's Media section comes into view, and
+when Seraphim comes back to the front with Settings open, and a playing video moves to the player
 that applies (`VideoSpec::mpv`). The sound and media file dialogs run on a worker with
-no owner window, so the main window and the Show panel stay usable while they're open.
+no owner window, so the main window and the Show panel stay usable while they're open;
+the dialog is kept on top, and Choose again brings it forward.
 
 **Also in progress, v0.4.9 the updater (plan-next §A, built, Linux-checked only):** Update
 in the update notice downloads the release zip over WinHTTP, checks GitHub's SHA-256 for

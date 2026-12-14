@@ -717,7 +717,10 @@ impl SeraphimApp {
                     ]
                     .concat(),
                 );
-                self.pick_file(ctx, dialog, move |p| super::media::Picked::Sound(slot, p));
+                let title = self.i18n.t("file-dialog-sound");
+                self.pick_file(ctx, dialog, title, move |p| {
+                    super::media::Picked::Sound(slot, p)
+                });
             }
             Command::SetBellsAtZero(on) => {
                 self.settings.sounds.bells_at_zero = on;

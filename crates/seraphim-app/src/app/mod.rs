@@ -427,8 +427,8 @@ pub struct SeraphimApp {
     /// Whether videos play with mpv: it's found and Settings → Show → Video Player allows
     /// it. Links play only with mpv; cameras with Windows' player too (at their own size).
     pub mpv: bool,
-    /// Where mpv was found (looked for at startup, and again while Settings is open).
-    /// Personal: never in Debug.
+    /// Where mpv was found: looked for at startup, then on a worker when it may have
+    /// changed ([`Self::look_for_mpv`]'s callers). Personal: never in Debug.
     pub mpv_found: Option<PathBuf>,
     /// When to look for mpv again: a moment after Settings opens.
     mpv_look_at: Option<std::time::Instant>,
@@ -460,8 +460,9 @@ pub struct SeraphimApp {
     /// What an open file dialog chose (it runs on a worker, so Seraphim stays usable).
     picked_tx: std::sync::mpsc::Sender<media::Picked>,
     picked_rx: Receiver<media::Picked>,
-    /// A file dialog is open: another one waits until it closes.
-    picking: bool,
+    /// The title of the file dialog that's open, if one is (another waits until it
+    /// closes), and whether it has been brought forward yet.
+    picking: Option<(String, bool)>,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
     /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
     find_mouse: Option<seraphim_win::findmouse::FindMouse>,
@@ -1021,7 +1022,7 @@ impl SeraphimApp {
             imports_rx,
             picked_tx,
             picked_rx,
-            picking: false,
+            picking: None,
             hotkeys: (!demo)
                 .then(|| {
                     crate::hotkeys::Hotkeys::new(ctx)
@@ -1681,6 +1682,11 @@ impl eframe::App for SeraphimApp {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         if focused && !self.was_focused {
             self.restack(ctx);
+            // Back from another app (maybe after Get mpv) with Settings open: mpv may be
+            // in place now.
+            if self.settings_open {
+                self.look_for_mpv(ctx);
+            }
         }
         self.was_focused = focused;
         // Closing with unsaved changes asks first (from the window, the tray or Windows).
