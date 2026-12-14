@@ -2,7 +2,8 @@
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
 //! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner. Each box shows the monitor's live preview while Preview is on.
+//! bottom-left corner, the Inspector's toggle top left, the panic eye top right. Each box
+//! shows the monitor's live preview while Preview is on.
 
 use std::collections::HashMap;
 
@@ -60,15 +61,46 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
+            inspector_toggle(ui, app, rect, out);
             panic_eye(ui, app, rect, out);
-            show_button(ui, app, rect, out);
         });
 }
 
 /// Egui memory key where the canvas leaves each tile's rectangle, by display name.
 pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
 
-/// The panic eye, top left of the canvas: blacks out the audience screens, or every
+/// How far the canvas's corner buttons sit in from its sides and bottom, and from its
+/// top.
+pub const CORNER: f32 = 12.0;
+const CORNER_TOP: f32 = 10.0;
+
+/// The Inspector's toggle, top left of the canvas, on the side the Inspector opens.
+fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    let on = app.settings.ui.inspector;
+    let at = Rect::from_min_size(
+        rect.min + vec2(CORNER, CORNER_TOP),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    let tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &app.i18n.t("inspector-tip"),
+        seraphim_core::keymap::Action::Inspector,
+    );
+    let clicked = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            Btn::icon(Icon::SidePanelOpen)
+                .on(on)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+        })
+        .inner;
+    if clicked {
+        out.push(Command::ToggleInspector);
+    }
+}
+
+/// The panic eye, top right of the canvas: blacks out the audience screens, or every
 /// screen when none is marked, in one click; again to bring them back. Held for a
 /// second, they fade instead.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
@@ -87,7 +119,10 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         seraphim_core::keymap::Action::Panic,
     );
     let at = Rect::from_min_size(
-        rect.min + vec2(12.0, 10.0),
+        pos2(
+            rect.right() - CORNER - theme::BUTTON_H,
+            rect.top() + CORNER_TOP,
+        ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let resp = ui
@@ -116,29 +151,6 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         Some(Clicks::Double) => out.push(Command::Panic),
         Some(Clicks::Single) => out.push(Command::FadePanic),
         None => {}
-    }
-}
-
-/// Show, top right of the canvas: opens the Show panel for the selected monitor (or the
-/// primary when none is selected); lit while the panel is open.
-fn show_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    let at = Rect::from_min_size(
-        pos2(rect.right() - 12.0 - theme::BUTTON_H, rect.top() + 10.0),
-        vec2(theme::BUTTON_H, theme::BUTTON_H),
-    );
-    let open = app.pattern_window.is_some();
-    let tip = app.i18n.t("show-button-tip");
-    let clicked = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            crate::widgets::Btn::icon(Icon::FitToScreen)
-                .on(open)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
-        })
-        .inner;
-    if clicked {
-        out.push(Command::OpenPatternWindow(show_toggle(app)));
     }
 }
 
@@ -345,8 +357,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .filter(|s| s.default_output().is_some());
     let mute = Rect::from_min_size(
         pos2(
-            rect.right() - 12.0 - theme::BUTTON_H,
-            rect.bottom() - 12.0 - theme::BUTTON_H,
+            rect.right() - CORNER - theme::BUTTON_H,
+            rect.bottom() - CORNER - theme::BUTTON_H,
         ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
@@ -575,6 +587,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (m, f) in &floating {
         floating_header(ui, app, m, f, out);
     }
+    // The selected tile's border once more, over its neighbours' borders, seams and
+    // outlines.
+    if let Some(i) = monitors
+        .iter()
+        .position(|m| app.selected.as_ref() == Some(&m.key))
+    {
+        tile_border(ui, app, monitors[i], rects[i]);
+    }
     if let Some(s) = audio {
         if let Some((_, r)) = output_tile {
             views::audio::link_arrow(ui, r, highlight, warn);
@@ -585,6 +605,31 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         let at = views::audio::controls(ui, app, s, row, out);
         views::audio::label(ui, app, at.left, rect.left() + UNITS_ROOM, row.center().y);
     }
+}
+
+/// A tile's border, on its edge, half in and half out: where two tiles touch, their
+/// borders lie on the same line, one border between them, not two side by side.
+///
+/// An audience screen's is red (tally), selected or not (its number square shows the
+/// selection then); a blacked-out one's black; the selected one's the accent.
+fn tile_border(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
+    let audience = app.is_audience(&m.key);
+    let black = app.is_blacked_out(&m.gdi_name);
+    let color = if audience && !black {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&m.key) {
+        theme::accent()
+    } else if black {
+        Color32::BLACK
+    } else {
+        theme::LINE2
+    };
+    ui.painter().rect_stroke(
+        r,
+        CornerRadius::ZERO,
+        Stroke::new(if audience { 3.0 } else { 2.0 }, color),
+        StrokeKind::Middle,
+    );
 }
 
 /// How much of a screen's own picture (pattern, clock, media, mask) a translucent tile
@@ -862,20 +907,6 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    // An audience screen's tile has a red (tally) border, selected or not (its number
-    // square shows the selection then); a blacked-out one a black border; the selected
-    // one the accent.
-    let audience = app.is_audience(&m.key);
-    let black = app.is_blacked_out(&m.gdi_name);
-    let border = if audience && !black {
-        theme::DANGER
-    } else if selected {
-        theme::accent()
-    } else if black {
-        Color32::BLACK
-    } else {
-        theme::LINE2
-    };
     let (line1, line2) = specs::tile_lines(&app.i18n, m);
     // The monitor as it is now (the tile shows the staged setup).
     let now = app.monitors().iter().find(|c| c.key == m.key).unwrap_or(m);
@@ -935,13 +966,7 @@ fn tile(
     }
     // On the tile's edge, half in and half out: where two tiles touch, their borders lie
     // on the same line, one border between them, not two side by side.
-    let p = ui.painter();
-    p.rect_stroke(
-        r,
-        CornerRadius::ZERO,
-        Stroke::new(if audience { 3.0 } else { 2.0 }, border),
-        StrokeKind::Middle,
-    );
+    tile_border(ui, app, m, r);
 
     if same_shape {
         super::find_mouse::paint(ui, app, now, inner);
@@ -1095,7 +1120,7 @@ fn header(
             pos2(right - BADGE / 2.0, badge.center().y),
             vec2(BADGE, BADGE),
         );
-        super::patterns::swatch(ui, app, m, square, out);
+        super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Canvas, out);
         right = square.left() - EYE_GAP;
     }
     if show_eye {

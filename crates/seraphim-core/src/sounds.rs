@@ -26,6 +26,17 @@ pub const BELLS: usize = 1;
 /// The announcement's button.
 pub const ANNOUNCEMENT: usize = 2;
 
+/// A sound of your own shorter than this is a cue, like the built-in ones: it starts at
+/// full level, and its popup has only its name and Replace.
+pub const CUE_UNDER: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether button `slot`'s sound fades in as it starts (its `length`, when known): yes
+/// but for a cue (the built-in sounds, and your own under [`CUE_UNDER`]), heard sharp
+/// from its first moment.
+pub fn fades_in(slot: usize, length: Option<std::time::Duration>) -> bool {
+    slot >= BUILT_IN && !length.is_some_and(|l| l < CUE_UNDER)
+}
+
 /// Sound files the slots take, by extension: what Windows plays itself.
 pub const SOUND_TYPES: &[&str] = &["wav", "mp3", "wma", "m4a", "aac", "flac"];
 
@@ -223,6 +234,19 @@ pub fn audible_span(samples: &[f32], channels: usize, rate: u32) -> Option<(f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cues_start_sharp_and_the_rest_fade_in() {
+        use std::time::Duration;
+        assert!(!fades_in(DING, None), "a built-in cue");
+        assert!(!fades_in(ANNOUNCEMENT, Some(Duration::from_secs(60))));
+        assert!(
+            !fades_in(BUILT_IN, Some(Duration::from_secs(2))),
+            "a short one of yours"
+        );
+        assert!(fades_in(BUILT_IN, Some(Duration::from_secs(180))), "a song");
+        assert!(fades_in(BUILT_IN + 4, None), "a stream, or not read yet");
+    }
 
     #[test]
     fn the_audible_span_is_where_a_sound_is_heard() {

@@ -85,7 +85,7 @@ choice!(
     PreviewQuality { Low = "low", Balanced = "balanced", High = "high" } default Balanced
 );
 choice!(
-    /// Settings → General → Close Button.
+    /// Settings → Application → Close Button.
     CloseButton {
         /// The close slot is the widget button (Carbon `shrink-screen`).
         WidgetMode = "widget_mode",
@@ -687,7 +687,7 @@ pub struct SafetySettings {
     pub warn_audience_drop: bool,
 }
 
-/// Settings → General and Appearance, and About's updates.
+/// Settings → Application and Appearance, and About's updates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,

@@ -13,16 +13,15 @@ use seraphim_core::show::{Screen, Section};
 use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
-/// floating panel stays on top), Dock / Float and Close at the far right: floating,
-/// or docked in the Tabular view (docked in the Graphical view, the canvas's Show button
-/// and Esc close it). Floating, the rest of the line moves the window (it has no title
+/// floating panel stays on top), Dock / Float and Close at the far right while
+/// floating (docked, the soundboard's Show button and Esc close it). Floating, the rest of the line moves the window (it has no title
 /// bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.patterns_docked();
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
-    // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
-    let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
+    // Docked, the soundboard's Show button closes it.
+    let close = !docked;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
     // Floating in a window of its own: the line moves it, except where its buttons and
     // ▾ are (they're added after, so they take the pointer first).
@@ -59,7 +58,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        // ▾, Pin and Dock; Close when floating or in the Tabular view.
+        // ▾, Pin and Dock; Close when floating.
         let buttons = 3.0 + f32::from(u8::from(close));
         let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
         ui.scope(|ui| {

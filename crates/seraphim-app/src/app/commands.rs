@@ -285,6 +285,13 @@ impl SeraphimApp {
                     ExitChoice::Cancel => {}
                 }
             }
+            // With the Inspector closed nothing is selected: the Show panel, if open,
+            // takes the monitor instead.
+            Command::Select(key) if self.read_only() => {
+                if let Some(w) = &mut self.pattern_window {
+                    w.last = Some(key);
+                }
+            }
             Command::Select(key) => {
                 self.selected = Some(key);
             }
@@ -711,6 +718,7 @@ impl SeraphimApp {
             Command::SetLoopMode(i, mode) => self.settings.sounds.set_loop_mode(i, mode),
             Command::SoundTransport(i, t) => self.sound_transport(i, t),
             Command::MusicBack => self.music_back(),
+            Command::MusicPick(k) => self.music_pick(k),
             Command::ChooseSound(slot) => {
                 let dialog = rfd::FileDialog::new().add_filter(
                     self.i18n.t("filter-sounds"),

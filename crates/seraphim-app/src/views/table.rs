@@ -580,7 +580,7 @@ fn cells(
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(38.0, ui.available_height()), Sense::hover());
         let square = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
-        super::patterns::swatch(ui, app, m, square, out);
+        super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Table, out);
     });
     // Name: the nickname, else the model; edited in place as in the Inspector's header.
     row.col(|ui| name_cell(ui, app, m, out));

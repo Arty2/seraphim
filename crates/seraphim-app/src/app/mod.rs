@@ -276,6 +276,8 @@ pub enum Command {
     SoundTransport(usize, Transport),
     /// The waiting music's popup: Back, to the piece before.
     MusicBack,
+    /// The waiting music's popup: a piece's row clicked (by its place in the list).
+    MusicPick(usize),
     /// Choose a sound file for an empty soundboard slot (copied in under its number).
     ChooseSound(usize),
     /// The soundboard's volume, percent.
@@ -634,14 +636,10 @@ pub struct SeraphimApp {
     music: Option<seraphim_win::music_stream::MusicStream>,
     /// The piece before, while it fades out under the next (or into silence).
     music_leaving: Option<seraphim_win::music_stream::MusicStream>,
-    /// Button 0's piece (its seed), kept until it's shuffled; shown in Settings → Debug
-    /// and the button's tip. `None` before the first.
-    pub music_seed: Option<u64>,
-    /// The piece a long press or Shift+click on button 0 goes to, picked ahead so what
-    /// shows as next is what plays.
-    pub music_next: u64,
-    /// The piece before this one, for Back; `None` before a second piece.
-    pub music_previous: Option<u64>,
+    /// Button 0's pieces: the ones played, the one playing (its seed, shown in Settings
+    /// → Debug and the button's tip) and the ones picked ahead, so what shows as next is
+    /// what plays.
+    pub music_pieces: seraphim_core::music::queue::Pieces,
     /// Why the music last couldn't play, on its button; cleared when it plays.
     pub music_note: Option<String>,
     /// The main window's title as last set: the app's name, with the longest overtime
@@ -681,7 +679,7 @@ pub struct SeraphimApp {
     was_focused: bool,
     /// When Esc was last pressed, for Esc twice (widget ↔ full window).
     last_escape: Option<std::time::Instant>,
-    /// The capture exclusion last set on the window (Settings → General).
+    /// The capture exclusion last set on the window (Settings → Application).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<(
@@ -1127,9 +1125,10 @@ impl SeraphimApp {
             plays_sounds,
             music: None,
             music_leaving: None,
-            music_seed,
-            music_next: audio::other_music_seed(music_seed.unwrap_or(0)),
-            music_previous: None,
+            music_pieces: seraphim_core::music::queue::Pieces::new(
+                music_seed,
+                audio::other_music_seed,
+            ),
             music_note: None,
             profile_import: None,
             main_title: String::new(),
@@ -1292,7 +1291,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Applies Settings → General → Hide from screen captures when it changed.
+    /// Applies Settings → Application → Hide from screen captures when it changed.
     fn capture_setting(&mut self) {
         let want = self.settings.window.hide_from_capture;
         if self.capture_excluded == Some(want) {
@@ -2048,6 +2047,15 @@ impl eframe::App for SeraphimApp {
             self.persist(Some(&ctx));
             seraphim_win::freeze::doing("drawing or showing a frame");
             return;
+        }
+        // With the Inspector closed nothing is selected (closed, or the Graphical view
+        // came back with it closed).
+        // The Show panel stays on the monitor it showed.
+        if self.read_only()
+            && let Some(k) = self.selected.take()
+            && let Some(w) = &mut self.pattern_window
+        {
+            w.last = Some(k);
         }
         chrome::toolbar(ui, self, &mut cmds);
         views::bottom_bar::show(ui, self, &mut cmds);

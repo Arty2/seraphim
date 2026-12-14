@@ -46,6 +46,8 @@ pub struct Btn<'a> {
     /// Hovered or pressed as Windows reports it (the title bar's Maximize, whose mouse
     /// messages go to Snap Layouts instead of the UI).
     looks: (bool, bool),
+    /// The icon turned left for right.
+    mirrored: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -78,7 +80,15 @@ impl<'a> Btn<'a> {
             accent_outline: false,
             unavailable: false,
             looks: (false, false),
+            mirrored: false,
         }
+    }
+
+    /// The icon turned left for right: a two-way switch's other side (black / white),
+    /// where the accent's "on" would read as one side being off.
+    pub fn mirrored(mut self, mirrored: bool) -> Self {
+        self.mirrored = mirrored;
+        self
     }
 
     /// Something this build doesn't do (Apply without the `apply` feature): not
@@ -360,10 +370,11 @@ impl<'a> Btn<'a> {
         let icon_only = galley.is_none() && !self.chevron && badge.is_none();
         if icon_only {
             if let Some(icon) = self.icon {
-                icon.paint(
+                icon.paint_mirrored(
                     ui,
                     Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON)),
                     fg,
+                    self.mirrored,
                 );
             }
             return;
@@ -371,7 +382,7 @@ impl<'a> Btn<'a> {
         let mut x = rect.left() + theme::BUTTON_PAD_X;
         if let Some(icon) = self.icon {
             let r = Rect::from_min_size(pos2(x, cy - theme::ICON / 2.0), Vec2::splat(theme::ICON));
-            icon.paint(ui, r, fg);
+            icon.paint_mirrored(ui, r, fg, self.mirrored);
             x = r.right() + theme::BUTTON_GAP;
         }
         if let Some(g) = galley {

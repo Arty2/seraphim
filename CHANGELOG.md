@@ -6,10 +6,17 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Settings → About: with an update, Check for Updates becomes Update, the release's page beside it, and the changelog opens with the new version's notes on top; it scrolls in a shorter box
+- The waiting music is now Generative Chiptune Jazz; its popup lists the pieces (six at a time, scrolling), a click on one plays it, on the playing one pauses, and Back stops at the oldest
+- Sounds fade in and out; the ding, the bells, the announcement and short sounds start at once
+- The Inspector opens on the left, its button top left of the canvas; the panic eye top right; Show at the top of the soundboard, in both views
+- Settings: General is now Application, App Windows Interactive
 
 ### Fixed
 - Sounds play whole: Seraphim wakes a quiet sound output (a monitor's speakers, many USB and Bluetooth ones) before a sound, keeps it awake while a countdown's bells or the waiting music are due, and lets a sound's end play out
+- Sounds Windows wouldn't open by their name (0xC00D36C4) are opened by their contents
 - `seraphim-cli` reaches Seraphim again after an update restarts it
+- A selected monitor's Show square takes the click again, and its border sits over its neighbours'
+- With the Inspector closed nothing stays selected
 
 ## v0.4.9 · 2026-12-14
 

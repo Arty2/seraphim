@@ -112,14 +112,12 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         std::thread::available_parallelism().map_or(0, |n| n.get())
     )?;
 
-    match app.music_seed {
-        Some(seed) => writeln!(
-            s,
-            "Waiting music: seed {seed}{} (--music-seed {seed} plays it again)",
-            if app.music_playing() { ", playing" } else { "" }
-        )?,
-        None => writeln!(s, "Waiting music: not played yet")?,
-    }
+    let seed = app.music_pieces.now();
+    writeln!(
+        s,
+        "Waiting music: seed {seed}{} (--music-seed {seed} plays it again)",
+        if app.music_playing() { ", playing" } else { "" }
+    )?;
 
     // What went wrong first, under the version and build: what a bug report needs most.
     writeln!(s, "\n[Recent warnings and errors]")?;

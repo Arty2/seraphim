@@ -3,8 +3,8 @@
 //! `MFPlay` decodes whatever Windows supports (WAV, MP3, WMA, AAC, FLAC; HTTP streams it
 //! can open).
 //!
-//! One sound at a time: another starts at full level at once while the one before fades
-//! out under it; a stop fades out. Every fade takes [`FADE_MS`]. What plays can be paused
+//! One sound at a time: another starts (fading in, or a cue at full level at once) while
+//! the one before fades out under it; a stop fades out. Every fade takes [`FADE_MS`]. What plays can be paused
 //! and resumed, and tells how far it has got ([`Sounds::progress`]). A sound that ends, or
 //! can't be played, is reported ([`Sounds::events`]), never stopping anything else. Its
 //! own thread, which pumps messages (MFPlay works through them) and steps the fades.
@@ -26,8 +26,10 @@ use windows::Win32::Media::Audio::{
     eConsole, eRender,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMFPMediaPlayer, MF_PD_DURATION, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
-    MFCreateSourceReaderFromURL, MFP_MEDIAPLAYER_STATE_PLAYING, MFP_POSITIONTYPE_100NS,
+    IMFPMediaPlayer, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_OBJECT_INVALID, MF_PD_DURATION,
+    MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE, MF_RESOLUTION_MEDIASOURCE,
+    MF_RESOLUTION_READ, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION, MFCreateSourceReaderFromURL,
+    MFCreateSourceResolver, MFP_MEDIAPLAYER_STATE_PLAYING, MFP_POSITIONTYPE_100NS,
     MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToUInt64};
@@ -115,6 +117,7 @@ enum Cmd {
         id: u64,
         source: String,
         volume: f32,
+        fade_in: bool,
     },
     Volume(f32),
     Stop,
@@ -165,9 +168,10 @@ impl Sounds {
     }
 
     /// Plays `source` (a file's path, or a stream's address) once for button `slot` at
-    /// `volume` (0–1); one that plays already fades out while this one fades in. Its id,
-    /// which its [`SoundEvent`]s carry.
-    pub fn play(&self, slot: usize, source: String, volume: f32) -> u64 {
+    /// `volume` (0–1), fading in (`fade_in`) or at full level from its first moment (a
+    /// cue); one that plays already fades out under it. Its id, which its [`SoundEvent`]s
+    /// carry.
+    pub fn play(&self, slot: usize, source: String, volume: f32, fade_in: bool) -> u64 {
         let id = self.last_id.get() + 1;
         self.last_id.set(id);
         let _ = self.tx.send(Cmd::Play {
@@ -175,6 +179,7 @@ impl Sounds {
             id,
             source,
             volume: volume.clamp(0.0, 1.0),
+            fade_in,
         });
         id
     }
@@ -516,6 +521,7 @@ fn run(
                 id,
                 source,
                 volume: v,
+                fade_in,
             }) => {
                 glide_to(&mut volume, v);
                 // The output woken first; the sound waits for it if it was quiet. (A sound
@@ -532,9 +538,10 @@ fn run(
                             old.leaving = true;
                             old.fade_to(0.0, FADE_MS);
                         }
-                        // The new sound at full level at once, clear from its first
-                        // moment; only the old one fades, under it.
-                        let start = 1.0;
+                        // A cue at full level at once, clear from its first moment;
+                        // anything else fades in (from when it starts). The old one
+                        // fades out under it.
+                        let (from, ms) = if fade_in { (0.0, FADE_MS) } else { (1.0, 1) };
                         voices.push(Voice {
                             slot,
                             id,
@@ -548,7 +555,7 @@ fn run(
                                 START_LIMIT
                             },
                             began: false,
-                            fade: (start, 1.0, Instant::now(), 1),
+                            fade: (from, 1.0, now + lead, ms),
                             leaving: false,
                             paused: false,
                         });
@@ -649,18 +656,80 @@ fn open(source: &str, start: bool) -> Result<IMFPMediaPlayer, String> {
             Some(&mut player),
         )
     };
-    match (made, player) {
-        (Ok(()), Some(p)) => {
+    let made = match (made, player) {
+        (Ok(()), Some(p)) => Ok(p),
+        // A file whose contents aren't what its name says (an `.m4a` that holds WebM):
+        // opened again by its contents.
+        (Err(e), _) if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE && !source.contains("://") => {
+            open_by_contents(&url, start).map_err(|again| {
+                tracing::warn!(error = %e, again = %again, kind = %extension(source), "soundboard: can't play a sound");
+                again
+            })
+        }
+        (Err(e), _) => {
+            tracing::warn!(error = %e, kind = %extension(source), "soundboard: can't play a sound");
+            Err(e)
+        }
+        // Created without an error, yet no player: as good as not opened.
+        (Ok(()), None) => Err(windows::core::Error::empty()),
+    };
+    match made {
+        Ok(p) => {
             // SAFETY: plain COM call; quiet until the first level is set.
             let _ = unsafe { p.SetVolume(0.0) };
             Ok(p)
         }
-        (Err(e), _) => {
-            tracing::warn!(error = %e, "soundboard: can't play a sound");
-            Err(e.message())
+        Err(e) => Err(e.message()),
+    }
+}
+
+/// A file's extension, for the log (never its name or folder): what kind it said it was.
+fn extension(source: &str) -> String {
+    std::path::Path::new(source)
+        .extension()
+        .map(|x| x.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// A player for the file at `url`, opened by what it holds rather than its extension;
+/// starting at once when `start`.
+fn open_by_contents(url: &HSTRING, start: bool) -> windows::core::Result<IMFPMediaPlayer> {
+    let mut player: Option<IMFPMediaPlayer> = None;
+    // SAFETY: plain Media Foundation calls; the out-pointers are valid for them, and the
+    // objects live as long as the player that takes them.
+    unsafe {
+        MFPCreateMediaPlayer(
+            windows::core::PCWSTR::null(),
+            false,
+            Default::default(),
+            None::<&windows::Win32::Media::MediaFoundation::IMFPMediaPlayerCallback>,
+            None,
+            Some(&mut player),
+        )?;
+        let player = player.ok_or_else(windows::core::Error::empty)?;
+        let resolver = MFCreateSourceResolver()?;
+        let mut kind = MF_OBJECT_INVALID;
+        let mut source: Option<windows::core::IUnknown> = None;
+        resolver.CreateObjectFromURL(
+            url,
+            (MF_RESOLUTION_MEDIASOURCE
+                | MF_RESOLUTION_READ
+                | MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE)
+                .0
+                .cast_unsigned(),
+            None,
+            &mut kind,
+            &mut source,
+        )?;
+        let source = source.ok_or_else(windows::core::Error::empty)?;
+        let mut item = None;
+        player.CreateMediaItemFromObject(&source, true, 0, Some(&mut item))?;
+        let item = item.ok_or_else(windows::core::Error::empty)?;
+        player.SetMediaItem(&item)?;
+        if start {
+            player.Play()?;
         }
-        // Created without an error, yet no player: as good as not opened.
-        _ => Err(String::new()),
+        Ok(player)
     }
 }
 
@@ -838,7 +907,7 @@ mod tests {
             };
             // The recorder is listening before the sound starts.
             std::thread::sleep(Duration::from_millis(300));
-            let id = sounds.play(slot, path.clone(), 1.0);
+            let id = sounds.play(slot, path.clone(), 1.0, false);
             let until = Instant::now() + Duration::from_secs(15);
             let mut ended = false;
             while !ended && Instant::now() < until {

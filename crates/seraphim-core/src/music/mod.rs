@@ -14,6 +14,7 @@
 
 pub mod composer;
 pub mod level;
+pub mod queue;
 pub mod voices;
 
 use std::collections::VecDeque;

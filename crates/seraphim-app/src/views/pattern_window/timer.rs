@@ -144,7 +144,7 @@ pub(super) fn clock_section(
         // The timer's ground: black (the default) or white, its white ink then black.
         let white = s.timer_white;
         if Btn::icon(Icon::Contrast)
-            .on(white)
+            .mirrored(white)
             .tip(&t(if white {
                 "pw-timer-white-tip"
             } else {
@@ -170,11 +170,15 @@ pub(super) fn clock_section(
             edit(out, m, ScreenEdit::Clock(Some(next_mode(mode, last))));
         }
         let running = clock.is_some_and(seraphim_core::show::Clock::running);
+        // Start (or Lap) takes the room left, ending on the grid's right edge however
+        // wide the mode's name made the button before it.
+        let last = ui.available_width().min(third);
         if running && mode == Some(ClockMode::Stopwatch) {
             // A running stopwatch: Lap (the time since the last, shown above its count).
             // Space pauses it.
             if Btn::new(Icon::Flag, &t("pw-lap"))
-                .min_width(third)
+                .min_width(last)
+                .max_width(last)
                 .tip(&t("pw-lap-tip"))
                 .show(ui)
                 .clicked()
@@ -188,7 +192,8 @@ pub(super) fn clock_section(
                 (Icon::Play, t("pw-start"))
             };
             if Btn::new(icon, &label)
-                .min_width(third)
+                .min_width(last)
+                .max_width(last)
                 .enabled(timed)
                 .tip(&keyed(
                     &t("pw-start-tip"),

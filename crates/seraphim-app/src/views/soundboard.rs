@@ -9,9 +9,9 @@
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
 //! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
-//! Loop and Replace; the others show a tip. The Inspector's toggle sits at the top (Graphical
-//! view only), with an em dash under it; the volume menu at the bottom; the buttons
-//! scroll between them when the window is short.
+//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top, with
+//! an em dash under it; the volume menu at the bottom, level with the canvas's audio
+//! row; the buttons scroll between them when the window is short.
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
@@ -29,6 +29,8 @@ const BUTTON: f32 = 38.0;
 /// Egui memory key where the bar leaves each slot's rectangle, for a dropped file.
 pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 
+/// The bar's padding above and below, points.
+const MARGIN_Y: i8 = 10;
 /// The volume control's height, at the bar's bottom.
 const VOLUME_H: f32 = 30.0;
 /// Room kept round the volume field for its hover and focus outline, points: egui draws
@@ -46,20 +48,25 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .fill(theme::BG2)
                 // No side margins: everything is centred on the bar's own width, so it
                 // sits in the middle of what shows between its line and the window's edge.
-                .inner_margin(Margin::symmetric(0, 10)),
+                .inner_margin(Margin::symmetric(0, MARGIN_Y)),
         )
         .show(ui, |ui| {
             // The volume keeps the bottom; the buttons scroll above it when the window is
             // too short for all of them.
             let full = ui.max_rect();
-            let mut top = full.top();
-            if app.settings.ui.view == seraphim_core::settings::View::Graphical {
-                top = inspector_toggle(ui, app, full, out);
-            }
-            let buttons = Rect::from_min_max(
-                pos2(full.left(), top),
-                pos2(full.right(), full.bottom() - VOLUME_H - 6.0),
+            let top = show_toggle(ui, app, full, out);
+            // Level with the canvas's audio row: centred as its buttons are, up from the
+            // bottom both share.
+            let bottom = full.bottom() + f32::from(MARGIN_Y);
+            let at = Rect::from_center_size(
+                pos2(
+                    full.center().x,
+                    bottom - super::canvas::CORNER - theme::BUTTON_H / 2.0,
+                ),
+                vec2(WIDTH - 8.0, VOLUME_H),
             );
+            let buttons =
+                Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), at.top() - 6.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("soundboard_scroll")
@@ -73,45 +80,35 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         });
                     });
             });
-            let at = Rect::from_min_size(
-                pos2(
-                    full.center().x - (WIDTH - 8.0) / 2.0,
-                    full.bottom() - VOLUME_H,
-                ),
-                vec2(WIDTH - 8.0, VOLUME_H),
-            );
             volume(ui, app, at, out);
         });
     super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// The Inspector's toggle, centred at the top of the bar, and an em dash under it.
-/// Where the buttons below may start.
-fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
-    let on = app.settings.ui.inspector;
+/// Show, centred at the top of the bar, and an em dash under it: opens the Show panel
+/// for the selected monitor (or the primary when none is selected); lit while the panel
+/// is open. Where the buttons below may start.
+fn show_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
+    let open = app.pattern_window.is_some();
     let at = Rect::from_center_size(
         pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let r = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            crate::widgets::Btn::icon(Icon::RightPanelOpen)
-                .kind(if on {
+            crate::widgets::Btn::icon(Icon::FitToScreen)
+                .kind(if open {
                     crate::widgets::Kind::Normal
                 } else {
                     crate::widgets::Kind::Quiet
                 })
-                .on(on)
-                .tip(&crate::dialogs::settings::tip_with_keys(
-                    app,
-                    &app.i18n.t("inspector-tip"),
-                    seraphim_core::keymap::Action::Inspector,
-                ))
+                .on(open)
+                .tip(&app.i18n.t("show-button-tip"))
                 .show(ui)
         })
         .inner;
     if r.clicked() {
-        out.push(Command::ToggleInspector);
+        out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
     }
     // An em dash, semibold in the line's colour: a short mark, a little heavier than
     // a hairline.
@@ -128,7 +125,7 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Co
     y + TOGGLE_DASH_GAP
 }
 
-/// The em dash under the Inspector's toggle: its size, points (an em dash is about as
+/// The em dash under the Show toggle: its size, points (an em dash is about as
 /// wide as its size: the short rule's length), and the space above and below its middle.
 const TOGGLE_DASH_SIZE: f32 = 18.0;
 const TOGGLE_DASH_GAP: f32 = 6.0;

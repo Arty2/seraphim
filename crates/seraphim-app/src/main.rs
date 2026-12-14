@@ -247,7 +247,7 @@ fn run(
         // The full window is never on top; only the pinned widget is.
         .with_window_level(app::window_level(false))
         .with_visible(!in_tray)
-        // For the widget's see-through background (Settings → App Windows), as set at start.
+        // For the widget's see-through background (Settings → Interactive), as set at start.
         .with_transparent(startup.transparent);
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),

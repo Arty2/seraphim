@@ -318,28 +318,30 @@ pub(super) fn media_section(
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
         // video plays with sound, as on the canvas. The volume and Mute fill the last two
         // columns (under R and S), Mute ending the row.
-        let mute_w = theme::BUTTON_H;
-        let w = 2.0 * cell - mute_w;
-        ui.add_space((ui.available_width() - w - mute_w - 2.0 * gap).max(0.0));
-        let tip = t("pw-video-volume-tip");
-        let picked = ui
-            .add_enabled_ui(is_video, |ui| {
-                crate::widgets::volume_combo(
-                    ui,
-                    tp.video_volume_pct,
-                    seraphim_core::settings::VIDEO_VOLUME,
-                    w,
-                    &tip,
-                    &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
-                )
-            })
-            .inner;
-        if let Some(crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v)) =
-            picked
-        {
-            out.push(Command::SetVideoVolume(v));
-        }
-        mute_button(ui, app, is_video, playing, out);
+        let w = 2.0 * cell - theme::BUTTON_H;
+        // Laid out from the right edge: Mute, then the volume left of it.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            mute_button(ui, app, is_video, playing, out);
+            let tip = t("pw-video-volume-tip");
+            let picked = ui
+                .add_enabled_ui(is_video, |ui| {
+                    crate::widgets::volume_combo(
+                        ui,
+                        tp.video_volume_pct,
+                        seraphim_core::settings::VIDEO_VOLUME,
+                        w,
+                        &tip,
+                        &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
+                    )
+                })
+                .inner;
+            if let Some(
+                crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v),
+            ) = picked
+            {
+                out.push(Command::SetVideoVolume(v));
+            }
+        });
     });
     // The four fits across the row: the one chosen with its name, taking the room the
     // others (square, icon only) and the ground's black / white leave.
@@ -383,7 +385,7 @@ pub(super) fn media_section(
         // Black round the picture (the default) or white, as the mask's bars.
         let white = s.media_white;
         if Btn::icon(Icon::Contrast)
-            .on(white)
+            .mirrored(white)
             .tip(&t(if white {
                 "pw-media-white-tip"
             } else {

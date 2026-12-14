@@ -101,11 +101,13 @@ impl SeraphimApp {
             return;
         };
         self.sound_notes.remove(&slot);
+        let fade_in = seraphim_core::sounds::fades_in(slot, self.sound_length(entry));
         let Some(id) = self.sounds.as_ref().map(|s| {
             s.play(
                 slot,
                 entry.location.clone(),
                 self.settings.sounds.volume_pct as f32 / 100.0,
+                fade_in,
             )
         }) else {
             return;
@@ -262,7 +264,16 @@ impl SeraphimApp {
         let (file, entries, at, playlist) =
             (list.file, list.entries.into_owned(), list.at, list.playlist);
         let (playing, paused) = (list.playing, list.paused);
+        let t = match t {
+            Transport::Pick(k) if k == at => Transport::PlayPause,
+            t => t,
+        };
         match t {
+            Transport::Pick(k) => {
+                if k < entries.len() {
+                    self.play_entry(slot, file, entries, k, playlist);
+                }
+            }
             Transport::PlayPause => match &self.sounds {
                 Some(s) if paused => s.resume(),
                 Some(s) if playing => s.pause(),
@@ -279,10 +290,24 @@ impl SeraphimApp {
         }
     }
 
-    /// The waiting music's popup's Back: the piece before plays again, fading across.
+    /// The waiting music's popup's Back: the piece before plays again, fading across;
+    /// at the first piece, nothing.
     pub(super) fn music_back(&mut self) {
-        if let Some(seed) = self.music_previous.filter(|_| self.plays_sounds) {
-            self.start_music(seed);
+        if self.plays_sounds && self.music_pieces.back() {
+            self.start_music();
+        }
+    }
+
+    /// A piece clicked in the waiting music's popup: the one playing stops or plays
+    /// again; another plays, fading across.
+    pub(super) fn music_pick(&mut self, k: usize) {
+        if !self.plays_sounds {
+            return;
+        }
+        if k == self.music_pieces.all().1 {
+            self.toggle_music();
+        } else if self.music_pieces.pick(k, other_music_seed) {
+            self.start_music();
         }
     }
 
@@ -317,35 +342,27 @@ impl SeraphimApp {
         if self.music_playing() || !self.plays_sounds {
             return;
         }
-        let seed = self.music_seed.unwrap_or_else(new_music_seed);
-        self.start_music(seed);
+        self.start_music();
     }
 
-    /// The waiting music changes to the next piece ([`Self::music_next`]), fading
+    /// The waiting music goes on to the next piece ([`Self::music_pieces`]), fading
     /// across from the one playing (long press or Shift+click on button 0); played if it
-    /// wasn't. Another next is picked.
+    /// wasn't.
     pub(super) fn shuffle_music(&mut self) {
         if !self.plays_sounds {
             return;
         }
-        let seed = self.music_next;
-        self.music_next = other_music_seed(seed);
-        self.start_music(seed);
+        self.music_pieces.forward(other_music_seed);
+        self.start_music();
     }
 
-    /// Piece `seed` fades in; one playing fades out under it, and is kept as the piece.
-    fn start_music(&mut self, seed: u64) {
+    /// The current piece fades in; one playing fades out under it. Kept in the settings.
+    fn start_music(&mut self) {
+        let seed = self.music_pieces.now();
         let volume = self.settings.sounds.volume_pct as f32 / 100.0;
         if let Some(old) = self.music.take() {
             old.fade_out();
             self.music_leaving = Some(old);
-        }
-        if self.music_seed != Some(seed) {
-            self.music_previous = self.music_seed;
-        }
-        self.music_seed = Some(seed);
-        if self.music_next == seed {
-            self.music_next = other_music_seed(seed);
         }
         if let Ok(kept) = u32::try_from(seed) {
             self.settings.sounds.music_seed = kept;
@@ -755,6 +772,8 @@ pub enum Transport {
     Back,
     PlayPause,
     Next,
+    /// A track's row clicked: that track plays (the one it's on: Play/Pause).
+    Pick(usize),
 }
 
 /// Sound files' lengths read on a worker, by path ([`SeraphimApp::sound_lengths_step`]).

@@ -54,6 +54,8 @@ crates/
 │  ├─ audio.rs      audio state, output↔monitor matching
 │  ├─ output_wake.rs when the soundboard keeps the sound output awake, and how long a
 │  │                sound waits for a quiet one to wake
+│  ├─ music/        the waiting music, made as it plays (queue.rs: the pieces played and
+│  │                picked ahead, Back and a pick from the popup)
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ update/       release JSON parsing, version comparison; the updater's checks

@@ -1,6 +1,7 @@
-//! A soundboard button's popup, in place of a tooltip: the track before, the one playing
-//! and the one after, with their lengths; Back, Play/Pause, Stop and Next; Loop (off,
-//! one track, all) and the list's total on your own sounds; Replace in its header.
+//! A soundboard button's popup, in place of a tooltip: its tracks with their lengths
+//! (about [`ROWS_SHOWN`], scrolling for more; a click plays one, or pauses the one it's
+//! on); Back, Play/Pause, Stop and Next; Loop (off, one track, all) and the list's total
+//! on your own sounds; Replace in its header.
 //!
 //! It opens on hover and stays while the pointer moves into it; a right-click opens it
 //! to stay until a click elsewhere or Esc. A short sound of your own (under
@@ -21,7 +22,7 @@ use crate::theme;
 use crate::widgets::popup_frame;
 
 /// A sound shorter than this is a cue: its popup has only its name and Replace.
-pub const SHORT: Duration = Duration::from_secs(10);
+pub const SHORT: Duration = seraphim_core::sounds::CUE_UNDER;
 
 /// The popup's width, points (inside its frame).
 const WIDTH: f32 = 288.0;
@@ -33,6 +34,8 @@ const GRACE_S: f64 = 0.3;
 /// A row of the list: its height, and the marker column at its left.
 const ROW_H: f32 = 26.0;
 const MARK_W: f32 = 16.0;
+/// How many rows show before the list scrolls.
+const ROWS_SHOWN: f32 = 6.0;
 /// Room at each side of a row's text, points.
 const ROW_PAD: f32 = 8.0;
 /// The header's and the small buttons' side, and their icons'.
@@ -210,21 +213,25 @@ fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         problem(ui, note);
     }
     let playing = app.music_playing();
-    let mut rows: Vec<Row> = Vec::with_capacity(3);
-    if let Some(seed) = app.music_previous {
-        rows.push(Row::other(piece_words(app, seed)));
+    let (pieces, at) = app.music_pieces.all();
+    let rows: Vec<Row> = pieces
+        .iter()
+        .enumerate()
+        .map(|(k, &seed)| {
+            let mut row = Row::other(piece_words(app, seed));
+            row.tip = Some(
+                app.i18n
+                    .t_args("music-seed", &[("seed", seed.to_string().into())]),
+            );
+            if k == at {
+                row.current = Some(if playing { Mark::Playing } else { Mark::Ready });
+            }
+            row
+        })
+        .collect();
+    if let Some(k) = list(ui, &rows, Subject::Music) {
+        out.push(Command::MusicPick(k));
     }
-    if let Some(seed) = app.music_seed {
-        let mut row = Row::other(piece_words(app, seed));
-        row.current = Some(if playing { Mark::Playing } else { Mark::Ready });
-        row.tip = Some(
-            app.i18n
-                .t_args("music-seed", &[("seed", seed.to_string().into())]),
-        );
-        rows.push(row);
-    }
-    rows.push(Row::other(piece_words(app, app.music_next)));
-    list(ui, &rows);
     footer(
         ui,
         app,
@@ -233,7 +240,7 @@ fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             loop_mode: None,
             playing,
             paused: false,
-            can_back: app.music_previous.is_some(),
+            can_back: app.music_pieces.can_back(),
             can_next: true,
             total: None,
             on: Subject::Music,
@@ -270,12 +277,13 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
     }
     let mode = app.settings.sounds.loop_mode(slot);
     let wrap = mode == LoopMode::All && tracks.playlist;
-    let (before, after) =
-        seraphim_core::playlist::neighbours(tracks.entries.len(), tracks.at, wrap);
-    let mut rows: Vec<Row> = Vec::with_capacity(3);
-    if let Some(k) = before {
-        rows.push(Row::other(tracks.entries[k].label().to_owned()).length(length(k)));
-    }
+    let (_, after) = seraphim_core::playlist::neighbours(tracks.entries.len(), tracks.at, wrap);
+    let mut rows: Vec<Row> = tracks
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(k, e)| Row::other(e.label().to_owned()).length(length(k)))
+        .collect();
     let mut now = Row::other(tracks.entries[tracks.at].label().to_owned());
     now.current = Some(match (tracks.playing, tracks.paused) {
         (_, true) => Mark::Paused,
@@ -293,11 +301,10 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
         .filter(|_| tracks.playing)
         .zip(full)
         .map(|(at, of)| (at.as_secs_f32() / of.as_secs_f32().max(f32::EPSILON)).clamp(0.0, 1.0));
-    rows.push(now);
-    if let Some(k) = after {
-        rows.push(Row::other(tracks.entries[k].label().to_owned()).length(length(k)));
+    rows[tracks.at] = now;
+    if let Some(k) = list(ui, &rows, Subject::Sound(slot)) {
+        out.push(Command::SoundTransport(slot, Transport::Pick(k)));
     }
-    list(ui, &rows);
     // The whole list's length, where every track's is known (a playlist only).
     let total = tracks
         .playlist
@@ -461,21 +468,64 @@ impl Row {
     }
 }
 
-/// The tracks, between two lines: the current one on a fill, the others dimmer.
-fn list(ui: &mut Ui, rows: &[Row]) {
+/// The tracks, between two lines: the current one on a fill, the others dimmer; about
+/// [`ROWS_SHOWN`] of them, scrolling for more, brought round to the current one when it
+/// changes. The row clicked, if one was.
+fn list(ui: &mut Ui, rows: &[Row], subject: Subject) -> Option<usize> {
     ui.add_space(4.0);
     rule(ui);
     ui.add_space(4.0);
+    let current_at = rows.iter().position(|r| r.current.is_some());
+    // Where the list was last brought to: again only when the current track changes.
+    let seen_id = key().with("seen");
+    let seen: Option<(Subject, Option<usize>)> = ui.ctx().data(|d| d.get_temp(seen_id));
+    let bring = seen != Some((subject, current_at));
+    if bring {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(seen_id, (subject, current_at)));
+    }
+    let mut clicked = None;
+    egui::ScrollArea::vertical()
+        .id_salt(("sound_popup_list", subject_salt(subject)))
+        .max_height(ROW_H * ROWS_SHOWN)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (k, row) in rows.iter().enumerate() {
+                if row_ui(ui, row, bring).clicked() {
+                    clicked = Some(k);
+                }
+            }
+        });
+    ui.add_space(4.0);
+    rule(ui);
+    ui.add_space(6.0);
+    clicked
+}
+
+/// A number for a subject, to tell the lists' scroll positions apart.
+fn subject_salt(subject: Subject) -> usize {
+    match subject {
+        Subject::Music => usize::MAX,
+        Subject::Sound(slot) => slot,
+    }
+}
+
+/// One track's row: a click plays it. `bring`: the current one is scrolled to.
+fn row_ui(ui: &mut Ui, row: &Row, bring: bool) -> egui::Response {
     let time = ui.input(|i| i.time);
-    for row in rows {
-        let (r, resp) = ui.allocate_exact_size(vec2(WIDTH, ROW_H), Sense::hover());
+    {
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
         let p = ui.painter();
         let current = row.current.is_some();
-        if current {
+        if current && bring {
+            resp.scroll_to_me(Some(egui::Align::Center));
+        }
+        if current || resp.hovered() {
             p.rect_filled(
                 r,
                 egui::CornerRadius::same(theme::BUTTON_RADIUS),
-                theme::BG3,
+                if current { theme::BG3 } else { theme::HOVER },
             );
         }
         let mark = Rect::from_center_size(
@@ -525,13 +575,12 @@ fn list(ui: &mut Ui, rows: &[Row]) {
                 Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * f, bar.bottom()));
             p.rect_filled(done, 1.0, theme::accent());
         }
-        if let Some(tip) = &row.tip {
-            resp.on_hover_text(tip);
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        match &row.tip {
+            Some(tip) => resp.on_hover_text(tip),
+            None => resp,
         }
     }
-    ui.add_space(4.0);
-    rule(ui);
-    ui.add_space(6.0);
 }
 
 /// A hairline across the popup.

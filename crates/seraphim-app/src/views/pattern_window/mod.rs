@@ -1,12 +1,12 @@
 //! The Show panel: what a screen shows, in four sections (Timer, Media, Masks,
 //! Patterns), each in Preview or Live, under a header that stays put. Opened from the
-//! full window it's docked, a pane right of the canvas beside the Inspector; from the
+//! full window it's docked, a pane right of the canvas; from the
 //! widget it floats, a window of its own beside it; Dock / Float switches while it's
 //! open. It works on the selected monitor (its title bar picks another); pinned, it
 //! stays on top.
 //! Floating, it has no title bar: its header's title row moves it, and its × closes it.
-//! It closes with Esc, the canvas's Show button or, floating or docked in the Tabular
-//! view, its own ×; it stays open while you work elsewhere.
+//! It closes with Esc, the soundboard's Show button or, floating, its own ×; it stays
+//! open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
@@ -92,7 +92,7 @@ fn title_id() -> egui::Id {
     egui::Id::unique("pattern window title")
 }
 
-/// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
+/// Docked: the pane right of the canvas. Call before the canvas.
 pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if !app.patterns_docked() {
         return;
@@ -437,6 +437,9 @@ fn panel_contents(
         .id_salt(scroll_id)
         .auto_shrink(false)
         .show(&mut scroll, |ui| {
+            // The sections keep to the grid: a row ending where the room ends (Start,
+            // Mute, the bars' black / white) would otherwise end in the padding.
+            ui.set_max_width(r.width());
             ui.spacing_mut().item_spacing.y = gap;
             ui.add_space(PAD);
             body(ui, app, m, &screen, out);

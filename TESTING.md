@@ -333,7 +333,7 @@ screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
 
-#### v0.4.10: whole sounds, the update row (built, not yet tried on Windows)
+#### v0.4.10: whole sounds, the update row, the layout (built, not yet tried on Windows)
 
 - [ ] **Whole sounds**: with sound on a monitor's speakers (HDMI or DisplayPort) or a USB or
       Bluetooth output, wait a minute in silence, then press the ding: heard from its first
@@ -347,6 +347,21 @@ screens, Identify side by side) need a second extended screen.
       Update, the release page's button right of it, the changelog open with the update's
       notes first (its version and date in the accent), and the changelog scrolls in a box
       shorter than the page.
+- [ ] **Music popup**: hover Generative Chiptune Jazz: up to six pieces, a scroll bar past
+      that; a click on another piece plays it, on the playing one pauses and plays on. Back
+      repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
+- [ ] **Fades**: your own long sound fades in and, stopped, out; the ding, the bells, the
+      announcement and a sound under 10 s start at once.
+- [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
+      0xC00D36C4 warning in the debug report).
+- [ ] **Layout**: the Inspector opens on the left from the canvas's top-left button; the
+      panic eye top right; Show tops the soundboard; the soundboard's volume level with the
+      canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
+- [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
+      select nothing. Its border over its neighbours'; its Show square opens the panel.
+- [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
+      same right edge as the rows above; black / white flip their icon, no accent.
+- [ ] **Settings**: the pages read Application and Interactive.
 
 #### This branch: the soundboard's popup (built, not yet tried on Windows)
 
@@ -378,7 +393,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
-- [ ] **Settings groups and updates**: the list reads About, General, Appearance, Previews, Canvas, App Windows, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
+- [ ] **Settings groups and updates**: the list reads About, Application, Appearance, Previews, Canvas, Interactive, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
@@ -430,8 +445,8 @@ screens, Identify side by side) need a second extended screen.
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
       Seraphim (Seraphim maximized there: in front, not maximized).
-- [ ] **Show button** top right of the canvas opens the Show panel.
-- [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
+- [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
+- [ ] **Bottom bar**: Queue · Discard · Apply left of the soundboard; with no profile:
       Manage Profiles. Keep-or-revert: Revert first, Enter reverts.
 - [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
       the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
@@ -974,7 +989,7 @@ request #3, in rough order of risk.
 - [ ] Tray icon is there; left-click restores; right-click → Open Seraphim / Exit.
 - [ ] Far-right button (widget icon) hides the window to the tray (stand-in until widget
       mode); the tray brings it back. Exit from the tray quits while hidden.
-- [ ] Settings → General → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
+- [ ] Settings → Application → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
       and × quits.
 
 ### Displays (M1)
