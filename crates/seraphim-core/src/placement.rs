@@ -35,6 +35,27 @@ pub fn float_panel(screens: &[IRect], window: &IRect, panel: (i32, i32)) -> (i32
     (x, y)
 }
 
+/// How close to a side of its monitor's work area the floating panel counts as docked
+/// there, pixels.
+pub const SIDE_REACH: i32 = 8;
+
+/// The floating panel against a side of `work` (its monitor less the taskbar): the
+/// work area's full height at that side, its width kept. `None` when it's at neither
+/// side, or already so (within a pixel).
+pub fn snap_to_side(work: &IRect, panel: &IRect) -> Option<IRect> {
+    let x = if (panel.x - work.x).abs() <= SIDE_REACH {
+        work.x
+    } else if (panel.right() - work.right()).abs() <= SIDE_REACH {
+        work.right() - panel.w
+    } else {
+        return None;
+    };
+    let to = IRect::new(x, work.y, panel.w, work.h);
+    let near = |a: i32, b: i32| (a - b).abs() <= 1;
+    let same = near(to.x, panel.x) && near(to.y, panel.y) && near(to.h, panel.h);
+    (!same).then_some(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +105,27 @@ mod tests {
         // A window off every monitor: the first one's.
         let at = float_panel(&[RIGHT, LEFT], &IRect::new(-5000, 0, 100, 100), PANEL);
         assert!(on(&RIGHT, at));
+    }
+
+    #[test]
+    fn against_a_side_it_takes_the_full_height() {
+        let work = IRect::new(0, 0, 1920, 1040);
+        // Near the left side: there, full height, same width.
+        let panel = IRect::new(5, 200, 360, 640);
+        assert_eq!(
+            snap_to_side(&work, &panel),
+            Some(IRect::new(0, 0, 360, 1040))
+        );
+        // Near the right side of a second monitor.
+        let work2 = IRect::new(1920, 0, 2560, 1400);
+        let panel = IRect::new(1920 + 2560 - 360 - 3, 100, 360, 640);
+        assert_eq!(
+            snap_to_side(&work2, &panel),
+            Some(IRect::new(1920 + 2560 - 360, 0, 360, 1400))
+        );
+        // In the middle: left alone.
+        assert_eq!(snap_to_side(&work, &IRect::new(600, 100, 360, 640)), None);
+        // Already there: nothing to do (no loop of moves).
+        assert_eq!(snap_to_side(&work, &IRect::new(0, 0, 360, 1040)), None);
     }
 }

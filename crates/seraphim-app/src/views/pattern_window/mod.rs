@@ -179,6 +179,7 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     egui::StrokeKind::Inside,
                 );
                 height_edges(ui);
+                snap_to_side(ui, app);
             }
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
@@ -220,6 +221,37 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
     let at = egui::pos2(x as f32 / ppp, y as f32 / ppp);
     ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
     Some(at)
+}
+
+/// Let go against a side of its monitor, the floating panel takes the monitor's full
+/// height there (less the taskbar), keeping its width
+/// ([`seraphim_core::placement::snap_to_side`]).
+fn snap_to_side(ui: &Ui, app: &SeraphimApp) {
+    if ui.input(|i| i.pointer.any_down()) {
+        return;
+    }
+    let Some(now) = app.panel_rect else {
+        return;
+    };
+    let Some(work) = seraphim_win::winlist::work_area(now) else {
+        return;
+    };
+    let Some(to) = seraphim_core::placement::snap_to_side(&work, &now) else {
+        return;
+    };
+    let ppp = ui
+        .input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0);
+    ui.ctx()
+        .send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+            to.x as f32 / ppp,
+            to.y as f32 / ppp,
+        )));
+    ui.ctx()
+        .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+            PANEL_W,
+            to.h as f32 / ppp,
+        )));
 }
 
 /// The floating panel's top and bottom edges: dragged, it gets taller or shorter (its

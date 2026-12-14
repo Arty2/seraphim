@@ -19,8 +19,12 @@ colors too). The owner's answers are in each line.
   window order); one cause found and fixed (a new bar color left its windows over the
   rest). If it still shows on Windows, note which: a picture, a video, the timer.
 - Media's white ground for a playing video: the player draws its own black round it.
-- Docked to a monitor's side, it uses the monitor's full height and keeps its width.
-- Pinned (on top), its playback keeps its frame rate: it must not drop.
+- Docked to a monitor's side, it uses the monitor's full height and keeps its width:
+  built (`placement::snap_to_side`, let go within 8 px of a side of the work area);
+  check on Windows that Snap doesn't fight it.
+- Pinned (on top), its playback keeps its frame rate: built (a pinned panel counts as
+  Seraphim in front; minimized, its screen alone is still captured); check on Windows,
+  and whether egui still draws the panel while the main window is minimized.
 
 ### Toolbars, canvas, Inspector
 

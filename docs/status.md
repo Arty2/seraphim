@@ -132,9 +132,11 @@ Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's a
 halves), History centred under the soundboard; with the Inspector closed only Identify
 and the status. The Inspector's header is laid out as the tile's (title font, mark and
 `specs::identity` under the name); its line two reads port, then graphics card. Left of
-§0: (own window: an outline and ꙮ on the previews, no grey box; the floating Show panel
-outlined too, `panel_rect`) the toolbars and canvas layout items, and the Show panel docked
-full height and its pinned frame rate, which need checking on Windows. The
+§0 to build: nothing. Also built since: Seraphim's own window an outline and ꙮ on the
+previews, no grey box, and the floating Show panel outlined too (`panel_rect`); the
+floating panel let go against a monitor's side takes its full height
+(`placement::snap_to_side`); a pinned panel keeps its preview rate, Seraphim in the
+background or minimized. All of §0 needs checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
 ## Working

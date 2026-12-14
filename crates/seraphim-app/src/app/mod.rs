@@ -1476,17 +1476,27 @@ impl SeraphimApp {
                 v.occluded.unwrap_or(false),
             )
         });
-        // Nothing to see: minimized or in the tray, previews always pause.
-        if self.hidden || minimized {
+        // The floating Show panel pinned on top shows its screen whatever the main window
+        // does: its picture (a camera's, from the preview) keeps its rate.
+        let floating = views::pattern_window::window_title(ctx, self).is_some();
+        let pinned = floating && self.pattern_window.as_ref().is_some_and(|w| w.on_top);
+        let panel_screen = pinned
+            .then(|| self.pattern_target().map(|m| m.gdi_name.clone()))
+            .flatten();
+        // Nothing to see: minimized or in the tray, previews pause (but for the pinned
+        // panel's screen).
+        let away = self.hidden || minimized;
+        if away && panel_screen.is_none() {
             return Vec::new();
         }
-        // The floating Show panel is Seraphim's too: with it in front, the app is.
-        let panel_focused = views::pattern_window::window_title(ctx, self).is_some()
+        // The floating Show panel is Seraphim's too: with it in front (or pinned), the
+        // app is.
+        let panel_focused = floating
             && ctx.input_for(views::pattern_window::floating_id(), |i| {
                 i.viewport().focused.unwrap_or(false)
             });
-        let focused = focused || panel_focused;
-        let background = !focused || occluded || self.hidden || minimized;
+        let focused = focused || panel_focused || pinned;
+        let background = !focused || (occluded && !pinned);
         let mut interval_ms = match s.ui.view {
             _ if self.widget.is_some() => 1000 / s.preview.widget_fps.max(1),
             View::Tabular => 1000,
@@ -1512,6 +1522,8 @@ impl SeraphimApp {
             .iter()
             // Mirrors share their source's screen (and GDI name): capture it once.
             .filter(|m| seen.insert(m.gdi_name.clone()))
+            // Away, only the pinned panel's screen.
+            .filter(|m| !away || panel_screen.as_deref() == Some(m.gdi_name.as_str()))
             .map(|m| {
                 let width = match s.ui.view {
                     View::Tabular if self.widget.is_none() => previews::THUMB_PX,
