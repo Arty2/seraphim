@@ -5,6 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.9, released as the pre-release `v0.4.9-beta`** from this branch (Linux-checked
+only: fmt, core and CLI tests, clippy for Windows with the default and all features): the
+waiting music's four styles, the next piece picked ahead, and the soundboard's popup (see
+the bullets below). Needs checking on Windows: TESTING.md "This branch: the soundboard's
+popup".
+
 **v0.4.7, released as the pre-release `v0.4.7-beta`** (v0.4.6-beta was an earlier build of it) (Linux-checked only: fmt, core and CLI
 tests, clippy for Windows with the default, all and no features): the fixes of the
 2026-12-12 plan. The Show panel opens from the widget (a Show button) and floats there,

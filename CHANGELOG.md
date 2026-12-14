@@ -2,6 +2,17 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.9 · 2026-12-14
+
+### New
+- Waiting music in four styles, one picked by each piece: the pop it was, a jazzy lounge, electro swing and late-night noir jazz, with a muted trumpet, Rhodes, upright bass, horns, ride and brushes
+- The soundboard's popup: hover or right-click the waiting music or one of your own sounds for the tracks before and after with their lengths, Back, Play/Pause, Stop and Next, Loop on one track or the whole list, and Replace
+- The waiting music's next piece is picked ahead, so its popup shows what comes next; Back plays the piece before
+- Round soundboard buttons
+
+### Fixed
+- The widget's frame rate menu no longer closes while the pointer moves into it
+
 ## v0.4.8 · 2026-12-14
 
 ### New
