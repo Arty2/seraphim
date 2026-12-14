@@ -45,7 +45,11 @@ depends on):
   clicks), and on previews it has no fill. The Show panel's sections keep to `WIDTH`
   (rows ending at the room left ran into the padding); black / white buttons mirror
   their icon (`Btn::mirrored`) rather than light up. Settings: General → Application,
-  App Windows → Interactive.
+  App Windows → Interactive. The Show panel's switches read PREVIEW and LIVE. Reset
+  on a section in Preview with nothing waiting takes it off the screen
+  (`Screen::clear`), the one way out when a section shows something while in Preview;
+  `clear_preview` never does. A camera picked with Media in Preview waits there at
+  once (`ScreenEdit::Media`), its picture showing without Play.
 - Known: the real-mode test script ends a Seraphim it started with `Stop-Process`, so the
   next start logs "didn't close normally"; a `quit` command for `seraphim-cli` would let
   it close cleanly.

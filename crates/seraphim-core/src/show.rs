@@ -720,6 +720,19 @@ impl OnAir {
         *self == OnAir::default()
     }
 
+    /// The screen no longer shows section `s`.
+    fn take_off(&mut self, s: Section) {
+        match s {
+            Section::Timer => {
+                self.clock = None;
+                self.message.clear();
+            }
+            Section::Media => self.media = None,
+            Section::Mask => self.mask = None,
+            Section::Pattern => self.pattern = None,
+        }
+    }
+
     /// Whether the screen shows something for section `s`.
     pub fn has(&self, s: Section) -> bool {
         match s {
@@ -951,14 +964,37 @@ impl Screen {
         }
     }
 
-    /// Everything waiting in Preview gone ([`Self::clear`] on each section in Preview);
-    /// the Live sections, and what the screen shows, stay. The long-click on a tile's
-    /// Show square.
+    /// Everything waiting in Preview gone ([`Self::clear`] on each section with something
+    /// waiting); the Live sections, and what the screen shows, stay. The long-click on a
+    /// tile's Show square.
     pub fn clear_preview(&mut self) {
         for x in Section::ALL {
-            if self.staged.get(x) {
+            if self.staged.get(x) && self.has(x) {
                 self.clear(x);
             }
+        }
+    }
+
+    /// Section `s`'s own fields emptied.
+    fn take_off(&mut self, s: Section) {
+        match s {
+            Section::Timer => {
+                self.clock = None;
+                self.message.clear();
+            }
+            Section::Media => self.media = None,
+            Section::Mask => self.mask = None,
+            Section::Pattern => self.pattern = None,
+        }
+    }
+
+    /// Section `s`'s white back to black, once the screen no longer shows it.
+    fn clear_white(&mut self, s: Section) {
+        match s {
+            Section::Timer => self.timer_white = false,
+            Section::Media => self.media_white = false,
+            Section::Mask => self.mask_white = false,
+            Section::Pattern => {}
         }
     }
 
@@ -1020,33 +1056,19 @@ impl Screen {
     }
 
     /// Takes what's set in a section away (as a new screen has it) and puts the section
-    /// in Preview. In Preview already, only what waits goes: the screen keeps what it
-    /// shows.
+    /// in Preview. In Preview already, what waits goes first (the screen keeps what it
+    /// shows); with nothing waiting, what the screen still shows of it goes.
     pub fn clear(&mut self, s: Section) {
         let live = !self.staged.get(s);
-        match s {
-            Section::Timer => {
-                self.clock = None;
-                self.message.clear();
-                if live {
-                    self.timer_white = false;
-                }
-            }
-            Section::Media => {
-                self.media = None;
-                // The ground's colour is the screen's, as the mask's bars are.
-                if live {
-                    self.media_white = false;
-                }
-            }
-            Section::Mask => {
-                self.mask = None;
-                // The bars' colour is the screen's: kept while the screen shows them.
-                if live {
-                    self.mask_white = false;
-                }
-            }
-            Section::Pattern => self.pattern = None,
+        if !live && !self.has(s) && self.on_air.has(s) {
+            self.on_air.take_off(s);
+            self.clear_white(s);
+            return;
+        }
+        self.take_off(s);
+        // The whites are the screen's: kept while the screen still shows the section.
+        if live {
+            self.clear_white(s);
         }
         self.staged.set(s, true);
     }
@@ -2417,6 +2439,36 @@ mod tests {
         let b = show.screen("B");
         assert!(Section::ALL.iter().all(|x| b.staged.get(*x)));
         assert!(b.live().is_clear(), "and nothing on its screen");
+    }
+
+    #[test]
+    fn reset_with_nothing_waiting_takes_the_section_off_the_screen() {
+        // The timer Live, then in Preview with another set up: the screen keeps the
+        // first, and the mask's Live.
+        let mut s = Screen {
+            clock: Some(Clock::new(ClockMode::Minutes { secs: 900 })),
+            timer_white: true,
+            ..Screen::default()
+        };
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Minutes { secs: 600 }));
+        assert!(s.on_screen(Section::Timer));
+        // First, what waits goes; the screen still shows the first.
+        s.clear(Section::Timer);
+        assert!(!s.has(Section::Timer) && s.on_screen(Section::Timer));
+        assert!(s.timer_white, "kept while the screen shows it");
+        // Again: off the screen, and the section stays in Preview.
+        s.clear(Section::Timer);
+        assert!(!s.on_screen(Section::Timer) && s.staged.get(Section::Timer));
+        assert!(s.live().clock.is_none() && !s.timer_white);
+        // Clearing what waits in Preview never takes anything off the screen.
+        let mut t = Screen {
+            mask: Some(Mask::Aspect { w: 4, h: 3 }),
+            ..Screen::default()
+        };
+        t.to_preview(Section::Mask);
+        t.clear_preview();
+        assert!(t.on_screen(Section::Mask));
     }
 
     #[test]

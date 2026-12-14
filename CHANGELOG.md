@@ -10,6 +10,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Sounds fade in and out; the ding, the bells, the announcement and short sounds start at once
 - The Inspector opens on the left, its button top left of the canvas; the panic eye top right; Show at the top of the soundboard, in both views
 - Settings: General is now Application, App Windows Interactive
+- Show panel: PREVIEW and LIVE in capitals; a camera picked with Media in Preview shows there at once
 
 ### Fixed
 - Sounds play whole: Seraphim wakes a quiet sound output (a monitor's speakers, many USB and Bluetooth ones) before a sound, keeps it awake while a countdown's bells or the waiting music are due, and lets a sound's end play out
@@ -17,6 +18,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - `seraphim-cli` reaches Seraphim again after an update restarts it
 - A selected monitor's Show square takes the click again, and its border sits over its neighbours'
 - With the Inspector closed nothing stays selected
+- A section in Preview can be taken off the screen: Reset with nothing waiting clears what the screen still shows
 
 ## v0.4.9 · 2026-12-14
 

@@ -249,7 +249,7 @@ Tick what works; note what doesn't.
       Pattern section to Preview: the screen doesn't change, the section is empty; pick
       another pattern: only the Preview picture shows it; Live: the screen changes. Live
       with nothing picked: the screen keeps its pattern. Reset in Preview: only what waits
-      goes. Preview off with something waiting: it's dropped, the screens as they were.
+      goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
 
@@ -362,6 +362,10 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
       same right edge as the rows above; black / white flip their icon, no accent.
 - [ ] **Settings**: the pages read Application and Interactive.
+- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Reset clears
+      the 10:00; Reset again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
+- [ ] **Camera in Preview**: Media in Preview, pick a camera: its picture shows in Media
+      and the Preview picture at once, no Play; Live puts it on the screen.
 
 #### This branch: the soundboard's popup (built, not yet tried on Windows)
 
@@ -902,7 +906,7 @@ where in the rest of the checklist its details are.
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
-      column agrees. The panic eye (top left of the canvas) blacks out only the audience
+      column agrees. The panic eye (top right of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.

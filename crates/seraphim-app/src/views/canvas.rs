@@ -69,9 +69,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// Egui memory key where the canvas leaves each tile's rectangle, by display name.
 pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
 
-/// How far the canvas's corner buttons sit in from its sides and bottom, and from its
-/// top.
+/// How far the canvas's corner buttons sit in from its sides and bottom.
 pub const CORNER: f32 = 12.0;
+/// How far its top corner buttons sit down from its top.
 const CORNER_TOP: f32 = 10.0;
 
 /// The Inspector's toggle, top left of the canvas, on the side the Inspector opens.
@@ -584,16 +584,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for r in &duplicate_rects {
         dashed_rect(ui, *r, theme::accent().gamma_multiply(0.8));
     }
-    for (m, f) in &floating {
-        floating_header(ui, app, m, f, out);
-    }
     // The selected tile's border once more, over its neighbours' borders, seams and
-    // outlines.
+    // outlines (under the duplicates' headers).
     if let Some(i) = monitors
         .iter()
         .position(|m| app.selected.as_ref() == Some(&m.key))
     {
         tile_border(ui, app, monitors[i], rects[i]);
+    }
+    for (m, f) in &floating {
+        floating_header(ui, app, m, f, out);
     }
     if let Some(s) = audio {
         if let Some((_, r)) = output_tile {

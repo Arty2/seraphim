@@ -388,7 +388,7 @@ pub(super) fn section_head(
         }
         if Btn::icon(Icon::Reset)
             .kind(Kind::Quiet)
-            .enabled(set || (show_preview && !staged))
+            .enabled(set || s.on_screen(section) || (show_preview && !staged))
             .tip(&t("show-reset-section-tip"))
             .show(ui)
             .clicked()
@@ -397,6 +397,11 @@ pub(super) fn section_head(
         }
     });
     ui.add_space(6.0);
+}
+
+/// A switch half's label, in capitals: PREVIEW, LIVE.
+fn switch_label(app: &SeraphimApp, id: &str) -> String {
+    app.i18n.t(id).to_uppercase()
 }
 
 /// Which half of a Preview | Live switch.
@@ -491,7 +496,7 @@ fn switch_half(
         );
     }
     let text = p.layout_no_wrap(
-        app.i18n.t(label),
+        switch_label(app, label),
         egui::FontId::new(fit.size, theme::semibold()),
         color,
     );
@@ -542,7 +547,10 @@ struct Fit {
 /// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
 /// Kept between frames: it changes only with the width, the size or the language.
 fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
-    let labels = [app.i18n.t("show-stage"), app.i18n.t("show-live")];
+    let labels = [
+        switch_label(app, "show-stage"),
+        switch_label(app, "show-live"),
+    ];
     let key = egui::Id::unique(("switch fit", w.to_bits(), size.to_bits(), &labels));
     if let Some(fit) = ui.ctx().data(|d| d.get_temp::<Fit>(key)) {
         return fit;

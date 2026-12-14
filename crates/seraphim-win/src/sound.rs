@@ -26,11 +26,11 @@ use windows::Win32::Media::Audio::{
     eConsole, eRender,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMFPMediaPlayer, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_OBJECT_INVALID, MF_PD_DURATION,
-    MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE, MF_RESOLUTION_MEDIASOURCE,
-    MF_RESOLUTION_READ, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION, MFCreateSourceReaderFromURL,
-    MFCreateSourceResolver, MFP_MEDIAPLAYER_STATE_PLAYING, MFP_POSITIONTYPE_100NS,
-    MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup,
+    IMFMediaSource, IMFPMediaPlayer, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_OBJECT_INVALID,
+    MF_PD_DURATION, MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE,
+    MF_RESOLUTION_MEDIASOURCE, MF_RESOLUTION_READ, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
+    MFCreateSourceReaderFromURL, MFCreateSourceResolver, MFP_MEDIAPLAYER_STATE_PLAYING,
+    MFP_POSITIONTYPE_100NS, MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToUInt64};
 use windows::Win32::System::Com::{
@@ -240,6 +240,9 @@ struct Voice {
     slot: usize,
     id: u64,
     player: IMFPMediaPlayer,
+    /// The media source it plays when it was opened by its contents: the player doesn't
+    /// shut down a source it was handed, so this does, after it.
+    source: Option<IMFMediaSource>,
     /// When it was told to play, or will be ([`Self::start_at`]).
     started: Instant,
     /// Waiting for the output to wake: it starts then.
@@ -345,6 +348,9 @@ impl Drop for Voice {
         unsafe {
             let _ = self.player.Stop();
             let _ = self.player.Shutdown();
+            if let Some(source) = &self.source {
+                let _ = source.Shutdown();
+            }
         }
     }
 }
@@ -533,7 +539,11 @@ fn run(
                 let lead = output.lead(now);
                 // Opened first: one that can't be leaves what plays alone.
                 match open(&source, lead.is_zero()) {
-                    Ok(player) => {
+                    Ok(Opened {
+                        player,
+                        source: media,
+                        started,
+                    }) => {
                         for old in &mut voices {
                             old.leaving = true;
                             old.fade_to(0.0, FADE_MS);
@@ -546,8 +556,10 @@ fn run(
                             slot,
                             id,
                             player,
+                            source: media,
                             started: now + lead,
-                            start_at: (!lead.is_zero()).then_some(now + lead),
+                            // Not started yet: when the output is awake (or at once).
+                            start_at: (!started).then_some(now + lead),
                             ended_at: None,
                             limit: if source.contains("://") {
                                 STREAM_START_LIMIT
@@ -639,10 +651,19 @@ fn run(
     }
 }
 
+/// A sound opened: its player, the media source it was handed (opened by its contents),
+/// and whether it was started.
+struct Opened {
+    player: IMFPMediaPlayer,
+    source: Option<IMFMediaSource>,
+    started: bool,
+}
+
 /// A player for `source` (a file's path or a stream's address), starting at once when
 /// `start` (silent until its level is set), else when told to; why not when it can't be
-/// opened.
-fn open(source: &str, start: bool) -> Result<IMFPMediaPlayer, String> {
+/// opened. One opened by its contents is never started here: its item is set
+/// asynchronously, so it's started on a later step.
+fn open(source: &str, start: bool) -> Result<Opened, String> {
     let url = HSTRING::from(source);
     let mut player: Option<IMFPMediaPlayer> = None;
     // SAFETY: plain call; the out-pointer is valid for it.
@@ -657,11 +678,15 @@ fn open(source: &str, start: bool) -> Result<IMFPMediaPlayer, String> {
         )
     };
     let made = match (made, player) {
-        (Ok(()), Some(p)) => Ok(p),
+        (Ok(()), Some(p)) => Ok(Opened {
+            player: p,
+            source: None,
+            started: start,
+        }),
         // A file whose contents aren't what its name says (an `.m4a` that holds WebM):
         // opened again by its contents.
         (Err(e), _) if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE && !source.contains("://") => {
-            open_by_contents(&url, start).map_err(|again| {
+            open_by_contents(&url).map_err(|again| {
                 tracing::warn!(error = %e, again = %again, kind = %extension(source), "soundboard: can't play a sound");
                 again
             })
@@ -674,10 +699,10 @@ fn open(source: &str, start: bool) -> Result<IMFPMediaPlayer, String> {
         (Ok(()), None) => Err(windows::core::Error::empty()),
     };
     match made {
-        Ok(p) => {
+        Ok(o) => {
             // SAFETY: plain COM call; quiet until the first level is set.
-            let _ = unsafe { p.SetVolume(0.0) };
-            Ok(p)
+            let _ = unsafe { o.player.SetVolume(0.0) };
+            Ok(o)
         }
         Err(e) => Err(e.message()),
     }
@@ -692,24 +717,15 @@ fn extension(source: &str) -> String {
 }
 
 /// A player for the file at `url`, opened by what it holds rather than its extension;
-/// starting at once when `start`.
-fn open_by_contents(url: &HSTRING, start: bool) -> windows::core::Result<IMFPMediaPlayer> {
-    let mut player: Option<IMFPMediaPlayer> = None;
-    // SAFETY: plain Media Foundation calls; the out-pointers are valid for them, and the
-    // objects live as long as the player that takes them.
-    unsafe {
-        MFPCreateMediaPlayer(
-            windows::core::PCWSTR::null(),
-            false,
-            Default::default(),
-            None::<&windows::Win32::Media::MediaFoundation::IMFPMediaPlayerCallback>,
-            None,
-            Some(&mut player),
-        )?;
-        let player = player.ok_or_else(windows::core::Error::empty)?;
+/// not started.
+fn open_by_contents(url: &HSTRING) -> windows::core::Result<Opened> {
+    use windows::core::Interface as _;
+    // The source first: one that can't be made leaves no player behind.
+    // SAFETY: plain Media Foundation calls; the out-pointers are valid for them.
+    let source: IMFMediaSource = unsafe {
         let resolver = MFCreateSourceResolver()?;
         let mut kind = MF_OBJECT_INVALID;
-        let mut source: Option<windows::core::IUnknown> = None;
+        let mut made: Option<windows::core::IUnknown> = None;
         resolver.CreateObjectFromURL(
             url,
             (MF_RESOLUTION_MEDIASOURCE
@@ -719,17 +735,46 @@ fn open_by_contents(url: &HSTRING, start: bool) -> windows::core::Result<IMFPMed
                 .cast_unsigned(),
             None,
             &mut kind,
-            &mut source,
+            &mut made,
         )?;
-        let source = source.ok_or_else(windows::core::Error::empty)?;
-        let mut item = None;
-        player.CreateMediaItemFromObject(&source, true, 0, Some(&mut item))?;
-        let item = item.ok_or_else(windows::core::Error::empty)?;
-        player.SetMediaItem(&item)?;
-        if start {
-            player.Play()?;
+        made.ok_or_else(windows::core::Error::empty)?.cast()?
+    };
+    let mut player: Option<IMFPMediaPlayer> = None;
+    // SAFETY: plain Media Foundation calls; the out-pointers are valid for them, and the
+    // source lives as long as the voice that keeps it.
+    let set = unsafe {
+        MFPCreateMediaPlayer(
+            windows::core::PCWSTR::null(),
+            false,
+            Default::default(),
+            None::<&windows::Win32::Media::MediaFoundation::IMFPMediaPlayerCallback>,
+            None,
+            Some(&mut player),
+        )
+        .and_then(|()| player.clone().ok_or_else(windows::core::Error::empty))
+        .and_then(|p| {
+            let mut item = None;
+            p.CreateMediaItemFromObject(&source, true, 0, Some(&mut item))?;
+            p.SetMediaItem(&item.ok_or_else(windows::core::Error::empty)?)?;
+            Ok(p)
+        })
+    };
+    match set {
+        Ok(player) => Ok(Opened {
+            player,
+            source: Some(source),
+            started: false,
+        }),
+        Err(e) => {
+            // SAFETY: plain COM calls on objects this function made.
+            unsafe {
+                if let Some(p) = &player {
+                    let _ = p.Shutdown();
+                }
+                let _ = source.Shutdown();
+            }
+            Err(e)
         }
-        Ok(player)
     }
 }
 
