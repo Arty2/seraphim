@@ -83,7 +83,21 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         |ui| {
             brand(ui, app, out);
 
-            if Btn::new(view_icon, &view_label)
+            // As wide whichever view it names, so the buttons after it don't move.
+            let view_w = [
+                (Icon::TableSplit, t("view-tabular")),
+                (Icon::ContainerSoftware, t("view-graphical")),
+            ]
+            .iter()
+            .map(|(i, l)| Btn::new(*i, l).width(ui))
+            .fold(0.0, f32::max);
+            let view_btn = Btn::new(view_icon, &view_label);
+            let view_btn = if narrow && !keep_view_label {
+                view_btn
+            } else {
+                view_btn.min_width(view_w)
+            };
+            if view_btn
                 .tip(&tip_with_keys(
                     app,
                     &t("view-switch-tip"),
@@ -118,8 +132,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 if warning_button(ui, app, out) {
                     return;
                 }
+                // A real button, as the others in the bar.
                 if Btn::icon(Icon::Settings)
-                    .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
                     .show(ui)
                     .clicked()
@@ -298,7 +312,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
+pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
     let id = if adaptive {
         "fps-adaptive-value"
     } else {
@@ -343,7 +357,7 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
         .width(button.rect.width().max(150.0))
         .show(|ui| {
             ui.set_width(button.rect.width().max(150.0));
-            let choices = std::iter::once((ADAPTIVE_FPS, true))
+            let choices = std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true))
                 .chain(PREVIEW_FPS.iter().map(|&f| (f, false)));
             for (fps, adaptive) in choices {
                 // A line between Adaptive and the fixed rates.
@@ -358,10 +372,6 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
             }
         });
 }
-
-/// The adaptive choice's full rate: smooth when something moves; still screens slow
-/// down on their own.
-const ADAPTIVE_FPS: u32 = 30;
 
 /// Minimize · maximize/restore · close slot. The close slot is the widget button unless
 /// Close Button = Quit, in which case it's a real × and the widget button sits left of a
@@ -379,11 +389,19 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
     };
     if app.close_quits() {
-        if quiet(Icon::Close).tip(&t("quit")).show(ui).clicked() {
+        if quiet(Icon::Close)
+            .tip(&tip_with_keys(app, &t("quit"), Action::Quit))
+            .show(ui)
+            .clicked()
+        {
             out.push(Command::Quit);
         }
     } else if quiet(Icon::ShrinkScreen)
-        .tip(&t("widget-mode-close-tip"))
+        .tip(&tip_with_keys(
+            app,
+            &t("widget-mode-close-tip"),
+            Action::WidgetMode,
+        ))
         .show(ui)
         .clicked()
     {
@@ -437,7 +455,7 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if app.close_quits() {
         divider(ui);
         if quiet(Icon::ShrinkScreen)
-            .tip(&t("widget-mode"))
+            .tip(&tip_with_keys(app, &t("widget-mode"), Action::WidgetMode))
             .show(ui)
             .clicked()
         {
@@ -549,13 +567,18 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// A newer release: its tag and notes, and a Download button to its GitHub page.
+/// A newer release: its tag and notes, Update (download and check it, then Install and
+/// Restart), its GitHub page, and what the updater is doing or why it refused.
 pub(crate) fn update_notice(
     ui: &mut Ui,
     app: &SeraphimApp,
     u: &seraphim_core::update::Release,
     out: &mut Vec<Command>,
 ) {
+    use crate::app::updater::Updater;
+    let t = |id: &str| app.i18n.t(id);
+    // Installable from here: a release build, the zip for this PC with its hash.
+    let installable = app.can_self_update() && u.zip.is_some();
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(
@@ -566,15 +589,70 @@ pub(crate) fn update_notice(
             .color(theme::accent()),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::new(Icon::Launch, &app.i18n.t("update-download"))
-                .kind(Kind::Primary)
+            let page_tip = t("update-page-tip");
+            if Btn::icon(Icon::Launch).tip(&page_tip).show(ui).clicked() {
+                out.push(Command::Open(u.url.clone()));
+            }
+            if !installable {
+                return;
+            }
+            let (icon, label, kind, command) = match &app.updater {
+                Updater::Idle => (
+                    Icon::Download,
+                    t("update-download"),
+                    Kind::Primary,
+                    Some(Command::DownloadUpdate),
+                ),
+                Updater::Downloading { done, total, .. } => {
+                    let label = if *total > 0 {
+                        app.i18n.t_args(
+                            "update-downloading-pct",
+                            &[("pct", (done * 100 / total).to_string().into())],
+                        )
+                    } else {
+                        t("update-downloading")
+                    };
+                    (Icon::Download, label, Kind::Normal, None)
+                }
+                Updater::Ready(tag) if *tag == u.tag => (
+                    Icon::Renew,
+                    t("update-install"),
+                    Kind::Primary,
+                    Some(Command::InstallUpdate),
+                ),
+                Updater::Ready(_) | Updater::Failed(..) => (
+                    Icon::Download,
+                    t("update-retry"),
+                    Kind::Normal,
+                    Some(Command::DownloadUpdate),
+                ),
+                Updater::HandingOver { .. } => {
+                    (Icon::Renew, t("update-restarting"), Kind::Normal, None)
+                }
+            };
+            let enabled = command.is_some();
+            if Btn::new(icon, &label)
+                .kind(kind)
+                .enabled(enabled)
                 .show(ui)
                 .clicked()
+                && let Some(c) = command
             {
-                out.push(Command::Open(u.url.clone()));
+                out.push(c);
             }
         });
     });
+    let said = match &app.updater {
+        _ if !app.can_self_update() => None,
+        _ if u.zip.is_none() => Some((t("update-manual"), theme::TEXT3)),
+        Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
+        Updater::Failed(id) => Some((t(id), theme::WARNING)),
+        _ => None,
+    };
+    if let Some((text, color)) = said {
+        ui.label(egui::RichText::new(text).font(theme::small()).color(color));
+        ui.add_space(4.0);
+    }
     let notes: String = u.notes.lines().take(12).collect::<Vec<_>>().join("\n");
     if !notes.trim().is_empty() {
         ui.label(
@@ -647,10 +725,23 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> boo
     }
     let size = egui::Vec2::splat(theme::BUTTON_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
-    }
+    // Drawn as the gear's button it stands in for.
+    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+    ui.painter().rect_filled(
+        rect,
+        radius,
+        if resp.hovered() {
+            theme::HOVER
+        } else {
+            theme::BG3
+        },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
     // The gear with a solid warning triangle in its corner (O13).
     Icon::SettingsWarning.paint(ui, icon, theme::WARNING);

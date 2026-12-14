@@ -1,7 +1,7 @@
 //! Undo history (PLAN.md §6 "History and undo"): each kept change pushes the setup from
 //! before it; Undo re-applies that snapshot through the normal Apply and countdown.
 //!
-//! The size comes from Settings → Safety.
+//! The size comes from Settings → History.
 
 use std::collections::VecDeque;
 use std::io;

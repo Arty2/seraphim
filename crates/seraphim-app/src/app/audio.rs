@@ -14,11 +14,11 @@ impl SeraphimApp {
             .and_then(seraphim_win::sound::Sounds::playing)
     }
 
-    /// A soundboard button pressed: a click or Ctrl+digit (`back` false), Ctrl+Shift+digit
-    /// (`back` true). A sound plays from its start (back: stops); a playlist starts, goes
-    /// on or back ([`seraphim_core::playlist::press`]). A playlist that can't be read is
-    /// noted on its button; nothing else stops.
-    pub(super) fn press_sound(&mut self, i: usize, back: bool) {
+    /// A soundboard button pressed, by a key or a click ([`seraphim_core::playlist::How`]).
+    /// A sound plays from its start (Ctrl+Shift: stops); a playlist starts, goes on or
+    /// back, and a click stops it ([`seraphim_core::playlist::press_by`]). A playlist that
+    /// can't be read is noted on its button; nothing else stops.
+    pub(super) fn press_sound(&mut self, i: usize, how: seraphim_core::playlist::How) {
         use seraphim_core::playlist::{self, Entry, Press};
         let Some(Some(file)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
@@ -67,7 +67,7 @@ impl SeraphimApp {
             .filter(|(f, _)| *f == file)
             .map_or(0, |(_, a)| *a);
         let playing = self.sound_playing() == Some(i);
-        match playlist::press(&entries, is_list, at, playing, back) {
+        match playlist::press_by(&entries, is_list, at, playing, how) {
             Press::Play(k) => self.play_entry(i, file, entries, k, is_list),
             Press::Stop if playing => self.stop_sound(),
             Press::Stop => {}
@@ -325,7 +325,9 @@ impl SeraphimApp {
     pub(super) fn put_sound(&mut self, ctx: &Context, slot: usize, path: &std::path::Path) {
         if self.sounds_copying.contains(&slot) {
             // One copy at a time per button: two would each move the other's file aside.
-            tracing::info!("soundboard: button {slot} is still copying a sound");
+            tracing::info!(slot, "soundboard: still copying a sound; this one not put");
+            self.sound_notes
+                .insert(slot, self.i18n.t("sound-still-copying"));
             return;
         }
         let own = self.folders.own_sounds_dir.clone();

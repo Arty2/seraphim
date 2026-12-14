@@ -1170,9 +1170,11 @@ fn sync_video(hwnd: HWND) {
     let mut failed = None;
     let video = match (wants, current) {
         (None, _) => None,
-        // The same file (a camera at the same size): changed where it plays.
+        // The same file (a camera at the same size) and player: changed where it plays.
         (Some(spec), Some(mut v))
-            if v.path() == spec.path && v.camera_size() == spec.camera_size =>
+            if v.path() == spec.path
+                && v.camera_size() == spec.camera_size
+                && v.mpv() == spec.mpv.as_deref() =>
         {
             v.update(&spec);
             Some(v)

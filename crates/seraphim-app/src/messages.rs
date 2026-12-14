@@ -87,6 +87,28 @@ pub fn apply_error(i18n: &I18n, e: &seraphim_win::apply::ApplyError) -> String {
     }
 }
 
+/// The Fluent id saying why an update download was refused (its `Display` is for the
+/// log).
+pub fn update_refusal(r: &seraphim_core::update::Refusal) -> &'static str {
+    use seraphim_core::update::{Refusal, attest::Refused, unzip::ZipError};
+    match r {
+        Refusal::NoZip => "update-refused-no-zip",
+        Refusal::Network(_) => "update-refused-network",
+        Refusal::Hash => "update-refused-hash",
+        Refusal::Attestation(Refused::Missing) => "update-refused-no-attestation",
+        Refusal::Attestation(Refused::OtherBuilder) => "update-refused-other-builder",
+        Refusal::Attestation(Refused::OtherFile) => "update-refused-other-file",
+        Refusal::Attestation(
+            Refused::Unreadable | Refused::NotFulcio | Refused::BadSignature | Refused::NotLogged,
+        ) => "update-refused-attestation",
+        Refusal::Zip(ZipError::Truncated) => "update-refused-truncated",
+        Refusal::Zip(
+            ZipError::Unsupported | ZipError::BadPath | ZipError::Corrupt | ZipError::TooLarge,
+        ) => "update-refused-zip",
+        Refusal::Install(_) => "update-refused-folder",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

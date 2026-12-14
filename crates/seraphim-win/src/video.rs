@@ -83,6 +83,11 @@ pub struct VideoSpec {
     pub rotation_deg: u32,
     /// A camera asked for this size, pixels; `None` for its own (mpv only).
     pub camera_size: Option<(u32, u32)>,
+    /// White round the picture rather than black (the screen's Media White).
+    pub white: bool,
+    /// The mpv to play with (Settings → Show → Video Player, and found); `None` for
+    /// Windows' player. Personal: never in Debug.
+    pub mpv: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for VideoSpec {
@@ -94,6 +99,8 @@ impl std::fmt::Debug for VideoSpec {
             .field("muted", &self.muted)
             .field("volume_pct", &self.volume_pct)
             .field("offset", &self.offset)
+            .field("white", &self.white)
+            .field("mpv", &self.mpv.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -199,8 +206,11 @@ pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, Downloa
     }
 }
 
-/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks: beside
-/// Seraphim, in an `mpv…` folder there or one level up, then on PATH.
+/// The first `mpv.exe` found where [`core_video::mpv_candidates`] looks.
+///
+/// Beside Seraphim, in an `mpv…` folder there or one level up, then on PATH (this
+/// process's, then as saved now, so an install since Seraphim started is found). It
+/// reads folders: call it off the UI thread once Seraphim runs.
 pub fn find_mpv() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -217,9 +227,14 @@ pub fn find_mpv() -> Option<PathBuf> {
                 .collect()
         })
         .unwrap_or_default();
-    let path: Vec<PathBuf> = std::env::var_os("PATH")
+    let mut path: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
+    for p in crate::os::saved_path() {
+        if !path.contains(&p) {
+            path.push(p);
+        }
+    }
     core_video::mpv_candidates(exe_dir.as_deref(), &siblings, &path)
         .into_iter()
         .find(|p| p.is_file())
@@ -308,7 +323,8 @@ impl std::fmt::Debug for Video {
 
 impl Video {
     /// Starts `spec` in a new child of `parent`, a `w`×`h` window, `start` seconds in.
-    /// Tries mpv first when it's installed.
+    /// Tries `spec.mpv` first when there is one; Windows' player otherwise, or when mpv
+    /// doesn't start.
     ///
     /// # Errors
     ///
@@ -324,7 +340,8 @@ impl Video {
         let parent = HWND(parent as *mut std::ffi::c_void);
         let host = create_host(parent, w, h).ok_or(VideoError::NoWindow)?;
         let stream = core_video::is_stream(&spec.path.to_string_lossy());
-        let player = match find_mpv().map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
+        let mpv = spec.mpv.clone();
+        let player = match mpv.map(|exe| Mpv::start(&exe, host, &spec, paused, start)) {
             Some(Ok(m)) => Player::Mpv(m),
             // A link: mpv's, or none (a camera falls through to Windows' player).
             other if stream && core_video::camera_of(&spec.path.to_string_lossy()).is_none() => {
@@ -405,6 +422,12 @@ impl Video {
         }
     }
 
+    /// The mpv it was asked to play with (not the player it ended up with: see
+    /// [`Self::engine`]).
+    pub fn mpv(&self) -> Option<&Path> {
+        self.spec.mpv.as_deref()
+    }
+
     /// The size its camera was asked for, if it's a camera asked for one.
     pub fn camera_size(&self) -> Option<(u32, u32)> {
         self.spec.camera_size
@@ -451,6 +474,9 @@ impl Video {
                 if old.offset != spec.offset {
                     place_host(self.host, self.screen, spec.offset);
                 }
+                if old.white != spec.white {
+                    m.ground(spec.white);
+                }
             }
             Player::Windows(m) => {
                 if old.muted != spec.muted {
@@ -465,6 +491,10 @@ impl Video {
                         start: Instant::now(),
                         ms: spec.fade_ms,
                     });
+                }
+                if old.white != spec.white {
+                    // SAFETY: plain COM call on this thread's player.
+                    let _ = unsafe { m.player.SetBorderColor(ground(spec.white)) };
                 }
                 m.place(self.host, self.screen, spec);
             }
@@ -558,6 +588,11 @@ impl Drop for Video {
         // SAFETY: our own child window, on the thread that made it.
         let _ = unsafe { DestroyWindow(host) };
     }
+}
+
+/// The Windows player's colour round the picture.
+fn ground(white: bool) -> COLORREF {
+    COLORREF(if white { 0x00FF_FFFF } else { 0 })
 }
 
 /// Puts mpv's host window (as big as the screen) `offset` pixels from the screen's corner:
@@ -717,18 +752,30 @@ impl Mpv {
             return Err(VideoError::MpvStart(e.to_string()));
         }
         tracing::info!("video: playing with mpv");
-        Ok(Self {
+        let mpv = Self {
             process: Some(process),
             tx: Some(tx),
             started: Instant::now(),
             shared,
             told_end: false,
-        })
+        };
+        if spec.white {
+            mpv.ground(true);
+        }
+        Ok(mpv)
     }
 
     fn send(&self, line: String) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(line);
+        }
+    }
+
+    /// Sets the colour round the picture, once it's running: an option an mpv doesn't
+    /// know only fails its reply, where at start it would stop mpv.
+    fn ground(&self, white: bool) {
+        for (name, value) in core_video::mpv_ground(white) {
+            self.send(core_video::mpv_set(name, value.into()));
         }
     }
 
@@ -972,7 +1019,7 @@ impl Mf {
         // SAFETY: plain COM calls on this thread's player.
         unsafe {
             let _ = mf.player.SetMute(spec.muted);
-            let _ = mf.player.SetBorderColor(COLORREF(0));
+            let _ = mf.player.SetBorderColor(ground(spec.white));
             // Letterboxed until its size is known and the window is placed.
             let _ = mf
                 .player

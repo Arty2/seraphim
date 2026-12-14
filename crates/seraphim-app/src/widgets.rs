@@ -41,6 +41,8 @@ pub struct Btn<'a> {
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
+    /// A plain button with an accent outline while enabled (Apply).
+    accent_outline: bool,
     /// Hovered or pressed as Windows reports it (the title bar's Maximize, whose mouse
     /// messages go to Snap Layouts instead of the UI).
     looks: (bool, bool),
@@ -73,6 +75,7 @@ impl<'a> Btn<'a> {
             min_width: 0.0,
             max_width: f32::INFINITY,
             muted_label: false,
+            accent_outline: false,
             unavailable: false,
             looks: (false, false),
         }
@@ -81,6 +84,13 @@ impl<'a> Btn<'a> {
     /// Something this build doesn't do (Apply without the `apply` feature): not
     /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
     /// a button that's only waiting for something.
+    /// A plain button outlined in the accent while enabled: the main action of a row
+    /// that otherwise looks like its neighbours (Apply).
+    pub fn accent_outline(mut self) -> Self {
+        self.accent_outline = true;
+        self
+    }
+
     pub fn unavailable(mut self) -> Self {
         self.unavailable = true;
         self.enabled = false;
@@ -292,6 +302,9 @@ impl<'a> Btn<'a> {
         if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
+        if self.accent_outline && self.enabled && !self.on {
+            stroke = theme::accent();
+        }
         if pressed {
             fill = fill.gamma_multiply(0.8);
         }
@@ -367,11 +380,12 @@ impl<'a> Btn<'a> {
             x += w + theme::BUTTON_GAP;
         }
         if let Some(b) = badge {
+            // A circle up to two digits, a pill beyond.
             let bw = badge_width(b.size().x);
-            let r = Rect::from_min_size(pos2(x, cy - 9.0), vec2(bw, 18.0));
+            let r = Rect::from_min_size(pos2(x, cy - BADGE_D / 2.0), vec2(bw, BADGE_D));
             p.rect_filled(
                 r,
-                CornerRadius::same(9),
+                CornerRadius::same((BADGE_D / 2.0) as u8),
                 theme::faded(theme::accent(), if self.enabled { 1.0 } else { 0.35 }),
             );
             p.galley(
@@ -410,11 +424,12 @@ pub fn cap_centred(ui: &Ui, galley: &Galley, x: f32, cy: f32) -> egui::Pos2 {
 }
 
 fn badge_width(text_w: f32) -> f32 {
-    text_w.max(BADGE_TWO_DIGITS) + 10.0
+    (text_w + 8.0).max(BADGE_D)
 }
 
-/// Room for two digits in a count badge, so it keeps its width from 1 to 99.
-const BADGE_TWO_DIGITS: f32 = 14.0;
+/// A count badge's height, and its width up to two digits: a circle, the same size
+/// from 1 to 99.
+const BADGE_D: f32 = 20.0;
 
 /// A vertical divider between button groups (`.vd`).
 pub fn divider(ui: &mut Ui) {
@@ -842,6 +857,9 @@ pub fn truncated(ui: &Ui, text: &str, font: FontId, color: Color32, max_width: f
     ui.painter().layout_job(job)
 }
 
+/// How long after a click a toggle's knob may slide (longer than egui's animation).
+const TOGGLE_SLIDE_S: f64 = 0.5;
+
 /// An on/off switch (`.tog`), 34 × 18.
 pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     let sense = if enabled {
@@ -871,7 +889,23 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
         g,
         theme::TEXT2,
     );
-    let t = ui.ctx().animate_bool(resp.id, on);
+    // The knob slides only just after a click. Its id is the widget's place in the
+    // page's order, which shifts when something above opens (the changelog), and a
+    // toggle would otherwise slide from another one's state.
+    let clicked_at = resp.id.with("toggle_clicked_at");
+    let now = ui.input(|i| i.time);
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(clicked_at, now));
+    }
+    let recent = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(clicked_at))
+        .is_some_and(|at| now - at < TOGGLE_SLIDE_S);
+    let t = if recent {
+        ui.ctx().animate_bool(resp.id, on)
+    } else {
+        ui.ctx().animate_bool_with_time(resp.id, on, 0.0)
+    };
     let track = if on {
         theme::accent()
     } else {
@@ -966,6 +1000,27 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
     width: f32,
     strong: bool,
 ) -> Option<T> {
+    dropdown_with(ui, current, options, width, strong).0
+}
+
+/// [`dropdown`], also saying whether it was clicked open this frame (to refresh what its
+/// options say).
+pub fn dropdown_opened<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+) -> (Option<T>, bool) {
+    dropdown_with(ui, current, options, width, false)
+}
+
+fn dropdown_with<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+    strong: bool,
+) -> (Option<T>, bool) {
     let label = options
         .iter()
         .find(|(v, _)| *v == current)
@@ -998,6 +1053,7 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
     );
     Icon::ChevronDown.paint(ui, chev, theme::TEXT3);
 
+    let was_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
     let mut picked = None;
     egui::Popup::menu(&resp)
         .frame(popup_frame())
@@ -1013,7 +1069,10 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
                 }
             }
         });
-    picked.filter(|v| *v != current)
+    (
+        picked.filter(|v| *v != current),
+        resp.clicked() && !was_open,
+    )
 }
 
 /// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a
@@ -1155,8 +1214,17 @@ pub fn blackout_eye(
     );
     let tip = match (on, paused) {
         (_, true) => app.i18n.t("blackout-paused-tip"),
-        (true, false) => app.i18n.t("blackout-off-tip"),
-        (false, false) => app.i18n.t("blackout-on-tip"),
+        // Ctrl+B does the same over the tile.
+        (true, false) => crate::dialogs::settings::tip_with_keys(
+            app,
+            &app.i18n.t("blackout-off-tip"),
+            seraphim_core::keymap::Action::BlackoutTile,
+        ),
+        (false, false) => crate::dialogs::settings::tip_with_keys(
+            app,
+            &app.i18n.t("blackout-on-tip"),
+            seraphim_core::keymap::Action::BlackoutTile,
+        ),
     };
     let resp = resp.on_hover_text(tip);
     blackout_others_menu(&resp, app, gdi, false, out);
@@ -1178,49 +1246,30 @@ pub fn blackout_eye(
 /// The blackout eye's icon: larger than the other small icons, as it's the one to find.
 const EYE_ICON: f32 = 20.0;
 
-/// How long past the double-click time a waiting single click may still act; later, it's
-/// dropped (whatever it was for has moved on).
-const CLICK_STALE_SECS: f64 = 0.5;
-
-/// A click told apart from a double-click.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Clicks {
-    Single,
-    Double,
-}
+pub use seraphim_core::clicks::Clicks;
 
 /// `resp`'s click or double-click, never both: a single click is reported once the
 /// double-click time has passed without a second, so a double-click doesn't also run the
-/// single click's action first.
+/// single click's action first ([`seraphim_core::clicks::ClickTimer`]).
 pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
+    use seraphim_core::clicks::ClickTimer;
     let id = resp.id.with("pending_click");
     let now = ui.input(|i| i.time);
     let wait = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-    if resp.double_clicked() {
-        ui.ctx().data_mut(|d| d.remove::<f64>(id));
-        return Some(Clicks::Double);
-    }
-    if resp.clicked() {
-        ui.ctx().data_mut(|d| d.insert_temp(id, now));
-    }
-    let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
-    match pending {
-        // Not looked at while it was due (the pointer went elsewhere): too late to act on.
-        Some(at) if now - at > wait + CLICK_STALE_SECS => {
-            ui.ctx().data_mut(|d| d.remove::<f64>(id));
-            None
+    let mut timer: ClickTimer = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let step = timer.step(now, resp.clicked(), resp.double_clicked(), wait);
+    ui.ctx().data_mut(|d| {
+        if timer.is_idle() {
+            d.remove::<ClickTimer>(id);
+        } else {
+            d.insert_temp(id, timer);
         }
-        Some(at) if now - at >= wait => {
-            ui.ctx().data_mut(|d| d.remove::<f64>(id));
-            Some(Clicks::Single)
-        }
-        Some(at) => {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(wait - (now - at)));
-            None
-        }
-        None => None,
+    });
+    if let Some(due) = step.due_in {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
     }
+    step.clicks
 }
 
 /// How long a press must last to count as a long press (a fade, not a click).
@@ -1241,19 +1290,17 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
                 && i.pointer.hover_pos().is_some_and(|p| rect.contains(p))
         })
         && ui.ctx().layer_id_at(rect.center()) == Some(resp.layer_id);
-    // (when the press started, whether it already fired)
-    let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
-    if !down {
-        if state.is_some() {
-            ui.ctx().data_mut(|d| d.remove::<(f64, bool)>(id));
+    let mut timer: seraphim_core::clicks::HoldTimer =
+        ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let step = timer.step(now, down, LONG_PRESS.as_secs_f64());
+    ui.ctx().data_mut(|d| {
+        if timer.is_idle() {
+            d.remove::<seraphim_core::clicks::HoldTimer>(id);
+        } else {
+            d.insert_temp(id, timer);
         }
-        return false;
-    }
-    let (start, fired) = state.unwrap_or((now, false));
-    let held = now - start;
-    let need = LONG_PRESS.as_secs_f64();
-    if !fired {
-        let t = (held / need).min(1.0) as f32;
+    });
+    if let Some(t) = step.progress {
         if t > 0.15 {
             // A ring drawn round as the press goes on.
             let c = rect.center();
@@ -1271,10 +1318,7 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
         }
         ui.ctx().request_repaint();
     }
-    let fire = !fired && held >= need;
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(id, (start, fired || fire)));
-    fire
+    step.fire
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.
@@ -1674,15 +1718,18 @@ pub fn volume_combo(
                 Sense::click(),
             );
             let r = chevron_rect;
-            let resp = resp.on_hover_text(tip);
-            if resp.hovered() {
-                ui.painter()
-                    .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
-            }
+            let resp = resp
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            // No background on hover (it read as a separate button): the ▾ brightens.
             Icon::ChevronDown.paint(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
-                theme::TEXT3,
+                if resp.hovered() {
+                    theme::TEXT
+                } else {
+                    theme::TEXT3
+                },
             );
             egui::Popup::menu(&resp)
                 .frame(popup_frame())

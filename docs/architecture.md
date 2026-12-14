@@ -19,7 +19,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | Crate | Owns | Must not |
 | --- | --- | --- |
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
-| `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
+| `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check and download, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
 | `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 1`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
@@ -49,10 +49,13 @@ crates/
 │  │                audience marks, composition to pixels, show.json
 │  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
+│  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
 │  ├─ audio.rs      audio state, output↔monitor matching
+│  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
-│  ├─ update.rs     release JSON parsing, version comparison
+│  ├─ update/       release JSON parsing, version comparison; the updater's checks
+│  │                (attest.rs: Sigstore bundle; unzip.rs; install.rs: swap, undo, rollback)
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
 │  ├─ usage.rs      own CPU % / RAM % from process samples
 │  ├─ published.rs  worker → UI state, copied only when its revision moved
@@ -72,7 +75,7 @@ crates/
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
-│  ├─ update.rs     WinHTTP update check thread
+│  ├─ update.rs     WinHTTP update check thread; the updater's download
 │  ├─ findmouse.rs  low-level keyboard (+ mouse, only when needed) hooks for Find My Mouse
 │  ├─ volume_keys.rs  volume keys while focused (low-level keyboard hook)
 │  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
@@ -110,6 +113,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ volume-keys LL keyboard hook, only while the window has focus
    ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen ring
    ├─ update      one request at start, then daily
+   ├─ update-download  only when the user clicks Update: the zip, then its attestation
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
    │              starts the on-screen ring (pattern.rs ScreenRing, own thread) when hidden

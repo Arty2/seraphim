@@ -1,6 +1,8 @@
 //! Widget mode (mockups 10, 11): the monitors' live previews to scale in a small window
 //! with no taskbar button. On hover, Interactive sits top-left; Pin, Show (the Show
-//! panel, floating beside it) and "exit widget mode" top-right. With Interactive on, the
+//! panel, floating beside it) and "exit widget mode" top-right, on a band kept clear of
+//! the tiles. Each tile has its number, its Show square and, on hover, its eye; an
+//! audience screen's tile has a red border. With Interactive on, the
 //! previews work as on the canvas: hover outlines a window, click focuses, drag moves
 //! (onto another tile: sends it there), double-click maximizes. Drag the background to
 //! move the widget; double-click it or use the tray icon to return to the full window.
@@ -23,12 +25,20 @@ use crate::{previews, theme};
 
 const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const BADGE: f32 = 20.0;
-/// The band at the top the buttons show on while hovered, over the previews.
+/// The band at the top the buttons show on while hovered, kept clear of the tiles.
 pub const CONTROLS_H: f32 = 44.0;
+/// Between the eye and the Show square on a tile's badge row, points.
+const SQUARE_GAP: f32 = 4.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    // See-through until hovered, where the setting asks (Settings → App Windows).
+    let fill = if app.widget_see_through() {
+        Color32::TRANSPARENT
+    } else {
+        BG
+    };
     CentralPanel::no_frame()
-        .frame(Frame::new().fill(BG))
+        .frame(Frame::new().fill(fill))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             // Moving and leaving: the background takes drags and double-clicks; tiles and
@@ -85,13 +95,13 @@ fn tiles(
     out: &mut Vec<Command>,
 ) -> Vec<Rect> {
     let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
-    // The whole widget: the buttons show over the previews only while hovered, on a
-    // band that fades from dark, so no empty strip is kept for them.
+    // The widget under the buttons' band: they show only while hovered, but never over
+    // a tile or its badge row.
     let area = RectF::new(
         f64::from(rect.left()),
-        f64::from(rect.top()),
+        f64::from(rect.top() + CONTROLS_H),
         f64::from(rect.width()),
-        f64::from(rect.height().max(1.0)),
+        f64::from((rect.height() - CONTROLS_H).max(1.0)),
     );
     let bands = Bands {
         header: f64::from(BADGE + 4.0),
@@ -134,13 +144,15 @@ fn tiles(
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
-        let p = ui.painter();
-        p.rect_stroke(
-            r,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, theme::LINE2),
-            StrokeKind::Outside,
-        );
+        // An audience screen's red (tally) border, as on the canvas.
+        let audience = app.is_audience(&m.key);
+        let border = if audience {
+            Stroke::new(2.0, theme::DANGER)
+        } else {
+            Stroke::new(1.0, theme::LINE2)
+        };
+        ui.painter()
+            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Outside);
         // Number badge above the tile's left edge.
         let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
         let link = m.link();
@@ -164,9 +176,17 @@ fn tiles(
             ui.painter()
                 .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
         }
-        // The eye shows on hover, or always while it's on (mockup 10).
+        // At the right of the badge row: the Show square (what the screen shows; a click
+        // opens the Show panel for it), where the tile is wide enough for the number, the
+        // eye and it; then the eye, on hover or always while it's on (mockup 10).
+        let mut right = r.right();
+        if r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
+            let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
+            super::patterns::swatch(ui, app, m, square, out);
+            right = square.left() - SQUARE_GAP;
+        }
         if hovered || blacked {
-            let eye = Rect::from_min_size(pos2(r.right() - BADGE, badge.top()), vec2(BADGE, BADGE));
+            let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
             crate::widgets::blackout_eye(
                 ui,
                 app,
@@ -231,7 +251,8 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
     });
     // The widget's own frame rate (Settings → Previews → Widget Frame Rate).
     let fps = app.settings.preview.widget_fps;
-    let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
+    let adaptive = app.settings.preview.widget_fps_adaptive;
+    let fps_label = crate::chrome::fps_label(app, fps, adaptive);
     ui.scope_builder(
         egui::UiBuilder::new().max_rect(Rect::from_min_size(
             rect.min + vec2(12.0 + s, 6.0),
@@ -249,10 +270,21 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 .width(r.rect.width())
                 .show(|ui| {
                     ui.set_width(r.rect.width());
-                    for &f in seraphim_core::settings::WIDGET_FPS {
-                        let label = app.i18n.t_args("fps-value", &[("fps", f.into())]);
-                        if crate::widgets::menu_item(ui, &label, f == fps).clicked() {
-                            out.push(Command::SetWidgetFps(f));
+                    // Adaptive (the default), a line, then the fixed rates, as the toolbar.
+                    let choices = std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true))
+                        .chain(
+                            seraphim_core::settings::WIDGET_FPS
+                                .iter()
+                                .map(|&f| (f, false)),
+                        );
+                    for (f, adapts) in choices {
+                        if !adapts && f == seraphim_core::settings::WIDGET_FPS[0] {
+                            ui.separator();
+                        }
+                        let label = crate::chrome::fps_label(app, f, adapts);
+                        let chosen = f == fps && adapts == adaptive;
+                        if crate::widgets::menu_item(ui, &label, chosen).clicked() {
+                            out.push(Command::SetWidgetFps(f, adapts));
                             ui.close();
                         }
                     }
@@ -297,7 +329,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
-    let exit_tip = t("widget-exit-tip");
+    let exit_tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &t("widget-exit-tip"),
+        seraphim_core::keymap::Action::WidgetMode,
+    );
     place(
         ui,
         pos2(rect.right() - s - 6.0, rect.top() + 6.0),

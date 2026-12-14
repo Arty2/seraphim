@@ -572,13 +572,14 @@ pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monito
                 Rect::from_center_size(r.center(), Vec2::splat(16.0)),
                 theme::accent(),
             );
+        } else if state.playing {
+            equalizer(ui.painter(), r.center(), theme::accent(), true, time);
         } else {
-            equalizer(
-                ui.painter(),
-                r.center(),
+            // No sound: the plain icon, as the mute button has it.
+            Icon::VolumeUp.paint(
+                ui,
+                Rect::from_center_size(r.center(), Vec2::splat(16.0)),
                 theme::accent(),
-                state.playing,
-                time,
             );
         }
         resp.on_hover_text(app.i18n.t("monitor-output-tip"));

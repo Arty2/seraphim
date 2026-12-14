@@ -19,7 +19,8 @@ What the build can and can't change on your PC:
 - **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
 - **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
   pattern.
-- **Network:** only the update check (Settings → About turns it off).
+- **Network:** only the update check (Settings → About turns it off) and, when you
+  click Update, the release download and its build record from GitHub.
 
 ## 0. Get the exe from GitHub (no setup)
 
@@ -337,7 +338,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
-- [ ] **Settings groups and updates**: the list reads About, General, Appearance, Previews, Canvas, App Windows, Show, Safety, Profiles, Shortcuts, Mouse, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
+- [ ] **Settings groups and updates**: the list reads About, General, Appearance, Previews, Canvas, App Windows, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
@@ -850,7 +851,7 @@ where in the rest of the checklist its details are.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
       column agrees. The panic eye (top left of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
-      screen under the pointer. Settings → Safety → Ask Before Moving a Window onto an
+      screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.
 - [ ] **Fades**: hold an eye for a second (the ring fills): the screen fades to black over
       the Fade Time; again to fade back.
@@ -1018,8 +1019,9 @@ request #3, in rough order of risk.
 - [ ] + (Save As) makes a second profile; the profile button's menu lists both.
 - [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
       something in Windows Settings; "N missing" with a monitor unplugged.
-- [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
-      checkboxes, Update from Current, Import / Export (round-trip a bundle).
+- [ ] Manage Profiles…: rename (Enter or click away), Save (the current setup into the
+      selected profile), Duplicate, Delete, Save as New Profile, each display's Extend
+      and position or Duplicate of, Import / Export (round-trip a bundle).
 - [ ] Picking a profile **stages** its settings (Queue count goes up); nothing changes on
       screen.
 - [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click
@@ -1156,7 +1158,44 @@ request #3, in rough order of risk.
       last check found (with no public release yet: "no published release" or an HTTP
       error, which is fine). Turn it off: Debug says "off".
 - [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the
-      version shows the new version with a Download button.
+      version shows the new version with Update and a release-page button.
+
+### Video player
+- [ ] Settings → Show → Video Player: with mpv beside Seraphim it reads Auto (mpv), and the
+      mpv row says where it was found, with its folder and Open Folder. Move mpv away, then
+      open the Video Player dropdown (or reopen Settings): it reads Auto (Windows), the mpv
+      row says "Not found" with Get mpv, and the mpv choice reads "mpv (not found)"
+      (picked: yellow note, Windows' player plays). Put it back and open the dropdown:
+      found again, a playing video moves to mpv. Settings never stutters while open.
+- [ ] Without mpv, start Seraphim, then put mpv in place: choosing a video, a link or a
+      camera, or bringing the Show panel's Media section into view (opening the panel, or
+      scrolling to Media), or coming back to Seraphim with Settings open, finds it (the link
+      field opens up; a video just started moves to mpv). With mpv found, none of these
+      look again.
+- [ ] Soundboard → Choose a file, and the Show panel's Media → Choose: while the file
+      dialog is open, the main window and the Show panel still respond (buttons, Live,
+      the timer), and the dialog stays above them, a pinned Seraphim too. Pick a file: it
+      lands where asked. Click Choose again while the dialog is open: the dialog comes
+      forward (one dialog at a time). Choose a sound for a button while a dropped sound is
+      still copying onto it: the button says so.
+- [ ] Windows picked with mpv installed: a playing video restarts in Windows' player;
+      the Show panel's link field and camera size say they need mpv and that Windows is
+      picked. Debug → [Video player] says the choice, where mpv is (no path) and the player.
+
+### Updater (needs two published releases; run the older one from a writable folder)
+- [ ] Update: the button counts up the download in %, then says Install and Restart, with
+      "Downloaded and checked…" under it. Nothing in Seraphim's folder changed except a
+      new `update\` folder.
+- [ ] Install and Restart: the window goes, the new version opens within a few seconds,
+      with the same settings, profile and show; the old copy and its tray icon go.
+      `update\previous\` holds the old exe; your own files in the folder (sounds,
+      patterns, a portable `data\`, mpv) are untouched. Settings → About: Previous
+      Version, "Updated to …", Go Back to ….
+- [ ] Go Back: the old version opens; its About offers the update again.
+- [ ] No crash report or "didn't close normally" note after either restart.
+- [ ] From a read-only folder (e.g. under Program Files): Update says the folder can't be
+      written to. Offline: "The download failed".
+- [ ] A development build (no release tag) shows no Update button, only the page link.
 
 ### Demo mode
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in

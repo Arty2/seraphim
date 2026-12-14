@@ -172,12 +172,12 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
     let left = badge.right() + 10.0;
     let width = eye.left() - 8.0 - left;
-    let title_font = egui::FontId::new(15.0, theme::semibold());
+    // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
+    // centred on it, in the same font.
+    let title_font = theme::title();
     let cap = title_font.size * crate::widgets::CAP_HEIGHT;
-    // The ☐ / ★ centered on the title's capitals, as on the canvas; the capitals start
-    // level with the badge's top.
-    let marker = Rect::from_center_size(
-        pos2(left + theme::ICON_SMALL / 2.0, badge.top() + cap / 2.0),
+    let marker = Rect::from_min_size(
+        pos2(left, badge.top() + crate::views::canvas::MARKER_DROP),
         egui::Vec2::splat(theme::ICON_SMALL),
     );
     let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
@@ -189,7 +189,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
-    let title_top = badge.top() - (crate::widgets::baseline(&probe) - cap);
+    let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
     let line_h = probe.size().y;
     if let Some(mut buf) = editing {
         // Edited in place: the same font, at the title's place, with no box around it.
@@ -267,16 +267,9 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         }
     }
 
-    let mut sub = vec![format!("{} {}", m.brand(), m.model())];
-    sub.extend(specs::inches(m));
-    let sub = sub.join(" · ");
-    let sg = truncated(
-        ui,
-        &sub,
-        egui::FontId::proportional(12.0),
-        theme::TEXT3,
-        width - 20.0,
-    );
+    // What it is, as under the tile's name; the port and card are on line two.
+    let sub = specs::identity(m);
+    let sg = truncated(ui, &sub, sub_font(), theme::TEXT3, width - 20.0);
     // Ends level with the badge's bottom, never below it.
     let sub_rect = Rect::from_min_size(pos2(left, badge.bottom() - sg.size().y), sg.size());
     // The icon's bottom sits on the subtitle's baseline.
@@ -305,11 +298,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         out.push(Command::Open(m.spec_search_url()));
     }
 
-    // Under the badge: the graphics card and the output (they can't be changed here),
+    // Under the badge: the port, then the graphics card (they can't be changed here),
     // cut with … when the panel is narrow, in full on hover.
     let conn = specs::connection_line(&app.i18n, m);
     let conn_w = rect.right() - badge.left();
-    let font = egui::FontId::proportional(12.0);
+    let font = sub_font();
     let full_w = ui
         .painter()
         .layout_no_wrap(conn.clone(), font.clone(), theme::TEXT3)
@@ -327,6 +320,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     if cut {
         hover.on_hover_text(conn);
     }
+}
+
+/// The header's small lines, as the tile's subtitle.
+fn sub_font() -> egui::FontId {
+    egui::FontId::proportional(11.0)
 }
 
 /// The header's height: the badge row and the connection line under it.

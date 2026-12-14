@@ -24,7 +24,10 @@ impl SeraphimApp {
                     ui.interactive = !ui.interactive;
                 }
             }
-            Command::SetWidgetFps(fps) => self.settings.preview.widget_fps = fps,
+            Command::SetWidgetFps(fps, adaptive) => {
+                self.settings.preview.widget_fps = fps;
+                self.settings.preview.widget_fps_adaptive = adaptive;
+            }
             Command::SetFps(fps, adaptive) => {
                 ui.fps = fps;
                 ui.fps_adaptive = adaptive;
@@ -45,11 +48,18 @@ impl SeraphimApp {
                 ui.pinned = !ui.pinned;
                 self.restack(ctx);
             }
+            Command::LookForMpv => self.look_for_mpv(ctx),
+            Command::DownloadUpdate => self.download_update(ctx),
+            Command::InstallUpdate => self.install_update(ctx),
+            Command::RollbackUpdate => self.rollback_update(ctx),
             Command::CheckUpdates => {
-                if self.settings.window.check_updates && !self.is_demo() {
+                let build = seraphim_core::update::BuildKind::current();
+                if let Some(channel) = self.settings.window.channel_for(build)
+                    && self.settings.window.check_updates
+                    && !self.is_demo()
+                {
                     let repaint = ctx.clone();
                     self.update_status = "checking".to_owned();
-                    let channel = self.settings.window.update_channel;
                     self.update_channel = channel;
                     self.update_rx = seraphim_win::update::start(
                         seraphim_core::update::REPO,
@@ -276,20 +286,10 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => {
-                // Another monitor chosen: a focused Timer was another screen's.
-                let gdi = self
-                    .monitors()
-                    .iter()
-                    .find(|m| m.key == key)
-                    .map(|m| m.gdi_name.clone());
-                if self.timer_focus.is_some() && self.timer_focus != gdi {
-                    self.timer_focus = None;
-                }
                 self.selected = Some(key);
             }
             Command::Deselect => {
                 self.selected = None;
-                self.timer_focus = None;
             }
             // A toggle: on until clicked again. The demo marks its tiles instead.
             Command::Identify if self.identifying() => {
@@ -570,7 +570,17 @@ impl SeraphimApp {
             Command::SetShowPreview(on) => {
                 // Off: what waits in Preview is thrown away and every section goes Live;
                 // no screen changes.
-                if !on {
+                // On: the sections with nothing on the screen go to Preview, ready to set
+                // up; what shows stays Live.
+                if on {
+                    let ids: Vec<String> = self
+                        .monitors()
+                        .iter()
+                        .filter(|m| m.mirror_of.is_none())
+                        .map(|m| m.key.id())
+                        .collect();
+                    self.show.preview_empty(ids.iter().map(String::as_str));
+                } else {
                     self.show.drop_previews();
                 }
                 self.settings.ui.show_preview = on;
@@ -585,9 +595,6 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
             Command::OpenPatternWindow(target) => {
-                if target.is_none() {
-                    self.timer_focus = None;
-                }
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
                 if let Some(k) = &target
@@ -621,6 +628,9 @@ impl SeraphimApp {
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::UseCamera(Some(device)) => {
+                if self.mpv_found.is_none() {
+                    self.look_for_mpv(ctx);
+                }
                 // Kept as the media's source (it comes back after a restart), not in the
                 // recent list.
                 self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
@@ -677,8 +687,16 @@ impl SeraphimApp {
                     tracing::warn!(error = %e, "cameras not listed");
                 }
             }
-            Command::PlaySound(i) => self.press_sound(i, false),
-            Command::SoundBack(i) => self.press_sound(i, true),
+            Command::PlaySound(i) => self.press_sound(i, seraphim_core::playlist::How::Key),
+            Command::SoundBack(i) => self.press_sound(i, seraphim_core::playlist::How::KeyBack),
+            Command::ClickSound(i, double) => self.press_sound(
+                i,
+                if double {
+                    seraphim_core::playlist::How::DoubleClick
+                } else {
+                    seraphim_core::playlist::How::Click
+                },
+            ),
             Command::StopSounds => self.stop_sounds(),
             Command::StopSound(i) => {
                 if self.sound_playing() == Some(i) {
@@ -691,19 +709,18 @@ impl SeraphimApp {
             Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
             Command::ChooseSound(slot) => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        self.i18n.t("filter-sounds"),
-                        &[
-                            seraphim_core::sounds::SOUND_TYPES,
-                            seraphim_core::playlist::PLAYLIST_TYPES,
-                        ]
-                        .concat(),
-                    )
-                    .pick_file()
-                {
-                    self.put_sound(ctx, slot, &path);
-                }
+                let dialog = rfd::FileDialog::new().add_filter(
+                    self.i18n.t("filter-sounds"),
+                    &[
+                        seraphim_core::sounds::SOUND_TYPES,
+                        seraphim_core::playlist::PLAYLIST_TYPES,
+                    ]
+                    .concat(),
+                );
+                let title = self.i18n.t("file-dialog-sound");
+                self.pick_file(ctx, dialog, title, move |p| {
+                    super::media::Picked::Sound(slot, p)
+                });
             }
             Command::SetBellsAtZero(on) => {
                 self.settings.sounds.bells_at_zero = on;

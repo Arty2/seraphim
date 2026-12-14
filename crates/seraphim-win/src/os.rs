@@ -124,6 +124,63 @@ pub fn accent_rgb() -> Option<[u8; 3]> {
     })
 }
 
+/// PATH as saved now (the user's, then the system's), environment names expanded:
+/// unlike this process's own PATH, it includes folders added since Seraphim started (an
+/// install with winget or Scoop).
+pub fn saved_path() -> Vec<std::path::PathBuf> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    use windows::core::{PCWSTR, w};
+    let read = |key: HKEY, sub: PCWSTR| -> Option<String> {
+        let mut size = 0u32;
+        // SAFETY: a size query: no buffer, `size` valid for the write.
+        unsafe {
+            RegGetValueW(
+                key,
+                sub,
+                w!("Path"),
+                RRF_RT_REG_SZ,
+                None,
+                None,
+                Some(&mut size),
+            )
+        }
+        .ok()
+        .ok()?;
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` holds `size` bytes; REG_EXPAND_SZ comes back expanded.
+        unsafe {
+            RegGetValueW(
+                key,
+                sub,
+                w!("Path"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        }
+        .ok()
+        .ok()?;
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    };
+    [
+        read(HKEY_CURRENT_USER, w!("Environment")),
+        read(
+            HKEY_LOCAL_MACHINE,
+            w!("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+    .filter(|p| !p.as_os_str().is_empty())
+    .collect()
+}
+
 /// Whether the taskbar is light (Settings → Personalization → Colors → Windows mode).
 pub fn light_taskbar() -> bool {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};

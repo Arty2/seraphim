@@ -10,7 +10,7 @@ use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 
-use crate::app::{Command, SeraphimApp};
+use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::theme;
 
 pub const SWATCH: f32 = 28.0;
@@ -82,9 +82,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         paint_blank(ui, inner);
         false
     };
-    // No outline of its own (no Preview or Live colour): only a line while hovered, so
-    // it reads as a button.
-    if resp.hovered() {
+    // A plain line (no Preview or Live colour) whenever it shows something, so its
+    // picture doesn't run into the tile; blank, only while hovered, so it reads as a
+    // button.
+    if showing || resp.hovered() {
         ui.painter().rect_stroke(
             rect,
             CornerRadius::ZERO,
@@ -110,11 +111,29 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     if let Some(what) = waiting_list(app, m) {
         tip = format!("{tip}\n{what}");
     }
+    // Held: everything waiting in Preview on this screen goes (Live stays). The release
+    // that ends the hold doesn't also open the panel.
+    let held_id = resp.id.with("held_cleared");
+    let waits = app
+        .screen_id(&m.gdi_name)
+        .is_some_and(|id| app.show.screen(&id).holds_in_preview());
+    if waits && crate::widgets::long_press(ui, &resp, rect) {
+        out.push(Command::Screen(
+            m.gdi_name.clone(),
+            ScreenEdit::ClearPreview,
+        ));
+        ui.ctx().data_mut(|d| d.insert_temp(held_id, true));
+    }
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let after_hold = ui.input(|i| i.pointer.any_released())
+        && ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(held_id))
+            .is_some();
     // The pattern window, for this monitor.
-    if resp.clicked() {
+    if resp.clicked() && !after_hold {
         out.push(Command::OpenPatternWindow(Some(m.key.clone())));
     }
 }

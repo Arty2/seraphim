@@ -118,9 +118,16 @@ fn main() {
         announce_crashes(logs, unclean);
     }
     let result = run(dirs, i18n, demo, instance);
-    // A clean exit, however it went: the next start doesn't look for a crash.
+    // A clean exit, however it went: the next start doesn't look for a crash. Only this
+    // run's marker: after an update's handover it's the new copy's.
     if let Some(logs) = &logs {
-        let _ = std::fs::remove_file(logs.join(seraphim_core::crash::RUNNING));
+        let marker = logs.join(seraphim_core::crash::RUNNING);
+        let mine = std::fs::read_to_string(&marker).ok().is_none_or(|t| {
+            seraphim_core::crash::running_pid(&t).is_none_or(|p| p == std::process::id())
+        });
+        if mine {
+            let _ = std::fs::remove_file(marker);
+        }
     }
     if let Err(e) = result {
         tracing::error!("{e:#}");
@@ -228,6 +235,7 @@ fn run(
         settings_writable,
         demo,
         instance,
+        transparent: settings.window.widget_transparent,
     };
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -238,7 +246,9 @@ fn run(
         .with_inner_size(DEFAULT_SIZE)
         // The full window is never on top; only the pinned widget is.
         .with_window_level(app::window_level(false))
-        .with_visible(!in_tray);
+        .with_visible(!in_tray)
+        // For the widget's see-through background (Settings → App Windows), as set at start.
+        .with_transparent(startup.transparent);
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),
