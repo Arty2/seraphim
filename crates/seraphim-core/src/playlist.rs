@@ -4,6 +4,9 @@
 //! Its key (Ctrl+digit, or a click) starts it, and while it plays goes to the next entry;
 //! Ctrl+Shift+digit goes back one (a stream: stops). A stream with nothing after it
 //! starts again. Pure: tested here.
+//!
+//! An entry's `#EXTINF` length is kept, so the soundboard can show it before the entry
+//! has played.
 
 use std::path::Path;
 
@@ -23,6 +26,9 @@ pub struct Entry {
     pub location: String,
     /// Its title from the playlist (`#EXTINF`), if it has one.
     pub title: Option<String>,
+    /// Its length in seconds from the playlist (`#EXTINF`), if it gives one (`-1`, a
+    /// stream's or an unknown length, is none).
+    pub seconds: Option<u32>,
 }
 
 impl Entry {
@@ -91,15 +97,21 @@ pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistErro
     };
     let mut out = Vec::new();
     let mut title = None;
+    let mut seconds = None;
     for line in text.lines().map(str::trim) {
         if line.is_empty() {
             continue;
         }
         if let Some(info) = line.strip_prefix("#EXTINF:") {
-            title = info
-                .split_once(',')
-                .map(|(_, t)| t.trim().to_owned())
-                .filter(|t| !t.is_empty());
+            let (length, name) = info.split_once(',').unwrap_or((info, ""));
+            title = Some(name.trim().to_owned()).filter(|t| !t.is_empty());
+            // The length may carry attributes after it (`123 tvg-id="…"`).
+            seconds = length
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse::<f64>().ok())
+                .filter(|n| n.is_finite() && *n > 0.0)
+                .map(|n| n.round().min(f64::from(u32::MAX)) as u32);
             continue;
         }
         if line.starts_with('#') {
@@ -114,6 +126,7 @@ pub fn parse_m3u(bytes: &[u8], folder: &Path) -> Result<Vec<Entry>, PlaylistErro
         out.push(Entry {
             location,
             title: title.take(),
+            seconds: seconds.take(),
         });
     }
     if out.is_empty() {
@@ -153,8 +166,10 @@ fn is_absolute(s: &str) -> bool {
 pub fn written(entries: &[Entry]) -> String {
     let mut out = String::from("\u{feff}#EXTM3U\r\n");
     for e in entries {
-        if let Some(t) = &e.title {
-            out.push_str(&format!("#EXTINF:-1,{t}\r\n"));
+        if e.title.is_some() || e.seconds.is_some() {
+            let length = e.seconds.map_or_else(|| "-1".to_owned(), |s| s.to_string());
+            let title = e.title.as_deref().unwrap_or_default();
+            out.push_str(&format!("#EXTINF:{length},{title}\r\n"));
         }
         out.push_str(&e.location);
         out.push_str("\r\n");
@@ -244,6 +259,27 @@ pub fn after_end(entries: &[Entry], at: usize) -> Option<usize> {
     (at + 1 < entries.len()).then_some(at + 1)
 }
 
+/// The tracks before and after entry `at` of `n`, as a player's Back and Next go: none
+/// past either end, unless `wrap` (a playlist looping all of it) goes round. A single
+/// track has neither.
+pub fn neighbours(n: usize, at: usize, wrap: bool) -> (Option<usize>, Option<usize>) {
+    if n < 2 {
+        return (None, None);
+    }
+    let at = at.min(n - 1);
+    let before = match at {
+        0 if wrap => Some(n - 1),
+        0 => None,
+        _ => Some(at - 1),
+    };
+    let after = match at + 1 {
+        k if k < n => Some(k),
+        _ if wrap => Some(0),
+        _ => None,
+    };
+    (before, after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +298,8 @@ mod tests {
             folder().join("music\\01 overture.mp3")
         );
         assert_eq!(e[0].label(), "Overture");
+        assert_eq!(e[0].seconds, Some(123));
+        assert_eq!(e[2].seconds, None, "-1 is no length");
         assert!(e[1].is_stream() && !e[0].is_stream());
         assert_eq!(e[1].label(), "https://radio.example.com/live");
         assert_eq!(e[2].location, "D:\\Show\\walk-in.flac");
@@ -312,6 +350,7 @@ mod tests {
             .map(|l| Entry {
                 location: (*l).into(),
                 title: None,
+                seconds: None,
             })
             .collect();
         // A single file: play from the start; back stops.
@@ -330,11 +369,27 @@ mod tests {
             .map(|l| Entry {
                 location: (*l).into(),
                 title: None,
+                seconds: None,
             })
             .collect();
         assert_eq!(press(&streams, true, 0, true, false), Press::Play(1));
         assert_eq!(press(&streams[..1], true, 0, true, false), Press::Play(0));
         assert_eq!(press(&streams, true, 0, true, true), Press::Stop);
         assert_eq!(press(&[], true, 0, false, false), Press::Stop);
+    }
+
+    #[test]
+    fn neighbours_stop_at_the_ends_unless_the_list_wraps() {
+        assert_eq!(neighbours(1, 0, true), (None, None), "a single track");
+        assert_eq!(neighbours(3, 0, false), (None, Some(1)));
+        assert_eq!(neighbours(3, 1, false), (Some(0), Some(2)));
+        assert_eq!(neighbours(3, 2, false), (Some(1), None));
+        assert_eq!(neighbours(3, 2, true), (Some(1), Some(0)));
+        assert_eq!(neighbours(3, 0, true), (Some(2), Some(1)));
+        assert_eq!(
+            neighbours(2, 9, false),
+            (Some(0), None),
+            "past the end: the last"
+        );
     }
 }

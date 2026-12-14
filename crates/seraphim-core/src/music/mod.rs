@@ -33,6 +33,35 @@ const MASTER_GAIN: f32 = 0.75;
 /// How fast the limiter lets go after it pulls a peak down, seconds.
 const LIMITER_RELEASE_S: f32 = 0.25;
 
+/// What a piece is, read from its seed without making it: for showing a piece before it
+/// plays (the soundboard's next one).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Piece {
+    pub style: Style,
+    /// What plays its melody.
+    pub lead: Bell,
+    /// What plays its chords.
+    pub comp: composer::Comp,
+    /// Its tempo, BPM.
+    pub bpm: f64,
+}
+
+impl Piece {
+    /// The piece seed `seed` plays, as [`WaitingMusic::new`] would make it.
+    pub fn of(seed: u64) -> Self {
+        let style = Style::of_seed(seed);
+        let mut rng = Rng::new(seed);
+        let lead = style.pick_lead(&mut rng);
+        let composer = Composer::new(rng, style);
+        Self {
+            style,
+            lead,
+            comp: composer.ensemble().comp,
+            bpm: composer.bpm(),
+        }
+    }
+}
+
 /// A piece of waiting music, from its seed: the same seed, the same music.
 #[derive(Debug)]
 pub struct WaitingMusic {
@@ -238,6 +267,18 @@ mod tests {
         let mut out = vec![0.0; (SAMPLE_RATE * secs) as usize * CHANNELS];
         m.fill(&mut out);
         out
+    }
+
+    #[test]
+    fn a_piece_reads_as_it_plays() {
+        for seed in [1, 42, 777, 123_456] {
+            let music = WaitingMusic::new(seed);
+            let piece = Piece::of(seed);
+            assert_eq!(piece.style, music.style());
+            assert_eq!(piece.lead, music.lead());
+            assert_eq!(piece.comp, music.ensemble().comp);
+            assert!((piece.bpm - music.bpm()).abs() < f64::EPSILON);
+        }
     }
 
     #[test]

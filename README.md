@@ -63,7 +63,9 @@ The soundboard plays your sounds and playlists from <kbd>Ctrl</kbd>+<kbd>1</kbd>
 fading in and out. Button <kbd>0</kbd> plays waiting music that Seraphim makes as it goes, never
 quite the same twice: bright pop, jazzy lounge, electro swing or late-night noir jazz.
 Hold it, or <kbd>Shift</kbd>+click, for the next piece; Seraphim picks it ahead, so you can
-see what comes next.
+see what comes next. Hover a button, or right-click it, for its popup: the tracks before and
+after with their lengths, Back, Play/Pause, Stop and Next, and Loop on one track or the whole
+list.
 
 ### Handle other apps' windows
 

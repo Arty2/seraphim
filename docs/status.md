@@ -69,6 +69,13 @@ real monitors.
   slow noir jazz, with a muted trumpet, Rhodes, upright bass, horn stabs, ride and
   brushes. Hear any with `cargo run -p seraphim-core --release --example waiting-music --
   <seed> 2 out.wav [pop|lounge|swing|noir]`.
+- **Soundboard popup** (Linux-checked: fmt, core tests, clippy for Windows; not run):
+  hovering or right-clicking button 0 or your own sound opens `views::sound_popup` in place
+  of its tip and Replace menu: the tracks before and after with their lengths (`#EXTINF`, or
+  read by Media Foundation off the UI thread: `sound::lengths`), Back, Play/Pause (the
+  player pauses: `Sounds::pause`), Stop, Next, and Loop in three ways
+  (`settings::LoopMode`, `[sounds] looping_one`). The music's rows read its pieces
+  (`music::Piece`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

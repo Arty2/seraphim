@@ -321,6 +321,9 @@ pub struct SoundSettings {
     pub fade_at_zero: bool,
     /// The buttons that loop, by number, comma-separated (`4, 5`): [`Self::looping`].
     pub looping: String,
+    /// The buttons that loop their one entry (a playlist's current one), in the same
+    /// form: [`Self::loop_mode`].
+    pub looping_one: String,
     /// The waiting music's piece (button 0), kept until it's shuffled; 0 before the
     /// first.
     pub music_seed: u32,
@@ -329,36 +332,83 @@ pub struct SoundSettings {
 /// The highest seed the waiting music keeps (six digits, read out and typed back).
 pub const MUSIC_SEED_MAX: u32 = 999_999;
 
-impl SoundSettings {
-    /// Whether button `slot` (0-based) loops: plays again from the start when it ends.
-    pub fn looping(&self, slot: usize) -> bool {
-        self.loop_slots().contains(&slot)
-    }
+/// How a soundboard button loops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoopMode {
+    /// Plays once (a playlist: to its last entry).
+    #[default]
+    Off,
+    /// Plays its one entry again and again (a playlist: the entry playing).
+    One,
+    /// Plays again from the start when it ends (a playlist: from its first entry).
+    All,
+}
 
-    /// Sets button `slot` (0-based) looping or not.
-    pub fn set_looping(&mut self, slot: usize, on: bool) {
-        let mut slots = self.loop_slots();
-        slots.retain(|s| *s != slot);
-        if on {
-            slots.push(slot);
+impl LoopMode {
+    /// The next mode in the popup's Loop button's turn: Off, One, All (a single file
+    /// skips All: for it they're the same).
+    pub fn next(self, playlist: bool) -> Self {
+        match (self, playlist) {
+            (Self::Off, _) => Self::One,
+            (Self::One, true) => Self::All,
+            _ => Self::Off,
         }
-        slots.sort_unstable();
-        self.looping = slots
-            .iter()
-            .map(|s| (s + 1).to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
+    }
+}
+
+impl SoundSettings {
+    /// Whether button `slot` (0-based) loops, either way ([`Self::loop_mode`]).
+    pub fn looping(&self, slot: usize) -> bool {
+        self.loop_mode(slot) != LoopMode::Off
     }
 
-    /// The looping buttons (0-based); numbers that aren't buttons are left out.
-    fn loop_slots(&self) -> Vec<usize> {
-        self.looping
-            .split(',')
-            .filter_map(|n| n.trim().parse::<usize>().ok())
-            .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
-            .map(|n| n - 1)
-            .collect()
+    /// How button `slot` (0-based) loops. Listed both ways (a file edited by hand):
+    /// Single.
+    pub fn loop_mode(&self, slot: usize) -> LoopMode {
+        if slots_in(&self.looping_one).contains(&slot) {
+            LoopMode::One
+        } else if slots_in(&self.looping).contains(&slot) {
+            LoopMode::All
+        } else {
+            LoopMode::Off
+        }
     }
+
+    /// Sets button `slot` (0-based) looping (from the start: All) or not.
+    pub fn set_looping(&mut self, slot: usize, on: bool) {
+        self.set_loop_mode(slot, if on { LoopMode::All } else { LoopMode::Off });
+    }
+
+    /// Sets how button `slot` (0-based) loops.
+    pub fn set_loop_mode(&mut self, slot: usize, mode: LoopMode) {
+        self.looping = with_slot(&self.looping, slot, mode == LoopMode::All);
+        self.looping_one = with_slot(&self.looping_one, slot, mode == LoopMode::One);
+    }
+}
+
+/// The buttons (0-based) in a list of button numbers (`4, 5`); numbers that aren't
+/// buttons are left out.
+fn slots_in(list: &str) -> Vec<usize> {
+    list.split(',')
+        .filter_map(|n| n.trim().parse::<usize>().ok())
+        .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
+        .map(|n| n - 1)
+        .collect()
+}
+
+/// A list of button numbers with button `slot` (0-based) in it or not, in order.
+fn with_slot(list: &str, slot: usize, on: bool) -> String {
+    let mut slots = slots_in(list);
+    slots.retain(|s| *s != slot);
+    if on {
+        slots.push(slot);
+    }
+    slots.sort_unstable();
+    slots
+        .iter()
+        .map(|s| (s + 1).to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Default for SoundSettings {
@@ -369,6 +419,7 @@ impl Default for SoundSettings {
             chime_at_warning: false,
             fade_at_zero: false,
             looping: String::new(),
+            looping_one: String::new(),
             music_seed: 0,
         }
     }
@@ -884,6 +935,7 @@ impl Settings {
         );
         v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
         v.string("sounds", "looping", &mut self.sounds.looping);
+        v.string("sounds", "looping_one", &mut self.sounds.looping_one);
         v.range(
             "sounds",
             "music_seed",
@@ -1817,6 +1869,20 @@ mod tests {
         // Not buttons: left out.
         s.looping = "0, x, 3, 500".into();
         assert!(s.looping(2) && !s.looping(0));
+        // Three ways: Single moves a button off the All list, and back.
+        s.set_loop_mode(2, LoopMode::One);
+        assert_eq!((s.looping.as_str(), s.looping_one.as_str()), ("", "3"));
+        assert_eq!(s.loop_mode(2), LoopMode::One);
+        assert!(s.looping(2));
+        s.set_loop_mode(2, LoopMode::All);
+        assert_eq!((s.looping.as_str(), s.looping_one.as_str()), ("3", ""));
+        s.set_loop_mode(2, LoopMode::Off);
+        assert_eq!(s.loop_mode(2), LoopMode::Off);
+        // The Loop button's turn: a single file has no All.
+        assert_eq!(LoopMode::Off.next(true), LoopMode::One);
+        assert_eq!(LoopMode::One.next(true), LoopMode::All);
+        assert_eq!(LoopMode::All.next(true), LoopMode::Off);
+        assert_eq!(LoopMode::One.next(false), LoopMode::Off);
     }
 
     use super::*;
@@ -2049,6 +2115,7 @@ mod tests {
         s.sounds.fade_at_zero = true;
         s.sounds.set_looping(3, true);
         s.sounds.set_looping(10, true);
+        s.sounds.set_loop_mode(6, LoopMode::One);
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {

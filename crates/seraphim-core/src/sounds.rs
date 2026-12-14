@@ -5,7 +5,8 @@
 //! Ctrl+1 … Ctrl+9). The shipped ones come in the release zip (made by `tools/make-assets`);
 //! replacing a file switches its sound, and a missing one leaves its button empty.
 //! Windows plays them, decoding whatever it supports: WAV, MP3, WMA, AAC/M4A, FLAC.
-//! Pure: tested here.
+//! Also how the soundboard's popups show a length ([`clock`]) and a long name
+//! ([`middle_cut`]). Pure: tested here.
 
 /// The fewest buttons there are: the built-in sounds and one empty to add another. More
 /// come as files are added (always one empty after the last), up to [`MAX_SLOTS`].
@@ -159,9 +160,45 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
         .find(|n| !taken(n))
 }
 
+/// A time as a clock reads it: `m:ss`, or `h:mm:ss` from an hour.
+pub fn clock(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// `name` cut in its middle to what `fits`, so its end (the extension and a little
+/// before it) still shows: `applause-long-versi…sounds.mp3`.
+pub fn middle_cut(name: &str, fits: impl Fn(&str) -> bool) -> String {
+    /// Characters kept before the extension, besides it.
+    const TAIL_BEFORE_DOT: usize = 6;
+    /// The fewest characters kept at the end.
+    const TAIL_MIN: usize = 10;
+    if fits(name) {
+        return name.to_owned();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let ext = name.rfind('.').map_or(0, |dot| name[dot..].chars().count());
+    let keep = (ext + TAIL_BEFORE_DOT).max(TAIL_MIN).min(chars.len());
+    let tail: String = chars[chars.len() - keep..].iter().collect();
+    let mut head = chars.len() - keep;
+    loop {
+        let cut = format!("{}…{tail}", chars[..head].iter().collect::<String>());
+        if head <= 1 || fits(&cut) {
+            return cut;
+        }
+        head -= 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn the_folder_numbers_the_buttons() {
@@ -261,5 +298,25 @@ mod tests {
         // Full level on its first sample: its moment is exact. 12 ms at 48 kHz.
         let c = click(48_000);
         assert!((c[0] - PEAK).abs() < 1e-6 && c.len() == 576);
+    }
+
+    #[test]
+    fn clocks_read_minutes_and_hours() {
+        assert_eq!(clock(Duration::from_secs(0)), "0:00");
+        assert_eq!(clock(Duration::from_secs(245)), "4:05");
+        assert_eq!(clock(Duration::from_secs(48 * 60 + 36)), "48:36");
+        assert_eq!(clock(Duration::from_secs(3600 + 62)), "1:01:02");
+    }
+
+    #[test]
+    fn names_are_cut_in_the_middle_keeping_their_end() {
+        let fits = |n: usize| move |s: &str| s.chars().count() <= n;
+        assert_eq!(middle_cut("short.mp3", fits(40)), "short.mp3");
+        let long = "applause-long-version-for-the-closing-of-the-evening-sounds.mp3";
+        let cut = middle_cut(long, fits(30));
+        assert_eq!(cut, "applause-long-versi…sounds.mp3");
+        assert_eq!(cut.chars().count(), 30);
+        // Never cut to nothing at the front.
+        assert!(middle_cut(long, fits(3)).starts_with('a'));
     }
 }

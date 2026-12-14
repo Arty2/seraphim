@@ -6,13 +6,16 @@
 //! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
 //! going to the next, Ctrl+Shift back.
 //! A sound or playlist file dropped on a slot loads it.
-//! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
+//! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
+//! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
+//! Loop and Replace; the others show a tip. The Inspector's toggle sits at the top (Graphical
 //! view only), with an em dash under it; the volume menu at the bottom; the buttons
 //! scroll between them when the window is short.
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
 
+use super::sound_popup::Subject;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
@@ -78,6 +81,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             );
             volume(ui, app, at, out);
         });
+    super::sound_popup::show(ui.ctx(), app, out);
 }
 
 /// The Inspector's toggle, centred at the top of the bar, and an em dash under it.
@@ -133,6 +137,7 @@ const TOGGLE_DASH_GAP: f32 = 6.0;
 fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let sounds = slots(&app.folders.sound_files);
     let playing = app.sound_playing();
+    let paused = app.sound_paused();
     let time = ui.input(|i| i.time);
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let ctrl = ui.input(|i| i.modifiers.command);
@@ -171,8 +176,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .circle_stroke(r.center(), LOOP_RING, Stroke::new(1.5, color));
         }
         if on {
-            // Playing: the moving bars in the accent; a circle round them when looping.
-            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+            // Playing: the moving bars in the accent (still while paused); a circle round
+            // them when looping.
+            let moving = paused != Some(i);
+            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), moving, time);
         } else {
             let icon = match (sound, i) {
                 (None, _) => Icon::AddAlt,
@@ -199,59 +206,26 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 theme::TEXT2,
             );
         }
-        let name = match sound {
-            Some(n) => seraphim_core::sounds::display_name(n).to_owned(),
-            None => app.i18n.t("sound-empty"),
-        };
-        let list = sound
-            .as_deref()
-            .is_some_and(seraphim_core::playlist::is_playlist);
-        let mut tip = match (i < seraphim_core::sounds::KEYED_SLOTS, list) {
-            (true, true) => app.i18n.t_args(
-                "sound-playlist-tip",
-                &[("name", name.into()), ("n", key_digit(i).into())],
-            ),
-            (true, false) => app.i18n.t_args(
-                "sound-tip",
-                &[("name", name.into()), ("n", key_digit(i).into())],
-            ),
-            (false, _) => name,
-        };
-        if looping {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-looping"));
-        }
-        if sound.is_some() && custom {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-loop-tip"));
-        }
-        if let Some(entry) = app.sound_entry(i) {
-            tip.push('\n');
-            tip.push_str(
-                &app.i18n
-                    .t_args("sound-now", &[("entry", entry.to_owned().into())]),
-            );
-        }
-        if app.sounds_copying.contains(&i) {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-copying"));
-        }
-        // A problem it had: an orange outline, and why in its tip.
-        if let Some(note) = app.sound_notes.get(&i) {
+        let own = sound.is_some() && custom;
+        // A problem it had: an orange outline (why, in its popup or tip).
+        if app.sound_notes.contains_key(&i) {
             ui.painter().circle_stroke(
                 r.center(),
                 BUTTON / 2.0 - 1.0,
                 Stroke::new(1.5, theme::WARNING_ORANGE),
             );
-            tip.push('\n');
-            tip.push_str(note);
         }
-        let resp = resp
-            .on_hover_text(tip)
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let resp = if own && !dragging {
+            // Your own sounds: the popup, in place of a tip.
+            super::sound_popup::track(ui, &resp, Subject::Sound(i));
+            resp
+        } else {
+            super::sound_popup::forget(ui.ctx(), Subject::Sound(i));
+            resp.on_hover_text(cue_tip(app, i, sound.as_deref()))
+        }
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
         // Long press or Shift+click: Loop on or off (the user's own sounds); else a sound
         // plays, an empty slot asks for a file.
-        let own = sound.is_some() && custom;
         let held = if own { long_press(ui, &resp) } else { Held::No };
         if held == Held::Long {
             out.push(Command::SetLooping(i, !looping));
@@ -261,11 +235,6 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             } else {
                 Command::ChooseSound(i)
             });
-        }
-        // Right-click: Replace…, on the user's own sounds (the built-in ones aren't
-        // replaced here, as dropping skips them).
-        if sound.is_some() && custom {
-            slot_menu(&resp, app, i, out);
         }
         ui.add_space(6.0);
     }
@@ -302,26 +271,16 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
             theme::TEXT2,
         );
     }
-    let mut tip = app.i18n.t("music-tip");
-    if let Some(seed) = app.music_seed {
-        tip.push('\n');
-        tip.push_str(
-            &app.i18n
-                .t_args("music-seed", &[("seed", seed.to_string().into())]),
-        );
-    }
-    if let Some(note) = &app.music_note {
+    if app.music_note.is_some() {
         ui.painter().circle_stroke(
             r.center(),
             BUTTON / 2.0 - 1.0,
             Stroke::new(1.5, theme::WARNING_ORANGE),
         );
-        tip.push('\n');
-        tip.push_str(note);
     }
-    let resp = resp
-        .on_hover_text(tip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // Its popup, in place of a tip: its pieces and transport.
+    super::sound_popup::track(ui, &resp, Subject::Music);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     // Long press or Shift+click: a new piece; a click, on or off.
     let held = long_press(ui, &resp);
     if held == Held::Long {
@@ -329,7 +288,6 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     } else if held == Held::No && resp.clicked() {
         out.push(Command::ToggleMusic);
     }
-    // No right-click menu: nothing can be put on it.
     ui.add_space(6.0);
 }
 
@@ -380,20 +338,30 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
         });
 }
 
-/// A user's sound button's right-click menu: Replace… alone (playing, stopping and Loop
-/// are on the button and its keys), as wide as its one row.
-fn slot_menu(resp: &egui::Response, app: &SeraphimApp, i: usize, out: &mut Vec<Command>) {
-    egui::Popup::context_menu(resp)
-        .frame(popup_frame())
-        .show(|ui| {
-            crate::widgets::menu_begin_fit(ui);
-            if crate::widgets::menu_row(ui, None, &app.i18n.t("sound-menu-replace"), None, true)
-                .clicked()
-            {
-                out.push(Command::ChooseSound(i));
-                ui.close();
-            }
-        });
+/// The tip of a button without a popup: an empty slot's, or a built-in cue's (its name,
+/// its keys, a problem it had).
+fn cue_tip(app: &SeraphimApp, i: usize, sound: Option<&str>) -> String {
+    let Some(file) = sound else {
+        return app.i18n.t("sound-empty");
+    };
+    let name = seraphim_core::sounds::display_name(file).to_owned();
+    let mut tip = if i < seraphim_core::sounds::KEYED_SLOTS {
+        app.i18n.t_args(
+            "sound-tip",
+            &[("name", name.into()), ("n", key_digit(i).into())],
+        )
+    } else {
+        name
+    };
+    if app.sounds_copying.contains(&i) {
+        tip.push('\n');
+        tip.push_str(&app.i18n.t("sound-copying"));
+    }
+    if let Some(note) = app.sound_notes.get(&i) {
+        tip.push('\n');
+        tip.push_str(note);
+    }
+    tip
 }
 
 /// How long a button is held for its long press (Loop; on button 0 a new piece), seconds:

@@ -4,19 +4,22 @@
 //! can open).
 //!
 //! One sound at a time: another starts at full level at once while the one before fades
-//! out under it; a stop fades out. Every fade takes [`FADE_MS`]. A sound that ends, or
+//! out under it; a stop fades out. Every fade takes [`FADE_MS`]. What plays can be paused
+//! and resumed, and tells how far it has got ([`Sounds::progress`]). A sound that ends, or
 //! can't be played, is reported ([`Sounds::events`]), never stopping anything else. Its
 //! own thread, which pumps messages (MFPlay works through them) and steps the fades.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Media::MediaFoundation::{
-    IMFPMediaPlayer, MF_VERSION, MFP_MEDIAPLAYER_STATE_PLAYING, MFPCreateMediaPlayer,
-    MFSTARTUP_FULL, MFShutdown, MFStartup,
+    IMFPMediaPlayer, MF_PD_DURATION, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
+    MFCreateSourceReaderFromURL, MFP_MEDIAPLAYER_STATE_PLAYING, MFP_POSITIONTYPE_100NS,
+    MFPCreateMediaPlayer, MFSTARTUP_FULL, MFShutdown, MFStartup,
 };
+use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToUInt64};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
@@ -57,6 +60,23 @@ pub enum Failure {
 }
 /// No sound playing (the published slot).
 const NONE: usize = usize::MAX;
+/// Media Foundation counts time in 100-nanosecond units: this many to a millisecond.
+const UNITS_PER_MS: u64 = 10_000;
+
+/// How far the sound playing now has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// Its button.
+    pub slot: usize,
+    /// The id [`Sounds::play`] gave it.
+    pub id: u64,
+    /// How far in.
+    pub position: Duration,
+    /// How long it is; none for a stream, or before it's known.
+    pub length: Option<Duration>,
+    /// Paused ([`Sounds::pause`]).
+    pub paused: bool,
+}
 
 enum Cmd {
     Play {
@@ -67,12 +87,15 @@ enum Cmd {
     },
     Volume(f32),
     Stop,
+    Pause,
+    Resume,
 }
 
 /// The player's thread. Dropping it stops the sound and the thread.
 pub struct Sounds {
     tx: Sender<Cmd>,
     playing: Arc<AtomicUsize>,
+    progress: Arc<Mutex<Option<Progress>>>,
     events: Receiver<SoundEvent>,
     /// The last id [`Self::play`] gave.
     last_id: std::cell::Cell<u64>,
@@ -95,12 +118,15 @@ impl Sounds {
         let (told, events) = channel();
         let playing = Arc::new(AtomicUsize::new(NONE));
         let shown = Arc::clone(&playing);
+        let progress = Arc::new(Mutex::new(None));
+        let far = Arc::clone(&progress);
         std::thread::Builder::new()
             .name("soundboard".into())
-            .spawn(move || run(&rx, &shown, &told, &wake))?;
+            .spawn(move || run(&rx, &shown, &far, &told, &wake))?;
         Ok(Self {
             tx,
             playing,
+            progress,
             events,
             last_id: std::cell::Cell::new(0),
         })
@@ -136,6 +162,21 @@ impl Sounds {
         let _ = self.tx.send(Cmd::Stop);
     }
 
+    /// Pauses what plays, where it is (no fade).
+    pub fn pause(&self) {
+        let _ = self.tx.send(Cmd::Pause);
+    }
+
+    /// Plays on what was paused.
+    pub fn resume(&self) {
+        let _ = self.tx.send(Cmd::Resume);
+    }
+
+    /// How far what plays now has got, if anything plays (or is paused).
+    pub fn progress(&self) -> Option<Progress> {
+        self.progress.lock().ok().and_then(|p| *p)
+    }
+
     /// The button whose sound plays now, if any.
     pub fn playing(&self) -> Option<usize> {
         let s = self.playing.load(Ordering::Relaxed);
@@ -163,6 +204,8 @@ struct Voice {
     fade: (f32, f32, Instant, u32),
     /// Fading out to be dropped.
     leaving: bool,
+    /// Paused: not playing, yet not at its end.
+    paused: bool,
 }
 
 impl Voice {
@@ -187,7 +230,13 @@ impl Drop for Voice {
     }
 }
 
-fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wake: &dyn Fn()) {
+fn run(
+    rx: &Receiver<Cmd>,
+    playing: &AtomicUsize,
+    progress: &Mutex<Option<Progress>>,
+    told: &Sender<SoundEvent>,
+    wake: &dyn Fn(),
+) {
     // SAFETY: COM and Media Foundation for this thread, shut down at its end.
     let ok = unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
@@ -243,6 +292,7 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                             began: false,
                             fade: (start, 1.0, Instant::now(), 1),
                             leaving: false,
+                            paused: false,
                         });
                     }
                     Err(error) => {
@@ -256,6 +306,21 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                 }
             }
             Some(Cmd::Volume(v)) => volume = v,
+            Some(Cmd::Pause) => {
+                for v in voices.iter_mut().filter(|v| !v.leaving && !v.paused) {
+                    // SAFETY: plain COM call on a player owned by this thread.
+                    v.paused = unsafe { v.player.Pause() }.is_ok();
+                }
+                wake();
+            }
+            Some(Cmd::Resume) => {
+                for v in voices.iter_mut().filter(|v| v.paused) {
+                    // SAFETY: plain COM call on a player owned by this thread.
+                    let _ = unsafe { v.player.Play() };
+                    v.paused = false;
+                }
+                wake();
+            }
             Some(Cmd::Stop) => {
                 for v in &mut voices {
                     v.leaving = true;
@@ -277,8 +342,8 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
                 .as_ref()
                 .is_ok_and(|s| *s == MFP_MEDIAPLAYER_STATE_PLAYING);
             v.began |= now_playing;
-            let ended = v.began && !now_playing;
-            let never = !v.began && v.started.elapsed() > v.limit;
+            let ended = v.began && !now_playing && !v.paused;
+            let never = !v.began && !v.paused && v.started.elapsed() > v.limit;
             let faded = v.leaving && level <= 0.001;
             if !v.leaving {
                 let event = match (&state, ended, never) {
@@ -306,11 +371,17 @@ fn run(rx: &Receiver<Cmd>, playing: &AtomicUsize, told: &Sender<SoundEvent>, wak
             }
             !(ended || never || faded || state.is_err())
         });
-        let now = voices
-            .iter()
-            .rev()
-            .find(|v| !v.leaving)
-            .map_or(NONE, |v| v.slot);
+        let current = voices.iter().rev().find(|v| !v.leaving);
+        let now = current.map_or(NONE, |v| v.slot);
+        if let Ok(mut p) = progress.lock() {
+            *p = current.map(|v| Progress {
+                slot: v.slot,
+                id: v.id,
+                position: position(&v.player).unwrap_or_default(),
+                length: length(&v.player),
+                paused: v.paused,
+            });
+        }
         if playing.swap(now, Ordering::Relaxed) != now {
             wake();
         }
@@ -352,6 +423,74 @@ fn open(source: &str) -> Result<IMFPMediaPlayer, String> {
         // Created without an error, yet no player: as good as not opened.
         _ => Err(String::new()),
     }
+}
+
+/// A time Media Foundation gives (in 100 ns units), when it gives one.
+fn time(value: windows::core::Result<PROPVARIANT>) -> Option<Duration> {
+    let value = value.ok()?;
+    // SAFETY: reads a PROPVARIANT this function owns.
+    let units = unsafe { PropVariantToUInt64(&value) }.ok()?;
+    Some(Duration::from_millis(units / UNITS_PER_MS))
+}
+
+/// How far `player` has got.
+fn position(player: &IMFPMediaPlayer) -> Option<Duration> {
+    // SAFETY: plain COM call on a player owned by this thread.
+    time(unsafe { player.GetPosition(&MFP_POSITIONTYPE_100NS) })
+}
+
+/// How long what `player` plays is; none for a live stream (no length, or zero).
+fn length(player: &IMFPMediaPlayer) -> Option<Duration> {
+    // SAFETY: plain COM call on a player owned by this thread.
+    time(unsafe { player.GetDuration(&MFP_POSITIONTYPE_100NS) }).filter(|d| !d.is_zero())
+}
+
+/// How long the sound file at `path` is, read from its header without playing it; none
+/// when it can't be read. Blocks while the file opens: call it off the UI thread, on a
+/// thread with COM and Media Foundation started ([`lengths`] does that).
+fn file_length(path: &str) -> Option<Duration> {
+    let url = HSTRING::from(path);
+    // SAFETY: plain Media Foundation calls; the reader lives for this function.
+    unsafe {
+        let reader = MFCreateSourceReaderFromURL(&url, None).ok()?;
+        // The constant is a negative stream index, passed bit for bit as Windows wants.
+        let source = MF_SOURCE_READER_MEDIASOURCE.0.cast_unsigned();
+        time(reader.GetPresentationAttribute(source, &MF_PD_DURATION)).filter(|d| !d.is_zero())
+    }
+}
+
+/// How long each of these sound files is (none for one that can't be read), read on a
+/// thread of its own; `done` gets them all, in order, when it's through.
+///
+/// # Errors
+///
+/// When the thread can't be started.
+pub fn lengths(
+    paths: Vec<String>,
+    done: impl FnOnce(Vec<Option<Duration>>) + Send + 'static,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("sound-lengths".into())
+        .spawn(move || {
+            // SAFETY: COM and Media Foundation for this thread, shut down at its end.
+            let ok = unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
+                    && MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok()
+            };
+            let found = paths
+                .iter()
+                .map(|p| if ok { file_length(p) } else { None })
+                .collect();
+            if ok {
+                // SAFETY: matches the startup above.
+                unsafe {
+                    let _ = MFShutdown();
+                    CoUninitialize();
+                }
+            }
+            done(found);
+        })?;
+    Ok(())
 }
 
 /// Handles this thread's window messages (MFPlay's own, for opening and playing).

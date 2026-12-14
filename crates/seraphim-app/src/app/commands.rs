@@ -690,6 +690,9 @@ impl SeraphimApp {
             Command::ShuffleMusic => self.shuffle_music(),
             Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
+            Command::SetLoopMode(i, mode) => self.settings.sounds.set_loop_mode(i, mode),
+            Command::SoundTransport(i, t) => self.sound_transport(i, t),
+            Command::MusicBack => self.music_back(),
             Command::ChooseSound(slot) => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(

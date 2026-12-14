@@ -10,7 +10,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
-use audio::SoundPut;
+pub use audio::Transport;
+use audio::{SoundLengths, SoundPut};
 
 /// A profiles file read by Import…: where from, and what it held.
 type ImportedProfiles = (
@@ -257,6 +258,12 @@ pub enum Command {
     StopSound(usize),
     /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
     SetLooping(usize, bool),
+    /// A soundboard button's Loop, from its popup: off, its one track, or all of it.
+    SetLoopMode(usize, seraphim_core::settings::LoopMode),
+    /// A soundboard button's popup: Back, Play/Pause or Next.
+    SoundTransport(usize, Transport),
+    /// The waiting music's popup: Back, to the piece before.
+    MusicBack,
     /// Choose a sound file for an empty soundboard slot (copied in under its number).
     ChooseSound(usize),
     /// The soundboard's volume, percent.
@@ -567,6 +574,13 @@ pub struct SeraphimApp {
     pub sounds_copying: std::collections::HashSet<usize>,
     sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
     sound_puts_rx: Receiver<SoundPut>,
+    /// The user's sound files' lengths, by path, read off the UI thread; none for one
+    /// that can't be read ([`Self::sound_length`]).
+    sound_lengths: std::collections::HashMap<String, Option<std::time::Duration>>,
+    /// Paths whose lengths are being read.
+    sound_lengths_asked: std::collections::HashSet<String>,
+    sound_lengths_tx: std::sync::mpsc::Sender<SoundLengths>,
+    sound_lengths_rx: Receiver<SoundLengths>,
     /// Whether sounds play at all (not while the demo walks the views for screenshots).
     plays_sounds: bool,
     /// The waiting music (button 0), while it plays.
@@ -778,6 +792,7 @@ impl SeraphimApp {
         let (pattern_tx, pattern_rx) = channel();
         let (imports_tx, imports_rx) = channel();
         let (sound_puts_tx, sound_puts_rx) = channel();
+        let (sound_lengths_tx, sound_lengths_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
         let control_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1040,6 +1055,10 @@ impl SeraphimApp {
             sounds_copying: std::collections::HashSet::new(),
             sound_puts_tx,
             sound_puts_rx,
+            sound_lengths: std::collections::HashMap::new(),
+            sound_lengths_asked: std::collections::HashSet::new(),
+            sound_lengths_tx,
+            sound_lengths_rx,
             plays_sounds,
             music: None,
             music_leaving: None,
@@ -1860,6 +1879,7 @@ impl eframe::App for SeraphimApp {
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         self.sound_events();
+        self.sound_lengths_step(&ctx);
         self.music_step(&ctx);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
         // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (the waiting music, on or off),

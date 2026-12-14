@@ -486,29 +486,47 @@ pub const EQUALIZER_FRAME: std::time::Duration = std::time::Duration::from_milli
 /// passing across them left to right; flat dots when silent. Decorative, not real
 /// levels: one sine per bar.
 pub fn equalizer(p: &egui::Painter, center: Pos2, color: Color32, playing: bool, time: f64) {
+    equalizer_sized(p, center, color, playing, time, 1.0);
+}
+
+/// [`equalizer`] at half its size, moving: a popup's row marker for the track playing.
+pub fn equalizer_small(p: &egui::Painter, center: Pos2, color: Color32, time: f64) {
+    /// Half the bars' size: about the width of a row's 11 px marker.
+    const HALF: f32 = 0.5;
+    equalizer_sized(p, center, color, true, time, HALF);
+}
+
+/// [`equalizer`] at `scale` of its size.
+fn equalizer_sized(
+    p: &egui::Painter,
+    center: Pos2,
+    color: Color32,
+    playing: bool,
+    time: f64,
+    scale: f32,
+) {
     /// Bars, their width and the gap between them: 23 px across, as the four wider
     /// bars before.
     const BARS: usize = 6;
-    const W: f32 = 2.0;
-    const GAP: f32 = 2.2;
     /// The tallest a bar gets, px; the shortest is [`LOW`] of it.
     const MAX: f32 = 18.0;
     const LOW: f32 = 0.3;
+    let (w, gap, max) = (2.0 * scale, 2.2 * scale, MAX * scale);
     /// One wave's time, seconds, and how far behind its left neighbour each bar is
     /// (a share of the wave): the ripple moves left to right.
     const PERIOD: f64 = 1.1;
     const STEP: f64 = 0.14;
-    let total = BARS as f32 * W + (BARS - 1) as f32 * GAP;
+    let total = BARS as f32 * w + (BARS - 1) as f32 * gap;
     for i in 0..BARS {
         let h = if playing {
             let s = ((time / PERIOD - i as f64 * STEP) * std::f64::consts::TAU).sin() * 0.5 + 0.5;
-            MAX * (LOW + (1.0 - LOW) * s as f32)
+            max * (LOW + (1.0 - LOW) * s as f32)
         } else {
-            W
+            w
         };
-        let x = center.x - total / 2.0 + i as f32 * (W + GAP) + W / 2.0;
+        let x = center.x - total / 2.0 + i as f32 * (w + gap) + w / 2.0;
         p.rect_filled(
-            Rect::from_center_size(pos2(x, center.y), vec2(W, h)),
+            Rect::from_center_size(pos2(x, center.y), vec2(w, h)),
             CornerRadius::same(1),
             color,
         );

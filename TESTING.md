@@ -332,7 +332,32 @@ screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
 
-#### This branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
+#### This branch: the soundboard's popup (built, not yet tried on Windows)
+
+- [ ] **Opening**: hover button 0 or one of your own sounds: after a moment a popup opens to
+      its left; move into it across the gap: it stays; move away: it closes. Sweep down the
+      bar: no popups flash. Right-click: it stays until a click elsewhere or Esc (one Esc,
+      not counted towards Esc twice). The built-in three and an empty slot show a tip.
+- [ ] **A playlist** of long files on button 5: the track before, the one playing (bold,
+      the bars, elapsed / length and a moving bar) and the one after, each with its length;
+      none before the first track; the list's total bottom right. Back, Next: the track
+      before and after; Next dimmed on the last track (but with Loop on All it goes round).
+      Play/Pause: pauses where it is (the button's bars stand still, the music comes back
+      up), then plays on; a click on the button while paused plays on too. Stop: fades out.
+- [ ] **Loop** bottom left: Off (grey) → this track (the repeat with a dot, accent) →
+      the whole list (accent) → Off; a single file skips the whole list. On this track, the
+      track plays again when it ends; on the whole list, the playlist starts again. Restart
+      Seraphim: kept.
+- [ ] **A long single file**: no rows before or after; Back starts it again; Next dimmed;
+      no total. **A short one** (under 10 s): only its name and Replace. A stream: no
+      length.
+- [ ] **Header**: a long name is cut in the middle (`applause-long-versi…sounds.mp3`),
+      the whole name on hover; Replace (circled +) at the right opens the file picker.
+- [ ] **Waiting music**: three rows of four words (style · lead · chords · tempo), no
+      lengths; Loop shown on and dimmed; Back plays the piece before (dimmed before a second
+      piece); Next plays the piece that was shown as next.
+
+#### Earlier on this branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
 
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
@@ -499,12 +524,11 @@ screens, Identify side by side) need a second extended screen.
       changes); `sound 0 loop` exits 2.
 - [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon (no loop
       circle), "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
-      2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
+      2 s, the button shows the moving bars; its popup's current row names the seed on hover. Ctrl+1 (the
       ding) while it plays: the music drops quickly and comes back over a second, never
       stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
       restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
-      fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
-      click: no menu.
+      fades across, the popup's rows move up one, and letting go doesn't stop it.
 - [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
       it: the loop circle appears and it doesn't play; again: the circle goes. A quick
       click still plays. The built-in three only play. Ctrl+Shift+0
@@ -513,8 +537,7 @@ screens, Identify side by side) need a second extended screen.
       Unplug the speakers while it plays: the button gets an orange outline, nothing else
       stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
       louder than the ding.
-- [ ] **Loop**: right-click button 2 (the bells): no menu. Right-click button 5: only
-      Replace…, in a menu just wide enough for it. Hold button 5 (or Shift+click): a
+- [ ] **Loop**: right-click button 2 (the bells): no menu or popup. Hold button 5 (or Shift+click): a
       dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends;
       Ctrl+Shift+5 (or Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
@@ -522,7 +545,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
-      plays on into the next and stops after the last; the tip shows what plays. Ctrl+Shift+0
+      plays on into the next and stops after the last; the popup shows what plays. Ctrl+Shift+0
       fades it out over a second. A playlist with an internet radio address: Ctrl+N
       plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
       gets an orange outline and its tip says the stream stopped, nothing else stops.
