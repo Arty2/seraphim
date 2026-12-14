@@ -68,7 +68,7 @@ real monitors.
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
   with a device unplugged; joined monitors on two touching screens.
 - **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
-  screens). Finished plans and old notes are in [archive](archive/README.md).
+  screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
 ## Working
 

@@ -3,7 +3,7 @@
 Ideas kept for the next versions. Nothing here is built yet. Order agreed 2026-12-13:
 v0.4.8 the polish (section 0); v0.4.9 the updater alone (section A, it can break
 upgrades); v0.4.10 the rest (section B); then waiting music, then remote control. Built
-sections moved to [archive/plan-next-built.md](archive/plan-next-built.md).
+sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef908).
 Section 0 is agreed with the
 owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
 built.
@@ -158,7 +158,7 @@ CI checks to add with the new work
 
 ## 1. Then: waiting music: soundboard button 00
 
-Worked out in [plan-show-panel.md](archive/plan-show-panel.md) (Ctrl+0 plays it; Stop All
+Worked out in `docs/archive/plan-show-panel.md` (git history, 41ef908) (Ctrl+0 plays it; Stop All
 moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it started.
 
 - A built-in button **00**, first on the soundboard, that plays music for waiting:

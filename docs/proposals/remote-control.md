@@ -5,15 +5,14 @@
 | Size | Large (new crate, web app, phases R1–R6) |
 | Depends on | The typed operations enum (PLAN.md M9 step 3) |
 | Related | [virtual-screens.md](virtual-screens.md) (shares the server, state and clock offset) |
-| Mockups | [`design/mockups/show.html`](../../design/mockups/show.html), [`remote-control-join.html`](../../design/mockups/remote-control-join.html) (HTTPS and joining) |
+| Mockups | `design/mockups/show.html`, `remote-control-join.html` (HTTPS and joining), removed; in git history at 41ef908 |
 
 Not scheduled. The app's own Show panel work is in
-[plan-show-panel.md](../archive/plan-show-panel.md).
+`docs/archive/plan-show-panel.md` (git history, 41ef908).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
-[`design/mockups/show.html`](../../design/mockups/show.html) (render them with
-`node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
+`design/mockups/show.html` (removed; in git history at 41ef908).
 The look of today's app is taken from the demo's screenshots (`seraphim.exe --demo --screenshots <dir>`),
 not from the older mockups.
 
@@ -82,7 +81,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 | `devices` | Devices (a button in the Show panel's title row): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
-The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
+The newer sketches in `remote-control-join.html` (git history)
 replace the top of `devices` and `phone-pin`: Devices as the QR code with the address and
 PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
 with no other text.

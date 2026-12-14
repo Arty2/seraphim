@@ -5,7 +5,7 @@
 | Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
 | Related | [remote-control.md](remote-control.md) |
-| Mockups | [`design/mockups/virtual-screens.html`](../../design/mockups/virtual-screens.html) (sketches A–D) |
+| Mockups | `design/mockups/virtual-screens.html` (sketches A–D; removed, in git history at 41ef908) |
 | Breaks a rule | Browser: none beyond the remote's server. NDI: a proprietary runtime DLL, network announcements (mDNS), and the GPL question (below) |
 
 ## Why

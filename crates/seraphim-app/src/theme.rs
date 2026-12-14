@@ -1,4 +1,4 @@
-//! Design tokens from `design/mockups/styles.css` (PLAN.md §7) and the egui style built
+//! Design tokens from the old mockups' styles (PLAN.md §7) and the egui style built
 //! from them. Change colours and sizes here, nowhere else.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, Style, Visuals};
