@@ -33,6 +33,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     let ddc = seraphim_core::demo::ddc(&monitors).into_iter().collect();
     app.windows = windows(&monitors);
     app.set_demo_state(monitors, audio, ddc);
+    app.open_show_at_start();
     redraw(app, ctx);
     let walk = app
         .startup

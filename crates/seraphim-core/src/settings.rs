@@ -885,7 +885,7 @@ impl Default for Settings {
                 preview: true,
                 interactive: false,
                 fps: 30,
-                inspector: true,
+                inspector: false,
                 inspector_tab: InspectorTab::default(),
                 settings_section: SettingsSection::default(),
                 profile: String::new(),

@@ -1482,6 +1482,7 @@ impl SeraphimApp {
                         .map(|p| p.joins_for(self.monitors(), by))
                         .unwrap_or_default();
                     self.set_joins(joins);
+                    self.open_show_at_start();
                 }
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
@@ -1494,6 +1495,16 @@ impl SeraphimApp {
                 tracing::error!("reading displays: {e}");
                 self.displays = Displays::Failed(e);
             }
+        }
+    }
+
+    /// The Show panel starts open, docked, on the primary screen (not in the widget).
+    pub(crate) fn open_show_at_start(&mut self) {
+        if self.pattern_window.is_none()
+            && self.widget.is_none()
+            && let Some(k) = crate::views::canvas::show_toggle(self)
+        {
+            self.pattern_window = Some(PatternWindowState::opened(None, k, false));
         }
     }
 

@@ -202,8 +202,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         // Edited in place: the same font, at the title's place, with no box around it.
         // Enter saves (empty goes back to the model), Esc cancels.
         let r = Rect::from_min_size(pos2(title_left, title_top), vec2(width - 30.0, line_h));
-        let resp = ui.put(
-            r,
+        // A child Ui, so the header's height stays as allocated: `put` would move
+        // the cursor back up to the box's bottom and the tabs over the subtitle.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        let resp = child.add_sized(
+            r.size(),
             egui::TextEdit::singleline(&mut buf)
                 .font(title_font)
                 .frame(egui::Frame::NONE)
@@ -330,7 +333,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 }
 
 /// The header's small lines, as the tile's subtitle.
-fn sub_font() -> egui::FontId {
+pub(crate) fn sub_font() -> egui::FontId {
     egui::FontId::proportional(11.0)
 }
 

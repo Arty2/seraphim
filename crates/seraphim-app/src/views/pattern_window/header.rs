@@ -38,17 +38,19 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         }
     }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+        // As big as the tile's and the Inspector's; the line centres the name on it.
+        let side = crate::views::canvas::BADGE;
+        let (badge, _) = ui.allocate_exact_size(vec2(side, side), egui::Sense::hover());
         crate::widgets::number_badge(
             ui,
             badge,
             m.number,
-            egui::FontId::new(13.0, theme::semibold()),
+            egui::FontId::new(16.0, theme::semibold()),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,
         );
-        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, 24.0), egui::Sense::hover());
+        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, side), egui::Sense::hover());
         crate::widgets::monitor_marker(
             ui,
             Rect::from_center_size(mark.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
@@ -61,15 +63,30 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // ▾, Pin and Dock; Close when floating.
         let buttons = 3.0 + f32::from(u8::from(close));
         let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
-        ui.scope(|ui| {
+        // The name over what it is (`brand · size`), as in the Inspector; the two
+        // lines centred on the badge.
+        let title_font = egui::FontId::new(13.5, theme::semibold());
+        let sub_font = crate::views::inspector::sub_font();
+        let height = ui.fonts_mut(|f| f.row_height(&title_font) + f.row_height(&sub_font));
+        ui.allocate_ui_with_layout(vec2(room, height), Layout::top_down(Align::Min), |ui| {
             ui.set_max_width(room);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // Not selectable: a drag on them moves the floating window.
             ui.add(
                 egui::Label::new(
                     RichText::new(crate::specs::title(m))
-                        .font(egui::FontId::new(13.5, theme::semibold()))
+                        .font(title_font)
                         .color(theme::TEXT),
                 )
-                // Not selectable: a drag on it moves the floating window.
+                .selectable(false)
+                .truncate(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::specs::identity(m))
+                        .font(sub_font)
+                        .color(theme::TEXT3),
+                )
                 .selectable(false)
                 .truncate(),
             );

@@ -47,7 +47,11 @@ depends on):
   is its own widget (`patterns::SwatchAt`), and on previews it has no fill. The Show
   panel's sections keep to `WIDTH`; black / white buttons mirror their icon
   (`Btn::mirrored`). Settings has Application and Interactive pages (`nav-general`,
-  `nav-app-windows`).
+  `nav-app-windows`). At start the Show panel opens docked on the primary
+  (`open_show_at_start`, also in the demo) and the Inspector is closed (`UiState`
+  default); the panel's header has the tile's 30 px badge (`canvas::BADGE`) and
+  `specs::identity` under the name. The Inspector's rename box is a child Ui, so the
+  header keeps its height while it's open.
   The Show panel's switches read PREVIEW and LIVE. Reset on a section in Preview with
   nothing waiting takes it off the screen (`Screen::clear`), the one way out when a
   section shows something while in Preview; `clear_preview` never does. A camera

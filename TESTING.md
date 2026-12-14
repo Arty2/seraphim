@@ -366,6 +366,10 @@ screens, Identify side by side) need a second extended screen.
       back, the sound as it was.
 - [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
       select nothing. Its border over its neighbours'; its Show square opens the panel.
+- [ ] **At start**: with fresh settings (or Inspector closed in the last run): the Show
+      panel open docked on the primary monitor; the Inspector closed. Its header: the number
+      as big as the tile's, the model and size under the name, both lines centred on it.
+- [ ] **Rename**: Inspector → rename a monitor: while typing, the tabs and the rest stay put.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
       same right edge as the rows above; black / white flip their icon, no accent.
 - [ ] **Settings**: the pages read Application and Interactive.

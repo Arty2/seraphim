@@ -667,7 +667,7 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
     170,
 );
 /// The number badge's side (mockup `.hd .n`).
-const BADGE: f32 = 30.0;
+pub(crate) const BADGE: f32 = 30.0;
 /// Space between the screen's square and the header's right end.
 const EYE_MARGIN: f32 = 6.0;
 /// Space between the blackout eye and the screen's square.
