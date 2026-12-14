@@ -1781,8 +1781,16 @@ fn about(
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let can = app.settings.window.check_updates;
-            let tip = if can {
+            // A development build never checks: the button says so instead of doing nothing.
+            let dev = app
+                .settings
+                .window
+                .channel_for(seraphim_core::update::BuildKind::current())
+                .is_none();
+            let can = app.settings.window.check_updates && !dev;
+            let tip = if dev {
+                t("check-updates-dev-tip")
+            } else if can {
                 t("check-updates-tip")
             } else {
                 t("check-updates-off-tip")

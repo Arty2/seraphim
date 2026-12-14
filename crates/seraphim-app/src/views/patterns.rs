@@ -114,7 +114,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
     // Held: everything waiting in Preview on this screen goes (Live stays). The release
     // that ends the hold doesn't also open the panel.
     let held_id = resp.id.with("held_cleared");
-    if crate::widgets::long_press(ui, &resp, rect) {
+    let waits = app
+        .screen_id(&m.gdi_name)
+        .is_some_and(|id| app.show.screen(&id).holds_in_preview());
+    if waits && crate::widgets::long_press(ui, &resp, rect) {
         out.push(Command::Screen(
             m.gdi_name.clone(),
             ScreenEdit::ClearPreview,

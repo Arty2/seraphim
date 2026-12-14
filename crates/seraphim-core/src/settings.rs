@@ -1124,6 +1124,16 @@ impl Settings {
         }
         let mut fixes = reader.fixes;
         read_dropped_fps(&table, &mut settings, &mut fixes);
+        // Before the channel followed the build, Pre-release could only be picked by
+        // hand: kept as picked, whatever build reads it.
+        let window = table.get("window");
+        let saved = |key: &str| window.and_then(|w| w.get(key)).is_some();
+        if saved("update_channel")
+            && !saved("update_channel_picked")
+            && settings.window.update_channel == UpdateChannel::PreRelease
+        {
+            settings.window.update_channel_picked = true;
+        }
         // Up to this version the global shortcuts were here; now in `seraphim.keys.toml`,
         // which wins when it's there.
         match table.get("shortcuts") {
@@ -2108,6 +2118,27 @@ mod tests {
         assert_eq!((s.ui.fps, s.ui.fps_adaptive), (15, false));
         // Nothing saved: the widget is Adaptive.
         assert!(Settings::default().preview.widget_fps_adaptive);
+    }
+
+    #[test]
+    fn an_earlier_pre_release_pick_is_kept() {
+        use crate::update::BuildKind;
+        let (s, _) =
+            Settings::from_toml("[window]\nupdate_channel = \"prerelease\"\n").expect("TOML");
+        assert!(s.window.update_channel_picked);
+        assert_eq!(
+            s.window.channel_for(BuildKind::Stable),
+            Some(UpdateChannel::PreRelease)
+        );
+        // Stable saved (the old default): the build decides.
+        let (s, _) = Settings::from_toml("[window]\nupdate_channel = \"stable\"\n").expect("TOML");
+        assert!(!s.window.update_channel_picked);
+        // Saved since, with the key: as saved.
+        let (s, _) = Settings::from_toml(
+            "[window]\nupdate_channel = \"prerelease\"\nupdate_channel_picked = false\n",
+        )
+        .expect("TOML");
+        assert!(!s.window.update_channel_picked);
     }
 
     #[test]

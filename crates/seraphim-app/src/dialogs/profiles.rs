@@ -510,15 +510,13 @@ fn arrangement(
     d: &seraphim_core::profiles::ProfileDisplay,
 ) -> String {
     match &d.mirror_of {
-        Some(of) => {
-            let name = p
-                .displays
-                .iter()
-                .find(|o| &o.key == of)
-                .map_or_else(|| "?".to_owned(), |o| o.name.clone());
-            app.i18n
-                .t_args("profile-duplicate-of", &[("name", name.into())])
-        }
+        Some(of) => match p.displays.iter().find(|o| &o.key == of) {
+            Some(o) => app
+                .i18n
+                .t_args("profile-duplicate-of", &[("name", o.name.clone().into())]),
+            // Its source isn't in the profile: duplicating, of what unknown.
+            None => app.i18n.t("profile-duplicate"),
+        },
         // Strings, so Fluent doesn't group the digits (1,920).
         None => app.i18n.t_args(
             "profile-extend-at",

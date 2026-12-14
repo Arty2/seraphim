@@ -341,6 +341,7 @@ set-widget-transparent-sub = The widget's background shows the desktop through i
 check-updates = Check for Updates
 check-updates-tip = Look for a newer version now
 check-updates-off-tip = Update checks are turned off (Settings → About)
+check-updates-dev-tip = This build is not a release, so it never checks for updates.
 update-checking = Checking…
 update-up-to-date = Up to Date
 update-none-published = No release published yet
@@ -509,6 +510,7 @@ col-bright-contrast = Bright / Contrast
 col-arrangement = Arrangement
 profile-extend-at = Extend · { $x }, { $y }
 profile-duplicate-of = Duplicate of { $name }
+profile-duplicate = Duplicate
 not-connected = not connected
 no-profiles-yet = No saved profiles yet. To save the current setup, click Save in the bottom bar.
 

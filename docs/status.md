@@ -123,7 +123,10 @@ the timer and patterns together, in Preview and Live; masks over media and the t
 a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
 another's. The PREVIOUS POSITION outline carries the monitor's number, name, and model
 and size; the bottom bar's queued count is a circle, Apply a plain button with an accent
-outline, and History off with no history. Left of §0: the toolbars and canvas layout items, and the Show panel docked
+outline, and History off with no history. Review fixes: a Pre-release channel saved by
+an earlier version counts as picked by hand; Check for Updates is off in a development
+build (its tip says why); a Show square's hold only works when something waits in
+Preview. Left of §0: the toolbars and canvas layout items, and the Show panel docked
 full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
