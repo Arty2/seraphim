@@ -244,19 +244,23 @@ pub fn parse_releases(json: &str, prerelease: bool) -> Option<Release> {
         })
 }
 
+/// The heading CI's release notes give the zips' hashes, after the changelog.
+const HASHES_HEADING: &str = "### SHA-256";
+
 impl Release {
-    /// The changelog its notes start with, as `CHANGELOG.md` has it under the version's
-    /// heading (`### New`, bullets): the notes up to their first `---` rule. Empty for
-    /// notes that don't start with a `### ` heading (written before they carried it).
+    /// The changelog its notes start with, as `CHANGELOG.md` has it under its heading.
+    ///
+    /// `### New`, `### Fixed` and their bullets: the notes up to their first `---` rule or
+    /// hashes heading. Empty for notes that start with anything else (the hashes, text).
     pub fn changelog(&self) -> &str {
         let notes = self.notes.trim_start();
-        if !notes.starts_with("### ") {
+        if !notes.starts_with("### ") || notes.starts_with(HASHES_HEADING) {
             return "";
         }
         // GitHub may give the lines with `\r\n`: split keeping them, to count bytes.
         let mut end = 0;
         for line in notes.split_inclusive('\n') {
-            if line.trim() == "---" {
+            if line.trim() == "---" || line.starts_with(HASHES_HEADING) {
                 break;
             }
             end += line.len();
@@ -383,12 +387,18 @@ mod tests {
             r.changelog(),
             "### New\r\n- Sounds play whole\r\n\r\n### Fixed\r\n- Pipe after updates"
         );
-        // Notes from before they carried the changelog: none, not the hashes.
-        let old = Release {
-            notes: "Hashes\n```\nab  x.zip\n```".into(),
+        // Notes that start with the hashes: no changelog, not the hashes.
+        let hashes = Release {
+            notes: "### SHA-256\n\n```\nab  x.zip\n```\n\n> [!WARNING]\n> - Unblock it".into(),
             ..r.clone()
         };
-        assert_eq!(old.changelog(), "");
+        assert_eq!(hashes.changelog(), "");
+        // Hashes with no rule before them end it too.
+        let no_rule = Release {
+            notes: "### New\n- One\n\n### SHA-256\n```".into(),
+            ..r.clone()
+        };
+        assert_eq!(no_rule.changelog(), "### New\n- One");
         // No rule: all of it.
         let whole = Release {
             notes: "\n### New\n- One\n".into(),

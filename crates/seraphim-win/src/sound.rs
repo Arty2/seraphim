@@ -61,6 +61,8 @@ const SILENCE_BUFFER_100NS: i64 = 3_000_000;
 const SILENCE_RETRY: Duration = Duration::from_secs(5);
 /// `WAVE_FORMAT_IEEE_FLOAT`: 32-bit float samples, as Windows mixes them.
 const FLOAT_FORMAT: u16 = 3;
+/// The silent stream's channels: stereo, which every output takes (Windows converts it).
+const SILENCE_CHANNELS: u16 = 2;
 /// The silent stream's sample rate: Windows converts it to the output's own.
 const SILENCE_RATE: u32 = 48_000;
 
@@ -350,10 +352,11 @@ struct Silence {
 impl Silence {
     /// Opens and starts it on the output Windows plays sounds on.
     fn open() -> windows::core::Result<Self> {
-        let block = 2 * 4;
+        // Four bytes a sample.
+        let block = SILENCE_CHANNELS * 4;
         let format = WAVEFORMATEX {
             wFormatTag: FLOAT_FORMAT,
-            nChannels: 2,
+            nChannels: SILENCE_CHANNELS,
             nSamplesPerSec: SILENCE_RATE,
             nAvgBytesPerSec: SILENCE_RATE * u32::from(block),
             nBlockAlign: block,
@@ -488,6 +491,9 @@ fn run(
             Some(TICK)
         } else if awake.is_open() {
             Some(SILENCE_TICK)
+        } else if output.wanted(Instant::now()) {
+            // Wanted but it couldn't open: tried again in a while.
+            Some(SILENCE_RETRY)
         } else {
             None
         };
@@ -510,7 +516,9 @@ fn run(
                 volume: v,
             }) => {
                 glide_to(&mut volume, v);
-                // The output woken first; the sound waits for it if it was quiet.
+                // The output woken first; the sound waits for it if it was quiet. (A sound
+                // that can't be opened has woken it for nothing; opening one first would
+                // start it before the output is awake.)
                 let now = Instant::now();
                 output.sounding(now);
                 awake.keep(&mut output, now);
@@ -593,8 +601,9 @@ fn run(
         let now = Instant::now();
         voices.retain_mut(|v| v.step(board, now, told, wake));
         let current = voices.iter().rev().find(|v| !v.leaving);
-        // The output stays awake while a sound plays, and a while after.
-        if current.is_some() {
+        // The output stays awake while a sound plays (not paused: an open stream keeps
+        // Windows from sleeping), and a while after.
+        if current.is_some_and(|v| !v.paused) {
             output.sounding(now);
         }
         awake.keep(&mut output, now);

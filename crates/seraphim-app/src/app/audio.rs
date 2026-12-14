@@ -363,6 +363,18 @@ impl SeraphimApp {
         }
     }
 
+    /// Tells the soundboard's player, when it changed, whether a sound is likely soon (a
+    /// countdown's bell to come, the waiting music playing): it keeps the output awake.
+    pub(super) fn sync_sound_expected(&mut self) {
+        let likely = self.bells_ahead || self.music_playing();
+        if self.sound_expected != likely
+            && let Some(sounds) = &self.sounds
+        {
+            sounds.expect(likely);
+            self.sound_expected = likely;
+        }
+    }
+
     /// Ctrl+0: the waiting music on, or off.
     pub(super) fn toggle_music(&mut self) {
         if self.music_playing() {
@@ -375,6 +387,7 @@ impl SeraphimApp {
     /// Each frame: the music ducks while a cue plays on the soundboard; a piece that
     /// faded out, or whose stream ended (its device went), is let go.
     pub(super) fn music_step(&mut self, ctx: &Context) {
+        self.sync_sound_expected();
         // Paused, a cue lets the music back up.
         let cue = self.sound_playing().is_some() && self.sound_paused().is_none();
         for m in [&self.music, &self.music_leaving].into_iter().flatten() {
