@@ -24,7 +24,10 @@ impl SeraphimApp {
                     ui.interactive = !ui.interactive;
                 }
             }
-            Command::SetWidgetFps(fps) => self.settings.preview.widget_fps = fps,
+            Command::SetWidgetFps(fps, adaptive) => {
+                self.settings.preview.widget_fps = fps;
+                self.settings.preview.widget_fps_adaptive = adaptive;
+            }
             Command::SetFps(fps, adaptive) => {
                 ui.fps = fps;
                 ui.fps_adaptive = adaptive;

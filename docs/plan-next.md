@@ -23,8 +23,6 @@ colors too). The owner's answers are in each line.
 - Pinned (on top), its playback keeps its frame rate: it must not drop.
 
 ### Toolbars, canvas, Inspector
-- Frame rates: 5 and 10 fps go, in the toolbar and the widget; the widget gets Adaptive,
-  its default (a saved 5 or 10 reads as Adaptive).
 - Top and bottom bars the same height, every button `BUTTON_H`. Graphical and Tabular one
   width. The gear a real button right of them; the CPU / RAM readout stays right of FPS.
 - The PREVIOUS POSITION outline shows the number square, the nickname, and the model and

@@ -255,10 +255,16 @@ choice!(
 // Settings
 // ---------------------------------------------------------------------------------------
 
-/// Preview frame rates offered by the toolbar dropdown.
-pub const PREVIEW_FPS: &[u32] = &[1, 5, 10, 15, 30, 60];
-/// Frame rates offered for widget mode.
-pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
+/// Preview frame rates offered by the toolbar dropdown, after Adaptive.
+pub const PREVIEW_FPS: &[u32] = &[1, 15, 30, 60];
+/// Frame rates offered for widget mode, after Adaptive.
+pub const WIDGET_FPS: &[u32] = &[1, 15, 30];
+/// Rates once offered and saved by earlier versions: read as Adaptive, which took their
+/// place (a still screen drops lower than they did; a moving one is smooth).
+const DROPPED_FPS: &[i64] = &[5, 10];
+/// Adaptive's full rate: smooth when something moves; still screens slow down on their
+/// own ([`crate::rate::adaptive_interval`]).
+pub const ADAPTIVE_FPS: u32 = 30;
 /// Fade times offered (ms): 1 s by default, matching the long press that starts one.
 pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
@@ -589,6 +595,9 @@ pub struct PreviewSettings {
     /// A screen's own picture on its tile: see-through or solid.
     pub overlays: PreviewOverlays,
     pub widget_fps: u32,
+    /// The widget's Adaptive (its default): still screens slow down from
+    /// [`ADAPTIVE_FPS`], as in the full window.
+    pub widget_fps_adaptive: bool,
 }
 
 /// Settings → Canvas.
@@ -647,6 +656,28 @@ pub struct WindowGeometry {
     pub width: u32,
     pub height: u32,
     pub maximized: bool,
+}
+
+/// A rate earlier versions offered and this one doesn't (5 or 10 fps): Adaptive, in the
+/// toolbar and the widget alike, rather than the nearest fixed rate; not a fix to report.
+fn read_dropped_fps(table: &Table, settings: &mut Settings, fixes: &mut Vec<Fix>) {
+    let dropped = |section: &str, key: &str| {
+        table
+            .get(section)
+            .and_then(|t| t.get(key))
+            .and_then(Value::as_integer)
+            .is_some_and(|v| DROPPED_FPS.contains(&v))
+    };
+    if dropped("ui", "fps") {
+        settings.ui.fps = ADAPTIVE_FPS;
+        settings.ui.fps_adaptive = true;
+        fixes.retain(|f| f.key != "ui.fps");
+    }
+    if dropped("preview", "widget_fps") {
+        settings.preview.widget_fps = ADAPTIVE_FPS;
+        settings.preview.widget_fps_adaptive = true;
+        fixes.retain(|f| f.key != "preview.widget_fps");
+    }
 }
 
 /// The section holding settings this version doesn't know.
@@ -721,7 +752,8 @@ impl Default for Settings {
                 quality: PreviewQuality::default(),
                 cursor: PreviewCursor::default(),
                 overlays: PreviewOverlays::default(),
-                widget_fps: 10,
+                widget_fps: ADAPTIVE_FPS,
+                widget_fps_adaptive: true,
             },
             canvas: CanvasSettings {
                 snap: true,
@@ -793,6 +825,7 @@ impl Settings {
         v.choice("preview", "cursor", &mut p.cursor);
         v.choice("preview", "overlays", &mut p.overlays);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
+        v.bool("preview", "widget_fps_adaptive", &mut p.widget_fps_adaptive);
 
         let c = &mut self.canvas;
         v.bool("canvas", "snap", &mut c.snap);
@@ -1065,6 +1098,7 @@ impl Settings {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
         }
         let mut fixes = reader.fixes;
+        read_dropped_fps(&table, &mut settings, &mut fixes);
         // Up to this version the global shortcuts were here; now in `seraphim.keys.toml`,
         // which wins when it's there.
         match table.get("shortcuts") {
@@ -1916,7 +1950,7 @@ mod tests {
     #[test]
     fn a_section_reset_leaves_the_others() {
         let mut s = Settings::default();
-        s.preview.widget_fps = 5;
+        s.preview.widget_fps = 15;
         s.find_mouse.shake = false;
         s.window.geometry = Some(WindowGeometry {
             x: 1,
@@ -2033,11 +2067,32 @@ mod tests {
     }
 
     #[test]
+    fn dropped_frame_rates_read_as_adaptive() {
+        let (s, fixes) = Settings::from_toml(
+            "schema_version = 2\n[ui]\nfps = 10\nfps_adaptive = false\n[preview]\nwidget_fps = 5\nwidget_fps_adaptive = false\n",
+        )
+        .expect("TOML");
+        assert!(fixes.is_empty(), "not a fix to report: {fixes:?}");
+        assert!(s.ui.fps_adaptive && s.preview.widget_fps_adaptive);
+        assert_eq!(
+            (s.ui.fps, s.preview.widget_fps),
+            (ADAPTIVE_FPS, ADAPTIVE_FPS)
+        );
+        // A rate still offered is kept as it was.
+        let (s, _) = Settings::from_toml("[ui]\nfps = 15\nfps_adaptive = false\n").expect("TOML");
+        assert_eq!((s.ui.fps, s.ui.fps_adaptive), (15, false));
+        // Nothing saved: the widget is Adaptive.
+        assert!(Settings::default().preview.widget_fps_adaptive);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
+        s.preview.widget_fps = 15;
+        s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
         s.ui.video_preview = false;
         s.ui.settings_section = SettingsSection::Debug;

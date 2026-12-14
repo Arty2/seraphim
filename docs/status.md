@@ -88,7 +88,8 @@ Windows: all of it, and whether masks still show under media or the timer. Widge
 squares and the audience's red border on its tiles; the buttons' band kept clear of the
 tiles; transparent until hovered (`window.widget_transparent`, off by default, under App
 Windows; the window is made see-through only when it's on at start); the exit tip names
-Ctrl+Shift+click. Next: the rest of the Show panel group (full height docked to a side,
+Ctrl+Shift+click. Frame rates: 5 and 10 fps gone; the widget has Adaptive, its default
+(`preview.widget_fps_adaptive`); a saved 5 or 10 reads as Adaptive. Next: the rest of the Show panel group (full height docked to a side,
 pinned frame rate: Windows only), then
 toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.

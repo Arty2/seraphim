@@ -298,7 +298,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
+pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
     let id = if adaptive {
         "fps-adaptive-value"
     } else {
@@ -343,7 +343,7 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
         .width(button.rect.width().max(150.0))
         .show(|ui| {
             ui.set_width(button.rect.width().max(150.0));
-            let choices = std::iter::once((ADAPTIVE_FPS, true))
+            let choices = std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true))
                 .chain(PREVIEW_FPS.iter().map(|&f| (f, false)));
             for (fps, adaptive) in choices {
                 // A line between Adaptive and the fixed rates.
@@ -358,10 +358,6 @@ fn fps_menu(app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) 
             }
         });
 }
-
-/// The adaptive choice's full rate: smooth when something moves; still screens slow
-/// down on their own.
-const ADAPTIVE_FPS: u32 = 30;
 
 /// Minimize · maximize/restore · close slot. The close slot is the widget button unless
 /// Close Button = Quit, in which case it's a real × and the widget button sits left of a

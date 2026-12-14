@@ -251,7 +251,8 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
     });
     // The widget's own frame rate (Settings → Previews → Widget Frame Rate).
     let fps = app.settings.preview.widget_fps;
-    let fps_label = app.i18n.t_args("fps-value", &[("fps", fps.into())]);
+    let adaptive = app.settings.preview.widget_fps_adaptive;
+    let fps_label = crate::chrome::fps_label(app, fps, adaptive);
     ui.scope_builder(
         egui::UiBuilder::new().max_rect(Rect::from_min_size(
             rect.min + vec2(12.0 + s, 6.0),
@@ -269,10 +270,21 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 .width(r.rect.width())
                 .show(|ui| {
                     ui.set_width(r.rect.width());
-                    for &f in seraphim_core::settings::WIDGET_FPS {
-                        let label = app.i18n.t_args("fps-value", &[("fps", f.into())]);
-                        if crate::widgets::menu_item(ui, &label, f == fps).clicked() {
-                            out.push(Command::SetWidgetFps(f));
+                    // Adaptive (the default), a line, then the fixed rates, as the toolbar.
+                    let choices = std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true))
+                        .chain(
+                            seraphim_core::settings::WIDGET_FPS
+                                .iter()
+                                .map(|&f| (f, false)),
+                        );
+                    for (f, adapts) in choices {
+                        if !adapts && f == seraphim_core::settings::WIDGET_FPS[0] {
+                            ui.separator();
+                        }
+                        let label = crate::chrome::fps_label(app, f, adapts);
+                        let chosen = f == fps && adapts == adaptive;
+                        if crate::widgets::menu_item(ui, &label, chosen).clicked() {
+                            out.push(Command::SetWidgetFps(f, adapts));
                             ui.close();
                         }
                     }

@@ -80,8 +80,8 @@ pub enum Command {
     ToggleView,
     TogglePreview,
     ToggleInteractive,
-    /// The widget's frame rate.
-    SetWidgetFps(u32),
+    /// The widget's frame rate, and whether it adapts (still screens slow down).
+    SetWidgetFps(u32, bool),
     /// The toolbar's frame rate, and whether it adapts (still screens slow down).
     SetFps(u32, bool),
     ToggleInspector,
@@ -1513,8 +1513,11 @@ impl SeraphimApp {
                     }
                 };
                 // Adaptive: a still screen slows down (the Tabular view is 1 fps anyway).
-                let adapts =
-                    s.ui.fps_adaptive && (self.widget.is_some() || s.ui.view == View::Graphical);
+                let adapts = if self.widget.is_some() {
+                    s.preview.widget_fps_adaptive
+                } else {
+                    s.ui.fps_adaptive && s.ui.view == View::Graphical
+                };
                 let interval_ms = if adapts {
                     seraphim_core::rate::adaptive_interval(
                         interval_ms,
@@ -1820,7 +1823,11 @@ impl eframe::App for SeraphimApp {
         if targets
             .iter()
             .any(|t| t.interval_ms < seraphim_core::rate::STILL_INTERVAL_MS)
-            && self.settings.ui.fps_adaptive
+            && if self.widget.is_some() {
+                self.settings.preview.widget_fps_adaptive
+            } else {
+                self.settings.ui.fps_adaptive
+            }
         {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }

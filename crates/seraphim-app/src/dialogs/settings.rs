@@ -516,12 +516,22 @@ fn page(
                     }
                 });
                 row(ui, &t("set-widget-fps"), None, |ui| {
-                    let opts: Vec<_> = WIDGET_FPS
-                        .iter()
-                        .map(|&f| (f, app.i18n.t_args("fps-value", &[("fps", f.into())])))
-                        .collect();
-                    if let Some(v) = dropdown(ui, s.preview.widget_fps, &opts, CONTROL_W) {
-                        s.preview.widget_fps = v;
+                    // Adaptive first (the default), then the fixed rates.
+                    let adaptive = seraphim_core::settings::ADAPTIVE_FPS;
+                    let opts: Vec<_> = std::iter::once((
+                        (adaptive, true),
+                        crate::chrome::fps_label(app, adaptive, true),
+                    ))
+                    .chain(
+                        WIDGET_FPS
+                            .iter()
+                            .map(|&f| ((f, false), crate::chrome::fps_label(app, f, false))),
+                    )
+                    .collect();
+                    let now = (s.preview.widget_fps, s.preview.widget_fps_adaptive);
+                    if let Some((f, a)) = dropdown(ui, now, &opts, CONTROL_W) {
+                        s.preview.widget_fps = f;
+                        s.preview.widget_fps_adaptive = a;
                     }
                 });
                 heading(ui, Section::Canvas, "nav-canvas");
