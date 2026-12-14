@@ -2168,6 +2168,8 @@ pub enum ScreenEdit {
     StageAll(bool),
     /// A section back as it started (nothing set), in Preview.
     Clear(seraphim_core::show::Section),
+    /// Everything waiting in Preview gone; the Live sections stay.
+    ClearPreview,
 }
 
 impl ScreenEdit {
@@ -2212,6 +2214,7 @@ impl ScreenEdit {
             ScreenEdit::Stage(section, false) => s.go_live(*section),
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
+            ScreenEdit::ClearPreview => s.clear_preview(),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),

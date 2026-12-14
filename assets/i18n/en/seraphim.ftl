@@ -623,9 +623,9 @@ media-unknown-content = { $name } isn't a picture or a video that Seraphim knows
 media-unreadable = { $name } couldn't be shown: { $error }
 pw-patterns = Patterns
 
-pattern-tip = Open the Show panel: a test pattern, a picture, a timer or a mask
+pattern-tip = Open the Show panel: a test pattern, a picture, a timer or a mask. Hold to clear what waits in Preview.
 show-button-tip = Show panel: the timer, media, masks and patterns of the selected screen
-show-square-tip = What this screen shows. Click to open the Show panel.
+show-square-tip = What this screen shows. Click to open the Show panel; hold to clear what waits in Preview (what shows stays).
 pattern-on-tip = Test pattern: { $name }. Click to change it or turn it off.
 pattern-none = None
 pattern-bars = Color Bars

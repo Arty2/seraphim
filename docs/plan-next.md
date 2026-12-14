@@ -38,8 +38,6 @@ colors too). The owner's answers are in each line.
 ### Added 2026-12-13
 
 Show panel and canvas
-- Long-click (hold) a tile's Show square on the canvas: stops everything previewed on
-  that monitor (Preview cleared, as Reset on every section).
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
 
 Tests

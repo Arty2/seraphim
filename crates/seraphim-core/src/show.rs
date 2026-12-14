@@ -944,6 +944,17 @@ impl Screen {
         }
     }
 
+    /// Everything waiting in Preview gone ([`Self::clear`] on each section in Preview);
+    /// the Live sections, and what the screen shows, stay. The long-click on a tile's
+    /// Show square.
+    pub fn clear_preview(&mut self) {
+        for x in Section::ALL {
+            if self.staged.get(x) {
+                self.clear(x);
+            }
+        }
+    }
+
     /// Clear but for its blackout.
     pub fn keep_only_blackout(&mut self) {
         *self = Screen {
@@ -2385,6 +2396,30 @@ mod tests {
         let b = show.screen("B");
         assert!(Section::ALL.iter().all(|x| b.staged.get(*x)));
         assert!(b.live().is_clear(), "and nothing on its screen");
+    }
+
+    #[test]
+    fn clearing_preview_leaves_the_screen_and_live_sections() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            ..Default::default()
+        };
+        // The pattern shows; the mask goes to Preview (kept on the screen) and a clock
+        // waits there.
+        s.to_preview(Section::Mask);
+        s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Clock));
+        let on_screen = s.live();
+        s.clear_preview();
+        assert_eq!(s.live(), on_screen, "the screen doesn't change");
+        assert_eq!(s.pattern, Some(Pattern::Grid), "a Live section stays");
+        assert!(
+            !s.has(Section::Timer) && !s.has(Section::Mask),
+            "Preview empty"
+        );
+        assert!(s.staged.get(Section::Timer) && s.staged.get(Section::Mask));
     }
 
     #[test]
