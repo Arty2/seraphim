@@ -1885,10 +1885,14 @@ fn about(
     // Updates, just above Check for Updates.
     update_rows(ui, app, w, out);
     ui.add_space(8.0);
-    // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
-    // and on its line, at the right, Check for Updates.
+    // The Changelog, folded until clicked (unfolded when there's an update, whose notes
+    // it shows first); on its line, at the right, Check for Updates, which becomes Update
+    // when there's one, with the release's page beside it.
     let open_id = changelog_open_id();
-    let open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let open: bool = ui
+        .ctx()
+        .data(|d| d.get_temp(open_id))
+        .unwrap_or(app.update.is_some());
     ui.horizontal(|ui| {
         let icon = if open {
             Icon::ChevronDown
@@ -1905,45 +1909,26 @@ fn about(
             .show(ui);
         if resp.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
-            // Unfolded, it's brought up to the page's top: it fills the page.
+            // Unfolded, its line is brought up to the page's top, the changelog under it.
             if !open {
                 resp.scroll_to_me(Some(Align::TOP));
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // A development build never checks: the button says so instead of doing nothing.
-            let dev = app
-                .settings
-                .window
-                .channel_for(seraphim_core::update::BuildKind::current())
-                .is_none();
-            let can = app.settings.window.check_updates && !dev;
-            let tip = if dev {
-                t("check-updates-dev-tip")
-            } else if can {
-                t("check-updates-tip")
-            } else {
-                t("check-updates-off-tip")
-            };
-            // What the last check found: Checking… while it runs (the button keeps its
-            // width), Up to Date with a check mark when there's nothing newer.
-            let checking = app.update.is_none() && app.update_status == "checking";
-            let current = app.update.is_none() && app.update_status.contains("up to date");
-            let (icon, label) = if checking {
-                (Icon::Renew, t("update-checking"))
-            } else if current {
-                (Icon::Checkmark, t("update-up-to-date"))
-            } else {
-                (Icon::Renew, t("check-updates"))
-            };
-            if Btn::new(icon, &label)
-                .min_width(UPDATE_BUTTON_W)
-                .enabled(can && !checking)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
+            if let Some(u) = &app.update
+                && Btn::icon(Icon::Launch)
+                    .tip(&t("update-page-tip"))
+                    .show(ui)
+                    .clicked()
             {
-                out.push(Command::CheckUpdates);
+                out.push(Command::Open(u.url.clone()));
+            }
+            let updating = app
+                .update
+                .as_ref()
+                .is_some_and(|u| crate::chrome::update_button(ui, app, u, UPDATE_BUTTON_W, out));
+            if !updating {
+                check_updates_button(ui, app, out);
             }
             if let Some(u) = &app.update {
                 ui.label(
@@ -1951,7 +1936,7 @@ fn about(
                         app.i18n
                             .t_args("update-available", &[("tag", u.tag.clone().into())]),
                     )
-                    .color(theme::TEXT3),
+                    .color(theme::accent()),
                 );
             } else if app.update_status == "no published release" {
                 // Nothing published (or the repository isn't public): said, so the
@@ -1962,24 +1947,87 @@ fn about(
             }
         });
     });
-    if let Some(u) = &app.update {
-        ui.add_space(8.0);
-        crate::chrome::update_notice(ui, app, u, out);
+    // What the updater has to say (ready to install, refused), under the row.
+    if let Some((text, color)) = app
+        .update
+        .as_ref()
+        .and_then(|u| crate::chrome::update_said(app, u))
+    {
+        ui.add_space(4.0);
+        ui.label(RichText::new(text).font(theme::small()).color(color));
     }
     if open {
+        ui.add_space(4.0);
         Frame::new()
             .fill(theme::BG2)
             .stroke(Stroke::new(1.0, theme::LINE))
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                // Whole, in the page: the page's own scroll reads it, and no inner one
-                // catches the wheel.
                 ui.set_width(ui.available_width());
-                crate::chrome::render_changelog(ui);
+                egui::ScrollArea::vertical()
+                    .id_salt("about_changelog")
+                    .max_height(CHANGELOG_H)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        // The update's notes first, its version and day in the accent.
+                        if let Some(u) = &app.update {
+                            crate::chrome::changelog_heading(
+                                ui,
+                                &u.tag,
+                                &u.published,
+                                Some(theme::accent()),
+                            );
+                            crate::chrome::render_changelog_text(ui, u.changelog());
+                            ui.add_space(4.0);
+                        }
+                        crate::chrome::render_changelog(ui);
+                    });
             });
     }
 }
+
+/// Check for Updates: Checking… while it runs (the button keeps its width), Up to Date
+/// with a check mark when there's nothing newer.
+fn check_updates_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    // A development build never checks: the button says so instead of doing nothing.
+    let dev = app
+        .settings
+        .window
+        .channel_for(seraphim_core::update::BuildKind::current())
+        .is_none();
+    let can = app.settings.window.check_updates && !dev;
+    let tip = if dev {
+        t("check-updates-dev-tip")
+    } else if can {
+        t("check-updates-tip")
+    } else {
+        t("check-updates-off-tip")
+    };
+    let checking = app.update.is_none() && app.update_status == "checking";
+    let current = app.update.is_none() && app.update_status.contains("up to date");
+    let (icon, label) = if checking {
+        (Icon::Renew, t("update-checking"))
+    } else if current {
+        (Icon::Checkmark, t("update-up-to-date"))
+    } else {
+        (Icon::Renew, t("check-updates"))
+    };
+    if Btn::new(icon, &label)
+        .min_width(UPDATE_BUTTON_W)
+        .enabled(can && !checking)
+        .tip(&tip)
+        .show(ui)
+        .clicked()
+    {
+        out.push(Command::CheckUpdates);
+    }
+}
+
+/// The changelog's height, unfolded: about a release and a half, so the update rows above
+/// it stay on the page; it scrolls for the rest.
+const CHANGELOG_H: f32 = 260.0;
 
 /// Whether Settings → About's changelog is unfolded (the version in the title bar opens
 /// Settings with it unfolded).

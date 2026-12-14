@@ -61,8 +61,10 @@ pub struct Release {
     pub tag: String,
     /// The release page, for the Download link.
     pub url: String,
-    /// Its notes (Markdown), shown in the changelog popover.
+    /// Its notes (Markdown): its changelog, a `---` rule, then its hashes.
     pub notes: String,
+    /// The day GitHub published it, `2026-12-15`; empty when the answer had none.
+    pub published: String,
     /// The zip for this build's processor, if the release has one with a published hash.
     pub zip: Option<Asset>,
 }
@@ -148,6 +150,8 @@ struct Listed {
     #[serde(default)]
     body: Option<String>,
     #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
     draft: bool,
     #[serde(default)]
     prerelease: bool,
@@ -230,7 +234,35 @@ pub fn parse_releases(json: &str, prerelease: bool) -> Option<Release> {
             tag: l.tag_name,
             url: l.html_url,
             notes: l.body.unwrap_or_default(),
+            published: l
+                .published_at
+                .as_deref()
+                .and_then(|p| p.get(..10))
+                .filter(|d| d.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+                .unwrap_or_default()
+                .to_owned(),
         })
+}
+
+impl Release {
+    /// The changelog its notes start with, as `CHANGELOG.md` has it under the version's
+    /// heading (`### New`, bullets): the notes up to their first `---` rule. Empty for
+    /// notes that don't start with a `### ` heading (written before they carried it).
+    pub fn changelog(&self) -> &str {
+        let notes = self.notes.trim_start();
+        if !notes.starts_with("### ") {
+            return "";
+        }
+        // GitHub may give the lines with `\r\n`: split keeping them, to count bytes.
+        let mut end = 0;
+        for line in notes.split_inclusive('\n') {
+            if line.trim() == "---" {
+                break;
+            }
+            end += line.len();
+        }
+        notes[..end].trim_end()
+    }
 }
 
 /// A version's parts, in the order versions sort: "v1.2.3-beta.2" → 1, 2, 3, then the
@@ -343,6 +375,29 @@ mod tests {
     }
 
     #[test]
+    fn a_release_gives_its_changelog_and_day() {
+        let json = r####"[{"tag_name":"v0.4.10-beta","html_url":"https://github.com/Arty2/seraphim/releases/tag/v0.4.10-beta","published_at":"2026-12-15T09:30:00Z","body":"### New\r\n- Sounds play whole\r\n\r\n### Fixed\r\n- Pipe after updates\r\n\r\n---\r\n\r\n### SHA-256\r\n```","prerelease":true}]"####;
+        let r = parse_releases(json, true).unwrap();
+        assert_eq!(r.published, "2026-12-15");
+        assert_eq!(
+            r.changelog(),
+            "### New\r\n- Sounds play whole\r\n\r\n### Fixed\r\n- Pipe after updates"
+        );
+        // Notes from before they carried the changelog: none, not the hashes.
+        let old = Release {
+            notes: "Hashes\n```\nab  x.zip\n```".into(),
+            ..r.clone()
+        };
+        assert_eq!(old.changelog(), "");
+        // No rule: all of it.
+        let whole = Release {
+            notes: "\n### New\n- One\n".into(),
+            ..r
+        };
+        assert_eq!(whole.changelog(), "### New\n- One");
+    }
+
+    #[test]
     fn a_release_offers_its_zip_with_its_hash() {
         let hash = "56f6b16158bd82185da77e66ac462af6c14884443dbdce324bd95894179827f5";
         let asset = |name: &str, url: &str, digest: &str| {
@@ -396,6 +451,7 @@ mod tests {
             tag: "v9.9.9".into(),
             url: String::new(),
             notes: String::new(),
+            published: String::new(),
             zip: Some(Asset {
                 name: zip_name("v9.9.9"),
                 url: "https://github.com/Arty2/seraphim/releases/download/v9.9.9/z.zip".into(),
@@ -447,6 +503,7 @@ mod tests {
             tag: "v9.9.9".into(),
             url: String::new(),
             notes: String::new(),
+            published: String::new(),
             zip: None,
         };
         assert!(matches!(
