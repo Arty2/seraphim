@@ -130,7 +130,9 @@ Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular o
 the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
 Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
 halves), History centred under the soundboard; with the Inspector closed only Identify
-and the status. Left of §0: the toolbars and canvas layout items, and the Show panel docked
+and the status. The Inspector's header is laid out as the tile's (title font, mark and
+`specs::identity` under the name); its line two reads port, then graphics card. Left of
+§0: the toolbars and canvas layout items, and the Show panel docked
 full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

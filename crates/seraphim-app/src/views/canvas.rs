@@ -1963,7 +1963,7 @@ pub(crate) fn media_size(
 }
 
 /// The ☐ / ★ mark's top below the number badge's, as in the Inspector's header.
-const MARKER_DROP: f32 = 2.0;
+pub(crate) const MARKER_DROP: f32 = 2.0;
 
 /// Side of a canvas grid dot, in points.
 const DOT: f32 = 1.5;
