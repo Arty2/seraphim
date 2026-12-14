@@ -136,7 +136,16 @@ and the status. The Inspector's header is laid out as the tile's (title font, ma
 previews, no grey box, and the floating Show panel outlined too (`panel_rect`); the
 floating panel let go against a monitor's side takes its full height
 (`placement::snap_to_side`); a pinned panel keeps its preview rate, Seraphim in the
-background or minimized. All of §0 needs checking on Windows. The
+background or minimized; Media White round a playing video (`VideoSpec::white`). All of
+§0 needs checking on Windows.
+
+**Also in progress, v0.4.9 the updater (plan-next §A, built, Linux-checked only):** Update
+in the update notice downloads the release zip over WinHTTP, checks GitHub's SHA-256 for
+it, its build-provenance attestation (`update::attest`, offline against Sigstore's keys;
+tested on v0.4.7-beta's real one) and the zip (`update::unzip`), and stages it;
+Install and Restart swaps the release's files in (`update::install`, journalled, undone
+if the new copy doesn't confirm within 60 s) and hands over; Settings → About offers Go
+Back. Needs checking on Windows with two published releases (TESTING.md, Updater). The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
 ## Working

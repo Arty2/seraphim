@@ -19,7 +19,8 @@ What the build can and can't change on your PC:
 - **Start with Windows:** a shortcut in your Startup folder, only if you switch it on.
 - **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
   pattern.
-- **Network:** only the update check (Settings → About turns it off).
+- **Network:** only the update check (Settings → About turns it off) and, when you
+  click Update, the release download and its build record from GitHub.
 
 ## 0. Get the exe from GitHub (no setup)
 
@@ -1157,7 +1158,22 @@ request #3, in rough order of risk.
       last check found (with no public release yet: "no published release" or an HTTP
       error, which is fine). Turn it off: Debug says "off".
 - [ ] (Once a newer release exists) a "•" follows the version in the header; clicking the
-      version shows the new version with a Download button.
+      version shows the new version with Update and a release-page button.
+
+### Updater (needs two published releases; run the older one from a writable folder)
+- [ ] Update: the button counts up the download in %, then says Install and Restart, with
+      "Downloaded and checked…" under it. Nothing in Seraphim's folder changed except a
+      new `update\` folder.
+- [ ] Install and Restart: the window goes, the new version opens within a few seconds,
+      with the same settings, profile and show; the old copy and its tray icon go.
+      `update\previous\` holds the old exe; your own files in the folder (sounds,
+      patterns, a portable `data\`, mpv) are untouched. Settings → About: Previous
+      Version, "Updated to …", Go Back to ….
+- [ ] Go Back: the old version opens; its About offers the update again.
+- [ ] No crash report or "didn't close normally" note after either restart.
+- [ ] From a read-only folder (e.g. under Program Files): Update says the folder can't be
+      written to. Offline: "The download failed".
+- [ ] A development build (no release tag) shows no Update button, only the page link.
 
 ### Demo mode
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in

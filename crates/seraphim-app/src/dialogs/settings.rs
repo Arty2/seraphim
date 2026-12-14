@@ -1685,6 +1685,33 @@ fn update_rows(
             },
         );
     }
+    // The version the last update replaced, kept to go back to.
+    if let Some(previous) = app
+        .previous_version
+        .as_ref()
+        .filter(|_| app.can_self_update())
+    {
+        let sub = match &app.updated_to {
+            Some(now) => app.i18n.t_args(
+                "set-previous-version-updated",
+                &[("tag", now.clone().into())],
+            ),
+            None => t("set-previous-version-sub"),
+        };
+        row(ui, &t("set-previous-version"), Some(&sub), |ui| {
+            let label = app
+                .i18n
+                .t_args("update-go-back", &[("version", previous.clone().into())]);
+            if Btn::new(Icon::Undo, &label)
+                .enabled(!app.updater.busy())
+                .tip(&t("update-go-back-tip"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::RollbackUpdate);
+            }
+        });
+    }
 }
 
 fn about(

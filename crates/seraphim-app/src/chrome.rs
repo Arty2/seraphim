@@ -567,13 +567,18 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// A newer release: its tag and notes, and a Download button to its GitHub page.
+/// A newer release: its tag and notes, Update (download and check it, then Install and
+/// Restart), its GitHub page, and what the updater is doing or why it refused.
 pub(crate) fn update_notice(
     ui: &mut Ui,
     app: &SeraphimApp,
     u: &seraphim_core::update::Release,
     out: &mut Vec<Command>,
 ) {
+    use crate::app::updater::Updater;
+    let t = |id: &str| app.i18n.t(id);
+    // Installable from here: a release build, the zip for this PC with its hash.
+    let installable = app.can_self_update() && u.zip.is_some();
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(
@@ -584,15 +589,76 @@ pub(crate) fn update_notice(
             .color(theme::accent()),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::new(Icon::Launch, &app.i18n.t("update-download"))
-                .kind(Kind::Primary)
+            let page_tip = t("update-page-tip");
+            if Btn::icon(Icon::Launch).tip(&page_tip).show(ui).clicked() {
+                out.push(Command::Open(u.url.clone()));
+            }
+            if !installable {
+                return;
+            }
+            let (icon, label, kind, command) = match &app.updater {
+                Updater::Idle => (
+                    Icon::Download,
+                    t("update-download"),
+                    Kind::Primary,
+                    Some(Command::DownloadUpdate),
+                ),
+                Updater::Downloading { done, total, .. } => {
+                    let label = if *total > 0 {
+                        app.i18n.t_args(
+                            "update-downloading-pct",
+                            &[("pct", (done * 100 / total).to_string().into())],
+                        )
+                    } else {
+                        t("update-downloading")
+                    };
+                    (Icon::Download, label, Kind::Normal, None)
+                }
+                Updater::Ready(tag) if *tag == u.tag => (
+                    Icon::Renew,
+                    t("update-install"),
+                    Kind::Primary,
+                    Some(Command::InstallUpdate),
+                ),
+                Updater::Ready(_) | Updater::Failed(..) => (
+                    Icon::Download,
+                    t("update-retry"),
+                    Kind::Normal,
+                    Some(Command::DownloadUpdate),
+                ),
+                Updater::HandingOver { .. } => {
+                    (Icon::Renew, t("update-restarting"), Kind::Normal, None)
+                }
+            };
+            let enabled = command.is_some();
+            if Btn::new(icon, &label)
+                .kind(kind)
+                .enabled(enabled)
                 .show(ui)
                 .clicked()
+                && let Some(c) = command
             {
-                out.push(Command::Open(u.url.clone()));
+                out.push(c);
             }
         });
     });
+    let said = match &app.updater {
+        _ if !app.can_self_update() => None,
+        _ if u.zip.is_none() => Some((t("update-manual"), theme::TEXT3)),
+        Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
+        Updater::Failed(id, detail) => {
+            let mut text = t(id);
+            if !detail.is_empty() {
+                text = format!("{text} ({detail})");
+            }
+            Some((text, theme::WARNING))
+        }
+        _ => None,
+    };
+    if let Some((text, color)) = said {
+        ui.label(egui::RichText::new(text).font(theme::small()).color(color));
+        ui.add_space(4.0);
+    }
     let notes: String = u.notes.lines().take(12).collect::<Vec<_>>().join("\n");
     if !notes.trim().is_empty() {
         ui.label(

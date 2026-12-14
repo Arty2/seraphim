@@ -50,6 +50,7 @@ mod outputs;
 mod profile;
 mod restack;
 mod show;
+pub mod updater;
 mod windows;
 
 use audio::NowPlaying;
@@ -90,6 +91,12 @@ pub enum Command {
     TogglePin,
     /// Settings → About's Check for Updates: ask now (with the update check on).
     CheckUpdates,
+    /// The update notice's Update: download, check and stage the newer release.
+    DownloadUpdate,
+    /// Install and Restart: swap the staged release in and start it.
+    InstallUpdate,
+    /// Settings → About's Go Back: the version the last update replaced.
+    RollbackUpdate,
     StartWindowDrag,
     BeginResize(egui::ResizeDirection),
     Minimize,
@@ -505,6 +512,16 @@ pub struct SeraphimApp {
     pub update: Option<seraphim_core::update::Release>,
     /// How the last check went, for Settings → Debug.
     pub update_status: String,
+    /// The updater: downloading, staged, refused, or handing over.
+    pub updater: updater::Updater,
+    /// This copy handed over to an update (or a rollback): quitting writes nothing more.
+    handed_over: bool,
+    /// The first frame confirmed a swap that started this copy, if one was waiting.
+    update_confirmed: bool,
+    /// The version this copy was just updated to (it confirmed the swap).
+    pub updated_to: Option<String>,
+    /// The version Go Back returns to, if the last update's files are kept.
+    pub previous_version: Option<String>,
     /// Other apps' windows, topmost first, for Interactive mode (refreshed while it's on).
     pub windows: Vec<seraphim_win::winlist::TopWindow>,
     /// Demo mode: a made-up window moved, so the drawn desktops need drawing again.
@@ -1008,6 +1025,11 @@ impl SeraphimApp {
             update_channel: seraphim_core::settings::UpdateChannel::default(),
             update: None,
             update_status: "not checked".to_owned(),
+            updater: updater::Updater::default(),
+            handed_over: false,
+            update_confirmed: false,
+            updated_to: None,
+            previous_version: None,
             windows: Vec::new(),
             windows_at: None,
             demo_redraw: false,
@@ -1184,6 +1206,14 @@ impl SeraphimApp {
                         if newer { "newer" } else { "up to date" }
                     );
                     tracing::info!("update check: {}", self.update_status);
+                    // Staged in an earlier run, after its checks: ready to install.
+                    if newer
+                        && matches!(self.updater, updater::Updater::Idle)
+                        && seraphim_core::update::install::staged(&self.startup.dirs.app)
+                            .is_some_and(|t| t == r.tag)
+                    {
+                        self.updater = updater::Updater::Ready(r.tag.clone());
+                    }
                     self.update = newer.then_some(r);
                 }
                 Checked::None => {
@@ -1704,6 +1734,8 @@ impl eframe::App for SeraphimApp {
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update();
+        self.confirm_update();
+        self.poll_updater(ctx);
         self.watch_task_manager();
         seraphim_win::freeze::doing("listing windows");
         self.refresh_windows();
@@ -2004,6 +2036,11 @@ impl eframe::App for SeraphimApp {
         };
         // Overlays never outlive Seraphim.
         self.blackouts.clear();
+        // Saved before the new copy started, which may have written the files since.
+        if self.handed_over {
+            tracing::info!("exit: handed over to the updated copy");
+            return;
+        }
         // Quitting during the keep-or-revert countdown is not a Keep: put the old setup
         // back, as when the countdown runs out.
         #[cfg(feature = "apply")]

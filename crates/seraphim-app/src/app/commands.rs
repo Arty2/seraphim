@@ -48,6 +48,9 @@ impl SeraphimApp {
                 ui.pinned = !ui.pinned;
                 self.restack(ctx);
             }
+            Command::DownloadUpdate => self.download_update(ctx),
+            Command::InstallUpdate => self.install_update(ctx),
+            Command::RollbackUpdate => self.rollback_update(ctx),
             Command::CheckUpdates => {
                 let build = seraphim_core::update::BuildKind::current();
                 if let Some(channel) = self.settings.window.channel_for(build)

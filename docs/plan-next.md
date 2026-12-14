@@ -35,28 +35,35 @@ CI checks to add with the new work
   meaning none).
 - Grace: a core test of the layout holding a disconnected monitor for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
-- Updater (v0.4.9): tests of the hash and attestation refusal, a truncated zip, the
-  swap and the rollback, in a temp folder and with the network faked; a slow real
-  download is never run in CI.
+- Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
+  attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
+  and with the network faked.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
-- Update by user action, not by opening the site: a button downloads the latest release
-  zip into Seraphim's folder, checks its SHA-256, unzips it beside the running copy, and
-  offers a restart into it (the old copy kept until the new one starts, to roll back).
-  Decide before building: the download is the update check's second outgoing request,
-  so AGENTS.md's boundary line ("the only outgoing request is the update check") is
-  reworded to cover it, over WinHTTP again, no HTTP crates; only from the release's
-  GitHub URL, from the update channel set in Settings (Stable or Pre-release; a
-  Development build has no checks and no download); never on its own. Decided
-  2026-12-13: proceed as written. Needs a mockup.
-- Provenance: before unzipping, check the SHA-256 and the build-provenance attestation the
-  CI publishes for the zip; refuse and say why if either fails.
-- Swap on restart: unzip into a new folder beside the running copy; a small step at the
-  next launch renames the folders and keeps the old one for rollback, so a failed update
-  never leaves a broken app (Windows can't overwrite a running exe).
-- Always ask: show the version and its changelog, then "Install and restart?"; never
-  silent.
+Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
+releases (TESTING.md, Updater). As built, where it differs from the first idea:
+
+- Update in the update notice (header popover and Settings → About) downloads the
+  release zip from its github.com URL (WinHTTP, redirects followed), checks the SHA-256
+  GitHub lists for it, then its build-provenance attestation (`update::attest`, offline,
+  Sigstore's keys built in: Fulcio-issued to a GitHub-hosted run of this repository's
+  `ci.yml`, the DSSE signature, the statement naming the zip, Rekor's signed entry
+  timestamp inside the certificate's ten minutes), then the zip itself
+  (`update::unzip`), and stages it in `update\next\`. Each refusal says why. AGENTS.md
+  and deny.toml reworded.
+- The swap replaces files, not the folder: Seraphim's folder also holds the user's own
+  things. `update::install::swap` moves each replaced file to `update\previous\` and the
+  new one in, from a journal written first, so an interrupted or unconfirmed swap is
+  undone. The running copy does the swap (Windows lets a running exe be renamed),
+  starts the new exe and waits; the new copy confirms on its first frame, and the old one
+  quits; if the new one exits or doesn't confirm within 60 s, the swap is undone and the
+  old copy carries on, saying so. Settings → About offers Go Back to the version kept.
+- Always asked: the notice shows the version and its notes, then "Downloaded and
+  checked… Install and restart?" with Install and Restart. Never on its own.
+- Known limits: a newer Rekor log (Ed25519, no signed entry timestamp) or new Fulcio keys
+  will be refused until the built-in keys are updated (then update from the page); a
+  bundle GitHub serves only by `bundle_url` is refused as missing.
 
 ## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 

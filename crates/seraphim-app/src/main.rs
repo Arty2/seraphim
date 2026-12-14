@@ -118,9 +118,16 @@ fn main() {
         announce_crashes(logs, unclean);
     }
     let result = run(dirs, i18n, demo, instance);
-    // A clean exit, however it went: the next start doesn't look for a crash.
+    // A clean exit, however it went: the next start doesn't look for a crash. Only this
+    // run's marker: after an update's handover it's the new copy's.
     if let Some(logs) = &logs {
-        let _ = std::fs::remove_file(logs.join(seraphim_core::crash::RUNNING));
+        let marker = logs.join(seraphim_core::crash::RUNNING);
+        let mine = std::fs::read_to_string(&marker).ok().is_none_or(|t| {
+            seraphim_core::crash::running_pid(&t).is_none_or(|p| p == std::process::id())
+        });
+        if mine {
+            let _ = std::fs::remove_file(marker);
+        }
     }
     if let Err(e) = result {
         tracing::error!("{e:#}");
