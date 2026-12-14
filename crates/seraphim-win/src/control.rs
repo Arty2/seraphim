@@ -31,6 +31,9 @@ const CONNECT_WAIT_MS: u32 = 2000;
 /// The pause after the pipe failed to take a client, before listening again: keeps a
 /// pipe that keeps failing from spinning a core and flooding the log.
 const RETRY_AFTER_FAILURE: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long the pipe is tried for before the log says seraphim-cli can't reach the app:
+/// after an update the copy being replaced holds it until it quits, well within this.
+const CREATE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// This Windows session's pipe name (another user's Seraphim has its own); `demo` mode
 /// has its own too, so a test run never reaches the real Seraphim, nor the other way.
@@ -54,27 +57,24 @@ pub fn serve(demo: bool, handle: impl Fn(&str) -> String + Send + 'static) -> st
         .spawn(move || {
             let name = pipe_name(demo);
             // One instance for the app's life: disconnected after each request and
-            // listened on again, so the pipe never goes away between two requests.
-            // SAFETY: plain call; the handle lives until the process ends.
-            let pipe = unsafe {
-                CreateNamedPipeW(
-                    &name,
-                    PIPE_ACCESS_DUPLEX,
-                    PIPE_TYPE_MESSAGE
-                        | PIPE_READMODE_MESSAGE
-                        | PIPE_WAIT
-                        | PIPE_REJECT_REMOTE_CLIENTS,
-                    1,
-                    MAX_MESSAGE,
-                    MAX_MESSAGE,
-                    0,
-                    None,
-                )
+            // listened on again, so the pipe never goes away between two requests. Another
+            // copy may still hold the name (the one an update replaces, while it quits):
+            // tried again until it's free.
+            let started = std::time::Instant::now();
+            let mut warned = false;
+            let pipe = loop {
+                if let Some(pipe) = create(&name) {
+                    if warned {
+                        tracing::info!("control pipe: created; seraphim-cli reaches the app");
+                    }
+                    break pipe;
+                }
+                if !warned && started.elapsed() >= CREATE_PATIENCE {
+                    tracing::warn!("control pipe: not created; seraphim-cli can't reach the app");
+                    warned = true;
+                }
+                std::thread::sleep(RETRY_AFTER_FAILURE);
             };
-            if pipe.is_invalid() {
-                tracing::warn!("control pipe: not created; seraphim-cli can't reach the app");
-                return;
-            }
             loop {
                 let connected = answer(pipe, &handle);
                 // SAFETY: our pipe; ready for the next client.
@@ -85,6 +85,24 @@ pub fn serve(demo: bool, handle: impl Fn(&str) -> String + Send + 'static) -> st
             }
         })?;
     Ok(())
+}
+
+/// Creates the pipe's one instance; `None` while another process holds the name.
+fn create(name: &HSTRING) -> Option<HANDLE> {
+    // SAFETY: plain call; the handle lives until the process ends.
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            name,
+            PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            MAX_MESSAGE,
+            MAX_MESSAGE,
+            0,
+            None,
+        )
+    };
+    (!pipe.is_invalid()).then_some(pipe)
 }
 
 /// Waits for a client, reads its request, writes the answer. False when no client could

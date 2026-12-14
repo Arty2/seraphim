@@ -773,6 +773,8 @@ const RETIRED: &[(&str, &str)] = &[
     ("profiles", "store_input"),
     // Previews always pause while Seraphim is minimized or in the tray.
     ("preview", "pause_when_hidden"),
+    // The Show panel opens docked from the full window, floating from the widget.
+    ("ui", "patterns_docked"),
 ];
 
 /// Settings → Profiles.
@@ -1146,15 +1148,25 @@ impl Settings {
         let mut table: Table = text.parse()?;
         // Kept from an earlier save: back where they belong, unless there's a newer value
         // there. What this version knows is read; the rest is kept again.
+        // Those already kept were warned about when first found: kept again quietly.
+        let mut was_kept: BTreeSet<(String, String)> = BTreeSet::new();
         if let Some(Value::Table(kept)) = table.remove(UNKNOWN) {
             for (key, value) in kept {
                 match (table.get_mut(&key), value) {
                     (Some(Value::Table(section)), Value::Table(values)) => {
                         for (k, v) in values {
-                            section.entry(k).or_insert(v);
+                            if !section.contains_key(&k) {
+                                was_kept.insert((key.clone(), k.clone()));
+                                section.insert(k, v);
+                            }
                         }
                     }
                     (None, value) => {
+                        if let Value::Table(values) = &value {
+                            was_kept.extend(values.keys().map(|k| (key.clone(), k.clone())));
+                        } else {
+                            was_kept.insert((key.clone(), String::new()));
+                        }
                         table.insert(key, value);
                     }
                     _ => {}
@@ -1235,7 +1247,9 @@ impl Settings {
                     for (key, v) in t {
                         let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
                         if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
-                            fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            if !was_kept.contains(&(section.clone(), key.clone())) {
+                                fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            }
                             let kept = settings
                                 .unknown
                                 .entry(section.clone())
@@ -1247,7 +1261,9 @@ impl Settings {
                     }
                 }
                 other => {
-                    fixes.push(Fix::new(section.clone(), KEPT));
+                    if !was_kept.contains(&(section.clone(), String::new())) {
+                        fixes.push(Fix::new(section.clone(), KEPT));
+                    }
                     settings.unknown.insert(section.clone(), other.clone());
                 }
             }
@@ -2403,14 +2419,19 @@ mod tests {
         let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
-            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n"),
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n[ui]\npatterns_docked = true\n[unknown.ui]\npatterns_docked = false\n"),
         )
         .unwrap();
         let loaded = Settings::load(&path);
         assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
         loaded.settings.save(&path).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(!saved.contains("store_") && !saved.contains("pause_when_hidden"));
+        assert!(
+            !saved.contains("store_")
+                && !saved.contains("pause_when_hidden")
+                && !saved.contains("patterns_docked"),
+            "{saved}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2427,8 +2448,12 @@ mod tests {
         );
         assert!(!saved.contains("[future]"), "moved, not left in place");
         // Read back: the same, still kept.
-        let (back, _) = read(&saved);
+        let (back, again) = read(&saved);
         assert_eq!(back, s);
+        assert!(
+            again.is_empty(),
+            "warned once, kept quietly after: {again:?}"
+        );
         // A version that knows `ui.wobble` would find it in [ui] again; a value in [ui]
         // itself wins over the kept one.
         let (s, _) = read("schema_version = 1\n[ui]\nfps = 60\n[unknown.ui]\nfps = 15\n");
