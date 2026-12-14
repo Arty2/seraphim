@@ -1206,49 +1206,30 @@ pub fn blackout_eye(
 /// The blackout eye's icon: larger than the other small icons, as it's the one to find.
 const EYE_ICON: f32 = 20.0;
 
-/// How long past the double-click time a waiting single click may still act; later, it's
-/// dropped (whatever it was for has moved on).
-const CLICK_STALE_SECS: f64 = 0.5;
-
-/// A click told apart from a double-click.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Clicks {
-    Single,
-    Double,
-}
+pub use seraphim_core::clicks::Clicks;
 
 /// `resp`'s click or double-click, never both: a single click is reported once the
 /// double-click time has passed without a second, so a double-click doesn't also run the
-/// single click's action first.
+/// single click's action first ([`seraphim_core::clicks::ClickTimer`]).
 pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
+    use seraphim_core::clicks::ClickTimer;
     let id = resp.id.with("pending_click");
     let now = ui.input(|i| i.time);
     let wait = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-    if resp.double_clicked() {
-        ui.ctx().data_mut(|d| d.remove::<f64>(id));
-        return Some(Clicks::Double);
-    }
-    if resp.clicked() {
-        ui.ctx().data_mut(|d| d.insert_temp(id, now));
-    }
-    let pending: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
-    match pending {
-        // Not looked at while it was due (the pointer went elsewhere): too late to act on.
-        Some(at) if now - at > wait + CLICK_STALE_SECS => {
-            ui.ctx().data_mut(|d| d.remove::<f64>(id));
-            None
+    let mut timer: ClickTimer = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let step = timer.step(now, resp.clicked(), resp.double_clicked(), wait);
+    ui.ctx().data_mut(|d| {
+        if timer.is_idle() {
+            d.remove::<ClickTimer>(id);
+        } else {
+            d.insert_temp(id, timer);
         }
-        Some(at) if now - at >= wait => {
-            ui.ctx().data_mut(|d| d.remove::<f64>(id));
-            Some(Clicks::Single)
-        }
-        Some(at) => {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(wait - (now - at)));
-            None
-        }
-        None => None,
+    });
+    if let Some(due) = step.due_in {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
     }
+    step.clicks
 }
 
 /// How long a press must last to count as a long press (a fade, not a click).
@@ -1269,19 +1250,17 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
                 && i.pointer.hover_pos().is_some_and(|p| rect.contains(p))
         })
         && ui.ctx().layer_id_at(rect.center()) == Some(resp.layer_id);
-    // (when the press started, whether it already fired)
-    let state: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
-    if !down {
-        if state.is_some() {
-            ui.ctx().data_mut(|d| d.remove::<(f64, bool)>(id));
+    let mut timer: seraphim_core::clicks::HoldTimer =
+        ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let step = timer.step(now, down, LONG_PRESS.as_secs_f64());
+    ui.ctx().data_mut(|d| {
+        if timer.is_idle() {
+            d.remove::<seraphim_core::clicks::HoldTimer>(id);
+        } else {
+            d.insert_temp(id, timer);
         }
-        return false;
-    }
-    let (start, fired) = state.unwrap_or((now, false));
-    let held = now - start;
-    let need = LONG_PRESS.as_secs_f64();
-    if !fired {
-        let t = (held / need).min(1.0) as f32;
+    });
+    if let Some(t) = step.progress {
         if t > 0.15 {
             // A ring drawn round as the press goes on.
             let c = rect.center();
@@ -1299,10 +1278,7 @@ pub fn long_press(ui: &Ui, resp: &Response, rect: Rect) -> bool {
         }
         ui.ctx().request_repaint();
     }
-    let fire = !fired && held >= need;
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(id, (start, fired || fire)));
-    fire
+    step.fire
 }
 
 /// Uppercase section label (`h3`): 10.5 px semibold, letter-spaced, grey.

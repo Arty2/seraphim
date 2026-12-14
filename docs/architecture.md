@@ -52,6 +52,7 @@ crates/
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
 │  ├─ audio.rs      audio state, output↔monitor matching
+│  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ update.rs     release JSON parsing, version comparison
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing

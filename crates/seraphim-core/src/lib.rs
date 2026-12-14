@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod clicks;
 pub mod control;
 pub mod crash;
 pub mod ddc;

@@ -4,7 +4,8 @@
 //! and off). Then one square button per sound (the ding, the bells, the announcement,
 //! then the user's slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift:
 //! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
-//! going to the next, Ctrl+Shift back.
+//! going to the next, Ctrl+Shift back; a click stops a playing one, a double-click goes
+//! to its next entry.
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
 //! view only), with a short line under it; the volume menu at the bottom; the buttons
@@ -259,6 +260,14 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let held = if own { long_press(ui, &resp) } else { Held::No };
         if held == Held::Long {
             out.push(Command::SetLooping(i, !looping));
+        } else if held == Held::No && list {
+            // A playlist: a click stops it (once no second click came), a double-click
+            // goes to the next entry; stopped, either starts it.
+            match crate::widgets::single_or_double(ui, &resp) {
+                Some(crate::widgets::Clicks::Single) => out.push(Command::ClickSound(i, false)),
+                Some(crate::widgets::Clicks::Double) => out.push(Command::ClickSound(i, true)),
+                None => {}
+            }
         } else if held == Held::No && resp.clicked() {
             out.push(if sound.is_some() {
                 Command::PlaySound(i)

@@ -680,8 +680,16 @@ impl SeraphimApp {
                     tracing::warn!(error = %e, "cameras not listed");
                 }
             }
-            Command::PlaySound(i) => self.press_sound(i, false),
-            Command::SoundBack(i) => self.press_sound(i, true),
+            Command::PlaySound(i) => self.press_sound(i, seraphim_core::playlist::How::Key),
+            Command::SoundBack(i) => self.press_sound(i, seraphim_core::playlist::How::KeyBack),
+            Command::ClickSound(i, double) => self.press_sound(
+                i,
+                if double {
+                    seraphim_core::playlist::How::DoubleClick
+                } else {
+                    seraphim_core::playlist::How::Click
+                },
+            ),
             Command::StopSounds => self.stop_sounds(),
             Command::StopSound(i) => {
                 if self.sound_playing() == Some(i) {

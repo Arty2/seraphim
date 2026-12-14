@@ -243,6 +243,9 @@ pub enum Command {
     /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
     /// single sound: stop).
     SoundBack(usize),
+    /// A click (`false`) or double-click on soundboard button n: a playing playlist
+    /// stops, or goes to its next entry.
+    ClickSound(usize, bool),
     /// Ctrl+Shift+0: fade out whatever the soundboard plays, the waiting music too.
     StopSounds,
     /// Ctrl+0 or button 0: the waiting music plays its piece, or fades out.

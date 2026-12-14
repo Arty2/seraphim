@@ -211,10 +211,16 @@ impl SeraphimApp {
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             if warned && chime {
                 // Heads Up: the single bell.
-                self.press_sound(seraphim_core::sounds::DING, false);
+                self.press_sound(
+                    seraphim_core::sounds::DING,
+                    seraphim_core::playlist::How::Key,
+                );
             }
             if ring_zero && bells {
-                self.press_sound(seraphim_core::sounds::BELLS, false);
+                self.press_sound(
+                    seraphim_core::sounds::BELLS,
+                    seraphim_core::playlist::How::Key,
+                );
             }
             if fade {
                 for g in zero {

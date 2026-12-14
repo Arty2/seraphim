@@ -114,7 +114,10 @@ click still opens the list). The mute button already showed the waveform only wh
 output's peak is above silence; the Table's Sound cell now shows the plain speaker, not
 flat bars, when nothing plays. Holding a Show square (canvas or widget) clears what waits
 in Preview on that screen (`Screen::clear_preview`: Reset on each section in Preview; the
-Live ones and the screen stay). Next: then tooltips, the Show panel and canvas
+Live ones and the screen stay). A playing playlist on the soundboard stops on a click and
+goes to its next entry on a double-click (`playlist::press_by`); the keys are unchanged.
+The click / double-click / hold timing is in core (`clicks::ClickTimer`, `HoldTimer`),
+tested with timestamps; `widgets::single_or_double` and `long_press` use it. Next: then tooltips, the Show panel and canvas
 additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

@@ -37,9 +37,6 @@ colors too). The owner's answers are in each line.
 
 ### Added 2026-12-13
 
-Show panel and canvas
-- M3U playlists: a click stops the playlist, a double-click goes to the next item.
-
 Tests
 - Combination tests: media, masks, timer, patterns, video and camera together, in
   Preview and Live: that masks stay over media and the timer, that a section's Reset
@@ -53,8 +50,6 @@ CI checks to add with the new work
   meaning none).
 - Grace: a core test of the layout holding a disconnected monitor for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
-- Long-click and M3U: core tests of the click / double-click / hold timing as a pure
-  state machine fed timestamps, so no UI or sleeping.
 - Updater (v0.4.9): tests of the hash and attestation refusal, a truncated zip, the
   swap and the rollback, in a temp folder and with the network faked; a slow real
   download is never run in CI.
