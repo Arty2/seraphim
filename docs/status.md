@@ -63,6 +63,12 @@ real monitors.
   `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); `seraphim-cli reset [queue|preview|blackouts]` and
   `state`'s `queued`; CI
   parses the PowerShell scripts in 5.1 and 7 (`scripts/lint-ps1.ps1`).
+- **Waiting music styles** (Linux-checked: fmt, core tests, clippy for Windows; listened
+  to as rendered MP3s, its background noise measured): each seed picks one of four styles
+  (`music::composer::Style`): the pop it was, a jazz-leaning lounge, electro swing and
+  slow noir jazz, with a muted trumpet, Rhodes, upright bass, horn stabs, ride and
+  brushes. Hear any with `cargo run -p seraphim-core --release --example waiting-music --
+  <seed> 2 out.wav [pop|lounge|swing|noir]`.
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and

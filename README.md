@@ -61,7 +61,7 @@ them all out in one click (and mutes the sound), and brings them back with anoth
 
 The soundboard plays your sounds and playlists from <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>,
 fading in and out. Button <kbd>0</kbd> plays waiting music that Seraphim makes as it goes, never
-quite the same twice.
+quite the same twice: bright pop, jazzy lounge, electro swing or late-night noir jazz.
 
 ### Handle other apps' windows
 

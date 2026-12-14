@@ -1,14 +1,16 @@
 //! Waiting music: endless light music, made as it plays from a seed (button 0).
 //!
-//! Walk-in music for an event: upbeat, bright and polished, straight-time pop.
+//! Walk-in music for an event, in one of four styles the seed picks ([`Style`]):
+//! bright straight-time pop, a jazz-leaning lounge, electro swing, or slow noir jazz.
 //! [`composer`] writes it a phrase at a time as notes; [`voices`] plays them. Nothing
 //! else of Seraphim's is involved, and no recording ships: [`WaitingMusic::fill`] writes
 //! 48 kHz stereo samples, its peaks under [`PEAK_LIMIT`].
 //!
 //! [`level::Level`] fades it in and out and ducks it under a cue, as it plays.
 //!
-//! `cargo run -p seraphim-core --release --example waiting-music -- <seed> <minutes> out.wav`
-//! writes some to a WAV file, to listen to on any machine.
+//! `cargo run -p seraphim-core --release --example waiting-music -- <seed> <minutes> out.wav [style]`
+//! writes some to a WAV file, to listen to on any machine (the style the seed picks,
+//! or `pop`, `lounge`, `swing` or `noir`).
 
 pub mod composer;
 pub mod level;
@@ -16,7 +18,7 @@ pub mod voices;
 
 use std::collections::VecDeque;
 
-use composer::{Composer, Ensemble, Note};
+use composer::{Composer, Ensemble, Note, Style};
 use voices::{Band, Bell};
 
 /// Samples a second, per channel.
@@ -48,18 +50,19 @@ pub struct WaitingMusic {
 }
 
 impl WaitingMusic {
-    /// A new piece from `seed`.
+    /// A new piece from `seed`, in the style the seed picks ([`Style::of_seed`]).
     pub fn new(seed: u64) -> Self {
+        Self::with_style(seed, Style::of_seed(seed))
+    }
+
+    /// A new piece from `seed`, in `style`.
+    pub fn with_style(seed: u64, style: Style) -> Self {
         let mut rng = Rng::new(seed);
-        let bell = match rng.below(3) {
-            0 => Bell::Marimba,
-            1 => Bell::Vibes,
-            _ => Bell::Flute,
-        };
+        let bell = style.pick_lead(&mut rng);
         Self {
             seed,
-            composer: Composer::new(rng),
-            band: Band::new(bell),
+            composer: Composer::new(rng, style),
+            band: Band::new(bell, style),
             pending: VecDeque::with_capacity(256),
             next_phrase: 0,
             at: 0,
@@ -76,6 +79,11 @@ impl WaitingMusic {
     /// What plays its melody.
     pub fn lead(&self) -> Bell {
         self.band.bell()
+    }
+
+    /// Its style.
+    pub fn style(&self) -> Style {
+        self.composer.ensemble().style
     }
 
     /// Who's in its band.
@@ -263,13 +271,12 @@ mod tests {
 
     #[test]
     fn an_hour_never_passes_the_peak_limit_nor_gives_nan() {
-        // Four pieces of a quarter of an hour each, side by side.
-        const PIECES: u64 = 4;
+        // A quarter of an hour in each style, side by side.
         const MINUTES: u32 = 15;
         std::thread::scope(|s| {
-            for seed in 0..PIECES {
+            for (seed, style) in (0u64..).zip(Style::ALL) {
                 s.spawn(move || {
-                    let mut m = WaitingMusic::new(0xC0FFEE + seed);
+                    let mut m = WaitingMusic::with_style(0xC0FFEE + seed, style);
                     let mut block = vec![0.0; SAMPLE_RATE as usize * CHANNELS];
                     for _ in 0..MINUTES * 60 {
                         m.fill(&mut block);
@@ -280,7 +287,7 @@ mod tests {
                                 f32::INFINITY
                             }
                         });
-                        assert!(worst <= PEAK_LIMIT, "seed {seed}: a sample at {worst}");
+                        assert!(worst <= PEAK_LIMIT, "{style:?}: a sample at {worst}");
                     }
                 });
             }
