@@ -5,7 +5,7 @@ It lists only what still needs a person: what the test scripts check (section 4,
 "Automated run") isn't repeated here.
 
 Everything is built and checked by the compiler and clippy for Windows, the logic in
-`seraphim-core` is unit-tested, CI runs the app's tests and demo-mode screenshots on
+`seraphim-core` is unit-tested, CI runs the app's tests on
 Windows, and the test scripts have passed on a real PC (2026-11-25). Changing displays
 (Apply) has **never been tried on real monitors**.
 
@@ -32,8 +32,7 @@ What the build can and can't change on your PC:
      `SHA256SUMS.txt`.
 2. Under **Artifacts** at the bottom of the run, download
    `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
-   inside it). Also worth a look: `screenshots-<commit>`, the README's picture as CI took it.
-   (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
+   inside it).    (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
 3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
    `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
    `seraphim.exe`'s hash against the run's **Summary** page (*Verifying a download*
@@ -55,8 +54,9 @@ laptop panel and a projector mirroring the 4K), drawn desktops instead of live p
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
-each main view there and quits (`--scene 15-show-preview` saves only that one, as CI does
-for the README's picture; see the run's `screenshots-…` artifact):
+each main view there and quits (`--scene 15-show-preview` saves only that one). The README's pictures are the ones this saves on a real PC during the
+demo test (`views\` in its results), copied unrenamed into `docs/screenshots/`
+(`15-show-preview`, `06-tabular`, `09-profiles`, `23-widget`):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
 
@@ -399,7 +399,7 @@ screens, Identify side by side) need a second extended screen.
       empty; digits show only while Ctrl is held; an empty slot asks for a file.
 - [ ] **Fades**: a pattern or picture fades in on an empty screen and out when taken off
       (a video too: check it plays normally once in).
-- [ ] **Tabular**: number first, mark, preview (with overlays), eye, square; the name is
+- [ ] **Table**: number first, mark, preview (with overlays), eye, square; the name is
       edited in place; sideways scroll on a narrow window.
 - [ ] **Identify**: labels with model, size, port, card, mode, color; red for audience;
       Esc ends it.
@@ -601,8 +601,8 @@ Apply for these (see "Apply" below for that).
       it, also to another monitor; its top and bottom edges make it taller or shorter, not
       wider. The taskbar still names it (the timer first while one runs). The buttons all
       fit (Mute and the volume, the size field, the mask color). Its own × in the title
-      row closes it. Docked in the Graphical view, no ×: the canvas's Show button
-      (lit while it's open) or Esc closes it; docked in the Tabular view, the panel's
+      row closes it. Docked in the Layout view, no ×: the canvas's Show button
+      (lit while it's open) or Esc closes it; docked in the Table view, the panel's
       own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
       pictures, the screen's Preview | Live runs the full width on its own. Each
       section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
@@ -788,7 +788,7 @@ Win+P → PC screen only, or Win+Ctrl+Shift+B (restarts the graphics driver). Se
       monitor (its own menu agrees); a laptop screen or TV says "Not available".
 
 ### New in v0.2.0 (test these first)
-What changed for v0.2.0 (docs/archive/plan-v0.2.0.md), in rough order of risk. Each item says
+What changed for v0.2.0 , in rough order of risk. Each item says
 where in the rest of the checklist its details are.
 - [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
       in the widget keeps the widget on top. Black out a monitor, click another app on it:
@@ -847,7 +847,7 @@ where in the rest of the checklist its details are.
       midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
-- [ ] **Audience**: double-click a number: red border and a people mark; the Tabular
+- [ ] **Audience**: double-click a number: red border and a people mark; the Table
       column agrees. The panic eye (top left of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → Safety → Ask Before Moving a Window onto an
@@ -889,9 +889,9 @@ request #3, in rough order of risk.
 - [ ] **Profiles** (*Profiles*): the "unsaved changes" warning, the save prompt on quit,
       two-click Delete, Manage Profiles from the profile button.
 - [ ] **Canvas** (*Canvas*): monitors touch; labels above, below or inside; duplicates.
-- [ ] **Toolbar, inspector, Tabular** (*Window and toolbar*, *Table editing*): crisp icons,
+- [ ] **Toolbar, inspector, Table** (*Window and toolbar*, *Table editing*): crisp icons,
       nothing overlapping, aligned values and dropdown arrows.
-- [ ] **Scale** (*Editing*): the dropdown in the inspector and Tabular view lists the
+- [ ] **Scale** (*Editing*): the dropdown in the inspector and Table view lists the
       same steps as Windows Settings → Display → Scale; a profile with another scale
       shows as unsaved changes. Stage a lower resolution: the list shortens to what
       Windows offers there (compare after applying), and a bigger staged scale goes back.
@@ -915,9 +915,9 @@ request #3, in rough order of risk.
 - [ ] Window opens centred the first time, with rounded corners and no Windows title bar.
 - [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
 - [ ] Resize from every edge and corner.
-- [ ] Graphical ↔ Tabular (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
+- [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
-- [ ] In Tabular, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
+- [ ] In Table, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
       short line under it; the sound buttons start below the line and scroll under it.
       The toolbar has the window buttons alone at its right end.
@@ -981,7 +981,7 @@ request #3, in rough order of risk.
       around. No stale patches or trails; anything odd clears within 2 s.
 - [ ] Settings → Previews: background rule (focus another app: previews slow to 1 fps or
       pause), pause when minimized, quality, mouse cursor.
-- [ ] Tabular thumbnails update about once a second.
+- [ ] Table thumbnails update about once a second.
 - [ ] CPU / GPU use in Task Manager stays reasonable at 30 fps; note the numbers, and
       Seraphim's memory (Details tab, "Memory (active private working set)").
 - [ ] On a laptop with two GPUs: Task Manager's "GPU engine" column shows Seraphim on the
@@ -990,7 +990,7 @@ request #3, in rough order of risk.
 ### Duplicating (read-only)
 - [ ] Win+P → Duplicate (or duplicate one monitor in Windows Settings): the duplicate
       shows as a bordered header above its source, with a cable (behind the tiles) between
-      badges; the source header reads "Name · DUPLICATE @ N"; Tabular's Duplicate column
+      badges; the source header reads "Name · DUPLICATE @ N"; Table's Duplicate column
       shows N; Identify shows both numbers side by side. In Physical units the
       duplicate's real size is a dashed outline over its source.
 
@@ -1008,7 +1008,7 @@ request #3, in rough order of risk.
       accent when that monitor is selected. With another device: a round badge above mute,
       bars move while something plays, flat dots when silent.
 - [ ] Laptop: the built-in speakers are under Other Devices, not the built-in screen.
-- [ ] Tabular: Audio bar above the bottom bar; Sound column marks the output monitor and
+- [ ] Table: Audio bar above the bottom bar; Sound column marks the output monitor and
       monitors that have speakers.
 - [ ] Bluetooth headphones show with the Bluetooth icon (if you have them).
 
@@ -1037,7 +1037,7 @@ request #3, in rough order of risk.
 
 ### Nicknames, size, copy
 - [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it
-      shows on the canvas, in Tabular and in Copy; empty + Enter clears it.
+      shows on the canvas, in Table and in Copy; empty + Enter clears it.
 - [ ] Physical Size: edit diagonal or width / height (they stay linked); the Physical
       canvas and pixel density follow; the reset icon goes back to EDID. Restart: kept.
 - [ ] Specs Copy → Copy as Text / Copy as Markdown both paste sensibly.
@@ -1083,9 +1083,9 @@ request #3, in rough order of risk.
       and the Queue list opens. Ctrl+Z does the same for the newest.
 
 ### Table editing (staged only)
-- [ ] Tabular: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
+- [ ] Table: Resolution, Refresh, Orientation, HDR and Duplicate cells open menus; picking
       stages (Queue count, accent text). ☐ in the primary column stages primary.
-- [ ] Tabular layout: compact rows; the blackout eye is the first column; the arrows of a
+- [ ] Table layout: compact rows; the blackout eye is the first column; the arrows of a
       column's dropdowns line up; a native resolution is bold; "—" is always grey; the
       search icon after the model sits on the text's baseline.
 - [ ] Inspector: Resolution and Native Mode values line up on the left; a native
@@ -1121,7 +1121,7 @@ request #3, in rough order of risk.
 ### Find My Mouse
 - [ ] Settings → Shortcuts → Find My Mouse is on, with Left Ctrl twice. Tap Left Ctrl twice
       quickly (from any app): a ring appears on the preview where the pointer is
-      (canvas, widget and Tabular thumbnails). Click anywhere, or press any key: it goes.
+      (canvas, widget and Table thumbnails). Click anywhere, or press any key: it goes.
 - [ ] Show it again and move the mouse: the ring follows; it fades about a second after you
       stop. Moving again while it fades brings it back.
 - [ ] Ctrl+C / Ctrl+V, holding Ctrl, or two slow taps don't show it. Right Ctrl twice does
@@ -1143,7 +1143,7 @@ request #3, in rough order of risk.
 
 ### Usage readout and one instance
 - [ ] Settings → Debug → Show Seraphim's CPU and Memory Use (off by default). Top right of
-      the canvas, two lines: "CPU 03%" over "RAM 12%" (always two digits); in Tabular, at the left of the audio bar
+      the canvas, two lines: "CPU 03%" over "RAM 12%" (always two digits); in Table, at the left of the audio bar
       (bottom left without one). Hover: tooltip with MB. Compare with Task Manager (CPU is a
       share of all cores, as in its Processes tab). The Debug report lists it under [Window]
       either way.
@@ -1180,7 +1180,7 @@ request #3, in rough order of risk.
       up maximized there. Dragging within one preview still just moves it.
 - [ ] Right-click a tile → Bring All Windows Here: windows from the other monitors move
       there at their relative places (administrator windows stay put).
-- [ ] Interactive on (Graphical, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
+- [ ] Interactive on (Layout, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
 - [ ] Drag a window within a preview and onto another monitor's preview: an outline follows;
       release moves it there. A maximized window ends up maximized on the new monitor.
@@ -1202,7 +1202,7 @@ request #3, in rough order of risk.
 ### Problems indicator
 - [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
       shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
-      triangle appears left of the gear (Graphical and Tabular); its tooltip counts errors
+      triangle appears left of the gear (Layout and Table); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness

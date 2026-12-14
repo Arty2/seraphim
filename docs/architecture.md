@@ -188,7 +188,7 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 - **Self marker:** egui has no difference blend, so Seraphim's outline and ꙮ are drawn in
   black or white depending on the preview's brightness under the window (a stand-in
   for the inverted colours in PLAN.md §1).
-- **Audio** (`design/audio.md`): `seraphim-win/audio.rs` (COM MTA thread woken by change
+- **Audio** (design: git history, `design/audio.md` at 7dfb656): `seraphim-win/audio.rs` (COM MTA thread woken by change
   callbacks, `IPolicyConfig` for the default output, isolated in a `policy` submodule);
   `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
   `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,

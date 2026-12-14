@@ -68,7 +68,7 @@ real monitors.
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
   with a device unplugged; joined monitors on two touching screens.
 - **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
-  screens). Finished plans and old notes are in [archive](archive/README.md).
+  screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
 ## Working
 
@@ -94,8 +94,8 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 - Development sessions run on Linux: `cargo test -p seraphim-core` and
   `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc`
   (with and without `--all-features`). The app and `seraphim-win` tests only run on Windows.
-- CI (windows-latest) runs fmt, clippy (both feature sets), all tests and `cargo deny`,
-  and on request builds the zip and demo-mode screenshots.
+- CI (windows-latest) runs fmt, clippy (default features; a plain check without them), all tests and `cargo deny`,
+  and on request builds the zip.
 - Not verified: anything on real monitors since the last Windows run — see
   [`TESTING.md`](../TESTING.md).
 
@@ -115,5 +115,5 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
 `seraphim.exe --demo`, then the real monitors, and record the results here. Then the
-v0.4.8 UI polish ([plan-next.md](plan-next.md) §0, agreed, no mockups needed), then the
+v0.4.8 UI polish ([plan-next.md](plan-next.md) §0, agreed, no mockups needed), v0.4.9 the updater, v0.4.10 the rest of the Show and canvas work, then the
 rest of plan-next.md and the remote control.

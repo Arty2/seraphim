@@ -1,7 +1,9 @@
-//! Audio controls (design/audio.md): volume slider · volume dropdown · output dropdown ·
-//! mute, in the canvas's bottom-right corner or the Tabular view's Audio bar. On the
+//! Audio controls: volume slider · volume dropdown · output dropdown ·
+//! mute, in the canvas's bottom-right corner or the Table view's Audio bar. On the
 //! canvas, the output is linked to its monitor by an S-curve, or shown as a round badge
 //! with an activity equalizer when it's another device.
+//!
+//! Design notes: git history, `design/audio.md` at 7dfb656.
 //!
 //! Everything applies live; Windows stays the source of truth.
 
@@ -555,7 +557,7 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
         });
 }
 
-/// The Sound cell for one monitor in the Tabular view.
+/// The Sound cell for one monitor in the Table view.
 pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monitor, time: f64) {
     // As tall as the row, so its icon sits centered on it.
     let (r, resp) = ui.allocate_exact_size(vec2(44.0, ui.available_height()), Sense::hover());

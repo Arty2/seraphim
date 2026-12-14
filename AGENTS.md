@@ -5,8 +5,9 @@ monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
 edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
 proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
-what `seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI saves only the
-README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is proposed in
+what `seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI takes none; the
+README's pictures are the `views\` PNGs a person's real-PC run of
+`scripts/seraphim-demo-test.ps1` saves, copied unrenamed into `docs/screenshots/`); new UI is proposed in
 [`design/mockups/`](design/mockups/README.md) first.
 
 ## Boundaries
@@ -42,7 +43,7 @@ README's picture, in the Build job's `screenshots-<sha>` artifact); new UI is pr
   English on purpose (bug reports), and so is `seraphim-cli` (help, error messages):
   its users are scripts and agents reading JSON. Visual tokens come from
   `theme.rs`, shared controls from `widgets.rs`.
-- UI changes: check them in `--demo` or the CI screenshots, against the agreed proposal.
+- UI changes: check them in `--demo`, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
 - `CHANGELOG.md` is shown in the app and written for its users: under `### New` and

@@ -7,8 +7,8 @@ app-tagline-2 = A show-control app for Windows 11 that embraces the desktop. Eas
 
 ## Toolbar
 
-view-graphical = Graphical
-view-tabular = Tabular
+view-graphical = Layout
+view-tabular = Table
 view-switch-tip = Switch between the picture view and the table view
 preview = Preview
 preview-tip = Show live previews of the screens
@@ -420,7 +420,7 @@ window-apps-presets-tip = Add back the known apps you removed. Your own keystrok
 sc-palette = Search Actions
 sc-select = Select Monitor 1 … 9
 sc-deselect = Clear the Selection
-sc-view = Graphical / Tabular
+sc-view = Layout / Table
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
 sc-inspector = Toggle Inspector

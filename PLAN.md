@@ -263,7 +263,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 
 ## 7. UI implementation notes
 
-- **Theme tokens** come straight from `design/mockups/styles.css`:
+- **Theme tokens** come straight from `design/mockups/styles.css` (removed; in git history at 41ef908), now `theme.rs`:
   - Backgrounds `#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636` / `#444`.
   - Text `#e4e4e4` / `#a8a8a8` / `#7a7a7a`, accent `#4589ff`.
   - Buttons: radius 6, height 34, icon-only buttons 34 × 34.
@@ -324,7 +324,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    a reason, so the UI and the CLI share one definition and can't drift apart.
 4. **Parity with the app.** Every operation reachable from the CLI, plus `state` (what each
    screen shows) and `screenshot <monitor> <file>` (a screen as composed), which the
-   automated Windows test (docs/archive/NEXT_UPDATE_NOTES.md) uses.
+   automated Windows test (docs/archive/NEXT_UPDATE_NOTES.md, in git history at 41ef908) uses.
 5. **Limits.** Local only (a pipe that refuses remote clients), bounded request size, no
    file access except paths the user gave, applying display changes stays behind the
    keep-or-revert countdown in the UI, every write logged in Settings → Debug. Versioned
