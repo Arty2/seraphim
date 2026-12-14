@@ -40,8 +40,8 @@ const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
 /// In the order the page shows them: the app (About, General, Appearance), what's in
-/// its window (Previews, Canvas, other apps' windows), the show and keeping it safe,
-/// saved setups, keys, the pointer, and Debug.
+/// its window (Previews, Canvas, other apps' windows), the show and its history, saved
+/// setups, the pointer, keys, and Debug.
 pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::About, Icon::Information, "nav-about"),
     (Section::General, Icon::Settings, "nav-general"),
@@ -52,8 +52,8 @@ pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
-    (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
     (Section::Mouse, Icon::Cursor1, "nav-mouse"),
+    (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -381,7 +381,7 @@ fn page(
 
                 heading(ui, Section::About, "nav-about");
                 if searching {
-                    update_rows(ui, app, &mut s.window);
+                    update_rows(ui, app, &mut s.window, out);
                 } else {
                     about(ui, app, &mut s.window, out);
                 }
@@ -479,12 +479,6 @@ fn page(
                             s.preview.background = v;
                         }
                     },
-                );
-                toggle_row(
-                    ui,
-                    &t("set-pause-hidden"),
-                    None,
-                    &mut s.preview.pause_when_hidden,
                 );
                 row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
                     let opts = [
@@ -662,28 +656,7 @@ fn page(
                 heading(ui, Section::Profiles, "nav-profiles");
                 let folder = app.startup.dirs.profiles().display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
-                    let g = crate::widgets::truncated(
-                        ui,
-                        &folder,
-                        egui::FontId::proportional(12.0),
-                        theme::TEXT2,
-                        236.0,
-                    );
-                    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 30.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(r, CornerRadius::same(5), theme::BG3);
-                    ui.painter().rect_stroke(
-                        r,
-                        CornerRadius::same(5),
-                        Stroke::new(1.0, theme::LINE),
-                        egui::StrokeKind::Inside,
-                    );
-                    ui.painter().galley(
-                        pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0),
-                        g,
-                        theme::TEXT2,
-                    );
-                    resp.on_hover_text(&folder);
+                    folder_box(ui, &folder);
                 });
                 // The folder's buttons go with the Profiles section, not with a search.
                 if !searching {
@@ -715,27 +688,6 @@ fn page(
                         s.profiles.match_by = v;
                     }
                 });
-
-                heading(ui, Section::Shortcuts, "nav-shortcuts");
-                caps(ui, &t("shortcuts-global"));
-                for a in Action::globals()
-                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
-                {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-show"));
-                // The Show panel's: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset] {
-                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
-                }
-                caps(ui, &t("shortcuts-app"));
-                for a in Action::in_app() {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-fixed"));
-                for (id, keys) in FIXED_KEYS {
-                    key_row(ui, &t(id), keys);
-                }
 
                 heading(ui, Section::Mouse, "nav-mouse");
                 toggle_row(
@@ -809,6 +761,27 @@ fn page(
                         s.mouse_edges = v;
                     }
                 });
+                heading(ui, Section::Shortcuts, "nav-shortcuts");
+                caps(ui, &t("shortcuts-global"));
+                for a in Action::globals()
+                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
+                {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-show"));
+                // The Show panel's: global, none by default.
+                for a in [Action::ClockStart, Action::ClockReset] {
+                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
+                }
+                caps(ui, &t("shortcuts-app"));
+                for a in Action::in_app() {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-fixed"));
+                for (id, keys) in FIXED_KEYS {
+                    key_row(ui, &t(id), keys);
+                }
+
                 heading(ui, Section::Debug, "nav-debug");
                 toggle_row(
                     ui,
@@ -1617,8 +1590,40 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     });
 }
 
-/// About's update settings: the automatic check, and which releases count.
-fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::WindowSettings) {
+/// A folder's path in a read-only box, whole in its tip.
+fn folder_box(ui: &mut Ui, folder: &str) {
+    let g = crate::widgets::truncated(
+        ui,
+        folder,
+        egui::FontId::proportional(12.0),
+        theme::TEXT2,
+        236.0,
+    );
+    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 30.0), Sense::hover());
+    ui.painter()
+        .rect_filled(r, CornerRadius::same(5), theme::BG3);
+    ui.painter().rect_stroke(
+        r,
+        CornerRadius::same(5),
+        Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0),
+        g,
+        theme::TEXT2,
+    );
+    resp.on_hover_text(folder);
+}
+
+/// About's update settings: the automatic check, which releases count, and the folder
+/// Seraphim runs from (where an update goes).
+fn update_rows(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    w: &mut seraphim_core::settings::WindowSettings,
+    out: &mut Vec<Command>,
+) {
     use seraphim_core::settings::UpdateChannel;
     let t = |id: &str| app.i18n.t(id);
     toggle_row(
@@ -1632,15 +1637,41 @@ fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::
         &t("set-update-channel"),
         Some(&t("set-update-channel-sub")),
         |ui| {
+            // A development build has no channel: it never checks, and can't be set to.
+            let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
+                ui.add_enabled_ui(false, |ui| {
+                    let opts = [((), t("update-channel-development"))];
+                    let _ = dropdown(ui, (), &opts, CONTROL_W);
+                });
+                return;
+            };
             let opts = [
                 (UpdateChannel::Stable, t("update-channel-stable")),
                 (UpdateChannel::PreRelease, t("update-channel-prerelease")),
             ];
-            if let Some(v) = dropdown(ui, w.update_channel, &opts, CONTROL_W) {
+            if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
                 w.update_channel = v;
+                w.update_channel_picked = true;
             }
         },
     );
+    // Where Seraphim runs from: the folder an update replaces.
+    if let Some(folder) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.display().to_string()))
+    {
+        row(
+            ui,
+            &t("set-app-folder"),
+            Some(&t("set-app-folder-sub")),
+            |ui| {
+                if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                    out.push(Command::Open(folder.clone()));
+                }
+                folder_box(ui, &folder);
+            },
+        );
+    }
 }
 
 fn about(
@@ -1709,7 +1740,7 @@ fn about(
     );
     ui.add_space(6.0);
     // Updates, just above Check for Updates.
-    update_rows(ui, app, w);
+    update_rows(ui, app, w, out);
     ui.add_space(8.0);
     // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
     // and on its line, at the right, Check for Updates.

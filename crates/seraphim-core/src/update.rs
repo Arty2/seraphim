@@ -7,6 +7,46 @@
 /// Where releases are published.
 pub const REPO: &str = "Arty2/seraphim";
 
+/// The release tag this build was made for: CI's `RELEASE_TAG` when it built it (empty,
+/// or unset, for a build that isn't a release).
+pub const BUILT_FOR_TAG: Option<&str> = option_env!("RELEASE_TAG");
+
+/// What a build is, by the tag it was made for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildKind {
+    /// A tagged release (`v0.4.8`): starts on the Stable channel.
+    Stable,
+    /// A tagged pre-release (`v0.4.8-beta`, `-alpha`, `-rc`): starts on Pre-release.
+    PreRelease,
+    /// Not tagged (a branch, a local build): no update checks at all.
+    Development,
+}
+
+impl BuildKind {
+    /// The kind of a build made for `tag` (`None` or empty: not a release).
+    pub fn of(tag: Option<&str>) -> Self {
+        match tag.map(str::trim) {
+            None | Some("") => BuildKind::Development,
+            Some(t) if t.contains('-') => BuildKind::PreRelease,
+            Some(_) => BuildKind::Stable,
+        }
+    }
+
+    /// This build's kind.
+    pub fn current() -> Self {
+        Self::of(BUILT_FOR_TAG)
+    }
+
+    /// The channel it starts on; `None` for a development build, which never checks.
+    pub fn channel(self) -> Option<crate::settings::UpdateChannel> {
+        match self {
+            BuildKind::Stable => Some(crate::settings::UpdateChannel::Stable),
+            BuildKind::PreRelease => Some(crate::settings::UpdateChannel::PreRelease),
+            BuildKind::Development => None,
+        }
+    }
+}
+
 /// The newest release GitHub lists for the channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
@@ -103,6 +143,16 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_build_is_known_by_its_tag() {
+        use super::BuildKind;
+        assert_eq!(BuildKind::of(None), BuildKind::Development);
+        assert_eq!(BuildKind::of(Some("")), BuildKind::Development);
+        assert_eq!(BuildKind::of(Some("v0.4.8")), BuildKind::Stable);
+        assert_eq!(BuildKind::of(Some("v0.4.8-beta")), BuildKind::PreRelease);
+        assert_eq!(BuildKind::of(Some("v0.4.8-rc.1")), BuildKind::PreRelease);
+    }
+
     use super::*;
 
     #[test]

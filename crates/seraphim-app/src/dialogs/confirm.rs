@@ -1,5 +1,5 @@
 //! Second confirmations for changes that would show on an audience screen: a window
-//! dropped onto one (Settings → Safety, off by default), and a staged change that would
+//! dropped onto one (Settings → History, off by default), and a staged change that would
 //! flash or move one (in builds with Apply).
 
 use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};

@@ -121,6 +121,21 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         None => writeln!(s, "Waiting music: not played yet")?,
     }
 
+    // What went wrong first, under the version and build: what a bug report needs most.
+    writeln!(s, "\n[Recent warnings and errors]")?;
+    let recent = crate::errors::recent();
+    if recent.is_empty() {
+        writeln!(s, "None.")?;
+    }
+    for line in recent {
+        writeln!(s, "{line}")?;
+    }
+    if let Some(crash) = crate::errors::last_crash() {
+        writeln!(s, "\n[Crash before this start]")?;
+        // The exception filter and Windows' record don't pass through `redact`.
+        write!(s, "{}", crate::redact::text(&crash))?;
+    }
+
     let d = &app.startup.dirs;
     writeln!(s, "\n[Files]")?;
     writeln!(
@@ -274,19 +289,6 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         cfg!(feature = "apply")
     )?;
 
-    writeln!(s, "\n[Recent warnings and errors]")?;
-    let recent = crate::errors::recent();
-    if recent.is_empty() {
-        writeln!(s, "None.")?;
-    }
-    for line in recent {
-        writeln!(s, "{line}")?;
-    }
-    if let Some(crash) = crate::errors::last_crash() {
-        writeln!(s, "\n[Crash before this start]")?;
-        // The exception filter and Windows' record don't pass through `redact`.
-        write!(s, "{}", crate::redact::text(&crash))?;
-    }
     Ok(())
 }
 

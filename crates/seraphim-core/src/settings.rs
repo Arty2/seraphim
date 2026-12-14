@@ -588,7 +588,6 @@ pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
-    pub pause_when_hidden: bool,
     pub quality: PreviewQuality,
     /// The pointer on the previews.
     pub cursor: PreviewCursor,
@@ -609,7 +608,7 @@ pub struct CanvasSettings {
     pub nudge_shift_px: u32,
 }
 
-/// Settings → Safety.
+/// Settings → History.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SafetySettings {
     pub revert_seconds: u32,
@@ -627,8 +626,11 @@ pub struct WindowSettings {
     pub start_with_windows: bool,
     /// Ask GitHub for new releases (the only network request Seraphim makes).
     pub check_updates: bool,
-    /// Which releases count: stable ones, or test versions too.
+    /// Which releases count: stable ones, or test versions too. Only when picked by
+    /// hand ([`Self::update_channel_picked`]); else the build's ([`Self::channel_for`]).
     pub update_channel: UpdateChannel,
+    /// The channel was picked in Settings: kept whatever build runs next.
+    pub update_channel_picked: bool,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
@@ -646,6 +648,20 @@ pub struct WindowSettings {
     /// The widget's background see-through until the pointer is over it. Off by default:
     /// the window is created see-through for it, which a restart applies.
     pub widget_transparent: bool,
+}
+
+impl WindowSettings {
+    /// The update channel for a build of `kind`: the one picked by hand, else the
+    /// build's own (a pre-release starts on Pre-release). `None` for a development
+    /// build, which never checks.
+    pub fn channel_for(&self, kind: crate::update::BuildKind) -> Option<UpdateChannel> {
+        let own = kind.channel()?;
+        Some(if self.update_channel_picked {
+            self.update_channel
+        } else {
+            own
+        })
+    }
 }
 
 /// The main window's last position and size, in logical pixels.
@@ -685,7 +701,12 @@ const UNKNOWN: &str = "unknown";
 
 /// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
 /// and gone at the next save.
-const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
+const RETIRED: &[(&str, &str)] = &[
+    ("profiles", "store_ddc"),
+    ("profiles", "store_input"),
+    // Previews always pause while Seraphim is minimized or in the tray.
+    ("preview", "pause_when_hidden"),
+];
 
 /// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
@@ -748,7 +769,6 @@ impl Default for Settings {
         Self {
             preview: PreviewSettings {
                 background: BackgroundPreview::default(),
-                pause_when_hidden: true,
                 quality: PreviewQuality::default(),
                 cursor: PreviewCursor::default(),
                 overlays: PreviewOverlays::default(),
@@ -773,6 +793,7 @@ impl Default for Settings {
                 start_with_windows: false,
                 check_updates: true,
                 update_channel: UpdateChannel::default(),
+                update_channel_picked: false,
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
@@ -820,7 +841,6 @@ impl Settings {
     fn visit<V: Visitor>(&mut self, v: &mut V) {
         let p = &mut self.preview;
         v.choice("preview", "background", &mut p.background);
-        v.bool("preview", "pause_when_hidden", &mut p.pause_when_hidden);
         v.choice("preview", "quality", &mut p.quality);
         v.choice("preview", "cursor", &mut p.cursor);
         v.choice("preview", "overlays", &mut p.overlays);
@@ -864,6 +884,11 @@ impl Settings {
         v.bool("window", "start_with_windows", &mut w.start_with_windows);
         v.bool("window", "check_updates", &mut w.check_updates);
         v.choice("window", "update_channel", &mut w.update_channel);
+        v.bool(
+            "window",
+            "update_channel_picked",
+            &mut w.update_channel_picked,
+        );
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
@@ -2086,6 +2111,29 @@ mod tests {
     }
 
     #[test]
+    fn the_update_channel_follows_the_build_until_picked() {
+        use crate::update::BuildKind;
+        let mut w = Settings::default().window;
+        assert_eq!(w.channel_for(BuildKind::Development), None, "never checks");
+        assert_eq!(
+            w.channel_for(BuildKind::PreRelease),
+            Some(UpdateChannel::PreRelease)
+        );
+        assert_eq!(
+            w.channel_for(BuildKind::Stable),
+            Some(UpdateChannel::Stable)
+        );
+        w.update_channel = UpdateChannel::Stable;
+        w.update_channel_picked = true;
+        assert_eq!(
+            w.channel_for(BuildKind::PreRelease),
+            Some(UpdateChannel::Stable),
+            "a pick is kept"
+        );
+        assert_eq!(w.channel_for(BuildKind::Development), None);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
@@ -2105,6 +2153,8 @@ mod tests {
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;
         s.window.widget_transparent = true;
+        s.window.update_channel = UpdateChannel::PreRelease;
+        s.window.update_channel_picked = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
         s.sounds.volume_pct = 40;
@@ -2229,13 +2279,14 @@ mod tests {
         let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
-            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n"),
         )
         .unwrap();
         let loaded = Settings::load(&path);
         assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
         loaded.settings.save(&path).unwrap();
-        assert!(!fs::read_to_string(&path).unwrap().contains("store_"));
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("store_") && !saved.contains("pause_when_hidden"));
         let _ = fs::remove_dir_all(&dir);
     }
 

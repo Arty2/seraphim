@@ -93,9 +93,16 @@ Ctrl+Shift+click. Frame rates: 5 and 10 fps gone; the widget has Adaptive, its d
 audience monitor keeps its red border and its number square turns red; the main /
 audience mark shows the hand; Pixels / Physical is an icon with its name in the tip; the
 volume's ▾ has no hover background; soundboard volume changes glide
-(`music::level::VOLUME_GLIDE_S`, sounds and music alike). Next: the rest of the Show panel group (full height docked to a side,
-pinned frame rate: Windows only), then
-toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
+(`music::level::VOLUME_GLIDE_S`, sounds and music alike). Settings: Safety is now
+History; Mouse comes before Shortcuts; Debug's warnings and the last crash come right
+after the version lines; Pause When Minimized or in the Tray is gone (previews always
+pause; `preview.pause_when_hidden` is retired); the update channel follows the build
+(`update::BuildKind` from CI's `RELEASE_TAG`: a pre-release tag starts on Pre-release, a
+release on Stable, an untagged build never checks and shows Development) until one is
+picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Folder under
+it. Next: the rest of Settings (changelog filling the page, App Windows' presets folding,
+the toggles sliding) and Manage Profiles, then tooltips, the Show panel and canvas
+additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
 ## Working

@@ -36,13 +36,8 @@ colors too). The owner's answers are in each line.
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 
 ### Settings and Manage Profiles
-- Safety renamed History; Mouse above Shortcuts; Debug's Recent Warnings and Errors at
-  the top; the unfolded changelog fills the page; App Windows' presets fold away like the
-  changelog; Pause When Minimized or in the Tray goes (previews always pause); under
-  Update Channel, Seraphim's folder and Open Folder.
-- Update channel by build: a tagged pre-release (`-alpha`, `-beta`, `-rc`) starts on
-  Pre-release, a tagged release on Stable, an untagged build on Development (no update
-  checks, and the setting can't be changed). A channel picked by hand is kept.
+- The unfolded changelog fills the page; App Windows' presets fold away like the
+  changelog.
 - Manage Profiles: Update from Current goes; Save left of Duplicate; Save as New Profile,
   with the toolbar's icon and a label, where Update was; each display says Extend or
   Duplicate and its position.

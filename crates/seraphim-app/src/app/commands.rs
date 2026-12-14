@@ -49,10 +49,13 @@ impl SeraphimApp {
                 self.restack(ctx);
             }
             Command::CheckUpdates => {
-                if self.settings.window.check_updates && !self.is_demo() {
+                let build = seraphim_core::update::BuildKind::current();
+                if let Some(channel) = self.settings.window.channel_for(build)
+                    && self.settings.window.check_updates
+                    && !self.is_demo()
+                {
                     let repaint = ctx.clone();
                     self.update_status = "checking".to_owned();
-                    let channel = self.settings.window.update_channel;
                     self.update_channel = channel;
                     self.update_rx = seraphim_win::update::start(
                         seraphim_core::update::REPO,

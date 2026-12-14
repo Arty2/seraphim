@@ -513,7 +513,7 @@ pub struct SeraphimApp {
     pub demo_focus: Option<crate::demo::Focus>,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
-    /// Applied changes kept for Undo (Settings → Safety), in `seraphim.history.toml`.
+    /// Applied changes kept for Undo (Settings → History), in `seraphim.history.toml`.
     pub history: seraphim_core::history::History,
     /// What each screen shows and which ones the audience sees (`seraphim.show.toml`).
     pub show: seraphim_core::show::Show,
@@ -1128,10 +1128,12 @@ impl SeraphimApp {
     }
 
     /// Starts or stops the update check to match Settings → About, and starts it again
-    /// (at once) when the channel changes.
+    /// (at once) when the channel changes. A development build never checks.
     fn sync_update_check(&mut self, ctx: &Context) {
-        let wanted = self.settings.window.check_updates && !self.is_demo();
-        let channel = self.settings.window.update_channel;
+        let build = seraphim_core::update::BuildKind::current();
+        let picked = self.settings.window.channel_for(build);
+        let wanted = self.settings.window.check_updates && !self.is_demo() && picked.is_some();
+        let channel = picked.unwrap_or_default();
         if self.update_rx.is_some() && wanted && channel != self.update_channel {
             self.update_rx = None;
             self.update = None;
@@ -1468,7 +1470,8 @@ impl SeraphimApp {
                 v.occluded.unwrap_or(false),
             )
         });
-        if (self.hidden || minimized) && s.preview.pause_when_hidden {
+        // Nothing to see: minimized or in the tray, previews always pause.
+        if self.hidden || minimized {
             return Vec::new();
         }
         // The floating Show panel is Seraphim's too: with it in front, the app is.
