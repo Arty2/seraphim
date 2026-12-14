@@ -576,6 +576,11 @@ pub struct SeraphimApp {
     /// Button 0's piece (its seed), kept until it's shuffled; shown in Settings → Debug
     /// and the button's tip. `None` before the first.
     pub music_seed: Option<u64>,
+    /// The piece a long press or Shift+click on button 0 goes to, picked ahead so what
+    /// shows as next is what plays.
+    pub music_next: u64,
+    /// The piece before this one, for Back; `None` before a second piece.
+    pub music_previous: Option<u64>,
     /// Why the music last couldn't play, on its button; cleared when it plays.
     pub music_note: Option<String>,
     /// The main window's title as last set: the app's name, with the longest overtime
@@ -1039,6 +1044,8 @@ impl SeraphimApp {
             music: None,
             music_leaving: None,
             music_seed,
+            music_next: audio::other_music_seed(music_seed.unwrap_or(0)),
+            music_previous: None,
             music_note: None,
             profile_import: None,
             main_title: String::new(),

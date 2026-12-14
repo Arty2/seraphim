@@ -561,6 +561,7 @@ impl SeraphimApp {
             "music": {
                 "playing": self.music_playing(),
                 "seed": self.music_seed,
+                "next": self.music_next,
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "preview_on": self.settings.ui.show_preview,

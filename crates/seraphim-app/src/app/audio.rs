@@ -142,18 +142,15 @@ impl SeraphimApp {
         self.start_music(seed);
     }
 
-    /// The waiting music changes to a new piece, fading across from the one playing
-    /// (long press or Shift+click on button 0); played if it wasn't.
+    /// The waiting music changes to the next piece ([`Self::music_next`]), fading
+    /// across from the one playing (long press or Shift+click on button 0); played if it
+    /// wasn't. Another next is picked.
     pub(super) fn shuffle_music(&mut self) {
         if !self.plays_sounds {
             return;
         }
-        let seed = loop {
-            let seed = new_music_seed();
-            if Some(seed) != self.music_seed {
-                break seed;
-            }
-        };
+        let seed = self.music_next;
+        self.music_next = other_music_seed(seed);
         self.start_music(seed);
     }
 
@@ -164,7 +161,13 @@ impl SeraphimApp {
             old.fade_out();
             self.music_leaving = Some(old);
         }
+        if self.music_seed != Some(seed) {
+            self.music_previous = self.music_seed;
+        }
         self.music_seed = Some(seed);
+        if self.music_next == seed {
+            self.music_next = other_music_seed(seed);
+        }
         if let Ok(kept) = u32::try_from(seed) {
             self.settings.sounds.music_seed = kept;
         }
@@ -538,6 +541,16 @@ pub(super) type SoundPut = (
     std::path::PathBuf,
     Result<(), crate::folders::PutError>,
 );
+
+/// A new piece's seed that isn't `not` (the one playing, or about to).
+pub(super) fn other_music_seed(not: u64) -> u64 {
+    loop {
+        let seed = new_music_seed();
+        if seed != not {
+            return seed;
+        }
+    }
+}
 
 /// A new piece's seed: up to six digits, easy to read out and type back
 /// (`--music-seed`), never 0 (the settings' "none yet").
