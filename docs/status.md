@@ -117,8 +117,12 @@ in Preview on that screen (`Screen::clear_preview`: Reset on each section in Pre
 Live ones and the screen stay). A playing playlist on the soundboard stops on a click and
 goes to its next entry on a double-click (`playlist::press_by`); the keys are unchanged.
 The click / double-click / hold timing is in core (`clicks::ClickTimer`, `HoldTimer`),
-tested with timestamps; `widgets::single_or_double` and `long_press` use it. Next: then tooltips, the Show panel and canvas
-additions, toolbars and canvas layout (needs Windows), combination tests. The
+tested with timestamps; `widgets::single_or_double` and `long_press` use it. Combination
+tests (`seraphim-core/tests/show_combinations.rs`): media (picture, video, camera), masks,
+the timer and patterns together, in Preview and Live; masks over media and the timer,
+a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
+another's. Left of §0: the toolbars and canvas layout items, and the Show panel docked
+full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
 ## Working

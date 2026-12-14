@@ -35,16 +35,6 @@ colors too). The owner's answers are in each line.
 - Seraphim's own window outlined on the tile previews without the grey box (Hide from
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 
-### Added 2026-12-13
-
-Tests
-- Combination tests: media, masks, timer, patterns, video and camera together, in
-  Preview and Live: that masks stay over media and the timer, that a section's Reset
-  leaves the others, that Live swaps and the long-click clear work with several
-  sections set, and that none of it changes another monitor's state. In the core's
-  state tests only: no screenshots or pixel diffs in CI (CI's screenshot step was
-  removed 2026-12-14: slow in software, only for the README's picture).
-
 CI checks to add with the new work
 - Round-trip tests with each saved-struct change (the grace delay in settings, with 0
   meaning none).
