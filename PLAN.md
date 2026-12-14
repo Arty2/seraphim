@@ -7,7 +7,7 @@ masks, pictures and test patterns on screens; drive other apps' windows through 
 previews; and play cues from a soundboard.
 
 The UI as built is what the CI screenshots show (`seraphim.exe --screenshots`); new UI is proposed in
-[`docs/proposals/`](docs/proposals/README.md) before it's built (old HTML mockups: git history, `design/mockups/` at 41ef908).
+[`design/mockups/`](design/mockups/README.md) before it's built.
 This document covers how to build it.
 
 ---
@@ -415,7 +415,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 Everything needed is in this repository:
 
 - **Design reference:** the demo's screenshots for what is built
-  (`seraphim.exe --demo --screenshots <dir>`; CI takes only the README's picture); `docs/proposals/` for proposals. `theme.rs` holds the theme tokens.
+  (`seraphim.exe --demo --screenshots <dir>`; CI takes only the README's picture); `design/mockups/` for proposals. `theme.rs` holds the theme tokens.
 - **Icons:** `assets/icons/carbon/` (every Carbon SVG the UI uses, plus licence) and the ꙮ app
   icon in `assets/icon/` (`seraphim.svg`, `seraphim-app.svg`, `seraphim.ico`).
 - **Decisions:** section 11 above, and the feature notes in section 1.

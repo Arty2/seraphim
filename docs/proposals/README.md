@@ -10,8 +10,8 @@ promise to build it.
 1. **Idea:** one file here, `docs/proposals/<slug>.md`, from the template below. Even
    a page of questions is fine. Commit it to `main` on its own (docs only; it doesn't
    touch the code), so other branches see it.
-2. **Designed:** decisions written down, open questions listed, a sketch
-   of any new UI in the proposal itself (the rule in AGENTS.md: new UI is agreed first).
+2. **Designed:** decisions written down, open questions listed, mockups in
+   `design/mockups/<slug>.html` (the rule in AGENTS.md: new UI is drawn there first).
    Open questions are put to the owner as interactive questions (a few at a time, each
    with options and a recommended one), and the answers go into **Decided**. Once a
    round is decided, the proposal goes to `main` in a pull request (docs only), so it
@@ -53,7 +53,7 @@ Rules:
 | Size | Small · Medium · Large (and why) |
 | Depends on | … |
 | Related | other proposals, plans |
-| Mockups | none (earlier ones: git history) |
+| Mockups | design/mockups/<slug>.html |
 | Breaks a rule | none, or which AGENTS.md boundary and why |
 
 ## Why

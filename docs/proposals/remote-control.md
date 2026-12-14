@@ -5,14 +5,15 @@
 | Size | Large (new crate, web app, phases R1–R6) |
 | Depends on | The typed operations enum (PLAN.md M9 step 3) |
 | Related | [virtual-screens.md](virtual-screens.md) (shares the server, state and clock offset) |
-| Mockups | `design/mockups/show.html`, `remote-control-join.html` (HTTPS and joining), removed; in git history at 41ef908 |
+| Mockups | [`design/mockups/show.html`](../../design/mockups/show.html), [`remote-control-join.html`](../../design/mockups/remote-control-join.html) (HTTPS and joining) |
 
 Not scheduled. The app's own Show panel work is in
 `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
 a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
-`design/mockups/show.html` (removed; in git history at 41ef908).
+[`design/mockups/show.html`](../../design/mockups/show.html) (render them with
+`node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
 The look of today's app is taken from the demo's screenshots (`seraphim.exe --demo --screenshots <dir>`),
 not from the older mockups.
 
@@ -69,7 +70,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
    link and pick a camera. No uploads from the device, and no access to the rest of the
    PC's disk.
 9. **The soundboard stays at the main window's right edge**, as today (see
-   archive/plan-show-panel.md). On the remote its buttons carry no labels, as on the PC.
+   plan-show-panel.md, git history at 41ef908). On the remote its buttons carry no labels, as on the PC.
 10. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
    what moves (a video playing, a camera). Streaming can come later.
@@ -81,7 +82,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 | `devices` | Devices (a button in the Show panel's title row): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
-The newer sketches in `remote-control-join.html` (git history)
+The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
 replace the top of `devices` and `phone-pin`: Devices as the QR code with the address and
 PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
 with no other text.
