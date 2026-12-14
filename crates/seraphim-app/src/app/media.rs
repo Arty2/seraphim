@@ -8,6 +8,17 @@ use std::sync::mpsc::channel;
 
 use super::SeraphimApp;
 
+/// What a file dialog chose, for what.
+#[derive(Debug)]
+pub enum Picked {
+    /// A sound for the soundboard's slot.
+    Sound(usize, PathBuf),
+    /// A picture or video for Media.
+    Media(PathBuf),
+    /// Cancelled.
+    Nothing,
+}
+
 impl SeraphimApp {
     /// What the folders' worker found: new sound files, or new pattern files, whose tile
     /// previews are made again and whose screens are drawn again.
@@ -207,18 +218,75 @@ impl SeraphimApp {
     }
 
     pub(super) fn choose_pattern_image(&mut self, ctx: &Context) {
-        let Some(src) = rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new()
             .add_filter(self.i18n.t("filter-media"), &media_types())
             .add_filter(self.i18n.t("filter-pictures"), PICTURE_TYPES)
             .add_filter(
                 self.i18n.t("filter-videos"),
                 seraphim_core::video::VIDEO_TYPES,
-            )
-            .pick_file()
-        else {
+            );
+        self.pick_file(ctx, dialog, Picked::Media);
+    }
+
+    /// Looks for mpv (and yt-dlp beside it) on a worker: it reads folders, PATH's among
+    /// them, so the UI never waits. One look at a time; the answer arrives in
+    /// [`Self::sync_video_player`].
+    pub(super) fn look_for_mpv(&mut self, ctx: &Context) {
+        if self.mpv_look.is_some() || self.is_demo() {
             return;
-        };
-        self.import_media(ctx, src, None);
+        }
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("find-mpv".into())
+            .spawn(move || {
+                let mpv = seraphim_win::video::find_mpv();
+                let ytdlp = seraphim_win::video::find_ytdlp(mpv.as_deref());
+                let _ = tx.send((mpv, ytdlp));
+                wake.request_repaint();
+            });
+        if spawned.is_ok() {
+            self.mpv_look = Some(rx);
+        }
+    }
+
+    /// Shows a file dialog on a worker, with no owner window, so the main window and the
+    /// Show panel stay usable while it's open (an owned dialog would block both). What's
+    /// chosen arrives in [`Self::take_picked`]. One at a time.
+    pub(super) fn pick_file(
+        &mut self,
+        ctx: &Context,
+        dialog: rfd::FileDialog,
+        then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
+    ) {
+        if self.picking {
+            return;
+        }
+        let tx = self.picked_tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("file-dialog".into())
+            .spawn(move || {
+                let picked = dialog.pick_file().map_or(Picked::Nothing, then);
+                let _ = tx.send(picked);
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.picking = true,
+            Err(e) => tracing::warn!(error = %e, "file dialog not shown"),
+        }
+    }
+
+    /// Takes what a file dialog chose.
+    pub(super) fn take_picked(&mut self, ctx: &Context) {
+        for picked in self.picked_rx.try_iter().collect::<Vec<_>>() {
+            self.picking = false;
+            match picked {
+                Picked::Sound(slot, path) => self.put_sound(ctx, slot, &path),
+                Picked::Media(path) => self.import_media(ctx, path, None),
+                Picked::Nothing => {}
+            }
+        }
     }
 
     /// Uses a picture or video where it is (nothing is copied), through the same path a
@@ -448,31 +516,25 @@ impl SeraphimApp {
         })
     }
 
-    /// Settings → Show → Video Player: looks for mpv again every few seconds while
-    /// Settings is open (it may just have been put in place), and follows the choice;
-    /// playing videos move to the player that now applies.
+    /// Settings → Show → Video Player: looks for mpv again a moment after Settings opens
+    /// (it may just have been put in place) and when the choice is opened, and follows the
+    /// choice; playing videos move to the player that now applies.
     pub(super) fn sync_video_player(&mut self, ctx: &Context) {
-        const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+        /// Long enough for Settings to have drawn its first frames.
+        const AFTER_OPENING: std::time::Duration = std::time::Duration::from_millis(600);
         let before = self.mpv.then(|| self.mpv_found.clone()).flatten();
-        // Looked for on a worker: it reads folders, PATH's among them.
-        if self.settings_open
-            && self.mpv_look.is_none()
-            && self.mpv_looked.elapsed() >= LOOK_EVERY
-            && !self.is_demo()
+        if self.settings_open && !self.mpv_settings_seen {
+            self.mpv_look_at = Some(std::time::Instant::now() + AFTER_OPENING);
+            ctx.request_repaint_after(AFTER_OPENING);
+        }
+        self.mpv_settings_seen = self.settings_open;
+        if self
+            .mpv_look_at
+            .is_some_and(|at| std::time::Instant::now() >= at)
         {
-            self.mpv_looked = std::time::Instant::now();
-            let (tx, rx) = channel();
-            let wake = ctx.clone();
-            let spawned = std::thread::Builder::new()
-                .name("find-mpv".into())
-                .spawn(move || {
-                    let mpv = seraphim_win::video::find_mpv();
-                    let ytdlp = seraphim_win::video::find_ytdlp(mpv.as_deref());
-                    let _ = tx.send((mpv, ytdlp));
-                    wake.request_repaint();
-                });
-            if spawned.is_ok() {
-                self.mpv_look = Some(rx);
+            self.mpv_look_at = None;
+            if self.settings_open {
+                self.look_for_mpv(ctx);
             }
         }
         match self
@@ -491,9 +553,6 @@ impl SeraphimApp {
             }
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.mpv_look = None,
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
-        }
-        if self.settings_open {
-            ctx.request_repaint_after(LOOK_EVERY);
         }
         let choice = self.settings.test_pattern.video_player;
         self.mpv = seraphim_core::video::uses_mpv(choice, self.mpv_found.is_some());

@@ -1162,10 +1162,15 @@ request #3, in rough order of risk.
 
 ### Video player
 - [ ] Settings → Show → Video Player: with mpv beside Seraphim it reads Auto (mpv), and the
-      mpv row says where it was found, with its folder and Open Folder. Move mpv away with
-      Settings open: within a few seconds it reads Auto (Windows), the mpv row says "Not
-      found" with Get mpv, and the mpv choice reads "mpv (not found)" (picked: yellow
-      note, Windows' player plays). Put it back: found again, a playing video moves to mpv.
+      mpv row says where it was found, with its folder and Open Folder. Move mpv away, then
+      open the Video Player dropdown (or reopen Settings): it reads Auto (Windows), the mpv
+      row says "Not found" with Get mpv, and the mpv choice reads "mpv (not found)"
+      (picked: yellow note, Windows' player plays). Put it back and open the dropdown:
+      found again, a playing video moves to mpv. Settings never stutters while open.
+- [ ] Soundboard → Choose a file, and the Show panel's Media → Choose: while the file
+      dialog is open, the main window and the Show panel still respond (buttons, Live,
+      the timer). Pick a file: it lands where asked. Click Choose again while the dialog
+      is open: nothing (one dialog at a time).
 - [ ] Windows picked with mpv installed: a playing video restarts in Windows' player;
       the Show panel's link field and camera size say they need mpv and that Windows is
       picked. Debug → [Video player] says the choice, where mpv is (no path) and the player.

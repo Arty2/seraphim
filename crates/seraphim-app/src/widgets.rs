@@ -1000,6 +1000,27 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
     width: f32,
     strong: bool,
 ) -> Option<T> {
+    dropdown_with(ui, current, options, width, strong).0
+}
+
+/// [`dropdown`], also saying whether it was clicked open this frame (to refresh what its
+/// options say).
+pub fn dropdown_opened<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+) -> (Option<T>, bool) {
+    dropdown_with(ui, current, options, width, false)
+}
+
+fn dropdown_with<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: T,
+    options: &[(T, String)],
+    width: f32,
+    strong: bool,
+) -> (Option<T>, bool) {
     let label = options
         .iter()
         .find(|(v, _)| *v == current)
@@ -1047,7 +1068,7 @@ pub fn dropdown_strong<T: PartialEq + Copy>(
                 }
             }
         });
-    picked.filter(|v| *v != current)
+    (picked.filter(|v| *v != current), resp.clicked())
 }
 
 /// An editable table cell (mockup `.ed`): the value as text, accent when staged, with a

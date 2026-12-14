@@ -91,6 +91,8 @@ pub enum Command {
     TogglePin,
     /// Settings → About's Check for Updates: ask now (with the update check on).
     CheckUpdates,
+    /// Settings → Show → Video Player opened: look for mpv again.
+    LookForMpv,
     /// The update notice's Update: download, check and stage the newer release.
     DownloadUpdate,
     /// Install and Restart: swap the staged release in and start it.
@@ -428,8 +430,10 @@ pub struct SeraphimApp {
     /// Where mpv was found (looked for at startup, and again while Settings is open).
     /// Personal: never in Debug.
     pub mpv_found: Option<PathBuf>,
-    /// When mpv was last looked for.
-    mpv_looked: std::time::Instant,
+    /// When to look for mpv again: a moment after Settings opens.
+    mpv_look_at: Option<std::time::Instant>,
+    /// Settings was open last frame (opening it schedules a look for mpv).
+    mpv_settings_seen: bool,
     /// A look for mpv (and yt-dlp beside it) running on a worker.
     mpv_look: Option<std::sync::mpsc::Receiver<(Option<PathBuf>, Option<PathBuf>)>>,
     /// Whether yt-dlp is installed (looked for at startup): web links need it.
@@ -453,6 +457,11 @@ pub struct SeraphimApp {
     /// Pictures and videos chosen or dropped, to use on the next frame.
     imports_tx: std::sync::mpsc::Sender<Imported>,
     imports_rx: Receiver<Imported>,
+    /// What an open file dialog chose (it runs on a worker, so Seraphim stays usable).
+    picked_tx: std::sync::mpsc::Sender<media::Picked>,
+    picked_rx: Receiver<media::Picked>,
+    /// A file dialog is open: another one waits until it closes.
+    picking: bool,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
     /// Find My Mouse hooks, running with `find_mouse_cfg` (None: off, demo, or failed).
     find_mouse: Option<seraphim_win::findmouse::FindMouse>,
@@ -805,6 +814,7 @@ impl SeraphimApp {
 
         let (pattern_tx, pattern_rx) = channel();
         let (imports_tx, imports_rx) = channel();
+        let (picked_tx, picked_rx) = channel();
         let (sound_puts_tx, sound_puts_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
@@ -995,7 +1005,8 @@ impl SeraphimApp {
             preview_started: None,
             mpv: uses_mpv,
             mpv_found: mpv_exe,
-            mpv_looked: std::time::Instant::now(),
+            mpv_look_at: None,
+            mpv_settings_seen: false,
             mpv_look: None,
             ytdlp: ytdlp_exe.is_some(),
             ytdlp_exe,
@@ -1008,6 +1019,9 @@ impl SeraphimApp {
             video_fail_told: false,
             imports_tx,
             imports_rx,
+            picked_tx,
+            picked_rx,
+            picking: false,
             hotkeys: (!demo)
                 .then(|| {
                     crate::hotkeys::Hotkeys::new(ctx)
@@ -1724,6 +1738,7 @@ impl eframe::App for SeraphimApp {
         self.watch_folders(ctx);
         self.media_done(ctx);
         self.dropped_files(ctx);
+        self.take_picked(ctx);
         self.imported_media(ctx);
         self.sounds_put();
         self.profiles_imported();

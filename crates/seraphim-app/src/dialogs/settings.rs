@@ -1668,8 +1668,13 @@ fn video_player_rows(
             ),
             (VideoPlayer::Windows, t("video-player-windows")),
         ];
-        if let Some(v) = dropdown(ui, *choice, &opts, CONTROL_W) {
+        let (picked, opened) = crate::widgets::dropdown_opened(ui, *choice, &opts, CONTROL_W);
+        if let Some(v) = picked {
             *choice = v;
+        }
+        // Opened: look for mpv again (on a worker), so the choices say what's there now.
+        if opened {
+            out.push(Command::LookForMpv);
         }
     });
     // Where it is: the folder, with Open Folder; or how to get it.

@@ -48,6 +48,7 @@ impl SeraphimApp {
                 ui.pinned = !ui.pinned;
                 self.restack(ctx);
             }
+            Command::LookForMpv => self.look_for_mpv(ctx),
             Command::DownloadUpdate => self.download_update(ctx),
             Command::InstallUpdate => self.install_update(ctx),
             Command::RollbackUpdate => self.rollback_update(ctx),
@@ -705,19 +706,15 @@ impl SeraphimApp {
             Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
             Command::ChooseSound(slot) => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        self.i18n.t("filter-sounds"),
-                        &[
-                            seraphim_core::sounds::SOUND_TYPES,
-                            seraphim_core::playlist::PLAYLIST_TYPES,
-                        ]
-                        .concat(),
-                    )
-                    .pick_file()
-                {
-                    self.put_sound(ctx, slot, &path);
-                }
+                let dialog = rfd::FileDialog::new().add_filter(
+                    self.i18n.t("filter-sounds"),
+                    &[
+                        seraphim_core::sounds::SOUND_TYPES,
+                        seraphim_core::playlist::PLAYLIST_TYPES,
+                    ]
+                    .concat(),
+                );
+                self.pick_file(ctx, dialog, move |p| super::media::Picked::Sound(slot, p));
             }
             Command::SetBellsAtZero(on) => {
                 self.settings.sounds.bells_at_zero = on;
