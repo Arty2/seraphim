@@ -1,16 +1,16 @@
 //! The soundboard: a narrow bar down the window's right side, above the bottom bar.
 //!
 //! First button 0, the waiting music (made as it plays, endless: a click or Ctrl+0 on
-//! and off). Then one square button per sound (the ding, the bells, the announcement,
+//! and off). Then one round button per sound (the ding, the bells, the announcement,
 //! then the user's slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift:
 //! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
 //! going to the next, Ctrl+Shift back.
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
-//! view only), with a short line under it; the volume menu at the bottom; the buttons
+//! view only), with an em dash under it; the volume menu at the bottom; the buttons
 //! scroll between them when the window is short.
 
-use egui::{Align2, CornerRadius, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
 
 use crate::app::{Command, SeraphimApp};
@@ -80,7 +80,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-/// The Inspector's toggle, centred at the top of the bar, and a short line under it.
+/// The Inspector's toggle, centred at the top of the bar, and an em dash under it.
 /// Where the buttons below may start.
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
     let on = app.settings.ui.inspector;
@@ -108,24 +108,27 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Co
     if r.clicked() {
         out.push(Command::ToggleInspector);
     }
-    let y = at.bottom() + TOGGLE_LINE_GAP;
-    ui.painter().hline(
-        egui::Rangef::new(
-            full.center().x - TOGGLE_LINE_W / 2.0,
-            full.center().x + TOGGLE_LINE_W / 2.0,
-        ),
-        y,
-        Stroke::new(1.0, theme::LINE),
+    // An em dash, semibold in the line's colour: a short mark, a little heavier than
+    // a hairline.
+    // Centred where the line was, so the buttons below don't move (a dash sits about
+    // mid-row in its font).
+    let y = at.bottom() + TOGGLE_DASH_GAP;
+    ui.painter().text(
+        pos2(full.center().x, y),
+        Align2::CENTER_CENTER,
+        "\u{2014}",
+        egui::FontId::new(TOGGLE_DASH_SIZE, theme::semibold()),
+        theme::LINE,
     );
-    y + TOGGLE_LINE_GAP
+    y + TOGGLE_DASH_GAP
 }
 
-/// The line under the Inspector's toggle: its length (a short rule, well inside the
-/// buttons' width) and the space above and below it.
-const TOGGLE_LINE_W: f32 = 18.0;
-const TOGGLE_LINE_GAP: f32 = 6.0;
+/// The em dash under the Inspector's toggle: its size, points (an em dash is about as
+/// wide as its size: the short rule's length), and the space above and below its middle.
+const TOGGLE_DASH_SIZE: f32 = 18.0;
+const TOGGLE_DASH_GAP: f32 = 6.0;
 
-/// One button per sound: no fill or outline, only a fill while hovered; an empty slot (and
+/// One round button per sound: no fill or outline, only a fill while hovered; an empty slot (and
 /// every user slot while a file is dragged) shows a dashed outline only then.
 fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let sounds = slots(&app.folders.sound_files);
@@ -145,17 +148,11 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let on = playing == Some(i);
         let p = ui.painter();
         if resp.hovered() && sound.is_some() {
-            p.rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+            p.circle_filled(r.center(), BUTTON / 2.0, theme::HOVER);
         }
         let custom = i >= seraphim_core::sounds::BUILT_IN;
         if dragging && custom {
-            let pts = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
+            let pts = circle_points(r.center(), BUTTON / 2.0 - 0.5);
             p.extend(egui::Shape::dashed_line(
                 &pts,
                 Stroke::new(1.0, theme::accent()),
@@ -241,11 +238,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         }
         // A problem it had: an orange outline, and why in its tip.
         if let Some(note) = app.sound_notes.get(&i) {
-            ui.painter().rect_stroke(
-                r.shrink(1.0),
-                CornerRadius::same(theme::BUTTON_RADIUS),
+            ui.painter().circle_stroke(
+                r.center(),
+                BUTTON / 2.0 - 1.0,
                 Stroke::new(1.5, theme::WARNING_ORANGE),
-                egui::StrokeKind::Inside,
             );
             tip.push('\n');
             tip.push_str(note);
@@ -288,7 +284,7 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     let on = app.music_playing();
     if resp.hovered() {
         ui.painter()
-            .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+            .circle_filled(r.center(), BUTTON / 2.0, theme::HOVER);
     }
     let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
     // No looping circle: that marks a sound set to loop, and the music always does.
@@ -315,11 +311,10 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
         );
     }
     if let Some(note) = &app.music_note {
-        ui.painter().rect_stroke(
-            r.shrink(1.0),
-            CornerRadius::same(theme::BUTTON_RADIUS),
+        ui.painter().circle_stroke(
+            r.center(),
+            BUTTON / 2.0 - 1.0,
             Stroke::new(1.5, theme::WARNING_ORANGE),
-            egui::StrokeKind::Inside,
         );
         tip.push('\n');
         tip.push_str(note);
@@ -454,6 +449,18 @@ fn long_press(ui: &Ui, resp: &egui::Response) -> Held {
 
 /// The circle round a looping button's icon (or its moving bars), radius.
 const LOOP_RING: f32 = 16.0;
+
+/// Points round a circle, closed, for a dashed outline (egui dashes only paths).
+fn circle_points(center: egui::Pos2, radius: f32) -> Vec<egui::Pos2> {
+    // Enough that the segments read as a curve at a button's size.
+    const STEPS: usize = 48;
+    (0..=STEPS)
+        .map(|k| {
+            let a = std::f32::consts::TAU * k as f32 / STEPS as f32;
+            center + radius * vec2(a.cos(), a.sin())
+        })
+        .collect()
+}
 
 /// The digit of button `i`'s key: 1 … 9.
 fn key_digit(i: usize) -> usize {
