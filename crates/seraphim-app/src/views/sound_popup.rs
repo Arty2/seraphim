@@ -4,10 +4,10 @@
 //! on your own sounds; Replace in its header.
 //!
 //! It opens on hover and stays while the pointer moves into it; a right-click opens it
-//! to stay until a click elsewhere or Esc. A short sound of your own (under
-//! [`SHORT`]) shows only its name and Replace; the built-in cues have none. The waiting
-//! music's shows its pieces in four words each (style, lead, chords, tempo), no
-//! lengths, and always loops its piece.
+//! to stay until a click elsewhere or Esc. A cue (the built-in sounds, and one of your
+//! own under [`SHORT`]) shows its name, Play and Stop. The waiting music's shows its
+//! pieces in four words each (style, lead, chords, tempo), no lengths, and always loops
+//! its piece. Under the transport, the keys that do the same.
 
 use std::time::Duration;
 
@@ -246,6 +246,7 @@ fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             on: Subject::Music,
         },
     );
+    keys(ui, app, Subject::Music, false);
 }
 
 /// A sound button's popup: its tracks and transport, or (a short sound) its name and
@@ -257,7 +258,8 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
         .flatten()
         .unwrap_or_default();
     let name = seraphim_core::sounds::display_name(&file).to_owned();
-    header(ui, &name, true, app, out);
+    let own = slot >= seraphim_core::sounds::BUILT_IN;
+    header(ui, &name, own, app, out);
     if app.sounds_copying.contains(&slot) {
         note(ui, &app.i18n.t("sound-copying"));
     }
@@ -265,14 +267,16 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
         problem(ui, n);
     }
     let Some(tracks) = app.slot_list(slot).filter(|t| !t.entries.is_empty()) else {
+        cue(ui, app, slot, false, out);
         return;
     };
     let length = |k: usize| {
         let live = (k == tracks.at).then_some(tracks.length).flatten();
         live.or_else(|| app.sound_length(&tracks.entries[k]))
     };
-    // A short sound of your own: its name and Replace are all.
-    if !tracks.playlist && length(0).is_some_and(|l| l < SHORT) {
+    // A cue (a built-in sound, or a short one of yours): Play and Stop.
+    if !tracks.playlist && (!own || length(0).is_some_and(|l| l < SHORT)) {
+        cue(ui, app, slot, tracks.playing || tracks.paused, out);
         return;
     }
     let mode = app.settings.sounds.loop_mode(slot);
@@ -328,10 +332,58 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
             on: Subject::Sound(slot),
         },
     );
+    keys(ui, app, Subject::Sound(slot), tracks.playlist);
     if tracks.playing {
         ui.ctx()
             .request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
     }
+}
+
+/// A cue's transport: Play (from its start) and Stop, centred; then its keys.
+fn cue(ui: &mut Ui, app: &SeraphimApp, slot: usize, sounding: bool, out: &mut Vec<Command>) {
+    ui.add_space(4.0);
+    let (r, _) = ui.allocate_exact_size(vec2(WIDTH, TRANSPORT.y), Sense::hover());
+    let gap = 6.0;
+    let play = Rect::from_min_size(
+        pos2(r.center().x - gap / 2.0 - TRANSPORT.x, r.top()),
+        TRANSPORT,
+    );
+    let stop = Rect::from_min_size(pos2(r.center().x + gap / 2.0, r.top()), TRANSPORT);
+    let t = |k: &str| app.i18n.t(k);
+    if transport_button(ui, play, Icon::Play, true, true, &t("popup-play")).clicked() {
+        out.push(Command::PlaySound(slot));
+    }
+    if transport_button(ui, stop, Icon::Stop, false, sounding, &t("popup-stop")).clicked() {
+        out.push(Command::StopSound(slot));
+    }
+    keys(ui, app, Subject::Sound(slot), false);
+}
+
+/// The keys for what the popup does, in small type under its transport: button 0's,
+/// or a sound's (the first nine have keys; a playlist's go to the next and back).
+fn keys(ui: &mut Ui, app: &SeraphimApp, subject: Subject, playlist: bool) {
+    let text = match subject {
+        Subject::Music => app.i18n.t("popup-keys-music"),
+        Subject::Sound(slot) if slot < seraphim_core::sounds::KEYED_SLOTS => app.i18n.t_args(
+            if playlist {
+                "popup-keys-playlist"
+            } else {
+                "popup-keys-sound"
+            },
+            &[("n", (slot + 1).into())],
+        ),
+        Subject::Sound(_) => return,
+    };
+    ui.add_space(4.0);
+    let g = ui
+        .painter()
+        .layout(text, theme::small(), theme::TEXT3, WIDTH - 2.0 * ROW_PAD);
+    let (r, _) = ui.allocate_exact_size(vec2(WIDTH, g.size().y), Sense::hover());
+    ui.painter().galley(
+        pos2(r.center().x - g.size().x / 2.0, r.top()),
+        g,
+        theme::TEXT3,
+    );
 }
 
 /// A piece of waiting music in four words: style, lead, chords, tempo.

@@ -350,11 +350,15 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Music popup**: hover Generative Chiptune Jazz: up to six pieces, a scroll bar past
       that; a click on another piece plays it, on the playing one pauses and plays on. Back
       repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
+- [ ] **Cue popups**: hover the ding, the bells, the announcement, a short sound of yours:
+      a popup with its name, Play and Stop (Stop dimmed while silent), and its keys
+      (Ctrl+1 plays · Ctrl+Shift+1 stops). A playlist's popup reads next / back keys; the
+      music's Ctrl+0 and Ctrl+Shift+0, and its pieces end in BPM.
 - [ ] **Fades**: your own long sound fades in and, stopped, out; the ding, the bells, the
       announcement and a sound under 10 s start at once.
 - [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
       0xC00D36C4 warning in the debug report).
-- [ ] **Layout**: the Inspector opens on the left from the canvas's top-left button; the
+- [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
       panic eye top right; Show tops the soundboard; the soundboard's volume level with the
       canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
 - [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
@@ -372,7 +376,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Opening**: hover button 0 or one of your own sounds: after a moment a popup opens to
       its left; move into it across the gap: it stays; move away: it closes. Sweep down the
       bar: no popups flash. Right-click: it stays until a click elsewhere or Esc (one Esc,
-      not counted towards Esc twice). The built-in three and an empty slot show a tip.
+      not counted towards Esc twice). An empty slot shows a tip.
 - [ ] **A playlist** of long files on button 5: the track before, the one playing (bold,
       the bars, elapsed / length and a moving bar) and the one after, each with its length;
       none before the first track; the list's total bottom right. Back, Next: the track
@@ -450,7 +454,7 @@ screens, Identify side by side) need a second extended screen.
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
       Seraphim (Seraphim maximized there: in front, not maximized).
 - [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
-- [ ] **Bottom bar**: Queue · Discard · Apply left of the soundboard; with no profile:
+- [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
       Manage Profiles. Keep-or-revert: Revert first, Enter reverts.
 - [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
       the canvas, the soundboard (right-click for presets) and a video; Mute fades out,

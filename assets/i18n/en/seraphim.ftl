@@ -662,7 +662,7 @@ sound-menu-replace = Replace…
 music-name = Generative Chiptune Jazz
 # A piece of waiting music in four words: its style, what plays the tune, what plays
 # the chords, and its tempo (beats a minute).
-music-words = { $style } · { $lead } · { $chords } · { $bpm }
+music-words = { $style } · { $lead } · { $chords } · { $bpm } BPM
 music-style-pop = Pop
 music-style-lounge = Lounge
 music-style-swing = Swing
@@ -686,6 +686,9 @@ popup-loop-off = Loop: off
 popup-loop-one = Loop: this track
 popup-loop-all = Loop: the whole list
 popup-loop-music = The music loops its piece until you change it.
+popup-keys-music = Ctrl+0 on or off · Ctrl+Shift+0 stops every sound
+popup-keys-sound = Ctrl+{ $n } plays · Ctrl+Shift+{ $n } stops
+popup-keys-playlist = Ctrl+{ $n } next · Ctrl+Shift+{ $n } back
 sound-volume-tip = The soundboard's volume
 pw-masks = Masks
 pattern-file-not-svg = { $name } isn't an SVG drawing. It's a { $found } file inside. This pattern shows black until the file is replaced.

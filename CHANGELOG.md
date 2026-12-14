@@ -8,7 +8,8 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Settings → About: with an update, Check for Updates becomes Update, the release's page beside it, and the changelog opens with the new version's notes on top; it scrolls in a shorter box
 - The waiting music is now Generative Chiptune Jazz; its popup lists the pieces (six at a time, scrolling), a click on one plays it, on the playing one pauses, and Back stops at the oldest
 - Sounds fade in and out; the ding, the bells, the announcement and short sounds start at once
-- The Inspector opens on the left, its button top left of the canvas; the panic eye top right; Show at the top of the soundboard, in both views
+- Every soundboard sound has a popup: the cues their name, Play and Stop; each popup shows its keys, and a piece's tempo reads BPM
+- The Inspector's button is top left of the canvas, the panic eye top right; Show at the top of the soundboard, in both views
 - Settings: General is now Application, App Windows Interactive
 - Show panel: PREVIEW and LIVE in capitals; a camera picked with Media in Preview shows there at once
 

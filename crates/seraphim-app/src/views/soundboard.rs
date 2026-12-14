@@ -216,8 +216,8 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Stroke::new(1.5, theme::WARNING_ORANGE),
             );
         }
-        let resp = if own && !dragging {
-            // Your own sounds: the popup, in place of a tip.
+        let resp = if sound.is_some() && !dragging {
+            // A sound: the popup, in place of a tip.
             super::sound_popup::track(ui, &resp, Subject::Sound(i));
             resp
         } else {

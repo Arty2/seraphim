@@ -27,29 +27,32 @@ depends on):
   opens, the update's own notes first (its tag and day in the accent), in a box of
   `CHANGELOG_H` that scrolls. Release notes on GitHub start with the version's
   changelog, then a `---` rule (`update::Release::changelog` reads up to it).
-- Waiting music, renamed Generative Chiptune Jazz: `music::queue::Pieces` keeps the
-  pieces played (up to `KEPT`) and `AHEAD` picked ahead; Back stops at the oldest. The
-  popup lists all pieces or a playlist's entries, `ROWS_SHOWN` at a time with a scroll
-  bar; a click plays a row, on the current one pauses or plays on.
+- Generative Chiptune Jazz (button 0): `music::queue::Pieces` keeps the pieces played
+  (up to `KEPT`) and `AHEAD` picked ahead; Back stops at the oldest. The popup lists all
+  pieces or a playlist's entries, `ROWS_SHOWN` at a time with a scroll bar; a click
+  plays a row, on the current one pauses or plays on. Every sound has a popup: a cue
+  (built-in, or one of yours under `sound_popup::SHORT`) its name, Play and Stop; each
+  popup ends with its keys (`popup-keys-*`).
 - Sounds fade in and out (`FADE_MS`); built-in cues and sounds under
   `sounds::CUE_UNDER` start at once (`sounds::fades_in`). A file MFPlay won't open by its
   name (`MF_E_UNSUPPORTED_BYTESTREAM_TYPE`) is opened by its contents
-  (`sound::open_by_contents`).
-- Layout: the Inspector is a left panel, its toggle top left of the canvas; the panic
-  eye top right; the Show toggle tops the soundboard in both views (the docked Show
-  panel has no × now); the soundboard's volume is level with the canvas's audio row
-  (`canvas::CORNER`). Queue · Discard · Apply no longer sit over the Inspector. With the
-  Inspector closed nothing is selected (a `Select` then retargets the Show panel). The
-  selected tile's border is drawn again over everything; each Show square has its own
-  id (`patterns::SwatchAt`; the Inspector's shared the tile's, so the tile took its
-  clicks), and on previews it has no fill. The Show panel's sections keep to `WIDTH`
-  (rows ending at the room left ran into the padding); black / white buttons mirror
-  their icon (`Btn::mirrored`) rather than light up. Settings: General → Application,
-  App Windows → Interactive. The Show panel's switches read PREVIEW and LIVE. Reset
-  on a section in Preview with nothing waiting takes it off the screen
-  (`Screen::clear`), the one way out when a section shows something while in Preview;
-  `clear_preview` never does. A camera picked with Media in Preview waits there at
-  once (`ScreenEdit::Media`), its picture showing without Play.
+  (`sound::open_by_contents`), started on a later step, its media source shut down
+  with it.
+- Layout: the Inspector's toggle is top left of the canvas (its panel on the right); the panic
+  eye top right; the Show toggle tops the soundboard in both views, and closes the
+  docked Show panel (it has no ×); the soundboard's volume is level with the canvas's
+  audio row (`canvas::CORNER`).
+  With the Inspector closed nothing is selected (a `Select` then retargets the Show
+  panel). The selected tile's border is drawn again over the others; each Show square
+  is its own widget (`patterns::SwatchAt`), and on previews it has no fill. The Show
+  panel's sections keep to `WIDTH`; black / white buttons mirror their icon
+  (`Btn::mirrored`). Settings has Application and Interactive pages (`nav-general`,
+  `nav-app-windows`).
+  The Show panel's switches read PREVIEW and LIVE. Reset on a section in Preview with
+  nothing waiting takes it off the screen (`Screen::clear`), the one way out when a
+  section shows something while in Preview; `clear_preview` never does. A camera
+  picked with Media in Preview waits there at once (`ScreenEdit::Media`), its picture
+  showing without Play.
 - Known: the real-mode test script ends a Seraphim it started with `Stop-Process`, so the
   next start logs "didn't close normally"; a `quit` command for `seraphim-cli` would let
   it close cleanly.
@@ -195,7 +198,8 @@ an earlier version counts as picked by hand; Check for Updates is off in a devel
 build (its tip says why); a Show square's hold only works when something waits in
 Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular one width;
 the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
-Queue · Discard · Apply, History centred under the soundboard; with the Inspector closed only Identify
+Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
+halves), History centred under the soundboard; with the Inspector closed only Identify
 and the status. The Inspector's header is laid out as the tile's (title font, mark and
 `specs::identity` under the name); its line two reads port, then graphics card. Left of
 §0 to build: nothing. Also built since: Seraphim's own window an outline and ꙮ on the

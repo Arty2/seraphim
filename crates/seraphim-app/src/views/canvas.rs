@@ -74,7 +74,7 @@ pub const CORNER: f32 = 12.0;
 /// How far its top corner buttons sit down from its top.
 const CORNER_TOP: f32 = 10.0;
 
-/// The Inspector's toggle, top left of the canvas, on the side the Inspector opens.
+/// The Inspector's toggle, top left of the canvas.
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let on = app.settings.ui.inspector;
     let at = Rect::from_min_size(
@@ -88,7 +88,7 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     );
     let clicked = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            Btn::icon(Icon::SidePanelOpen)
+            Btn::icon(Icon::RightPanelOpen)
                 .on(on)
                 .tip(&tip)
                 .show(ui)

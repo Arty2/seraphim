@@ -69,7 +69,7 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 
 - Disconnect grace: a monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
   moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
-  the layout. One delay control in Settings → General (default 3 s; 0 means no grace, so
+  the layout. One delay control in Settings → Application (default 3 s; 0 means no grace, so
   no separate on / off); the layout is only rearranged once the delay passes without it
   returning.
 - Disconnect log: each monitor disconnect and reconnect is logged with its time in

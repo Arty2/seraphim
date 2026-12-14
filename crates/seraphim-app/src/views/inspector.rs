@@ -1,5 +1,4 @@
-//! The inspector sidebar (mockup `.panel`), at the window's left: the selected monitor's
-//! header, then the
+//! The inspector sidebar (mockup `.panel`): the selected monitor's header, then the
 //! Settings and Specs tabs. Read-only in M1; the Settings tab's values become dropdowns
 //! when editing arrives in M3. Specs has a Copy button and the raw EDID.
 
@@ -17,16 +16,23 @@ use crate::widgets::{
 };
 use crate::{specs, theme};
 
-/// The Inspector, a panel at the window's left.
+/// Where the Inspector was drawn last frame (screen points), for the bottom bar's Queue
+/// and Apply, which line up with its edges.
+pub fn last_rect(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp(Id::unique(RECT_KEY)))
+}
+
+const RECT_KEY: &str = "inspector_rect";
+
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    Panel::left("inspector")
+    let shown = Panel::right("inspector")
         .exact_size(theme::INSPECTOR_W)
         .resizable(false)
         .frame(Frame::new().fill(theme::BG2))
         .show(ui, |ui| {
-            // Laid out in a child that can't widen the panel: a panel wider than its
-            // size grows over the canvas (egui), so anything too wide is cut off here
-            // instead.
+            // Laid out in a child that can't widen the panel: a right panel wider than
+            // its size keeps its right edge and moves left over the soundboard (egui), so
+            // anything too wide is cut off here instead.
             let area = ui.max_rect();
             let mut inner = ui.new_child(
                 egui::UiBuilder::new()
@@ -37,6 +43,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             contents(&mut inner, app, out);
             ui.allocate_rect(area, Sense::hover());
         });
+    let rect = shown.response.rect;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique(RECT_KEY), rect));
 }
 
 /// The Inspector's header, tabs and sections.
