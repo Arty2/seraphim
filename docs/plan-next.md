@@ -83,10 +83,6 @@ Canvas and toolbar
 - The Pixels / Physical toggle loses its text label; the tooltip stays.
 
 Settings
-- The Screen X timer shortcuts (`sc-focus-timer-*`) go from Shortcuts; their saved keys
-  are dropped from `seraphim.keys.toml` (writer, reader, round-trip test together).
-- The note "Seraphim uses the internet only to check for new versions"
-  (`about-offline`) goes from About.
 - Turning the changelog on or off animates the toggles in the General section oddly:
   find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
 
@@ -103,11 +99,8 @@ Tests
   removed 2026-12-14: slow in software, only for the README's picture).
 
 CI checks to add with the new work
-- A gate in `scripts/gates.sh`: every Fluent key used in the code exists in
-  `seraphim.ftl` and no key is unused, so removed text (`about-offline`,
-  `sc-focus-timer-*`) can't linger. Seconds, no build.
-- Round-trip tests with each saved-struct change (the keys file without the Screen X
-  timer keys; the grace delay in settings, with 0 meaning none).
+- Round-trip tests with each saved-struct change (the grace delay in settings, with 0
+  meaning none).
 - Grace: a core test of the layout holding a disconnected monitor for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
 - Long-click and M3U: core tests of the click / double-click / hold timing as a pure

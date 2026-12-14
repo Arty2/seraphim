@@ -276,20 +276,10 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => {
-                // Another monitor chosen: a focused Timer was another screen's.
-                let gdi = self
-                    .monitors()
-                    .iter()
-                    .find(|m| m.key == key)
-                    .map(|m| m.gdi_name.clone());
-                if self.timer_focus.is_some() && self.timer_focus != gdi {
-                    self.timer_focus = None;
-                }
                 self.selected = Some(key);
             }
             Command::Deselect => {
                 self.selected = None;
-                self.timer_focus = None;
             }
             // A toggle: on until clicked again. The demo marks its tiles instead.
             Command::Identify if self.identifying() => {
@@ -585,9 +575,6 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
             Command::OpenPatternWindow(target) => {
-                if target.is_none() {
-                    self.timer_focus = None;
-                }
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
                 if let Some(k) = &target

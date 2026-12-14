@@ -702,22 +702,15 @@ fn page(
 
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
-                for a in Action::globals().filter(|a| {
-                    !matches!(
-                        a,
-                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
-                    )
-                }) {
+                for a in Action::globals()
+                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
+                {
                     keys_row(ui, app, &mut s.shortcuts, a, None);
                 }
                 caps(ui, &t("shortcuts-show"));
                 // The Show panel's: global, none by default.
                 for a in [Action::ClockStart, Action::ClockReset] {
                     keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
-                }
-                for n in 1..=seraphim_core::keymap::FOCUS_TIMER_SCREENS {
-                    let sub = t("sc-focus-timer-sub");
-                    keys_row(ui, app, &mut s.shortcuts, Action::FocusTimer(n), Some(&sub));
                 }
                 caps(ui, &t("shortcuts-app"));
                 for a in Action::in_app() {
@@ -1212,11 +1205,6 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::BlackoutHere => "sc-blackout-here",
         Action::ClockStart => "sc-clock-start",
         Action::ClockReset => "sc-clock-reset",
-        Action::FocusTimer(n) => {
-            return app
-                .i18n
-                .t_args("sc-focus-timer", &[("n", i64::from(n).into())]);
-        }
         Action::Palette => "sc-palette",
         Action::SwitchView => "sc-view",
         Action::Previews => "sc-preview",
@@ -1692,7 +1680,6 @@ fn about(
         out.push(Command::Open("https://heracl.es/seraphim".into()));
     }
     link(ui, Icon::Information, &t("about-licences"), theme::TEXT2);
-    link(ui, Icon::Security, &t("about-offline"), theme::TEXT3);
     ui.add_space(14.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()

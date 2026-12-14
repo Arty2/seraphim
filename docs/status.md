@@ -70,6 +70,14 @@ real monitors.
 - **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
   screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
+**In progress, v0.4.8 (plan-next §0; Linux-checked only: gates, fmt, core and CLI tests, clippy for Windows with default and all features):**
+done so far: the Screen X timer shortcuts (`Action::FocusTimer`, `timer_focus`, their
+saved keys now dropped as unknown) and About's `about-offline` note are gone; a gate in
+`scripts/gates.sh` checks that every text id the code asks for exists in `seraphim.ftl`
+and every id there is named in the code (it found the unused `show-black`). Next: the
+rest of §0 in its order (Show panel, then widget, toolbars and canvas, Settings and Manage
+Profiles, tooltips, combination tests). The version stays 0.4.7 until a build is asked for.
+
 ## Working
 
 | Milestone | State |

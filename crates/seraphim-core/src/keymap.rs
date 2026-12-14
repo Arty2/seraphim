@@ -26,9 +26,6 @@ pub const FILE: &str = "seraphim.keys.toml";
 /// The most keys one action can have.
 pub const MAX_KEYS: usize = 3;
 
-/// How many screens have a shortcut to focus their Timer.
-pub const FOCUS_TIMER_SCREENS: u8 = 5;
-
 /// What a shortcut does: a global one works in every app, an in-app one while
 /// Seraphim's window has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -44,8 +41,6 @@ pub enum Action {
     ClockStart,
     /// Reset that countdown.
     ClockReset,
-    /// Screen n's Timer (from 1): Seraphim forward with that screen's Show panel open.
-    FocusTimer(u8),
     /// In-app: the action search.
     Palette,
     /// In-app: the picture view or the table.
@@ -71,7 +66,7 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them and in which a key two of them
     /// share is kept by the first: the global ones (which every app loses) first.
-    pub const ALL: [Action; 23] = [
+    pub const ALL: [Action; 18] = [
         Action::ToggleWidget,
         Action::Identify,
         Action::FindMouse,
@@ -79,11 +74,6 @@ impl Action {
         Action::BlackoutHere,
         Action::ClockStart,
         Action::ClockReset,
-        Action::FocusTimer(1),
-        Action::FocusTimer(2),
-        Action::FocusTimer(3),
-        Action::FocusTimer(4),
-        Action::FocusTimer(5),
         Action::Palette,
         Action::SwitchView,
         Action::Previews,
@@ -123,7 +113,6 @@ impl Action {
             Action::BlackoutHere => "blackout_here".into(),
             Action::ClockStart => "clock_start".into(),
             Action::ClockReset => "clock_reset".into(),
-            Action::FocusTimer(n) => format!("focus_timer_{n}"),
             Action::Palette => "search_actions".into(),
             Action::SwitchView => "switch_view".into(),
             Action::Previews => "previews".into(),
@@ -148,7 +137,7 @@ impl Action {
     /// Its keys out of the box.
     ///
     /// The global ones are Ctrl+Alt+Shift with a letter: browsers, Office, Teams, Zoom
-    /// and OBS don't use those. The countdown's and the focus-Timer ones have none, and
+    /// and OBS don't use those. The countdown's have none, and
     /// neither has Find My Mouse (double Ctrl finds it). Ctrl+Alt alone is AltGr on
     /// many layouts, where a global Ctrl+Alt+key would take a character from every app.
     pub fn defaults(self) -> Vec<Shortcut> {
@@ -171,9 +160,7 @@ impl Action {
             Action::Identify => vec![hyper('I')],
             Action::Panic => vec![hyper('B')],
             Action::BlackoutHere => vec![hyper('K')],
-            Action::FindMouse | Action::ClockStart | Action::ClockReset | Action::FocusTimer(_) => {
-                Vec::new()
-            }
+            Action::FindMouse | Action::ClockStart | Action::ClockReset => Vec::new(),
             Action::Palette => vec![ctrl(Key::Letter('K'))],
             Action::SwitchView => vec![ctrl(Key::Letter('T'))],
             Action::Previews => vec![ctrl(Key::Letter('P'))],
@@ -213,7 +200,7 @@ pub fn is_fixed(k: Shortcut, a: Action) -> bool {
         return false;
     }
     match k.key {
-        // Ctrl+Alt+digit: global ones may take it (a screen's Timer, say), as before.
+        // Ctrl+Alt+digit: global ones may take it.
         Key::Digit(_) => !(k.alt && !k.shift && a.is_global()),
         Key::Enter => a.is_global() && !k.alt && !k.shift,
         _ => false,
@@ -526,7 +513,6 @@ mod tests {
             Action::Identify,
             vec![k("Ctrl+Alt+Shift+I"), k("Ctrl+Alt+F12")],
         );
-        m.set(Action::FocusTimer(2), vec![k("Ctrl+Alt+2")]);
         m.set(
             Action::Inspector,
             vec![k("Ctrl+Shift+J"), k("Ctrl+Alt+F11")],
@@ -558,6 +544,13 @@ mod tests {
     }
 
     #[test]
+    fn removed_focus_timer_keys_are_dropped_on_save() {
+        let (m, fixes) = read("[global]\nfocus_timer_1 = [\"Ctrl+Alt+F1\"]\n");
+        assert!(fixes.iter().any(|f| f.key == "global.focus_timer_1"));
+        assert!(!m.to_toml().contains("focus_timer"));
+    }
+
+    #[test]
     fn unreadable_keys_give_the_defaults() {
         let (m, _) = read("[global]\npanic = [\"Ctrl+Nope\"]\nidentify = 5\n");
         assert_eq!(m.keys(Action::Panic), Action::Panic.defaults());
@@ -576,13 +569,12 @@ mod tests {
     #[test]
     fn a_key_on_two_actions_stays_with_the_first() {
         let (m, fixes) = read(
-            "[global]\nclock_start = [\"Ctrl+Alt+1\"]\nfocus_timer_1 = [\"Ctrl+Alt+1\", \"Ctrl+Alt+F1\"]\nfocus_timer_2 = [\"Ctrl+Alt+F1\"]\n",
+            "[global]\nfind_mouse = [\"Ctrl+Alt+1\", \"Ctrl+Alt+F1\"]\nclock_start = [\"Ctrl+Alt+1\"]\nclock_reset = [\"Ctrl+Alt+F1\"]\n",
         );
-        assert_eq!(keys(&m, Action::ClockStart), ["Ctrl+Alt+1"]);
-        assert_eq!(keys(&m, Action::FocusTimer(1)), ["Ctrl+Alt+F1"]);
+        assert_eq!(keys(&m, Action::FindMouse), ["Ctrl+Alt+1", "Ctrl+Alt+F1"]);
         assert!(
-            m.keys(Action::FocusTimer(2)).is_empty(),
-            "its only key was taken"
+            m.keys(Action::ClockStart).is_empty() && m.keys(Action::ClockReset).is_empty(),
+            "their only keys were taken"
         );
         assert!(!fixes.is_empty());
         // One whose keys were all taken gets its default back.
@@ -609,8 +601,8 @@ mod tests {
         // In the app, Ctrl+Enter can be Apply's; Ctrl+Alt+digit selects a monitor.
         assert!(!is_fixed(k("Ctrl+Enter"), Action::Apply));
         assert!(is_fixed(k("Ctrl+Alt+3"), Action::Apply));
-        assert!(!is_fixed(k("Ctrl+Alt+3"), Action::FocusTimer(3)));
-        assert!(is_fixed(k("Ctrl+Shift+3"), Action::FocusTimer(3)));
+        assert!(!is_fixed(k("Ctrl+Alt+3"), Action::ClockStart));
+        assert!(is_fixed(k("Ctrl+Shift+3"), Action::ClockStart));
     }
 
     #[test]

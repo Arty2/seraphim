@@ -593,9 +593,6 @@ pub struct SeraphimApp {
     recent_thumbs: std::collections::HashMap<String, Option<RecentThumb>>,
     /// Digits typed over a tile for a countdown: which screen, and the digits so far.
     typed: Option<(String, String)>,
-    /// The screen whose Show panel Timer has the keys (a focus-Timer global shortcut),
-    /// by display name, until the panel closes or another screen is picked.
-    pub timer_focus: Option<String>,
     /// Previews being made.
     thumbs_asked: std::collections::HashSet<String>,
     /// Decoding off the UI thread.
@@ -1024,7 +1021,6 @@ impl SeraphimApp {
             recent_thumbs: std::collections::HashMap::new(),
             thumbs_asked: std::collections::HashSet::new(),
             typed: None,
-            timer_focus: None,
             media_workers: crate::media::Workers::default(),
             // The demo plays the soundboard too (a sound touches no settings of Windows'),
             // but not while it walks through the views for screenshots.
@@ -1719,30 +1715,6 @@ impl eframe::App for SeraphimApp {
                         });
                         if let Some(g) = here {
                             self.dispatch(ctx, Command::ToggleBlackout(g));
-                        }
-                    }
-                    crate::hotkeys::HotkeyAction::FocusTimer(n) => {
-                        let key = self
-                            .monitors()
-                            .iter()
-                            .find(|m| m.number == n)
-                            .map(|m| (m.key.clone(), m.gdi_name.clone()));
-                        if let Some((key, gdi)) = key {
-                            if self.hidden {
-                                self.dispatch(ctx, Command::ShowWindow);
-                            }
-                            ctx.send_viewport_cmd(ViewportCommand::Focus);
-                            self.dispatch(ctx, Command::Select(key.clone()));
-                            self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
-                            // Floating, the panel is a window of its own: it takes the
-                            // keyboard (its keys come to the window in front).
-                            if !self.patterns_docked() {
-                                ctx.send_viewport_cmd_to(
-                                    crate::views::pattern_window::floating_id(),
-                                    ViewportCommand::Focus,
-                                );
-                            }
-                            self.timer_focus = Some(gdi);
                         }
                     }
                     crate::hotkeys::HotkeyAction::ClockStart

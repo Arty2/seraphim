@@ -276,11 +276,10 @@ fn panel_contents(
     out: &mut Vec<Command>,
 ) {
     // Not while a field or a focused button has the keyboard. With the pointer over the
-    // panel, or its Timer focused (a global shortcut), the Timer's keys work on its
-    // screen: digits typed make a countdown, the numpad adjusts it, and the timer keys.
+    // panel, the Timer's keys work on its screen: digits typed make a countdown, the
+    // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
-    let focused = app.timer_focus.as_deref() == Some(m.gdi_name.as_str());
-    if free && (ui.ui_contains_pointer() || focused) {
+    if free && ui.ui_contains_pointer() {
         app.typed_keys(ui.ctx(), &m.gdi_name, out);
         let frame = ui.ctx().cumulative_frame_nr();
         ui.ctx().data_mut(|d| {
@@ -312,7 +311,7 @@ fn panel_contents(
         armed = false;
     }
     if free
-        && (armed || focused || ui.ui_contains_pointer())
+        && (armed || ui.ui_contains_pointer())
         && clock.is_some()
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
     {
