@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.10 · unreleased
+## v0.4.10 · 2026-12-14
 
 ### New
 - Settings → About: with an update, Check for Updates becomes Update, the release's page beside it, and the changelog opens with the new version's notes on top; it scrolls in a shorter box
