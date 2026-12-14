@@ -108,7 +108,9 @@ selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a
 where Update was; each display's Arrangement column says Extend and its position, or
 Duplicate of another. Tooltips: the panic eye, a tile's blackout eye, Quit and the widget
 buttons end with their keys from the keymap (`tip_with_keys`); the Timer's Start and Reset
-add a global key set for them in Settings. Next: then tooltips, the Show panel and canvas
+add a global key set for them in Settings. With one camera listed, the camera button
+turns it on and off (no ▾, no list; the cameras are listed again on each click, the first
+click still opens the list). Next: then tooltips, the Show panel and canvas
 additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

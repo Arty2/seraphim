@@ -572,6 +572,7 @@ fit-stretch = Stretch
 pw-scale-tip = The picture's size, as a percentage of its fitted size. Double-click for 100 %.
 pw-no-camera = No Camera
 pw-camera-tip = Show a camera's picture as the media. mpv plays it if installed; otherwise Windows does.
+pw-camera-toggle-tip = Turn the camera on or off as the media. mpv plays it if installed; otherwise Windows does.
 pw-camera-size-mpv-tip = Without mpv, a camera always sends its native size. To choose another size, put mpv.exe next to Seraphim or in a folder on PATH.
 pw-cameras-looking = Looking for cameras…
 pw-cameras-none = No cameras found

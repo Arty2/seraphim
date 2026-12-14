@@ -519,15 +519,29 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
     } else {
         Icon::VideoOff
     };
+    // With only one camera (once they're listed), a click turns it on or off: no list.
+    let listed = app.cameras.lock().ok().and_then(|l| l.clone());
+    let single = listed
+        .as_ref()
+        .filter(|l| l.len() == 1)
+        .and_then(|l| l.first())
+        .map(|c| c.name.clone());
     // The camera, and on its right the size it's asked for.
     let gap = ui.spacing().item_spacing.x;
     let (pick, size_pick) = ui
         .horizontal(|ui| {
-            let pick = Btn::new(icon, &label)
-                .chevron()
+            let tip = t(if single.is_some() {
+                "pw-camera-toggle-tip"
+            } else {
+                "pw-camera-tip"
+            });
+            let mut pick = Btn::new(icon, &label)
                 .min_width(WIDTH - CAMERA_SIZE_W - gap)
-                .tip(&t("pw-camera-tip"))
-                .show(ui);
+                .tip(&tip);
+            if single.is_none() {
+                pick = pick.chevron();
+            }
+            let pick = pick.show(ui);
             let size = app.settings.test_pattern.camera_size();
             // Without mpv the camera sends its own size: Native, nothing to pick.
             let size_label = match size.filter(|_| app.mpv) {
@@ -586,7 +600,15 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
         }
     });
     if pick.clicked() {
+        // Listed again each time, so a camera plugged in since shows (and ends the toggle).
         out.push(Command::ListCameras);
+        if let Some(name) = &single {
+            let on = current == Some(name.as_str());
+            out.push(Command::UseCamera((!on).then(|| name.clone())));
+        }
+    }
+    if single.is_some() {
+        return link_row(ui, app, m, out);
     }
     crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
         if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
@@ -595,7 +617,6 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
             out.push(Command::UseCamera(None));
             ui.close();
         }
-        let listed = app.cameras.lock().ok().and_then(|l| l.clone());
         match listed {
             None => {
                 let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
@@ -622,7 +643,12 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
             }
         }
     });
-    // A link: pasted, then Enter.
+    link_row(ui, app, m, out);
+}
+
+/// A link: pasted, then Enter.
+fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let can = app.mpv && app.ytdlp;

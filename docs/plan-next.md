@@ -38,8 +38,6 @@ colors too). The owner's answers are in each line.
 ### Added 2026-12-13
 
 Show panel and canvas
-- Camera dropdown: with only one camera, a click toggles between that camera and no
-  camera, instead of opening a list.
 - Long-click (hold) a tile's Show square on the canvas: stops everything previewed on
   that monitor (Preview cleared, as Reset on every section).
 - The mute / unmute button's waveform animates only while sound plays; with no sound
