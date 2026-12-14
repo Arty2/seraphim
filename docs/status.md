@@ -103,7 +103,10 @@ picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Fol
 it. The unfolded changelog is drawn whole in the page (no scroll of its own) and brought
 to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
 is their place in the page, which shifted when the changelog opened, so a toggle slid
-from another's state). Next: Manage Profiles, then tooltips, the Show panel and canvas
+from another's state). Manage Profiles: Update from Current is gone; Save (into the
+selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a label,
+where Update was; each display's Arrangement column says Extend and its position, or
+Duplicate of another. Next: then tooltips, the Show panel and canvas
 additions, toolbars and canvas layout (needs Windows), combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

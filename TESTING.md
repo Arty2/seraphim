@@ -1018,8 +1018,9 @@ request #3, in rough order of risk.
 - [ ] + (Save As) makes a second profile; the profile button's menu lists both.
 - [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
       something in Windows Settings; "N missing" with a monitor unplugged.
-- [ ] Manage Profiles…: rename (Enter or click away), duplicate, delete, stored-setting
-      checkboxes, Update from Current, Import / Export (round-trip a bundle).
+- [ ] Manage Profiles…: rename (Enter or click away), Save (the current setup into the
+      selected profile), Duplicate, Delete, Save as New Profile, each display's Extend
+      and position or Duplicate of, Import / Export (round-trip a bundle).
 - [ ] Picking a profile **stages** its settings (Queue count goes up); nothing changes on
       screen.
 - [ ] Manage Profiles: Delete turns red ("Click again to delete") for 3 s; a second click

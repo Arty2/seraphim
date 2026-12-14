@@ -35,11 +35,6 @@ colors too). The owner's answers are in each line.
 - Seraphim's own window outlined on the tile previews without the grey box (Hide from
   Screen Captures stays off by default), and the floating Show panel outlined the same.
 
-### Settings and Manage Profiles
-- Manage Profiles: Update from Current goes; Save left of Duplicate; Save as New Profile,
-  with the toolbar's icon and a label, where Update was; each display says Extend or
-  Duplicate and its position.
-
 ### Added 2026-12-13
 
 Show panel and canvas
@@ -50,8 +45,6 @@ Show panel and canvas
 - The mute / unmute button's waveform animates only while sound plays; with no sound
   it's the plain icon.
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
-
-Canvas and toolbar
 
 Tooltips
 - Every button's tooltip ends with its shortcut (Reset, Live, Freeze and the like),
