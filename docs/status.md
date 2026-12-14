@@ -84,8 +84,12 @@ whenever it shows something. Black / white grounds for Media and the Timer
 white); Preview switched on puts the empty sections in Preview (`Show::preview_empty`);
 undocking floats the panel on the main window's monitor, placed afresh each time
 (`placement::float_panel`); a new mask color restacks its bars. Needs checking on
-Windows: all of it, and whether masks still show under media or the timer. Next: the
-rest of the Show panel group (full height docked to a side, pinned frame rate), then widget,
+Windows: all of it, and whether masks still show under media or the timer. Widget: Show
+squares and the audience's red border on its tiles; the buttons' band kept clear of the
+tiles; transparent until hovered (`window.widget_transparent`, off by default, under App
+Windows; the window is made see-through only when it's on at start); the exit tip names
+Ctrl+Shift+click. Next: the rest of the Show panel group (full height docked to a side,
+pinned frame rate: Windows only), then
 toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

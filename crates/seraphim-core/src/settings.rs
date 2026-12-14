@@ -634,6 +634,9 @@ pub struct WindowSettings {
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews.
     pub hide_from_capture: bool,
+    /// The widget's background see-through until the pointer is over it. Off by default:
+    /// the window is created see-through for it, which a restart applies.
+    pub widget_transparent: bool,
 }
 
 /// The main window's last position and size, in logical pixels.
@@ -746,6 +749,7 @@ impl Default for Settings {
                 live_color: Rgb::LIVE_RED,
                 geometry: None,
                 hide_from_capture: false,
+                widget_transparent: false,
             },
             profiles: ProfileSettings {
                 match_by: MatchBy::default(),
@@ -835,6 +839,7 @@ impl Settings {
         v.color("window", "live_color", &mut w.live_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
+        v.bool("window", "widget_transparent", &mut w.widget_transparent);
 
         let pr = &mut self.profiles;
         v.choice("profiles", "match_by", &mut pr.match_by);
@@ -979,7 +984,10 @@ impl Settings {
             }
             SettingsSection::Preview => self.preview = d.preview,
             SettingsSection::Canvas => self.canvas = d.canvas,
-            SettingsSection::AppWindows => self.window_actions = d.window_actions,
+            SettingsSection::AppWindows => {
+                self.window_actions = d.window_actions;
+                self.window.widget_transparent = d.window.widget_transparent;
+            }
             SettingsSection::Show => {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
@@ -2041,6 +2049,7 @@ mod tests {
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;
+        s.window.widget_transparent = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
         s.sounds.volume_pct = 40;

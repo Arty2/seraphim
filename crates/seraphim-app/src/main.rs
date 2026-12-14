@@ -228,6 +228,7 @@ fn run(
         settings_writable,
         demo,
         instance,
+        transparent: settings.window.widget_transparent,
     };
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -238,7 +239,9 @@ fn run(
         .with_inner_size(DEFAULT_SIZE)
         // The full window is never on top; only the pinned widget is.
         .with_window_level(app::window_level(false))
-        .with_visible(!in_tray);
+        .with_visible(!in_tray)
+        // For the widget's see-through background (Settings → App Windows), as set at start.
+        .with_transparent(startup.transparent);
     match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),

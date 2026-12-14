@@ -351,6 +351,9 @@ pub struct Startup {
     pub demo: Option<crate::demo::DemoRun>,
     /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
     pub instance: Option<seraphim_win::instance::SingleInstance>,
+    /// The window was created see-through (Settings: the widget transparent until
+    /// hovered, as it was at start): only then can the widget's background clear.
+    pub transparent: bool,
 }
 
 /// What the display watcher last said.
@@ -642,6 +645,8 @@ pub struct SeraphimApp {
     hide_after_first_frame: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
+    /// The pointer is over the widget (its background shows then, see-through or not).
+    widget_hovered: bool,
     pub previews: Previews,
     audio: Option<seraphim_win::audio::Audio>,
     /// DDC/CI reader (read-only until M4).
@@ -897,6 +902,7 @@ impl SeraphimApp {
             unmuting: None,
             hide_after_first_frame: in_tray,
             self_rect: None,
+            widget_hovered: false,
             previews: if demo {
                 Previews::still()
             } else {
@@ -1076,6 +1082,15 @@ impl SeraphimApp {
     }
 
     /// Running with `--demo`.
+    /// Whether the widget's background is see-through now: the setting on (as at start,
+    /// when the window was made see-through for it) and the pointer away.
+    pub fn widget_see_through(&self) -> bool {
+        self.widget.is_some()
+            && self.startup.transparent
+            && self.settings.window.widget_transparent
+            && !self.widget_hovered
+    }
+
     pub fn is_demo(&self) -> bool {
         self.startup.demo.is_some()
     }
@@ -1883,6 +1898,7 @@ impl eframe::App for SeraphimApp {
         }
 
         if self.widget.is_some() {
+            self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
             views::widget::show(ui, self, &mut cmds);
@@ -1981,7 +1997,11 @@ impl eframe::App for SeraphimApp {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        theme::BG.to_normalized_gamma_f32()
+        if self.widget_see_through() {
+            [0.0; 4]
+        } else {
+            theme::BG.to_normalized_gamma_f32()
+        }
     }
 
     fn persist_egui_memory(&self) -> bool {

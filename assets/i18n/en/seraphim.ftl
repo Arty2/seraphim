@@ -44,7 +44,7 @@ restore = Restore
 widget-mode = Widget mode
 widget-mode-close-tip = Switch to widget mode (instead of closing)
 widget-tip = Drag to move it. Double-click for the full window.
-widget-exit-tip = Back to the full window
+widget-exit-tip = Back to the full window. Ctrl+Shift+click quits Seraphim.
 quit = Quit
 
 ## Bottom bar
@@ -337,6 +337,8 @@ set-autostart-sub = Seraphim starts in the tray, out of the way.
 set-remember-geometry = Remember Size and Position
 set-hide-capture = Hide from Screen Captures
 set-hide-capture-sub = Leave Seraphim out of screenshots and screen recordings.
+set-widget-transparent = Widget Transparent Until Hovered
+set-widget-transparent-sub = The widget's background shows the desktop through it until the pointer is over it. Applies after a restart.
 check-updates = Check for Updates
 check-updates-tip = Look for a newer version now
 check-updates-off-tip = Update checks are turned off (Settings → About)

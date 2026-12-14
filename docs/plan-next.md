@@ -22,13 +22,6 @@ colors too). The owner's answers are in each line.
 - Docked to a monitor's side, it uses the monitor's full height and keeps its width.
 - Pinned (on top), its playback keeps its frame rate: it must not drop.
 
-### Widget
-- Show squares on the widget's tiles, and audience screens' red border.
-- A band kept at the top for the buttons, so they never cover the tiles.
-- Transparent until hovered: a setting under App Windows, off by default until tried on
-  real hardware (the main window is created transparent; a restart applies it).
-- The exit button's tip says Ctrl+Shift+click quits (it stays Ctrl+Shift).
-
 ### Toolbars, canvas, Inspector
 - Frame rates: 5 and 10 fps go, in the toolbar and the widget; the widget gets Adaptive,
   its default (a saved 5 or 10 reads as Adaptive).
