@@ -124,7 +124,7 @@ pub(super) fn clock_section(
     }
     ui.data_mut(|d| d.insert_temp(key, typed));
 
-    // Reset · Timer / Clock · Start / Pause.
+    // Reset · black / white · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
         // Each button's tip names its key: the keys sit as the buttons do (Home over the
         // mode, Page Up over Start; End under it for Time's Up).
@@ -137,6 +137,20 @@ pub(super) fn clock_section(
         {
             edit(out, m, ScreenEdit::Reset);
         }
+        // The timer's ground: black (the default) or white, its white ink then black.
+        let white = s.timer_white;
+        if Btn::icon(Icon::Contrast)
+            .on(white)
+            .tip(&t(if white {
+                "pw-timer-white-tip"
+            } else {
+                "pw-timer-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::TimerWhite(!white));
+        }
         let (icon, label, tip) = match mode {
             Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
             Some(ClockMode::Stopwatch) => (Icon::AlarmAdd, t("pw-mode-up"), t("pw-mode-up-tip")),
@@ -144,7 +158,7 @@ pub(super) fn clock_section(
         };
         if Btn::new(icon, &label)
             .on(clock.is_some())
-            .min_width(third)
+            .min_width(third - theme::BUTTON_H - gap)
             .tip(&keyed(&tip, "Home"))
             .show(ui)
             .clicked()

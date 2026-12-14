@@ -451,7 +451,7 @@ pub fn compose_image_scaled(
     fit: ImageFit,
     scale: f64,
 ) -> Vec<u8> {
-    compose_image_placed(src, sw, sh, w, h, fit, scale, (0, 0))
+    compose_image_placed(src, sw, sh, w, h, fit, scale, (0, 0), [0, 0, 0])
 }
 
 /// An RGBA (or BGRA) picture turned `turns` quarter turns clockwise: its pixels, width and
@@ -527,10 +527,10 @@ pub fn rotate_any(src: &[u8], w: u32, h: u32, deg: u32) -> (Vec<u8>, u32, u32) {
 }
 
 /// [`compose_image_scaled`], moved `offset` screen pixels (right, down) from the
-/// centre; what's uncovered is black.
+/// centre; what's uncovered is `ground` (RGB).
 #[expect(
     clippy::too_many_arguments,
-    reason = "a picture, its size, the screen's, and how it's placed: one call site per use"
+    reason = "a picture, its size, the screen's, how it's placed and on what: one call site per use"
 )]
 pub fn compose_image_placed(
     src: &[u8],
@@ -541,14 +541,16 @@ pub fn compose_image_placed(
     fit: ImageFit,
     scale: f64,
     offset: (i32, i32),
+    ground: [u8; 3],
 ) -> Vec<u8> {
     let (dx, dy) = (f64::from(offset.0), f64::from(offset.1));
     let scale = crate::video::clamp_scale(scale);
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let (sw, sh) = (sw.max(1) as usize, sh.max(1) as usize);
     let mut out = vec![0u8; w * h * 4];
+    let [gr, gg, gb] = ground;
     for px in out.chunks_exact_mut(4) {
-        px[3] = 255;
+        px.copy_from_slice(&[gb, gg, gr, 255]);
     }
     if src.len() < sw * sh * 4 {
         return out;
@@ -1591,10 +1593,21 @@ mod tests {
     fn an_offset_moves_the_picture() {
         // 1×1 white on a 4×4 screen, fitted (fills it); moved 2 right: the left half black.
         let white = [255u8, 255, 255, 255];
-        let moved = compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Stretch, 1.0, (2, 0));
+        let moved = compose_image_placed(
+            &white,
+            1,
+            1,
+            4,
+            4,
+            ImageFit::Stretch,
+            1.0,
+            (2, 0),
+            [0, 0, 0],
+        );
         assert_eq!(px(&moved, 4, 0, 0)[0], 0);
         assert_eq!(px(&moved, 4, 3, 0)[0], 255);
-        let fitted = compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Fit, 1.0, (0, -2));
+        let fitted =
+            compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Fit, 1.0, (0, -2), [0, 0, 0]);
         assert_eq!(
             px(&fitted, 4, 0, 3)[0],
             0,
@@ -1602,8 +1615,27 @@ mod tests {
         );
         assert_eq!(px(&fitted, 4, 0, 0)[0], 255);
         assert_eq!(
-            compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0, (0, 0)),
+            compose_image_placed(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0, (0, 0), [0, 0, 0]),
             compose_image_scaled(&white, 1, 1, 4, 4, ImageFit::Cover, 1.0)
+        );
+        // On a white ground, what's uncovered is white (BGRA).
+        let red = [255u8, 0, 0, 255];
+        let on_white = compose_image_placed(
+            &red,
+            1,
+            1,
+            4,
+            4,
+            ImageFit::Fit,
+            1.0,
+            (0, -2),
+            [255, 255, 255],
+        );
+        assert_eq!(px(&on_white, 4, 0, 3), [255, 255, 255, 255]);
+        assert_eq!(
+            px(&on_white, 4, 0, 0),
+            [0, 0, 255, 255],
+            "the picture itself"
         );
     }
 

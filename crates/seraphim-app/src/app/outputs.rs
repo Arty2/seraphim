@@ -361,6 +361,8 @@ impl SeraphimApp {
             p.message.clone_from(&from.message);
             p.mask = from.mask;
             p.mask_white = from.mask_white;
+            p.media_white = from.media_white;
+            p.timer_white = from.timer_white;
             p.staged = from.staged;
             p.on_air.clone_from(&from.on_air);
         });
@@ -635,7 +637,17 @@ pub(super) fn render_whole(
     }
     let shows_media = screen.media.is_some() && picture.is_some();
     let media = screen.media.as_ref().and(picture).map(|(rgba, iw, ih)| {
-        compose_image_placed(rgba, iw, ih, w, h, st.fit, st.scale, st.offset)
+        compose_image_placed(
+            rgba,
+            iw,
+            ih,
+            w,
+            h,
+            st.fit,
+            st.scale,
+            st.offset,
+            screen.background_rgb(),
+        )
     });
     let now = seraphim_win::os::now();
     let mut pixels = seraphim_core::show::compose(&screen, w, h, media, now)
@@ -648,7 +660,7 @@ pub(super) fn render_whole(
             let text = seraphim_win::pattern::Text {
                 text: screen.message.clone(),
                 rect: seraphim_core::show::message_alone(area),
-                rgb: seraphim_core::show::MESSAGE_RGB,
+                rgb: screen.ink(seraphim_core::show::MESSAGE_RGB),
             };
             (Some(text), Vec::new())
         }
@@ -657,7 +669,7 @@ pub(super) fn render_whole(
                 .mask
                 .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
             let face = c.face(now);
-            let art = seraphim_core::show::clock_art(&face, area);
+            let art = seraphim_core::show::clock_art(&face, area).inked(|rgb| screen.ink(rgb));
             let rect = art.message;
             // Paused: PAUSED in yellow where the message goes; else the message.
             let text = if face.paused {
@@ -670,24 +682,26 @@ pub(super) fn render_whole(
                 (!screen.message.is_empty()).then(|| seraphim_win::pattern::Text {
                     text: screen.message.clone(),
                     rect,
-                    rgb: face.band.rgb(),
+                    rgb: screen.ink(face.band.rgb()),
                 })
             };
             let countdown = c.mode.counts_down();
             let marks = cue_icons(&face, countdown, st.cues);
             let at = seraphim_core::show::cue_marks(art.digits, area, marks.len());
             for (i, ((icon, rgb), r)) in marks.into_iter().zip(at).enumerate() {
-                // A mark over the one before hides it there: its silhouette in black
+                // A mark over the one before hides it there: its silhouette in the ground's
+                // color
                 // first, a little larger, then the mark.
                 if i > 0 {
                     let grow = mark_grow(r.w);
                     let side = r.w.min(r.h).max(1) as u32;
                     if let Some(sil) = mark_silhouette(icon, side, grow) {
                         let g = grow as i32;
-                        paint_alpha(&mut pixels, w, h, &sil, r.x - g, r.y - g, [0, 0, 0]);
+                        let ground = screen.background_rgb();
+                        paint_alpha(&mut pixels, w, h, &sil, r.x - g, r.y - g, ground);
                     }
                 }
-                paint_icon(&mut pixels, w, h, icon, r, rgb);
+                paint_icon(&mut pixels, w, h, icon, r, screen.ink(rgb));
             }
             (text, art.fills())
         }

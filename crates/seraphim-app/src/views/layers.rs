@@ -47,9 +47,12 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
     // under this already shows it.
     let video =
         screen.media.is_some() && app.pattern_image.is_none() && app.pattern_video.is_some();
+    let [gr, gg, gb] = screen.background_rgb();
+    let ground = Color32::from_rgb(gr, gg, gb);
     if (screen.media.is_some() || screen.clock.is_some() || !screen.message.is_empty()) && !video {
-        p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
+        p.rect_filled(r, CornerRadius::ZERO, ground);
     }
+    let ink = |rgb| tint(screen.ink(rgb));
     if screen.media.is_some()
         && let Some(img) = &app.pattern_image
     {
@@ -96,7 +99,8 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             (on_tile.width() * ppp).round().max(1.0) as i32,
             (on_tile.height() * ppp).round().max(1.0) as i32,
         );
-        let (tex, ink, digits, line) = clock_texture(ui.ctx(), &m.key.id(), &face, small);
+        let (tex, ink_box, digits, line) =
+            clock_texture(ui.ctx(), &m.key.id(), &face, small, |rgb| screen.ink(rgb));
         let back = |ir: IRect| {
             Rect::from_min_size(
                 on_tile.min + vec2(ir.x as f32 / ppp, ir.y as f32 / ppp),
@@ -105,7 +109,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
         };
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         if let Some(tex) = tex {
-            p.image(tex.id(), back(ink), uv, Color32::WHITE);
+            p.image(tex.id(), back(ink_box), uv, Color32::WHITE);
         }
         // The cue marks above the digits, as on the screen.
         let cues = crate::app::marks::Cues {
@@ -126,10 +130,10 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
                     let gp = (g as f32 * ppp) as i32;
                     let at = back(IRect::new(r.x - gp, r.y - gp, r.w + 2 * gp, r.h + 2 * gp));
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    p.image(tex.id(), at, uv, Color32::BLACK);
+                    p.image(tex.id(), at, uv, ground);
                 }
             }
-            icon.paint(ui, back(r), Color32::from_rgb(cr, cg, cb));
+            icon.paint(ui, back(r), ink([cr, cg, cb]));
         }
         if face.paused {
             message(
@@ -137,10 +141,10 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
                 &p,
                 &app.i18n.t("show-paused"),
                 back(line),
-                tint(face.band.rgb()),
+                ink(face.band.rgb()),
             );
         } else if !screen.message.is_empty() {
-            message(ui, &p, &screen.message, back(line), tint(face.band.rgb()));
+            message(ui, &p, &screen.message, back(line), ink(face.band.rgb()));
         }
     } else if !screen.message.is_empty() {
         let area = screen
@@ -152,7 +156,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             &p,
             &screen.message,
             map(line),
-            tint(seraphim_core::show::MESSAGE_RGB),
+            ink(seraphim_core::show::MESSAGE_RGB),
         );
     }
     if let Some(mask) = screen.mask {
@@ -182,13 +186,15 @@ fn clock_texture(
     screen: &str,
     face: &seraphim_core::show::Face,
     small: IRect,
+    ink: impl Fn([u8; 3]) -> [u8; 3],
 ) -> (Option<egui::TextureHandle>, IRect, IRect, IRect) {
     let key = format!(
-        "{}|{}|{}|{:?}|{}|{}x{}",
+        "{}|{}|{}|{:?}|{:?}|{}|{}x{}",
         face.digits,
         face.plus,
         face.colon,
         face.band,
+        ink(face.band.rgb()),
         face.laps.join(" "),
         small.w,
         small.h
@@ -202,7 +208,7 @@ fn clock_texture(
         ctx.data_mut(|d| d.insert_temp(id, kept));
         return out;
     }
-    let art = seraphim_core::show::clock_art(face, small);
+    let art = seraphim_core::show::clock_art(face, small).inked(ink);
     // The glyphs' box, inside the picture.
     let (mut x0, mut y0, mut x1, mut y1) = (small.w, small.h, 0, 0);
     for g in &art.glyphs {

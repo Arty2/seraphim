@@ -340,8 +340,8 @@ pub(super) fn media_section(
         }
         mute_button(ui, app, is_video, playing, out);
     });
-    // The four fits across the whole row: the one chosen with its name, taking the room
-    // the others (square, icon only) leave.
+    // The four fits across the row: the one chosen with its name, taking the room the
+    // others (square, icon only) and the ground's black / white leave.
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;
         let fits = [
@@ -351,7 +351,8 @@ pub(super) fn media_section(
             (ImageFit::Tile, Icon::Grid, "fit-tile"),
         ];
         let gap = ui.spacing().item_spacing.x;
-        let others = (fits.len() - 1) as f32;
+        // The fits not chosen, and the ground's color at the end.
+        let others = fits.len() as f32;
         let chosen_w = WIDTH - others * (theme::BUTTON_H + gap);
         for (f, icon, id) in fits {
             let name = t(id);
@@ -377,6 +378,20 @@ pub(super) fn media_section(
             {
                 out.push(Command::SetImageFit(f));
             }
+        }
+        // Black round the picture (the default) or white, as the mask's bars.
+        let white = s.media_white;
+        if Btn::icon(Icon::Contrast)
+            .on(white)
+            .tip(&t(if white {
+                "pw-media-white-tip"
+            } else {
+                "pw-media-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::MediaWhite(!white));
         }
     });
     // X, Y, S and R, on one row. X / Y: moved from the centre, screen pixels (double-click:

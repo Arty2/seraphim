@@ -2125,6 +2125,10 @@ pub enum ScreenEdit {
     Mask(Option<seraphim_core::show::Mask>),
     /// The mask's bars white (true) or black.
     MaskWhite(bool),
+    /// The ground round the media white (true) or black.
+    MediaWhite(bool),
+    /// The timer's ground white (true, its white ink black) or black.
+    TimerWhite(bool),
     /// Show the chosen picture as media, or take it away.
     Media(bool),
     /// A section to Preview (true; the screen keeps what it shows and the section starts
@@ -2172,6 +2176,8 @@ impl ScreenEdit {
             ScreenEdit::Message(m) => s.message.clone_from(m),
             ScreenEdit::Mask(m) => s.mask = *m,
             ScreenEdit::MaskWhite(white) => s.mask_white = *white,
+            ScreenEdit::MediaWhite(white) => s.media_white = *white,
+            ScreenEdit::TimerWhite(white) => s.timer_white = *white,
             ScreenEdit::Stage(section, true) => s.to_preview(*section),
             ScreenEdit::Stage(section, false) => s.go_live(*section),
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),

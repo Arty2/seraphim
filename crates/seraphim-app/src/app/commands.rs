@@ -560,7 +560,17 @@ impl SeraphimApp {
             Command::SetShowPreview(on) => {
                 // Off: what waits in Preview is thrown away and every section goes Live;
                 // no screen changes.
-                if !on {
+                // On: the sections with nothing on the screen go to Preview, ready to set
+                // up; what shows stays Live.
+                if on {
+                    let ids: Vec<String> = self
+                        .monitors()
+                        .iter()
+                        .filter(|m| m.mirror_of.is_none())
+                        .map(|m| m.key.id())
+                        .collect();
+                    self.show.preview_empty(ids.iter().map(String::as_str));
+                } else {
                     self.show.drop_previews();
                 }
                 self.settings.ui.show_preview = on;

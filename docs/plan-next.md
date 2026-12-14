@@ -14,12 +14,11 @@ The polish from the 2026-12-12 review; the fixes from it shipped in v0.4.6–v0.
 colors too). The owner's answers are in each line.
 
 ### Show panel
-- Turning Preview on puts the sections with nothing on the screen in Preview.
-- Media: a black / white background toggle, as in Masks, on the fit row.
-- Timer: a black / white toggle, as in Masks, left of the Timer button.
 - Masks win over Media and are drawn over Media and the Timer (today they are not).
-- Opening the panel from closed always opens it docked. Undocking always floats it on
-  the monitor the main window is on; no position is remembered across monitors.
+  Every drawing path already puts the bars last (the screen's picture, the tiles, the
+  window order); one cause found and fixed (a new bar color left its windows over the
+  rest). If it still shows on Windows, note which: a picture, a video, the timer.
+- Media's white ground for a playing video: the player draws its own black round it.
 - Docked to a monitor's side, it uses the monitor's full height and keeps its width.
 - Pinned (on top), its playback keeps its frame rate: it must not drop.
 

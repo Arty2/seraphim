@@ -40,6 +40,8 @@ const PANEL_W: f32 = WIDTH + 2.0 * PAD;
 /// an infinite height came out as -1, and the first drag of an edge shrank the panel to
 /// a sliver that couldn't be clicked.
 const MAX_FLOAT_H: f32 = 8192.0;
+/// The floating panel's height when it opens, points: most of a 1080p screen at 150 %.
+const FLOAT_H: f32 = 640.0;
 
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
 const DOCKED_W: f32 = PANEL_W + 1.0;
@@ -116,6 +118,8 @@ pub fn floating_id() -> egui::ViewportId {
 /// Seraphim's window, where it can't be dragged about).
 pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if app.pattern_window.is_none() || app.patterns_docked() {
+        // Docked or closed: the next float finds its place afresh.
+        ui.ctx().data_mut(|d| d.remove::<egui::Pos2>(float_at_id()));
         return;
     }
     let Some((m, title)) = target(app) else {
@@ -124,9 +128,9 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     };
     ui.ctx()
         .data_mut(|d| d.insert_temp(title_id(), title.clone()));
-    let builder = egui::ViewportBuilder::default()
+    let mut builder = egui::ViewportBuilder::default()
         .with_title(&title)
-        .with_inner_size([PANEL_W, 640.0])
+        .with_inner_size([PANEL_W, FLOAT_H])
         // Only the height changes.
         .with_min_inner_size([PANEL_W, 240.0])
         .with_max_inner_size([PANEL_W, MAX_FLOAT_H])
@@ -142,6 +146,11 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 egui::WindowLevel::Normal
             },
         );
+    // Each time it starts floating: on the monitor the main window is on, beside it. The
+    // same spot every frame after, so a drag isn't undone.
+    if let Some(at) = float_at(ui.ctx(), app) {
+        builder = builder.with_position(at);
+    }
     // Where the system can't give it a window of its own, egui draws one in Seraphim's,
     // in its own window colours: its frame and title bar take the panel's, so the
     // panel is one ground from edge to edge. Put back after.
@@ -179,6 +188,38 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if let Some(style) = style {
         ctx.set_global_style(style);
     }
+}
+
+/// Where the floating panel's spot is kept while it floats (egui temp data, points).
+fn float_at_id() -> egui::Id {
+    egui::Id::unique("show-panel-float-at")
+}
+
+/// The floating panel's spot, chosen when it starts floating
+/// ([`seraphim_core::placement::float_panel`]) and kept until it docks or closes. `None`
+/// where the main window's place isn't known (the demo).
+fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
+    if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(float_at_id())) {
+        return Some(at);
+    }
+    let window = app.self_rect.filter(|_| !app.is_demo())?;
+    let ppp = ctx
+        .input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0);
+    let screens: Vec<_> = app
+        .monitors()
+        .iter()
+        .filter(|m| m.mirror_of.is_none())
+        .map(|m| m.rect)
+        .collect();
+    let panel = (
+        (PANEL_W * ppp).round() as i32,
+        (FLOAT_H * ppp).round() as i32,
+    );
+    let (x, y) = seraphim_core::placement::float_panel(&screens, &window, panel);
+    let at = egui::pos2(x as f32 / ppp, y as f32 / ppp);
+    ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
+    Some(at)
 }
 
 /// The floating panel's top and bottom edges: dragged, it gets taller or shorter (its

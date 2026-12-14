@@ -79,8 +79,13 @@ an id on the line after `t_args(`). Show panel: header Pin, Dock / Float, ×; Me
 Fit, Cover, Stretch, Tile, with X, Y and S hidden in Stretch and R last, and Freeze for a
 playing camera; the Timer's −1 / −5 off at 1:00 / 5:00 or less (`Clock::can_take_off`)
 and Heads Up, Time's Up, Overtime off in Clock mode; a tile's Show square outlined
-whenever it shows something. Next: the rest of the Show panel group (the black / white
-toggles, Preview on, masks over media and timer, docking, pinned frame rate), then widget,
+whenever it shows something. Black / white grounds for Media and the Timer
+(`Screen::media_white`, `timer_white`, `background_rgb`, `ink`: white digits turn black on
+white); Preview switched on puts the empty sections in Preview (`Show::preview_empty`);
+undocking floats the panel on the main window's monitor, placed afresh each time
+(`placement::float_panel`); a new mask color restacks its bars. Needs checking on
+Windows: all of it, and whether masks still show under media or the timer. Next: the
+rest of the Show panel group (full height docked to a side, pinned frame rate), then widget,
 toolbars and canvas, Settings and Manage Profiles, tooltips, combination tests. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 
