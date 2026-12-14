@@ -31,17 +31,12 @@ const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
-/// The changelog's height when unfolded: most of the page, so it reads without
-/// scrolling the page too.
-/// The unfolded changelog is at least this tall, points; it takes the page's whole
-/// height when there's more.
-const CHANGELOG_H: f32 = 420.0;
 const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
 /// In the order the page shows them: the app (About, General, Appearance), what's in
-/// its window (Previews, Canvas, other apps' windows), the show and keeping it safe,
-/// saved setups, keys, the pointer, and Debug.
+/// its window (Previews, Canvas, other apps' windows), the show and its history, saved
+/// setups, the pointer, keys, and Debug.
 pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::About, Icon::Information, "nav-about"),
     (Section::General, Icon::Settings, "nav-general"),
@@ -52,8 +47,8 @@ pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::Show, Icon::Events, "nav-show"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
-    (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
     (Section::Mouse, Icon::Cursor1, "nav-mouse"),
+    (Section::Shortcuts, Icon::Keyboard, "nav-shortcuts"),
     (Section::Debug, Icon::Debug, "nav-debug"),
 ];
 
@@ -381,7 +376,7 @@ fn page(
 
                 heading(ui, Section::About, "nav-about");
                 if searching {
-                    update_rows(ui, app, &mut s.window);
+                    update_rows(ui, app, &mut s.window, out);
                 } else {
                     about(ui, app, &mut s.window, out);
                 }
@@ -480,12 +475,6 @@ fn page(
                         }
                     },
                 );
-                toggle_row(
-                    ui,
-                    &t("set-pause-hidden"),
-                    None,
-                    &mut s.preview.pause_when_hidden,
-                );
                 row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
                     let opts = [
                         (PreviewQuality::Low, t("quality-low")),
@@ -516,12 +505,22 @@ fn page(
                     }
                 });
                 row(ui, &t("set-widget-fps"), None, |ui| {
-                    let opts: Vec<_> = WIDGET_FPS
-                        .iter()
-                        .map(|&f| (f, app.i18n.t_args("fps-value", &[("fps", f.into())])))
-                        .collect();
-                    if let Some(v) = dropdown(ui, s.preview.widget_fps, &opts, CONTROL_W) {
-                        s.preview.widget_fps = v;
+                    // Adaptive first (the default), then the fixed rates.
+                    let adaptive = seraphim_core::settings::ADAPTIVE_FPS;
+                    let opts: Vec<_> = std::iter::once((
+                        (adaptive, true),
+                        crate::chrome::fps_label(app, adaptive, true),
+                    ))
+                    .chain(
+                        WIDGET_FPS
+                            .iter()
+                            .map(|&f| ((f, false), crate::chrome::fps_label(app, f, false))),
+                    )
+                    .collect();
+                    let now = (s.preview.widget_fps, s.preview.widget_fps_adaptive);
+                    if let Some((f, a)) = dropdown(ui, now, &opts, CONTROL_W) {
+                        s.preview.widget_fps = f;
+                        s.preview.widget_fps_adaptive = a;
                     }
                 });
                 heading(ui, Section::Canvas, "nav-canvas");
@@ -564,6 +563,12 @@ fn page(
                     &mut s.window_actions.run_on_send,
                 );
                 window_apps(ui, app, &mut s.window_actions);
+                toggle_row(
+                    ui,
+                    &t("set-widget-transparent"),
+                    Some(&t("set-widget-transparent-sub")),
+                    &mut s.window.widget_transparent,
+                );
                 heading(ui, Section::Show, "nav-show");
                 row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
                     let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
@@ -590,6 +595,7 @@ fn page(
                     Some(&t("set-video-preview-sub")),
                     &mut s.ui.video_preview,
                 );
+                video_player_rows(ui, app, &mut s.test_pattern.video_player, out);
 
                 heading(ui, Section::Safety, "nav-safety");
                 row(
@@ -646,28 +652,7 @@ fn page(
                 heading(ui, Section::Profiles, "nav-profiles");
                 let folder = app.startup.dirs.profiles().display().to_string();
                 row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
-                    let g = crate::widgets::truncated(
-                        ui,
-                        &folder,
-                        egui::FontId::proportional(12.0),
-                        theme::TEXT2,
-                        236.0,
-                    );
-                    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 30.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(r, CornerRadius::same(5), theme::BG3);
-                    ui.painter().rect_stroke(
-                        r,
-                        CornerRadius::same(5),
-                        Stroke::new(1.0, theme::LINE),
-                        egui::StrokeKind::Inside,
-                    );
-                    ui.painter().galley(
-                        pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0),
-                        g,
-                        theme::TEXT2,
-                    );
-                    resp.on_hover_text(&folder);
+                    folder_box(ui, &folder);
                 });
                 // The folder's buttons go with the Profiles section, not with a search.
                 if !searching {
@@ -699,34 +684,6 @@ fn page(
                         s.profiles.match_by = v;
                     }
                 });
-
-                heading(ui, Section::Shortcuts, "nav-shortcuts");
-                caps(ui, &t("shortcuts-global"));
-                for a in Action::globals().filter(|a| {
-                    !matches!(
-                        a,
-                        Action::ClockStart | Action::ClockReset | Action::FocusTimer(_)
-                    )
-                }) {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-show"));
-                // The Show panel's: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset] {
-                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
-                }
-                for n in 1..=seraphim_core::keymap::FOCUS_TIMER_SCREENS {
-                    let sub = t("sc-focus-timer-sub");
-                    keys_row(ui, app, &mut s.shortcuts, Action::FocusTimer(n), Some(&sub));
-                }
-                caps(ui, &t("shortcuts-app"));
-                for a in Action::in_app() {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-fixed"));
-                for (id, keys) in FIXED_KEYS {
-                    key_row(ui, &t(id), keys);
-                }
 
                 heading(ui, Section::Mouse, "nav-mouse");
                 toggle_row(
@@ -800,6 +757,27 @@ fn page(
                         s.mouse_edges = v;
                     }
                 });
+                heading(ui, Section::Shortcuts, "nav-shortcuts");
+                caps(ui, &t("shortcuts-global"));
+                for a in Action::globals()
+                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
+                {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-show"));
+                // The Show panel's: global, none by default.
+                for a in [Action::ClockStart, Action::ClockReset] {
+                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
+                }
+                caps(ui, &t("shortcuts-app"));
+                for a in Action::in_app() {
+                    keys_row(ui, app, &mut s.shortcuts, a, None);
+                }
+                caps(ui, &t("shortcuts-fixed"));
+                for (id, keys) in FIXED_KEYS {
+                    key_row(ui, &t(id), keys);
+                }
+
                 heading(ui, Section::Debug, "nav-debug");
                 toggle_row(
                     ui,
@@ -962,13 +940,31 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     if !matches_search(ui, &t("window-apps"), Some(&t("window-apps-sub"))) {
         return;
     }
+    // Folded until clicked, like the changelog; unfolded while searching, which found it.
+    let open_id = Id::unique("window_apps_open");
+    let open = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false) || !search(ui).is_empty();
     ui.add_space(8.0);
-    ui.label(RichText::new(t("window-apps")).color(theme::TEXT));
+    let icon = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    if Btn::new(icon, &t("window-apps"))
+        .kind(Kind::Quiet)
+        .show(ui)
+        .clicked()
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
+    }
     ui.label(
         RichText::new(t("window-apps-sub"))
             .font(theme::small())
             .color(theme::TEXT3),
     );
+    if !open {
+        ui.add_space(8.0);
+        return;
+    }
     ui.add_space(4.0);
     let mut remove = None;
     let mut set = None;
@@ -1212,11 +1208,6 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::BlackoutHere => "sc-blackout-here",
         Action::ClockStart => "sc-clock-start",
         Action::ClockReset => "sc-clock-reset",
-        Action::FocusTimer(n) => {
-            return app
-                .i18n
-                .t_args("sc-focus-timer", &[("n", i64::from(n).into())]);
-        }
         Action::Palette => "sc-palette",
         Action::SwitchView => "sc-view",
         Action::Previews => "sc-preview",
@@ -1613,8 +1604,130 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     });
 }
 
-/// About's update settings: the automatic check, and which releases count.
-fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::WindowSettings) {
+/// A folder's path in a read-only box, whole in its tip.
+fn folder_box(ui: &mut Ui, folder: &str) {
+    let g = crate::widgets::truncated(
+        ui,
+        folder,
+        egui::FontId::proportional(12.0),
+        theme::TEXT2,
+        236.0,
+    );
+    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 30.0), Sense::hover());
+    ui.painter()
+        .rect_filled(r, CornerRadius::same(5), theme::BG3);
+    ui.painter().rect_stroke(
+        r,
+        CornerRadius::same(5),
+        Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0),
+        g,
+        theme::TEXT2,
+    );
+    resp.on_hover_text(folder);
+}
+
+/// Settings → Show → Video Player, and where mpv is (or how to get it). The choice
+/// says what it ends up as: Auto (mpv) or Auto (Windows), mpv (not found).
+fn video_player_rows(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    choice: &mut seraphim_core::settings::VideoPlayer,
+    out: &mut Vec<Command>,
+) {
+    use seraphim_core::settings::VideoPlayer;
+    use seraphim_core::video::MpvPlace;
+    let t = |id: &str| app.i18n.t(id);
+    let found = app.mpv_found.as_deref();
+    let (sub, color) = match (*choice, found.is_some()) {
+        (VideoPlayer::Windows, _) => (t("set-video-player-windows-sub"), theme::TEXT3),
+        (VideoPlayer::Mpv, false) => (t("set-video-player-missing-sub"), theme::WARNING),
+        (VideoPlayer::Auto, false) => (t("set-video-player-auto-windows-sub"), theme::TEXT3),
+        (_, true) => (t("set-video-player-mpv-sub"), theme::TEXT3),
+    };
+    row_tinted(ui, &t("set-video-player"), Some(&sub), color, |ui| {
+        let opts = [
+            (
+                VideoPlayer::Auto,
+                t(if found.is_some() {
+                    "video-player-auto-mpv"
+                } else {
+                    "video-player-auto-windows"
+                }),
+            ),
+            (
+                VideoPlayer::Mpv,
+                t(if found.is_some() {
+                    "video-player-mpv"
+                } else {
+                    "video-player-mpv-missing"
+                }),
+            ),
+            (VideoPlayer::Windows, t("video-player-windows")),
+        ];
+        let (picked, opened) = crate::widgets::dropdown_opened(ui, *choice, &opts, CONTROL_W);
+        if let Some(v) = picked {
+            *choice = v;
+        }
+        // Opened: look for mpv again (on a worker), so the choices say what's there now.
+        if opened {
+            out.push(Command::LookForMpv);
+        }
+    });
+    // Where it is: the folder, with Open Folder; or how to get it.
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
+    match found {
+        Some(path) => {
+            let place = match seraphim_core::video::mpv_place(path, exe_dir) {
+                MpvPlace::Beside => t("mpv-place-beside"),
+                MpvPlace::Folder(name) => app
+                    .i18n
+                    .t_args("mpv-place-folder", &[("folder", name.into())]),
+                MpvPlace::Path => t("mpv-place-path"),
+            };
+            let folder = path
+                .parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default();
+            row(ui, &t("set-mpv"), Some(&place), |ui| {
+                if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                    out.push(Command::Open(folder.clone()));
+                }
+                folder_box(ui, &folder);
+            });
+        }
+        None => {
+            row(ui, &t("set-mpv"), Some(&t("mpv-place-none")), |ui| {
+                if Btn::new(Icon::Launch, &t("mpv-get"))
+                    .tip(&t("mpv-get-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::Open("https://mpv.io/installation/".to_owned()));
+                }
+                if let Some(dir) = exe_dir {
+                    let dir = dir.display().to_string();
+                    if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                        out.push(Command::Open(dir));
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// About's update settings: the automatic check, which releases count, and the folder
+/// Seraphim runs from (where an update goes).
+fn update_rows(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    w: &mut seraphim_core::settings::WindowSettings,
+    out: &mut Vec<Command>,
+) {
     use seraphim_core::settings::UpdateChannel;
     let t = |id: &str| app.i18n.t(id);
     toggle_row(
@@ -1628,15 +1741,80 @@ fn update_rows(ui: &mut Ui, app: &SeraphimApp, w: &mut seraphim_core::settings::
         &t("set-update-channel"),
         Some(&t("set-update-channel-sub")),
         |ui| {
+            // A development build has no channel: it never checks, and can't be set to.
+            let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
+                ui.add_enabled_ui(false, |ui| {
+                    let opts = [((), t("update-channel-development"))];
+                    let _ = dropdown(ui, (), &opts, CONTROL_W);
+                });
+                return;
+            };
             let opts = [
                 (UpdateChannel::Stable, t("update-channel-stable")),
                 (UpdateChannel::PreRelease, t("update-channel-prerelease")),
             ];
-            if let Some(v) = dropdown(ui, w.update_channel, &opts, CONTROL_W) {
+            if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
                 w.update_channel = v;
+                w.update_channel_picked = true;
             }
         },
     );
+    // Where Seraphim runs from: the folder an update replaces.
+    if let Some(folder) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.display().to_string()))
+    {
+        row(
+            ui,
+            &t("set-app-folder"),
+            Some(&t("set-app-folder-sub")),
+            |ui| {
+                if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                    out.push(Command::Open(folder.clone()));
+                }
+                folder_box(ui, &folder);
+            },
+        );
+    }
+    // The version the last update replaced, kept to go back to.
+    if let Some(previous) = app
+        .previous_version
+        .as_ref()
+        .filter(|_| app.can_self_update())
+    {
+        let failed = match app.updater {
+            crate::app::updater::Updater::Failed(id) if id.starts_with("update-rollback") => {
+                Some(t(id))
+            }
+            _ => None,
+        };
+        let sub = match &app.updated_to {
+            _ if failed.is_some() => failed.clone().unwrap_or_default(),
+            Some(now) => app.i18n.t_args(
+                "set-previous-version-updated",
+                &[("tag", now.clone().into())],
+            ),
+            None => t("set-previous-version-sub"),
+        };
+        let color = if failed.is_some() {
+            theme::WARNING
+        } else {
+            theme::TEXT3
+        };
+        row_tinted(ui, &t("set-previous-version"), Some(&sub), color, |ui| {
+            let label = app
+                .i18n
+                .t_args("update-go-back", &[("version", previous.clone().into())]);
+            if Btn::new(Icon::Undo, &label)
+                .enabled(!app.updater.busy())
+                .tip(&t("update-go-back-tip"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::RollbackUpdate);
+            }
+        });
+    }
 }
 
 fn about(
@@ -1692,7 +1870,6 @@ fn about(
         out.push(Command::Open("https://heracl.es/seraphim".into()));
     }
     link(ui, Icon::Information, &t("about-licences"), theme::TEXT2);
-    link(ui, Icon::Security, &t("about-offline"), theme::TEXT3);
     ui.add_space(14.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
@@ -1706,7 +1883,7 @@ fn about(
     );
     ui.add_space(6.0);
     // Updates, just above Check for Updates.
-    update_rows(ui, app, w);
+    update_rows(ui, app, w, out);
     ui.add_space(8.0);
     // The Changelog (folded until clicked, so its own scroll doesn't catch the page's),
     // and on its line, at the right, Check for Updates.
@@ -1718,21 +1895,32 @@ fn about(
         } else {
             Icon::ChevronRight
         };
-        if Btn::new(icon, &t("about-changelog"))
+        let resp = Btn::new(icon, &t("about-changelog"))
             .kind(Kind::Quiet)
             .tip(&t(if open {
                 "changelog-hide"
             } else {
                 "changelog-show"
             }))
-            .show(ui)
-            .clicked()
-        {
+            .show(ui);
+        if resp.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
+            // Unfolded, it's brought up to the page's top: it fills the page.
+            if !open {
+                resp.scroll_to_me(Some(Align::TOP));
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let can = app.settings.window.check_updates;
-            let tip = if can {
+            // A development build never checks: the button says so instead of doing nothing.
+            let dev = app
+                .settings
+                .window
+                .channel_for(seraphim_core::update::BuildKind::current())
+                .is_none();
+            let can = app.settings.window.check_updates && !dev;
+            let tip = if dev {
+                t("check-updates-dev-tip")
+            } else if can {
                 t("check-updates-tip")
             } else {
                 t("check-updates-off-tip")
@@ -1785,14 +1973,10 @@ fn about(
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                // As tall as the page shows (three times what it was), so it reads as a
-                // page of its own.
-                let tall = (ui.clip_rect().height() - 24.0).max(CHANGELOG_H);
-                ScrollArea::vertical()
-                    .id_salt("about_changelog")
-                    .max_height(tall)
-                    .auto_shrink([false, true])
-                    .show(ui, crate::chrome::render_changelog);
+                // Whole, in the page: the page's own scroll reads it, and no inner one
+                // catches the wheel.
+                ui.set_width(ui.available_width());
+                crate::chrome::render_changelog(ui);
             });
     }
 }

@@ -14,126 +14,56 @@ The polish from the 2026-12-12 review; the fixes from it shipped in v0.4.6–v0.
 colors too). The owner's answers are in each line.
 
 ### Show panel
-- Header buttons in this order: Pin, Dock / Float, then × (floating, and docked in the
-  Tabular view, which has no Show button to close it).
-- Turning Preview on puts the sections with nothing on the screen in Preview.
-- Media: a black / white background toggle, as in Masks, on the fit row. Fit order:
-  Fit (the default), Cover, Stretch, Tile. In Stretch, X, Y and Scale are hidden; Rotation
-  last. While a camera plays, Pause reads Freeze, in a button as wide as the longer word.
-- Timer: −1 disabled at 1:00 or less, −5 at 5:00 or less. In Clock mode, Heads Up, Time's
-  Up and Overtime are disabled (Clear stays), and the time field is disabled and shows the
-  clock's time. A black / white toggle, as in Masks, left of the Timer button.
-- A tile's Show square keeps its plain border whenever it isn't blank.
 - Masks win over Media and are drawn over Media and the Timer (today they are not).
-- Opening the panel from closed always opens it docked. Undocking always floats it on
-  the monitor the main window is on; no position is remembered across monitors.
-- Docked to a monitor's side, it uses the monitor's full height and keeps its width.
-- Pinned (on top), its playback keeps its frame rate: it must not drop.
-
-### Widget
-- Show squares on the widget's tiles, and audience screens' red border.
-- A band kept at the top for the buttons, so they never cover the tiles.
-- Transparent until hovered: a setting under App Windows, off by default until tried on
-  real hardware (the main window is created transparent; a restart applies it).
-- The exit button's tip says Ctrl+Shift+click quits (it stays Ctrl+Shift).
+  Every drawing path already puts the bars last (the screen's picture, the tiles, the
+  window order); one cause found and fixed (a new bar color left its windows over the
+  rest). If it still shows on Windows, note which: a picture, a video, the timer.
+- Media's white ground for a playing video: built (`VideoSpec::white`, set per screen;
+  mpv takes `background-color` / `background` over its pipe after starting, Windows'
+  player its border color). Check both players on Windows.
+- Docked to a monitor's side, it uses the monitor's full height and keeps its width:
+  built (`placement::snap_to_side`, let go within 8 px of a side of the work area);
+  check on Windows that Snap doesn't fight it.
+- Pinned (on top), its playback keeps its frame rate: built (a pinned panel counts as
+  Seraphim in front; minimized, its screen alone is still captured); check on Windows,
+  and whether egui still draws the panel while the main window is minimized.
 
 ### Toolbars, canvas, Inspector
-- Frame rates: 5 and 10 fps go, in the toolbar and the widget; the widget gets Adaptive,
-  its default (a saved 5 or 10 reads as Adaptive).
-- Top and bottom bars the same height, every button `BUTTON_H`. Graphical and Tabular one
-  width. The gear a real button right of them; the CPU / RAM readout stays right of FPS.
-- The PREVIOUS POSITION outline shows the number square, the nickname, and the model and
-  size under them.
-- One header layout for the canvas tile and the Inspector (number, primary / audience
-  mark, nickname, details); the Inspector keeps port, then graphics card, on line two.
-- A selected audience monitor keeps its red border; its number square turns red too.
-- Bottom bar: Queue, Discard, Apply, History (History disabled with no history, centred
-  under the soundboard); the queued count in a circle; Apply styled like the others with
-  an accent border. With the Inspector closed: only Identify and the status.
-- No hover background on the chevron right of the volume.
-- Soundboard volume changes glide between the values.
-- Seraphim's own window outlined on the tile previews without the grey box (Hide from
-  Screen Captures stays off by default), and the floating Show panel outlined the same.
-
-### Settings and Manage Profiles
-- Safety renamed History; Mouse above Shortcuts; Debug's Recent Warnings and Errors at
-  the top; the unfolded changelog fills the page; App Windows' presets fold away like the
-  changelog; Pause When Minimized or in the Tray goes (previews always pause); under
-  Update Channel, Seraphim's folder and Open Folder.
-- Update channel by build: a tagged pre-release (`-alpha`, `-beta`, `-rc`) starts on
-  Pre-release, a tagged release on Stable, an untagged build on Development (no update
-  checks, and the setting can't be changed). A channel picked by hand is kept.
-- Manage Profiles: Update from Current goes; Save left of Duplicate; Save as New Profile,
-  with the toolbar's icon and a label, where Update was; each display says Extend or
-  Duplicate and its position.
-
-### Added 2026-12-13
-
-Show panel and canvas
-- Camera dropdown: with only one camera, a click toggles between that camera and no
-  camera, instead of opening a list.
-- Long-click (hold) a tile's Show square on the canvas: stops everything previewed on
-  that monitor (Preview cleared, as Reset on every section).
-- The mute / unmute button's waveform animates only while sound plays; with no sound
-  it's the plain icon.
-- M3U playlists: a click stops the playlist, a double-click goes to the next item.
-
-Canvas and toolbar
-- The circle that toggles main / audience monitor shows the hand pointer on hover.
-- The Pixels / Physical toggle loses its text label; the tooltip stays.
-
-Settings
-- The Screen X timer shortcuts (`sc-focus-timer-*`) go from Shortcuts; their saved keys
-  are dropped from `seraphim.keys.toml` (writer, reader, round-trip test together).
-- The note "Seraphim uses the internet only to check for new versions"
-  (`about-offline`) goes from About.
-- Turning the changelog on or off animates the toggles in the General section oddly:
-  find why (a layout shift animating the toggles' knobs) and make them jump, not slide.
-
-Tooltips
-- Every button's tooltip ends with its shortcut (Reset, Live, Freeze and the like),
-  read from `seraphim.keys.toml` so a remapped key shows; no tip for a button with no key.
-
-Tests
-- Combination tests: media, masks, timer, patterns, video and camera together, in
-  Preview and Live: that masks stay over media and the timer, that a section's Reset
-  leaves the others, that Live swaps and the long-click clear work with several
-  sections set, and that none of it changes another monitor's state. In the core's
-  state tests only: no screenshots or pixel diffs in CI (CI's screenshot step was
-  removed 2026-12-14: slow in software, only for the README's picture).
 
 CI checks to add with the new work
-- A gate in `scripts/gates.sh`: every Fluent key used in the code exists in
-  `seraphim.ftl` and no key is unused, so removed text (`about-offline`,
-  `sc-focus-timer-*`) can't linger. Seconds, no build.
-- Round-trip tests with each saved-struct change (the keys file without the Screen X
-  timer keys; the grace delay in settings, with 0 meaning none).
+- Round-trip tests with each saved-struct change (the grace delay in settings, with 0
+  meaning none).
 - Grace: a core test of the layout holding a disconnected monitor for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
-- Long-click and M3U: core tests of the click / double-click / hold timing as a pure
-  state machine fed timestamps, so no UI or sleeping.
-- Updater (v0.4.9): tests of the hash and attestation refusal, a truncated zip, the
-  swap and the rollback, in a temp folder and with the network faked; a slow real
-  download is never run in CI.
+- Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
+  attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
+  and with the network faked.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
-- Update by user action, not by opening the site: a button downloads the latest release
-  zip into Seraphim's folder, checks its SHA-256, unzips it beside the running copy, and
-  offers a restart into it (the old copy kept until the new one starts, to roll back).
-  Decide before building: the download is the update check's second outgoing request,
-  so AGENTS.md's boundary line ("the only outgoing request is the update check") is
-  reworded to cover it, over WinHTTP again, no HTTP crates; only from the release's
-  GitHub URL, from the update channel set in Settings (Stable or Pre-release; a
-  Development build has no checks and no download); never on its own. Decided
-  2026-12-13: proceed as written. Needs a mockup.
-- Provenance: before unzipping, check the SHA-256 and the build-provenance attestation the
-  CI publishes for the zip; refuse and say why if either fails.
-- Swap on restart: unzip into a new folder beside the running copy; a small step at the
-  next launch renames the folders and keeps the old one for rollback, so a failed update
-  never leaves a broken app (Windows can't overwrite a running exe).
-- Always ask: show the version and its changelog, then "Install and restart?"; never
-  silent.
+Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
+releases (TESTING.md, Updater). As built, where it differs from the first idea:
+
+- Update in the update notice (header popover and Settings → About) downloads the
+  release zip from its github.com URL (WinHTTP, redirects followed), checks the SHA-256
+  GitHub lists for it, then its build-provenance attestation (`update::attest`, offline,
+  Sigstore's keys built in: Fulcio-issued to a GitHub-hosted run of this repository's
+  `ci.yml`, the DSSE signature, the statement naming the zip, Rekor's signed entry
+  timestamp inside the certificate's ten minutes), then the zip itself
+  (`update::unzip`), and stages it in `update\next\`. Each refusal says why. AGENTS.md
+  and deny.toml reworded.
+- The swap replaces files, not the folder: Seraphim's folder also holds the user's own
+  things. `update::install::swap` moves each replaced file to `update\previous\` and the
+  new one in, from a journal written first, so an interrupted or unconfirmed swap is
+  undone. The running copy does the swap (Windows lets a running exe be renamed),
+  starts the new exe and waits; the new copy confirms on its first frame, and the old one
+  quits; if the new one exits or doesn't confirm within 60 s, the swap is undone and the
+  old copy carries on, saying so. Settings → About offers Go Back to the version kept.
+- Always asked: the notice shows the version and its notes, then "Downloaded and
+  checked… Install and restart?" with Install and Restart. Never on its own.
+- Known limits: a newer Rekor log (Ed25519, no signed entry timestamp) or new Fulcio keys
+  will be refused until the built-in keys are updated (then update from the page); a
+  bundle GitHub serves only by `bundle_url` is refused as missing.
 
 ## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 

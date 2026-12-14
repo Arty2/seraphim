@@ -8,6 +8,17 @@ use std::sync::mpsc::channel;
 
 use super::SeraphimApp;
 
+/// What a file dialog chose, for what.
+#[derive(Debug)]
+pub enum Picked {
+    /// A sound for the soundboard's slot.
+    Sound(usize, PathBuf),
+    /// A picture or video for Media.
+    Media(PathBuf),
+    /// The dialog closed (after what it chose, if anything).
+    Closed,
+}
+
 impl SeraphimApp {
     /// What the folders' worker found: new sound files, or new pattern files, whose tile
     /// previews are made again and whose screens are drawn again.
@@ -207,18 +218,103 @@ impl SeraphimApp {
     }
 
     pub(super) fn choose_pattern_image(&mut self, ctx: &Context) {
-        let Some(src) = rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new()
             .add_filter(self.i18n.t("filter-media"), &media_types())
             .add_filter(self.i18n.t("filter-pictures"), PICTURE_TYPES)
             .add_filter(
                 self.i18n.t("filter-videos"),
                 seraphim_core::video::VIDEO_TYPES,
-            )
-            .pick_file()
-        else {
+            );
+        let title = self.i18n.t("file-dialog-media");
+        self.pick_file(ctx, dialog, title, Picked::Media);
+    }
+
+    /// Looks for mpv (and yt-dlp beside it) on a worker: it reads folders, PATH's among
+    /// them, so the UI never waits. One look at a time; the answer arrives in
+    /// [`Self::sync_video_player`].
+    pub(super) fn look_for_mpv(&mut self, ctx: &Context) {
+        if self.mpv_look.is_some() || self.is_demo() {
             return;
-        };
-        self.import_media(ctx, src, None);
+        }
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("find-mpv".into())
+            .spawn(move || {
+                let mpv = seraphim_win::video::find_mpv();
+                let ytdlp = seraphim_win::video::find_ytdlp(mpv.as_deref());
+                let _ = tx.send((mpv, ytdlp));
+                wake.request_repaint();
+            });
+        if spawned.is_ok() {
+            self.mpv_look = Some(rx);
+        }
+    }
+
+    /// Shows a file dialog on a worker, with no owner window, so the main window and the
+    /// Show panel stay usable while it's open (an owned dialog would block both). It's
+    /// kept above every window, a pinned Seraphim's too, and asking again brings it
+    /// forward. What's chosen arrives in [`Self::take_picked`]. One at a time.
+    pub(super) fn pick_file(
+        &mut self,
+        ctx: &Context,
+        dialog: rfd::FileDialog,
+        title: String,
+        then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
+    ) {
+        if let Some((open, _)) = &self.picking {
+            if let Some(h) = seraphim_win::shell::own_window(open) {
+                seraphim_win::shell::bring_forward(h);
+            }
+            return;
+        }
+        /// Says the dialog closed however its thread ends (a panic included), so
+        /// `picking` is never left on.
+        struct Closed(std::sync::mpsc::Sender<Picked>, Context);
+        impl Drop for Closed {
+            fn drop(&mut self) {
+                let _ = self.0.send(Picked::Closed);
+                self.1.request_repaint();
+            }
+        }
+        let closed = Closed(self.picked_tx.clone(), ctx.clone());
+        let dialog = dialog.set_title(&title);
+        let spawned = std::thread::Builder::new()
+            .name("file-dialog".into())
+            .spawn(move || {
+                if let Some(path) = dialog.pick_file() {
+                    let _ = closed.0.send(then(path));
+                }
+                drop(closed);
+            });
+        match spawned {
+            Ok(_) => {
+                self.picking = Some((title, false));
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            Err(e) => tracing::warn!(error = %e, "file dialog not shown"),
+        }
+    }
+
+    /// Takes what a file dialog chose; brings a dialog that just opened forward.
+    pub(super) fn take_picked(&mut self, ctx: &Context) {
+        if let Some((title, raised @ false)) = &mut self.picking {
+            match seraphim_win::shell::own_window(title) {
+                Some(h) => {
+                    seraphim_win::shell::bring_forward(h);
+                    *raised = true;
+                }
+                // Not up yet.
+                None => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
+        for picked in self.picked_rx.try_iter().collect::<Vec<_>>() {
+            match picked {
+                Picked::Sound(slot, path) => self.put_sound(ctx, slot, &path),
+                Picked::Media(path) => self.import_media(ctx, path, None),
+                Picked::Closed => self.picking = None,
+            }
+        }
     }
 
     /// Uses a picture or video where it is (nothing is copied), through the same path a
@@ -442,7 +538,60 @@ impl SeraphimApp {
             offset: (t.offset_x, t.offset_y),
             rotation_deg: t.rotation_deg % 360,
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
+            // Set per screen as its output takes it.
+            white: false,
+            mpv: self.mpv.then(|| self.mpv_found.clone()).flatten(),
         })
+    }
+
+    /// Settings → Show → Video Player: looks for mpv again a moment after Settings opens
+    /// (it may just have been put in place) and when the choice is opened, and follows the
+    /// choice; playing videos move to the player that now applies.
+    pub(super) fn sync_video_player(&mut self, ctx: &Context) {
+        /// Long enough for Settings to have drawn its first frames.
+        const AFTER_OPENING: std::time::Duration = std::time::Duration::from_millis(600);
+        let before = self.mpv.then(|| self.mpv_found.clone()).flatten();
+        if self.settings_open && !self.mpv_settings_seen {
+            self.mpv_look_at = Some(std::time::Instant::now() + AFTER_OPENING);
+            ctx.request_repaint_after(AFTER_OPENING);
+        }
+        self.mpv_settings_seen = self.settings_open;
+        if self
+            .mpv_look_at
+            .is_some_and(|at| std::time::Instant::now() >= at)
+        {
+            self.mpv_look_at = None;
+            if self.settings_open {
+                self.look_for_mpv(ctx);
+            }
+        }
+        match self
+            .mpv_look
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv)
+        {
+            Some(Ok((found, ytdlp))) => {
+                self.mpv_look = None;
+                if found != self.mpv_found {
+                    tracing::info!(found = found.is_some(), "video: mpv looked for again");
+                    self.mpv_found = found;
+                }
+                // yt-dlp on its own: it may turn up beside an mpv that stayed put.
+                if ytdlp != self.ytdlp_exe {
+                    tracing::info!(found = ytdlp.is_some(), "video: yt-dlp looked for again");
+                    self.ytdlp = ytdlp.is_some();
+                    self.ytdlp_exe = ytdlp;
+                }
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.mpv_look = None,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let choice = self.settings.test_pattern.video_player;
+        self.mpv = seraphim_core::video::uses_mpv(choice, self.mpv_found.is_some());
+        if self.mpv.then(|| self.mpv_found.clone()).flatten() != before {
+            tracing::info!(mpv = self.mpv, ?choice, "video: player changed");
+            self.reopen_patterns(ctx);
+        }
     }
 
     /// Uses a picture or video from the recent list, where it is.
@@ -451,6 +600,13 @@ impl SeraphimApp {
             || !(self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
         {
             return;
+        }
+        // A video or a link wants mpv: if it isn't found, look again (it may have just been
+        // put in place); the video moves to mpv if it turns up.
+        if self.mpv_found.is_none()
+            && (seraphim_core::video::is_video(name) || seraphim_core::video::is_stream(name))
+        {
+            self.look_for_mpv(ctx);
         }
         self.settings.test_pattern.remember(name);
         name.clone_into(&mut self.settings.test_pattern.image);

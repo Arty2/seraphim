@@ -430,6 +430,15 @@ pub fn foreground() -> Option<Hwnd> {
     (!h.0.is_null()).then_some(Hwnd(h.0 as isize))
 }
 
+/// Brings one of Seraphim's own windows (a file dialog) forward and keeps it above every
+/// other window, a pinned Seraphim included, until it closes.
+pub fn bring_forward(h: Hwnd) {
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    set_topmost(h, true);
+    // SAFETY: plain Win32 call; refused harmlessly when Seraphim isn't in front.
+    let _ = unsafe { SetForegroundWindow(hwnd(h)) };
+}
+
 /// Seraphim's own top-level window with this exact title (another app's never counts).
 pub fn own_window(title: &str) -> Option<Hwnd> {
     use windows::Win32::System::Threading::GetCurrentProcessId;

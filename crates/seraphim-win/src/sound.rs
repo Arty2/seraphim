@@ -247,7 +247,16 @@ fn run(
         return;
     }
     let mut voices: Vec<Voice> = Vec::new();
-    let mut volume = 1.0f32;
+    // The buttons' volume: gliding from one value to the next (`from`, `to`, since).
+    let mut volume = (1.0f32, 1.0f32, Instant::now());
+    let glide_to = |volume: &mut (f32, f32, Instant), to: f32| {
+        let now = seraphim_core::music::level::glide(
+            volume.0,
+            volume.1,
+            volume.2.elapsed().as_secs_f32(),
+        );
+        *volume = (now, to, Instant::now());
+    };
     loop {
         let cmd = if voices.is_empty() {
             match rx.recv() {
@@ -268,7 +277,7 @@ fn run(
                 source,
                 volume: v,
             }) => {
-                volume = v;
+                glide_to(&mut volume, v);
                 // Opened first: one that can't be leaves what plays alone.
                 match open(&source) {
                     Ok(player) => {
@@ -305,7 +314,7 @@ fn run(
                     }
                 }
             }
-            Some(Cmd::Volume(v)) => volume = v,
+            Some(Cmd::Volume(v)) => glide_to(&mut volume, v),
             Some(Cmd::Pause) => {
                 for v in voices.iter_mut().filter(|v| !v.leaving && !v.paused) {
                     // SAFETY: plain COM call on a player owned by this thread.
@@ -314,7 +323,8 @@ fn run(
                 wake();
             }
             Some(Cmd::Resume) => {
-                for v in voices.iter_mut().filter(|v| v.paused) {
+                // Only the sound playing: one replaced while paused stays silent as it goes.
+                for v in voices.iter_mut().filter(|v| v.paused && !v.leaving) {
                     // SAFETY: plain COM call on a player owned by this thread.
                     let _ = unsafe { v.player.Play() };
                     v.paused = false;
@@ -331,11 +341,17 @@ fn run(
         }
         pump();
         // Levels, and the end of each sound.
+        // The buttons' volume this tick, on its glide.
+        let board = seraphim_core::music::level::glide(
+            volume.0,
+            volume.1,
+            volume.2.elapsed().as_secs_f32(),
+        );
         voices.retain_mut(|v| {
             let level = v.level();
             // SAFETY: plain COM calls on a player owned by this thread.
             let state = unsafe {
-                let _ = v.player.SetVolume(level * volume);
+                let _ = v.player.SetVolume(level * board);
                 v.player.GetState()
             };
             let now_playing = state

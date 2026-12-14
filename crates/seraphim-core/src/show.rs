@@ -337,6 +337,19 @@ impl Clock {
         }
     }
 
+    /// Whether `secs` can be taken off: the countdown shows more than that. Off for a
+    /// minute at 1:00 or less, five at 5:00 or less, and in overtime; a countdown to a
+    /// time of day not started moves round the clock, so always; the clock and a
+    /// stopwatch never.
+    pub fn can_take_off(&self, secs: i64, now: Now) -> bool {
+        match (self.mode, self.ends_at) {
+            (ClockMode::Clock | ClockMode::Stopwatch, _) => false,
+            (ClockMode::Minutes { secs: len }, None) => len > secs,
+            (ClockMode::Until { .. }, None) => true,
+            (_, Some(_)) => self.left(now).is_some_and(|l| l > secs),
+        }
+    }
+
     /// Back to the full length, stopped.
     pub fn reset(&mut self) {
         self.ends_at = None;
@@ -662,6 +675,13 @@ pub struct Screen {
     /// The mask's bars are white instead of black.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mask_white: bool,
+    /// Round the media (where the picture doesn't reach) is white instead of black.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media_white: bool,
+    /// The timer's ground is white instead of black (with no media under it); its white
+    /// digits and message turn black on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timer_white: bool,
     /// The sections held on Stage: set up but not on the screen ([`Self::live`]).
     #[serde(default, rename = "preview", skip_serializing_if = "Staged::is_none")]
     pub staged: Staged,
@@ -830,6 +850,8 @@ impl Screen {
             },
             mask: if st.mask { air.mask } else { self.mask },
             mask_white: self.mask_white,
+            media_white: self.media_white,
+            timer_white: self.timer_white,
             staged: Staged::default(),
             on_air: OnAir::default(),
         }
@@ -922,6 +944,17 @@ impl Screen {
         }
     }
 
+    /// Everything waiting in Preview gone ([`Self::clear`] on each section in Preview);
+    /// the Live sections, and what the screen shows, stay. The long-click on a tile's
+    /// Show square.
+    pub fn clear_preview(&mut self) {
+        for x in Section::ALL {
+            if self.staged.get(x) {
+                self.clear(x);
+            }
+        }
+    }
+
     /// Clear but for its blackout.
     pub fn keep_only_blackout(&mut self) {
         *self = Screen {
@@ -930,9 +963,9 @@ impl Screen {
         };
     }
 
-    /// Whether the show keeps it: anything set, or the mask's white.
+    /// Whether the show keeps it: anything set, or a section's white.
     fn worth_keeping(&self) -> bool {
-        !self.is_clear() || self.mask_white
+        !self.is_clear() || self.mask_white || self.media_white || self.timer_white
     }
 
     /// Whether something set is held in Preview: putting the screen all Live would show
@@ -945,7 +978,28 @@ impl Screen {
 
     /// The mask bars' color: black, or white.
     pub fn mask_rgb(&self) -> [u8; 3] {
-        if self.mask_white { WHITE } else { [0, 0, 0] }
+        if self.mask_white { WHITE } else { BLACK }
+    }
+
+    /// The screen's ground under the timer and round the media: the media's choice while
+    /// it shows, else the timer's.
+    pub fn background_rgb(&self) -> [u8; 3] {
+        let white = if self.media.is_some() {
+            self.media_white
+        } else {
+            self.timer_white
+        };
+        if white { WHITE } else { BLACK }
+    }
+
+    /// The color to draw `rgb` in over [`Self::background_rgb`]: white turns black on
+    /// a white ground, so the digits and message still show; other colors stay.
+    pub fn ink(&self, rgb: [u8; 3]) -> [u8; 3] {
+        if rgb == WHITE && self.background_rgb() == WHITE {
+            BLACK
+        } else {
+            rgb
+        }
     }
 
     /// Whether a section has something set (shown or held on Stage).
@@ -967,8 +1021,17 @@ impl Screen {
             Section::Timer => {
                 self.clock = None;
                 self.message.clear();
+                if live {
+                    self.timer_white = false;
+                }
             }
-            Section::Media => self.media = None,
+            Section::Media => {
+                self.media = None;
+                // The ground's colour is the screen's, as the mask's bars are.
+                if live {
+                    self.media_white = false;
+                }
+            }
             Section::Mask => {
                 self.mask = None;
                 // The bars' colour is the screen's: kept while the screen shows them.
@@ -1109,6 +1172,20 @@ impl Show {
         self.screens.retain(|_, s| s.worth_keeping());
     }
 
+    /// Preview switched on: on each of the screens `ids`, the sections with nothing on
+    /// the screen go to Preview, ready to set up; what shows stays Live. No screen changes.
+    pub fn preview_empty<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
+        for id in ids {
+            self.update(id, |s| {
+                for x in Section::ALL {
+                    if !s.on_screen(x) {
+                        s.to_preview(x);
+                    }
+                }
+            });
+        }
+    }
+
     /// The show reset (its file deleted): no audience, and every screen clear but for
     /// its blackout.
     pub fn keep_only_blackouts(&mut self) {
@@ -1207,6 +1284,8 @@ pub struct Fill {
 
 /// White, orange and red, for the clock's bands.
 const WHITE: [u8; 3] = [255, 255, 255];
+/// The ground a screen starts on, and the digits' color on a white one.
+const BLACK: [u8; 3] = [0, 0, 0];
 const ORANGE: [u8; 3] = [255, 131, 43];
 const RED: [u8; 3] = [218, 30, 40];
 
@@ -1305,6 +1384,16 @@ pub struct ClockArt {
 }
 
 impl ClockArt {
+    /// Its glyphs recolored by `ink` (each glyph's color in, the one to draw out), for
+    /// a white ground ([`Screen::ink`]).
+    #[must_use]
+    pub fn inked(mut self, ink: impl Fn([u8; 3]) -> [u8; 3]) -> Self {
+        for g in &mut self.glyphs {
+            g.rgb = ink(g.rgb);
+        }
+        self
+    }
+
     /// The glyphs blended onto a top-down BGRA picture `w` × `h`.
     pub fn paint(&self, buf: &mut [u8], w: u32, h: u32) {
         for g in &self.glyphs {
@@ -1553,27 +1642,29 @@ pub fn compose(
     if screen.is_clear() {
         return None;
     }
-    let black = || {
-        let mut b = vec![0u8; (w.max(1) * h.max(1) * 4) as usize];
-        for px in b.chunks_exact_mut(4) {
-            px[3] = 255;
+    let fill = |[r, g, b]: [u8; 3]| {
+        let mut buf = vec![0u8; (w.max(1) * h.max(1) * 4) as usize];
+        for px in buf.chunks_exact_mut(4) {
+            px.copy_from_slice(&[b, g, r, 255]);
         }
-        b
+        buf
     };
     if screen.blackout {
-        return Some(black());
+        return Some(fill(BLACK));
     }
     if let Some(p) = screen.pattern {
         return Some(crate::patterns::render(p, w, h));
     }
     let mut buf = media
         .filter(|m| m.len() == (w * h * 4) as usize)
-        .unwrap_or_else(black);
+        .unwrap_or_else(|| fill(screen.background_rgb()));
     let visible = screen
         .mask
         .map_or(IRect::new(0, 0, w as i32, h as i32), |m| m.visible(w, h));
     if let Some(c) = &screen.clock {
-        clock_art(&c.face(now), visible).paint(&mut buf, w, h);
+        clock_art(&c.face(now), visible)
+            .inked(|rgb| screen.ink(rgb))
+            .paint(&mut buf, w, h);
     }
     if let Some(m) = screen.mask {
         let bars: Vec<Fill> = m
@@ -1790,6 +1881,30 @@ mod tests {
         let over = c.face(at(1000 + 15 * 60 + 42, 0));
         assert_eq!((over.digits.as_str(), over.plus), ("00:42", true));
         assert_eq!(over.band, Band::Over);
+    }
+
+    #[test]
+    fn time_is_taken_off_only_while_more_is_left() {
+        let now = at(0, 0);
+        // Not started: by its length.
+        let c = |secs| Clock::new(ClockMode::Minutes { secs });
+        assert!(!c(60).can_take_off(60, now), "−1 at 1:00");
+        assert!(c(61).can_take_off(60, now));
+        assert!(!c(300).can_take_off(300, now), "−5 at 5:00");
+        assert!(c(300).can_take_off(60, now));
+        // Running and paused: by what's left.
+        let mut run = c(600);
+        run.start(at(0, 0));
+        assert!(run.can_take_off(300, at(299, 0)));
+        assert!(!run.can_take_off(300, at(300, 0)), "5:00 left");
+        assert!(!run.can_take_off(60, at(600 + 5, 0)), "in overtime");
+        run.toggle_pause(at(540, 0));
+        assert!(!run.can_take_off(60, at(9_999, 0)), "paused at 1:00");
+        // A time of day moves round the clock; the clock and a stopwatch don't move.
+        let until = Clock::new(ClockMode::Until { minute_of_day: 1 });
+        assert!(until.can_take_off(300, now));
+        assert!(!Clock::new(ClockMode::Clock).can_take_off(60, now));
+        assert!(!Clock::new(ClockMode::Stopwatch).can_take_off(60, now));
     }
 
     #[test]
@@ -2204,6 +2319,8 @@ mod tests {
             s.clock = Some(c);
             s.message = "Q&A".into();
             s.mask_white = true;
+            s.media_white = true;
+            s.timer_white = true;
         });
         // White bars chosen before there's a mask are kept, and draw nothing yet.
         show.update("D", |s| s.mask_white = true);
@@ -2251,6 +2368,116 @@ mod tests {
         s.clear(Section::Mask);
         assert!(s.mask.is_none() && !s.mask_white);
         assert!(!s.staged.get(Section::Pattern));
+        // Each section's white goes with it when it's cleared Live, as the mask's does.
+        let mut s = Screen {
+            media_white: true,
+            timer_white: true,
+            ..Default::default()
+        };
+        s.clear(Section::Media);
+        assert!(!s.media_white && s.timer_white);
+        s.clear(Section::Timer);
+        assert!(!s.timer_white);
+    }
+
+    #[test]
+    fn preview_on_puts_only_empty_sections_in_preview() {
+        let mut show = Show::default();
+        show.update("A", |s| s.pattern = Some(Pattern::Grid));
+        let before_a = show.screen("A").live();
+        show.preview_empty(["A", "B"]);
+        let a = show.screen("A");
+        assert!(!a.staged.get(Section::Pattern), "what shows stays Live");
+        for x in [Section::Timer, Section::Media, Section::Mask] {
+            assert!(a.staged.get(x), "{x:?} was empty: in Preview");
+        }
+        assert_eq!(a.live(), before_a, "the screen doesn't change");
+        // A screen with nothing on it: every section in Preview, and kept as such.
+        let b = show.screen("B");
+        assert!(Section::ALL.iter().all(|x| b.staged.get(*x)));
+        assert!(b.live().is_clear(), "and nothing on its screen");
+    }
+
+    #[test]
+    fn clearing_preview_leaves_the_screen_and_live_sections() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            ..Default::default()
+        };
+        // The pattern shows; the mask goes to Preview (kept on the screen) and a clock
+        // waits there.
+        s.to_preview(Section::Mask);
+        s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Clock));
+        let on_screen = s.live();
+        s.clear_preview();
+        assert_eq!(s.live(), on_screen, "the screen doesn't change");
+        assert_eq!(s.pattern, Some(Pattern::Grid), "a Live section stays");
+        assert!(
+            !s.has(Section::Timer) && !s.has(Section::Mask),
+            "Preview empty"
+        );
+        assert!(s.staged.get(Section::Timer) && s.staged.get(Section::Mask));
+    }
+
+    #[test]
+    fn a_white_ground_turns_white_ink_black() {
+        let now = at(0, 9 * 3600);
+        let clock = Some(Clock::new(ClockMode::Clock));
+        let timer = Screen {
+            clock: clock.clone(),
+            timer_white: true,
+            ..Default::default()
+        };
+        assert_eq!(timer.background_rgb(), WHITE);
+        assert_eq!(
+            timer.ink(WHITE),
+            BLACK,
+            "white digits on white would vanish"
+        );
+        assert_eq!(timer.ink(RED), RED, "a colored band keeps its color");
+        // The picture: the ground white, the digits black somewhere on it.
+        let px = compose(&timer, 320, 180, None, now).expect("a clock draws");
+        assert_eq!(&px[..4], &[255, 255, 255, 255], "the corner is the ground");
+        // The digits need a font (none on a machine without one: only the ground then).
+        if crate::glyphs::test_font() {
+            let px = compose(&timer, 320, 180, None, now).expect("a clock draws");
+            assert!(
+                px.chunks_exact(4).any(|p| p[..3].iter().all(|&c| c < 64)),
+                "dark digits"
+            );
+        }
+        // Black by default; media decides the ground while it shows.
+        let plain = Screen {
+            clock,
+            ..Default::default()
+        };
+        assert_eq!(plain.background_rgb(), BLACK);
+        assert_eq!(plain.ink(WHITE), WHITE);
+        let media = Screen {
+            media: Some(Media {
+                path: "a.png".into(),
+                fit: crate::settings::ImageFit::Fit,
+                looping: false,
+                muted: false,
+                position_secs: 0.0,
+                paused: false,
+            }),
+            timer_white: true,
+            ..Default::default()
+        };
+        assert_eq!(media.background_rgb(), BLACK, "the media's own ground");
+        let media = Screen {
+            media_white: true,
+            ..media
+        };
+        assert_eq!(media.background_rgb(), WHITE);
+        // Each section's white is the screen's: Live keeps it with Preview held.
+        let mut held = media.clone();
+        held.to_preview(Section::Media);
+        assert!(held.live().media_white && held.live().timer_white);
     }
 
     #[test]

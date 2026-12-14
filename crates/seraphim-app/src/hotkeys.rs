@@ -22,9 +22,6 @@ pub enum HotkeyAction {
     BlackoutHere,
     ClockStart,
     ClockReset,
-    /// Screen n's Timer (n from 1): Seraphim forward, that screen's Show panel Timer
-    /// focused.
-    FocusTimer(u32),
 }
 
 pub struct Hotkeys {
@@ -104,7 +101,6 @@ impl Hotkeys {
                 Action::BlackoutHere => HotkeyAction::BlackoutHere,
                 Action::ClockStart => HotkeyAction::ClockStart,
                 Action::ClockReset => HotkeyAction::ClockReset,
-                Action::FocusTimer(n) => HotkeyAction::FocusTimer(u32::from(n)),
                 // In-app: egui's, while Seraphim has the keyboard.
                 _ => return None,
             };

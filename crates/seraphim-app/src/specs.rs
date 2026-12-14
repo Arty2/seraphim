@@ -121,12 +121,13 @@ pub fn settings_export(i18n: &I18n, m: &Monitor, markdown: bool) -> String {
     }
 }
 
-/// The Inspector header's third line: the graphics card and the output it's on
-/// ("Graphics Card · DisplayPort"); the card left out when Windows doesn't name it.
+/// The Inspector header's second line: the output, then the graphics card it's on
+/// ("DisplayPort · Graphics Card"); the card left out when Windows doesn't name it.
 pub fn connection_line(i18n: &I18n, m: &Monitor) -> String {
+    // The port first, then the graphics card, as the tile's subtitle has them.
     let output = output_label(i18n, m.output);
     match &m.adapter_name {
-        Some(card) => format!("{card} · {output}"),
+        Some(card) => format!("{output} · {card}"),
         None => output,
     }
 }
@@ -215,15 +216,22 @@ pub fn title(m: &Monitor) -> String {
     m.nickname.clone().unwrap_or_else(|| m.model())
 }
 
-/// Header subtitle: `brand · size · port · graphics card`; with a nickname, the model
-/// comes first.
-pub fn subtitle(i18n: &I18n, m: &Monitor) -> String {
+/// What the monitor is, under its name in a header: `brand · size`; with a nickname,
+/// the model first. The tile and the Inspector share it.
+pub fn identity(m: &Monitor) -> String {
     let mut parts = Vec::new();
     if m.nickname.is_some() {
         parts.push(m.model());
     }
     parts.push(m.brand());
     parts.extend(inches(m));
+    parts.join(" · ")
+}
+
+/// Header subtitle: `brand · size · port · graphics card`; with a nickname, the model
+/// comes first.
+pub fn subtitle(i18n: &I18n, m: &Monitor) -> String {
+    let mut parts = vec![identity(m)];
     parts.push(output_label(i18n, m.output));
     parts.extend(m.adapter_name.as_deref().map(short_adapter));
     parts.join(" · ")

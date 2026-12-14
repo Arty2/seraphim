@@ -105,6 +105,19 @@ choice!(
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
+    /// Settings → Show → Video Player: mpv when it's found (Auto), mpv wanted, or always
+    /// Windows' own player. See [`crate::video::uses_mpv`].
+    VideoPlayer {
+        /// mpv if it's installed, else Windows' player.
+        Auto = "auto",
+        /// mpv; Windows' player only while mpv isn't found (and Settings says so).
+        Mpv = "mpv",
+        /// Windows' player, even with mpv installed (web links then don't play).
+        Windows = "windows",
+    }
+    default Auto
+);
+choice!(
     /// Settings → Appearance → Accent Color: Seraphim's cyan, Windows' own accent, or
     /// one of your own ([`WindowSettings::accent_custom`]).
     Accent { Cyan = "cyan", Windows = "windows", Custom = "custom" } default Cyan
@@ -255,10 +268,16 @@ choice!(
 // Settings
 // ---------------------------------------------------------------------------------------
 
-/// Preview frame rates offered by the toolbar dropdown.
-pub const PREVIEW_FPS: &[u32] = &[1, 5, 10, 15, 30, 60];
-/// Frame rates offered for widget mode.
-pub const WIDGET_FPS: &[u32] = &[1, 5, 10, 15, 30];
+/// Preview frame rates offered by the toolbar dropdown, after Adaptive.
+pub const PREVIEW_FPS: &[u32] = &[1, 15, 30, 60];
+/// Frame rates offered for widget mode, after Adaptive.
+pub const WIDGET_FPS: &[u32] = &[1, 15, 30];
+/// Rates once offered and saved by earlier versions: read as Adaptive, which took their
+/// place (a still screen drops lower than they did; a moving one is smooth).
+const DROPPED_FPS: &[i64] = &[5, 10];
+/// Adaptive's full rate: smooth when something moves; still screens slow down on their
+/// own ([`crate::rate::adaptive_interval`]).
+pub const ADAPTIVE_FPS: u32 = 30;
 /// Fade times offered (ms): 1 s by default, matching the long press that starts one.
 pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
@@ -458,6 +477,8 @@ pub struct TestPatternSettings {
     pub rotation_deg: u32,
     /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
     pub camera_size: String,
+    /// Which player plays videos, links and cameras.
+    pub video_player: VideoPlayer,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
     /// negative): to cancel a delay already measured ([`SYNC_OFFSET_MS`]).
     pub sync_offset_ms: i32,
@@ -564,6 +585,7 @@ impl Default for TestPatternSettings {
             video_loop: true,
             video_muted: true,
             video_volume_pct: 100,
+            video_player: VideoPlayer::Auto,
             offset_x: 0,
             offset_y: 0,
             rotation_deg: 0,
@@ -633,13 +655,15 @@ pub fn fit_size_mm((w, h): (f64, f64)) -> (f64, f64) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewSettings {
     pub background: BackgroundPreview,
-    pub pause_when_hidden: bool,
     pub quality: PreviewQuality,
     /// The pointer on the previews.
     pub cursor: PreviewCursor,
     /// A screen's own picture on its tile: see-through or solid.
     pub overlays: PreviewOverlays,
     pub widget_fps: u32,
+    /// The widget's Adaptive (its default): still screens slow down from
+    /// [`ADAPTIVE_FPS`], as in the full window.
+    pub widget_fps_adaptive: bool,
 }
 
 /// Settings → Canvas.
@@ -651,7 +675,7 @@ pub struct CanvasSettings {
     pub nudge_shift_px: u32,
 }
 
-/// Settings → Safety.
+/// Settings → History.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SafetySettings {
     pub revert_seconds: u32,
@@ -669,8 +693,11 @@ pub struct WindowSettings {
     pub start_with_windows: bool,
     /// Ask GitHub for new releases (the only network request Seraphim makes).
     pub check_updates: bool,
-    /// Which releases count: stable ones, or test versions too.
+    /// Which releases count: stable ones, or test versions too. Only when picked by
+    /// hand ([`Self::update_channel_picked`]); else the build's ([`Self::channel_for`]).
     pub update_channel: UpdateChannel,
+    /// The channel was picked in Settings: kept whatever build runs next.
+    pub update_channel_picked: bool,
     pub remember_geometry: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
@@ -685,6 +712,23 @@ pub struct WindowSettings {
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews.
     pub hide_from_capture: bool,
+    /// The widget's background see-through until the pointer is over it. Off by default:
+    /// the window is created see-through for it, which a restart applies.
+    pub widget_transparent: bool,
+}
+
+impl WindowSettings {
+    /// The update channel for a build of `kind`: the one picked by hand, else the
+    /// build's own (a pre-release starts on Pre-release). `None` for a development
+    /// build, which never checks.
+    pub fn channel_for(&self, kind: crate::update::BuildKind) -> Option<UpdateChannel> {
+        let own = kind.channel()?;
+        Some(if self.update_channel_picked {
+            self.update_channel
+        } else {
+            own
+        })
+    }
 }
 
 /// The main window's last position and size, in logical pixels.
@@ -697,12 +741,39 @@ pub struct WindowGeometry {
     pub maximized: bool,
 }
 
+/// A rate earlier versions offered and this one doesn't (5 or 10 fps): Adaptive, in the
+/// toolbar and the widget alike, rather than the nearest fixed rate; not a fix to report.
+fn read_dropped_fps(table: &Table, settings: &mut Settings, fixes: &mut Vec<Fix>) {
+    let dropped = |section: &str, key: &str| {
+        table
+            .get(section)
+            .and_then(|t| t.get(key))
+            .and_then(Value::as_integer)
+            .is_some_and(|v| DROPPED_FPS.contains(&v))
+    };
+    if dropped("ui", "fps") {
+        settings.ui.fps = ADAPTIVE_FPS;
+        settings.ui.fps_adaptive = true;
+        fixes.retain(|f| f.key != "ui.fps");
+    }
+    if dropped("preview", "widget_fps") {
+        settings.preview.widget_fps = ADAPTIVE_FPS;
+        settings.preview.widget_fps_adaptive = true;
+        fixes.retain(|f| f.key != "preview.widget_fps");
+    }
+}
+
 /// The section holding settings this version doesn't know.
 const UNKNOWN: &str = "unknown";
 
 /// Keys an older Seraphim wrote that no longer mean anything: read without a warning,
 /// and gone at the next save.
-const RETIRED: &[(&str, &str)] = &[("profiles", "store_ddc"), ("profiles", "store_input")];
+const RETIRED: &[(&str, &str)] = &[
+    ("profiles", "store_ddc"),
+    ("profiles", "store_input"),
+    // Previews always pause while Seraphim is minimized or in the tray.
+    ("preview", "pause_when_hidden"),
+];
 
 /// Settings → Profiles.
 #[derive(Debug, Clone, PartialEq)]
@@ -765,11 +836,11 @@ impl Default for Settings {
         Self {
             preview: PreviewSettings {
                 background: BackgroundPreview::default(),
-                pause_when_hidden: true,
                 quality: PreviewQuality::default(),
                 cursor: PreviewCursor::default(),
                 overlays: PreviewOverlays::default(),
-                widget_fps: 10,
+                widget_fps: ADAPTIVE_FPS,
+                widget_fps_adaptive: true,
             },
             canvas: CanvasSettings {
                 snap: true,
@@ -789,6 +860,7 @@ impl Default for Settings {
                 start_with_windows: false,
                 check_updates: true,
                 update_channel: UpdateChannel::default(),
+                update_channel_picked: false,
                 remember_geometry: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
@@ -797,6 +869,7 @@ impl Default for Settings {
                 live_color: Rgb::LIVE_RED,
                 geometry: None,
                 hide_from_capture: false,
+                widget_transparent: false,
             },
             profiles: ProfileSettings {
                 match_by: MatchBy::default(),
@@ -835,11 +908,11 @@ impl Settings {
     fn visit<V: Visitor>(&mut self, v: &mut V) {
         let p = &mut self.preview;
         v.choice("preview", "background", &mut p.background);
-        v.bool("preview", "pause_when_hidden", &mut p.pause_when_hidden);
         v.choice("preview", "quality", &mut p.quality);
         v.choice("preview", "cursor", &mut p.cursor);
         v.choice("preview", "overlays", &mut p.overlays);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
+        v.bool("preview", "widget_fps_adaptive", &mut p.widget_fps_adaptive);
 
         let c = &mut self.canvas;
         v.bool("canvas", "snap", &mut c.snap);
@@ -878,6 +951,11 @@ impl Settings {
         v.bool("window", "start_with_windows", &mut w.start_with_windows);
         v.bool("window", "check_updates", &mut w.check_updates);
         v.choice("window", "update_channel", &mut w.update_channel);
+        v.bool(
+            "window",
+            "update_channel_picked",
+            &mut w.update_channel_picked,
+        );
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
@@ -886,6 +964,7 @@ impl Settings {
         v.color("window", "live_color", &mut w.live_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
+        v.bool("window", "widget_transparent", &mut w.widget_transparent);
 
         let pr = &mut self.profiles;
         v.choice("profiles", "match_by", &mut pr.match_by);
@@ -982,6 +1061,11 @@ impl Settings {
             &mut self.test_pattern.video_volume_pct,
             VIDEO_VOLUME,
         );
+        v.choice(
+            "test_pattern",
+            "video_player",
+            &mut self.test_pattern.video_player,
+        );
         v.signed(
             "test_pattern",
             "offset_x",
@@ -1031,11 +1115,15 @@ impl Settings {
             }
             SettingsSection::Preview => self.preview = d.preview,
             SettingsSection::Canvas => self.canvas = d.canvas,
-            SettingsSection::AppWindows => self.window_actions = d.window_actions,
+            SettingsSection::AppWindows => {
+                self.window_actions = d.window_actions;
+                self.window.widget_transparent = d.window.widget_transparent;
+            }
             SettingsSection::Show => {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
+                self.test_pattern.video_player = d.test_pattern.video_player;
             }
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
@@ -1109,6 +1197,17 @@ impl Settings {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
         }
         let mut fixes = reader.fixes;
+        read_dropped_fps(&table, &mut settings, &mut fixes);
+        // Before the channel followed the build, Pre-release could only be picked by
+        // hand: kept as picked, whatever build reads it.
+        let window = table.get("window");
+        let saved = |key: &str| window.and_then(|w| w.get(key)).is_some();
+        if saved("update_channel")
+            && !saved("update_channel_picked")
+            && settings.window.update_channel == UpdateChannel::PreRelease
+        {
+            settings.window.update_channel_picked = true;
+        }
         // Up to this version the global shortcuts were here; now in `seraphim.keys.toml`,
         // which wins when it's there.
         match table.get("shortcuts") {
@@ -1974,7 +2073,7 @@ mod tests {
     #[test]
     fn a_section_reset_leaves_the_others() {
         let mut s = Settings::default();
-        s.preview.widget_fps = 5;
+        s.preview.widget_fps = 15;
         s.find_mouse.shake = false;
         s.window.geometry = Some(WindowGeometry {
             x: 1,
@@ -2012,6 +2111,9 @@ mod tests {
             Settings::default().safety.warn_audience_drop,
             "shown under Show, so Safety's reset leaves it"
         );
+        s.test_pattern.video_player = VideoPlayer::Windows;
+        assert!(s.reset_section(SettingsSection::Show));
+        assert_eq!(s.test_pattern.video_player, VideoPlayer::Auto);
         assert!(!s.reset_section(SettingsSection::Debug));
     }
 
@@ -2091,11 +2193,76 @@ mod tests {
     }
 
     #[test]
+    fn dropped_frame_rates_read_as_adaptive() {
+        let (s, fixes) = Settings::from_toml(
+            "schema_version = 2\n[ui]\nfps = 10\nfps_adaptive = false\n[preview]\nwidget_fps = 5\nwidget_fps_adaptive = false\n",
+        )
+        .expect("TOML");
+        assert!(fixes.is_empty(), "not a fix to report: {fixes:?}");
+        assert!(s.ui.fps_adaptive && s.preview.widget_fps_adaptive);
+        assert_eq!(
+            (s.ui.fps, s.preview.widget_fps),
+            (ADAPTIVE_FPS, ADAPTIVE_FPS)
+        );
+        // A rate still offered is kept as it was.
+        let (s, _) = Settings::from_toml("[ui]\nfps = 15\nfps_adaptive = false\n").expect("TOML");
+        assert_eq!((s.ui.fps, s.ui.fps_adaptive), (15, false));
+        // Nothing saved: the widget is Adaptive.
+        assert!(Settings::default().preview.widget_fps_adaptive);
+    }
+
+    #[test]
+    fn an_earlier_pre_release_pick_is_kept() {
+        use crate::update::BuildKind;
+        let (s, _) =
+            Settings::from_toml("[window]\nupdate_channel = \"prerelease\"\n").expect("TOML");
+        assert!(s.window.update_channel_picked);
+        assert_eq!(
+            s.window.channel_for(BuildKind::Stable),
+            Some(UpdateChannel::PreRelease)
+        );
+        // Stable saved (the old default): the build decides.
+        let (s, _) = Settings::from_toml("[window]\nupdate_channel = \"stable\"\n").expect("TOML");
+        assert!(!s.window.update_channel_picked);
+        // Saved since, with the key: as saved.
+        let (s, _) = Settings::from_toml(
+            "[window]\nupdate_channel = \"prerelease\"\nupdate_channel_picked = false\n",
+        )
+        .expect("TOML");
+        assert!(!s.window.update_channel_picked);
+    }
+
+    #[test]
+    fn the_update_channel_follows_the_build_until_picked() {
+        use crate::update::BuildKind;
+        let mut w = Settings::default().window;
+        assert_eq!(w.channel_for(BuildKind::Development), None, "never checks");
+        assert_eq!(
+            w.channel_for(BuildKind::PreRelease),
+            Some(UpdateChannel::PreRelease)
+        );
+        assert_eq!(
+            w.channel_for(BuildKind::Stable),
+            Some(UpdateChannel::Stable)
+        );
+        w.update_channel = UpdateChannel::Stable;
+        w.update_channel_picked = true;
+        assert_eq!(
+            w.channel_for(BuildKind::PreRelease),
+            Some(UpdateChannel::Stable),
+            "a pick is kept"
+        );
+        assert_eq!(w.channel_for(BuildKind::Development), None);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
         s.ui.fps = 60;
         s.ui.fps_adaptive = false;
+        s.preview.widget_fps = 15;
+        s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
         s.ui.video_preview = false;
         s.ui.settings_section = SettingsSection::Debug;
@@ -2107,6 +2274,9 @@ mod tests {
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = true;
+        s.window.widget_transparent = true;
+        s.window.update_channel = UpdateChannel::PreRelease;
+        s.window.update_channel_picked = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();
         s.window_actions.run_on_send = true;
         s.sounds.volume_pct = 40;
@@ -2145,6 +2315,7 @@ mod tests {
             video_loop: false,
             video_muted: false,
             video_volume_pct: 160,
+            video_player: VideoPlayer::Windows,
             offset_x: -120,
             offset_y: 40,
             rotation_deg: 45,
@@ -2232,13 +2403,14 @@ mod tests {
         let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
-            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n"),
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n"),
         )
         .unwrap();
         let loaded = Settings::load(&path);
         assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
         loaded.settings.save(&path).unwrap();
-        assert!(!fs::read_to_string(&path).unwrap().contains("store_"));
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("store_") && !saved.contains("pause_when_hidden"));
         let _ = fs::remove_dir_all(&dir);
     }
 

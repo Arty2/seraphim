@@ -253,6 +253,32 @@ pub fn press(entries: &[Entry], playlist: bool, at: usize, playing: bool, back: 
     }
 }
 
+/// How a soundboard button was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// Ctrl+digit.
+    Key,
+    /// Ctrl+Shift+digit.
+    KeyBack,
+    /// A click (reported once no second click followed, for a playlist).
+    Click,
+    /// A double-click.
+    DoubleClick,
+}
+
+/// What a press does, by how it came ([`press`] for the keys).
+///
+/// A click on a playing playlist stops it and a double-click goes to the next entry; on a
+/// stopped one, either starts it. A single file plays from its start on any click.
+pub fn press_by(entries: &[Entry], playlist: bool, at: usize, playing: bool, how: How) -> Press {
+    match how {
+        How::Key => press(entries, playlist, at, playing, false),
+        How::KeyBack => press(entries, playlist, at, playing, true),
+        How::Click if playlist && playing && !entries.is_empty() => Press::Stop,
+        How::Click | How::DoubleClick => press(entries, playlist, at, playing, false),
+    }
+}
+
 /// What follows when entry `at` of a playlist ends by itself: the next entry, or `None`
 /// after the last (the playlist stops there).
 pub fn after_end(entries: &[Entry], at: usize) -> Option<usize> {
@@ -390,6 +416,41 @@ mod tests {
             neighbours(2, 9, false),
             (Some(0), None),
             "past the end: the last"
+        );
+    }
+
+    #[test]
+    fn a_click_stops_a_playlist_and_a_double_click_goes_on() {
+        let files: Vec<Entry> = ["a.mp3", "b.mp3", "c.mp3"]
+            .iter()
+            .map(|f| Entry {
+                location: (*f).to_owned(),
+                title: None,
+                seconds: None,
+            })
+            .collect();
+        // Stopped: a click or a double-click starts where it was.
+        assert_eq!(press_by(&files, true, 1, false, How::Click), Press::Play(1));
+        assert_eq!(
+            press_by(&files, true, 1, false, How::DoubleClick),
+            Press::Play(1)
+        );
+        // Playing: a click stops, a double-click goes to the next (round to the first).
+        assert_eq!(press_by(&files, true, 1, true, How::Click), Press::Stop);
+        assert_eq!(
+            press_by(&files, true, 2, true, How::DoubleClick),
+            Press::Play(0)
+        );
+        // The keys are as they were.
+        assert_eq!(press_by(&files, true, 1, true, How::Key), Press::Play(2));
+        assert_eq!(
+            press_by(&files, true, 1, true, How::KeyBack),
+            Press::Play(0)
+        );
+        // A single file plays again from its start on a click.
+        assert_eq!(
+            press_by(&files[..1], false, 0, true, How::Click),
+            Press::Play(0)
         );
     }
 }

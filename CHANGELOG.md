@@ -2,6 +2,23 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.8 · 2026-12-14
+
+### New
+- Update from inside Seraphim: Update downloads the new version, checks it against GitHub's hash and its signed build record, then asks to install and restart; your settings, show and own files stay, and Settings → About can go back to the version before
+- Settings → Show → Video Player: Auto, mpv or Windows' own player, saying whether and where mpv was found, with Get mpv when it wasn't
+- File dialogs for sounds and media no longer block Seraphim: the main window and the Show panel keep working while one is open
+- Hold a Show square to clear what waits in Preview; a playlist button stops on a click and goes on with a double-click
+- The Show panel: Media fits with Freeze for a camera, black or white grounds for Media and the Timer (round a playing video too), and the floating panel takes a monitor's full height when let go against its side
+- The widget: Show squares, an audience border and a see-through mode; Adaptive frame rate is its default
+- Tooltips end with their shortcut; Manage Profiles saves beside Duplicate and shows each display's arrangement
+- With one camera, its button turns it on or off
+
+### Fixed
+- The bottom bar's buttons and status fit again with the Inspector open
+- Toggles in Settings no longer slide from another setting's state
+- A pinned Show panel keeps its picture's frame rate while Seraphim is in the background
+
 ## v0.4.7 · 2026-12-12
 
 ### New

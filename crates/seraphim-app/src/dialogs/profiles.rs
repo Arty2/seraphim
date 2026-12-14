@@ -2,8 +2,9 @@
 //!
 //! Manage Profiles: profiles on the left (mini layout, name, "3 displays · current"),
 //! import / export below them; on the right the selected profile's name (rename on Enter),
-//! duplicate, delete, whether its monitors are connected, which settings it stores, and
-//! its displays. Footer: Update from Current · Close · Load Profile.
+//! Save (the current setup into it), Duplicate, Delete, whether its monitors are
+//! connected, and its displays, each extended (where) or duplicating another. Footer:
+//! Save as New Profile · Close · Load Profile.
 
 use egui::{
     Align, Align2, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Rect, RichText,
@@ -215,7 +216,7 @@ fn profile_list(
             {
                 out.push(Command::ExportProfiles);
             }
-            // Update from Current takes the same width, below (`footer_row`).
+            // Save as New Profile takes the same width, below (`footer_row`).
             let w = ui.min_rect().width();
             ui.ctx()
                 .data_mut(|d| d.insert_temp(Id::unique(IMPORT_ROW_W), w));
@@ -223,7 +224,7 @@ fn profile_list(
     );
 }
 
-/// Where Import · Export All leave their width together, for Update from Current.
+/// Where Import · Export All leave their width together, for Save as New Profile.
 const IMPORT_ROW_W: &str = "profiles_import_row_w";
 
 /// How long the armed Delete waits for its second click.
@@ -322,7 +323,8 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
         .id_salt("profile_details")
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Name (rename on Enter or when leaving the field), then Duplicate and Delete.
+            // Name (rename on Enter or when leaving the field), then Save, Duplicate and
+            // Delete.
             {
                 let buf_id = Id::unique(("profile_name", &p.name));
                 let mut name: String = ui
@@ -356,6 +358,15 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
             };
             ui.add_space(6.0);
             ui.horizontal(|ui| {
+                // The current setup into this profile.
+                if Btn::new(Icon::Save, &t("save"))
+                    .tip(&t("profile-save-tip"))
+                    .enabled(!app.monitors().is_empty())
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
+                }
                 if Btn::new(Icon::Copy, &t("duplicate")).show(ui).clicked() {
                     out.push(Command::DuplicateProfile(p.name.clone()));
                 }
@@ -391,7 +402,10 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
             });
 
             caps_heading(ui, &t("displays"));
-            displays_table(ui, app, p, &m);
+            // Seven columns can be wider than the pane: they scroll across, not clipped.
+            ScrollArea::horizontal()
+                .id_salt("profile_displays_scroll")
+                .show(ui, |ui| displays_table(ui, app, p, &m));
         });
 }
 
@@ -406,13 +420,14 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
         );
     };
     egui::Grid::new("profile_displays")
-        .num_columns(6)
+        .num_columns(7)
         .spacing(vec2(16.0, 8.0))
         .striped(false)
         .show(ui, |ui| {
             for h in [
                 "#",
                 &t("col-model"),
+                &t("col-arrangement"),
                 &t("col-resolution"),
                 &t("col-scale"),
                 &t("col-hdr"),
@@ -458,6 +473,7 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                         );
                     }
                 });
+                cell(ui, arrangement(app, p, d));
                 cell(
                     ui,
                     format!(
@@ -487,6 +503,28 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
         });
 }
 
+/// "Extend · 1920, 0", or "Duplicate of DELL U2720Q".
+fn arrangement(
+    app: &SeraphimApp,
+    p: &Profile,
+    d: &seraphim_core::profiles::ProfileDisplay,
+) -> String {
+    match &d.mirror_of {
+        Some(of) => match p.displays.iter().find(|o| &o.key == of) {
+            Some(o) => app
+                .i18n
+                .t_args("profile-duplicate-of", &[("name", o.name.clone().into())]),
+            // Its source isn't in the profile: duplicating, of what unknown.
+            None => app.i18n.t("profile-duplicate"),
+        },
+        // Strings, so Fluent doesn't group the digits (1,920).
+        None => app.i18n.t_args(
+            "profile-extend-at",
+            &[("x", d.x.to_string().into()), ("y", d.y.to_string().into())],
+        ),
+    }
+}
+
 fn footer_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -505,15 +543,14 @@ fn footer_row(
             .max_rect(rect.shrink2(vec2(8.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
-            let can = profile.is_some() && !app.monitors().is_empty();
-            if Btn::new(Icon::Renew, &t("update-from-current"))
+            // The toolbar's Save As, with its name.
+            if Btn::new(Icon::Add, &t("save-as-new"))
                 .min_width(row_w)
-                .enabled(can)
+                .enabled(!app.monitors().is_empty())
                 .show(ui)
                 .clicked()
-                && let Some(p) = profile
             {
-                out.push(Command::UpdateProfileFromCurrent(p.name.clone()));
+                out.push(Command::OpenSaveAs(true));
             }
             // Nothing to load when the setup already is the profile.
             // Brightness and contrast count here too: loading is how they come back.

@@ -5,6 +5,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::Btn;
 use egui::{RichText, Ui};
+use seraphim_core::keymap::Action;
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{ClockMode, Screen, Section};
 
@@ -124,18 +125,35 @@ pub(super) fn clock_section(
     }
     ui.data_mut(|d| d.insert_temp(key, typed));
 
-    // Reset · Timer / Clock · Start / Pause.
+    // Reset · black / white · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
         // Each button's tip names its key: the keys sit as the buttons do (Home over the
         // mode, Page Up over Start; End under it for Time's Up).
         if Btn::new(Icon::SkipBack, &t("pw-reset"))
             .min_width(third)
             .enabled(timed)
-            .tip(&keyed(&t("pw-reset-tip"), "Ctrl+Enter"))
+            .tip(&keyed(
+                &t("pw-reset-tip"),
+                &with_global(app, "Ctrl+Enter", Action::ClockReset),
+            ))
             .show(ui)
             .clicked()
         {
             edit(out, m, ScreenEdit::Reset);
+        }
+        // The timer's ground: black (the default) or white, its white ink then black.
+        let white = s.timer_white;
+        if Btn::icon(Icon::Contrast)
+            .on(white)
+            .tip(&t(if white {
+                "pw-timer-white-tip"
+            } else {
+                "pw-timer-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::TimerWhite(!white));
         }
         let (icon, label, tip) = match mode {
             Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
@@ -144,7 +162,7 @@ pub(super) fn clock_section(
         };
         if Btn::new(icon, &label)
             .on(clock.is_some())
-            .min_width(third)
+            .min_width(third - theme::BUTTON_H - gap)
             .tip(&keyed(&tip, "Home"))
             .show(ui)
             .clicked()
@@ -172,7 +190,10 @@ pub(super) fn clock_section(
             if Btn::new(icon, &label)
                 .min_width(third)
                 .enabled(timed)
-                .tip(&keyed(&t("pw-start-tip"), "Page Up · Space · Enter"))
+                .tip(&keyed(
+                    &t("pw-start-tip"),
+                    &with_global(app, "Page Up · Space · Enter", Action::ClockStart),
+                ))
                 .show(ui)
                 .clicked()
             {
@@ -192,6 +213,9 @@ pub(super) fn clock_section(
             ("+10", 600, "*"),
         ] {
             let starts_one = clock.is_none() && secs > 0;
+            // Taking off: only while more than that is left (−1 off at 1:00, −5 at 5:00).
+            let fits =
+                secs > 0 || clock.is_some_and(|c| c.can_take_off(-secs, seraphim_win::os::now()));
             let tip = if stopwatch {
                 app.i18n.t("pw-adjust-stopwatch-tip")
             } else {
@@ -207,7 +231,7 @@ pub(super) fn clock_section(
             let tip = keyed(&tip, key);
             if Btn::text(label)
                 .min_width(quarter)
-                .enabled((timed && !stopwatch) || starts_one)
+                .enabled(((timed && !stopwatch) || starts_one) && fits)
                 .tip(&tip)
                 .show(ui)
                 .clicked()
@@ -223,9 +247,10 @@ pub(super) fn clock_section(
 
     // Heads Up (the bell at the warning) · Time's Up (the three bells at zero) · at zero,
     // Overtime (counts on) or Fade Out (to black). One setting each for every countdown.
-    // A stopwatch has no zero: none of these apply to it.
+    // The clock and a stopwatch have no zero: none of these apply to them. With no timer
+    // yet they stay on, set for the next countdown.
     let snd = &app.settings.sounds;
-    let cues = mode != Some(ClockMode::Stopwatch);
+    let cues = !matches!(mode, Some(ClockMode::Clock | ClockMode::Stopwatch));
     ui.horizontal(|ui| {
         let heads_up = snd.chime_at_warning;
         if Btn::new(Icon::Notification, &t("pw-heads-up"))
@@ -299,6 +324,17 @@ pub(super) fn focus_typed_id(gdi: &str) -> egui::Id {
 /// A tip with its key after it: `Start the countdown (Page Up)`.
 fn keyed(tip: &str, key: &str) -> String {
     format!("{tip} ({key})")
+}
+
+/// The panel's own keys, then the global shortcut set for the same action in Settings
+/// (none by default), so a key set there shows too.
+fn with_global(app: &SeraphimApp, own: &str, a: Action) -> String {
+    let global = app.settings.shortcuts.text(a);
+    if global.is_empty() {
+        own.to_owned()
+    } else {
+        format!("{own} · {global}")
+    }
 }
 
 /// The timer's next mode, for its mode button and Home: the last countdown here (none

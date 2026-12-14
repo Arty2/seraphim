@@ -104,6 +104,34 @@ if need assets/icons/carbon; then
     || fail "assets/icons/carbon/folder--open.svg: use folder or folder--add"
 fi
 
+# --- Text ids match the code -----------------------------------------------------------
+# Every id the code asks the Fluent file for exists in it, and every id in it is named in
+# the code, so text removed from the app (or a typo) can't linger or show as a raw id.
+# Ids are looked up as string literals (`t("id")`, `t_args("id", …)`, id tables); one
+# built with format! would show here as unused. i18n.rs is left out of the first check:
+# its test asks for an id that doesn't exist on purpose.
+if need assets/i18n/en/seraphim.ftl; then
+  ids=$(tr -d '\r' < assets/i18n/en/seraphim.ftl | grep -oE '^[a-z][a-zA-Z0-9_-]*' | sort -u)
+  unused=""
+  for id in $ids; do
+    grep -rqF --include='*.rs' "\"$id\"" crates || unused="$unused $id"
+  done
+  # rustfmt often puts the id on the line after `t_args(`: join each such line with
+  # the next before matching.
+  missing=$(find crates -name '*.rs' ! -name i18n.rs -exec awk '
+      /(^|[^A-Za-z0-9_])t(_args)?\($/ { held = $0; next }
+      held != "" { $0 = held $0; held = "" }
+      { print }' {} + \
+    | grep -oE '\bt(_args)?\(\s*"[a-z][a-zA-Z0-9_-]*"' \
+    | grep -oE '"[^"]+"' | tr -d '"' | sort -u | while read -r id; do
+      printf '%s\n' "$ids" | grep -qx "$id" || printf ' %s' "$id"
+    done)
+  [ -z "$unused" ] && ok "every text id is used" \
+    || fail "ids in seraphim.ftl that no code names (delete them):$unused"
+  [ -z "$missing" ] && ok "every text id the code asks for exists" \
+    || fail "ids the code asks for that seraphim.ftl lacks:$missing"
+fi
+
 # --- The instructions file stays short -------------------------------------------------
 if need AGENTS.md; then
   lines=$(wc -l < AGENTS.md)

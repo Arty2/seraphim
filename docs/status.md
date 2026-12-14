@@ -83,6 +83,93 @@ real monitors.
 - **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
   screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
+**In progress, v0.4.8 (plan-next §0; Linux-checked only: gates, fmt, core and CLI tests, clippy for Windows with default and all features):**
+done so far: the Screen X timer shortcuts (`Action::FocusTimer`, `timer_focus`, their
+saved keys now dropped as unknown) and About's `about-offline` note are gone; a gate in
+`scripts/gates.sh` checks that every text id the code asks for exists in `seraphim.ftl`
+and every id there is named in the code (it found the unused `show-black`, and it reads
+an id on the line after `t_args(`). Show panel: header Pin, Dock / Float, ×; Media's fits
+Fit, Cover, Stretch, Tile, with X, Y and S hidden in Stretch and R last, and Freeze for a
+playing camera; the Timer's −1 / −5 off at 1:00 / 5:00 or less (`Clock::can_take_off`)
+and Heads Up, Time's Up, Overtime off in Clock mode; a tile's Show square outlined
+whenever it shows something. Black / white grounds for Media and the Timer
+(`Screen::media_white`, `timer_white`, `background_rgb`, `ink`: white digits turn black on
+white; a playing video's player takes the ground too, `VideoSpec::white`); Preview switched on puts the empty sections in Preview (`Show::preview_empty`);
+undocking floats the panel on the main window's monitor, placed afresh each time
+(`placement::float_panel`); a new mask color restacks its bars. Needs checking on
+Windows: all of it, and whether masks still show under media or the timer. Widget: Show
+squares and the audience's red border on its tiles; the buttons' band kept clear of the
+tiles; transparent until hovered (`window.widget_transparent`, off by default, under App
+Windows; the window is made see-through only when it's on at start); the exit tip names
+Ctrl+Shift+click. Frame rates: 5 and 10 fps gone; the widget has Adaptive, its default
+(`preview.widget_fps_adaptive`); a saved 5 or 10 reads as Adaptive. Canvas: a selected
+audience monitor keeps its red border and its number square turns red; the main /
+audience mark shows the hand; Pixels / Physical is an icon with its name in the tip; the
+volume's ▾ has no hover background; soundboard volume changes glide
+(`music::level::VOLUME_GLIDE_S`, sounds and music alike). Settings: Safety is now
+History; Mouse comes before Shortcuts; Debug's warnings and the last crash come right
+after the version lines; Pause When Minimized or in the Tray is gone (previews always
+pause; `preview.pause_when_hidden` is retired); the update channel follows the build
+(`update::BuildKind` from CI's `RELEASE_TAG`: a pre-release tag starts on Pre-release, a
+release on Stable, an untagged build never checks and shows Development) until one is
+picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Folder under
+it. The unfolded changelog is drawn whole in the page (no scroll of its own) and brought
+to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
+is their place in the page, which shifted when the changelog opened, so a toggle slid
+from another's state). Manage Profiles: Update from Current is gone; Save (into the
+selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a label,
+where Update was; each display's Arrangement column says Extend and its position, or
+Duplicate of another. Tooltips: the panic eye, a tile's blackout eye, Quit and the widget
+buttons end with their keys from the keymap (`tip_with_keys`); the Timer's Start and Reset
+add a global key set for them in Settings. With one camera listed, the camera button
+turns it on and off (no ▾, no list; the cameras are listed again on each click, the first
+click still opens the list). The mute button already showed the waveform only while the
+output's peak is above silence; the Table's Sound cell now shows the plain speaker, not
+flat bars, when nothing plays. Holding a Show square (canvas or widget) clears what waits
+in Preview on that screen (`Screen::clear_preview`: Reset on each section in Preview; the
+Live ones and the screen stay). A playing playlist on the soundboard stops on a click and
+goes to its next entry on a double-click (`playlist::press_by`); the keys are unchanged.
+The click / double-click / hold timing is in core (`clicks::ClickTimer`, `HoldTimer`),
+tested with timestamps; `widgets::single_or_double` and `long_press` use it. Combination
+tests (`seraphim-core/tests/show_combinations.rs`): media (picture, video, camera), masks,
+the timer and patterns together, in Preview and Live; masks over media and the timer,
+a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
+another's. The PREVIOUS POSITION outline carries the monitor's number, name, and model
+and size; the bottom bar's queued count is a circle, Apply a plain button with an accent
+outline, and History off with no history. Review fixes: a Pre-release channel saved by
+an earlier version counts as picked by hand; Check for Updates is off in a development
+build (its tip says why); a Show square's hold only works when something waits in
+Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular one width;
+the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
+Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
+halves), History centred under the soundboard; with the Inspector closed only Identify
+and the status. The Inspector's header is laid out as the tile's (title font, mark and
+`specs::identity` under the name); its line two reads port, then graphics card. Left of
+§0 to build: nothing. Also built since: Seraphim's own window an outline and ꙮ on the
+previews, no grey box, and the floating Show panel outlined too (`panel_rect`); the
+floating panel let go against a monitor's side takes its full height
+(`placement::snap_to_side`); a pinned panel keeps its preview rate, Seraphim in the
+background or minimized; Media White round a playing video (`VideoSpec::white`). All of
+§0 needs checking on Windows. Since: Settings → Show → Video Player (Auto, mpv, Windows;
+`VideoPlayer`, `video::uses_mpv`), the choice saying what it ends up as ("Auto (mpv)",
+"mpv (not found)") and an mpv row saying where it was found (`video::mpv_place`) with
+its folder, or how to get it; mpv is looked for again on a worker a moment after
+Settings opens and when Video Player is opened, and (only while it isn't found) when a
+video, link or camera is chosen or the Show panel's Media section comes into view, and
+when Seraphim comes back to the front with Settings open, and a playing video moves to the player
+that applies (`VideoSpec::mpv`). The sound and media file dialogs run on a worker with
+no owner window, so the main window and the Show panel stay usable while they're open;
+the dialog is kept on top, and Choose again brings it forward.
+
+**Also in v0.4.8, the updater (plan-next §A, built, Linux-checked only):** Update
+in the update notice downloads the release zip over WinHTTP, checks GitHub's SHA-256 for
+it, its build-provenance attestation (`update::attest`, offline against Sigstore's keys;
+tested on v0.4.7-beta's real one) and the zip (`update::unzip`), and stages it;
+Install and Restart swaps the release's files in (`update::install`, journalled, undone
+if the new copy doesn't confirm within 60 s) and hands over; Settings → About offers Go
+Back. Needs checking on Windows with two published releases (TESTING.md, Updater). Built
+as v0.4.8 (the version bumped and its CHANGELOG written for the `v0.4.8-beta` build).
+
 ## Working
 
 | Milestone | State |

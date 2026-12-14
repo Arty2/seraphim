@@ -77,11 +77,15 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
     }
     let any_audience = app.monitors().iter().any(|m| app.is_audience(&m.key));
     let on = app.panic_on();
-    let tip = match (on, any_audience) {
-        (true, _) => app.i18n.t("panic-off-tip"),
-        (false, true) => app.i18n.t("panic-audience-tip"),
-        (false, false) => app.i18n.t("panic-all-tip"),
-    };
+    let tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &app.i18n.t(match (on, any_audience) {
+            (true, _) => "panic-off-tip",
+            (false, true) => "panic-audience-tip",
+            (false, false) => "panic-all-tip",
+        }),
+        seraphim_core::keymap::Action::Panic,
+    );
     let at = Rect::from_min_size(
         rect.min + vec2(12.0, 10.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
@@ -186,7 +190,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let pixels = app.settings.ui.canvas_units == CanvasUnits::Pixels;
     // Monitors whose shape or place differs from now (Pixels only).
     let shift = app.staging.shift(current);
-    let before: Vec<IRect> = if pixels {
+    // Where each moved monitor is now, and which monitor it is (its outline is labelled).
+    let (before, before_of): (Vec<IRect>, Vec<&Monitor>) = if pixels {
         monitors
             .iter()
             .filter_map(|m| {
@@ -194,11 +199,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     .iter()
                     .find(|c| c.key == m.key && c.mirror_of.is_none())?;
                 let r = IRect::new(c.rect.x + shift.0, c.rect.y + shift.1, c.rect.w, c.rect.h);
-                (r != m.rect).then_some(r)
+                (r != m.rect).then_some((r, *m))
             })
-            .collect()
+            .unzip()
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     // Joined pairs: the following screen drawn its gap away from the leading one, or
     // over it by the overlap, to scale (the desktop has them touching).
@@ -273,8 +278,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .collect();
     let duplicate_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
-    for r in &before_rects {
-        before_outline(ui, *r, &app.i18n.t("before"));
+    for (r, m) in before_rects.iter().zip(&before_of) {
+        before_outline(ui, *r, &app.i18n.t("before"), m);
     }
     let scale = fitted.scale as f32;
     // Dragging (Pixels only): the tile follows the pointer, snapped to touch the others.
@@ -857,16 +862,17 @@ fn tile(
 ) -> egui::Response {
     let preview = app.settings.ui.preview;
     let selected = app.selected.as_ref() == Some(&m.key);
-    // An audience screen's tile has a red (tally) border; a blacked-out one a black
-    // border; the selected one the accent over either.
+    // An audience screen's tile has a red (tally) border, selected or not (its number
+    // square shows the selection then); a blacked-out one a black border; the selected
+    // one the accent.
     let audience = app.is_audience(&m.key);
     let black = app.is_blacked_out(&m.gdi_name);
-    let border = if selected {
+    let border = if audience && !black {
+        theme::DANGER
+    } else if selected {
         theme::accent()
     } else if black {
         Color32::BLACK
-    } else if audience {
-        theme::DANGER
     } else {
         theme::LINE2
     };
@@ -1042,7 +1048,10 @@ fn header(
     out: &mut Vec<Command>,
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
-    let (fill, stroke) = if selected {
+    // Selected: the accent, or red for an audience screen, as its border stays.
+    let (fill, stroke) = if selected && app.is_audience(&m.key) {
+        (theme::DANGER, theme::DANGER)
+    } else if selected {
         (theme::accent(), theme::accent())
     } else if app.is_blacked_out(&m.gdi_name) {
         (Color32::BLACK, Color32::BLACK)
@@ -1172,7 +1181,10 @@ fn header(
     };
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
     let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
-    let resp = resp.on_hover_text(tip);
+    // It's clicked (double-clicked, held): the hand says so.
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     if held && can_stage {
         out.push(Command::StagePrimary(m.key.clone()));
     }
@@ -1321,11 +1333,13 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         .request_repaint_after(std::time::Duration::from_millis(50));
 }
 
+/// Pixels / Physical, bottom left: the icon alone; the tip names both and which is on.
 fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let (icon, label) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
         CanvasUnits::Physical => (Icon::RulerAlt, app.i18n.t("units-physical")),
     };
+    let tip = format!("{label}\n{}", app.i18n.t("units-tip"));
     let corner = Rect::from_min_size(
         pos2(rect.left() + 12.0, rect.bottom() - 12.0 - theme::BUTTON_H),
         vec2(200.0, theme::BUTTON_H),
@@ -1335,12 +1349,7 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
             egui::UiBuilder::new()
                 .max_rect(corner)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| {
-                Btn::new(icon, &label)
-                    .tip(&app.i18n.t("units-tip"))
-                    .show(ui)
-                    .clicked()
-            },
+            |ui| Btn::icon(icon).tip(&tip).show(ui).clicked(),
         )
         .inner;
     if clicked {
@@ -1771,8 +1780,9 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 }
 
 /// The current shape of a monitor whose staged shape or place differs: a dashed outline
-/// with "PREVIOUS POSITION" in its middle.
-fn before_outline(ui: &Ui, r: Rect, label: &str) {
+/// with "PREVIOUS POSITION" in its middle, and in its corner the monitor's number, its
+/// name, and its model and size under them (as its tile's header, greyed).
+fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -1797,6 +1807,39 @@ fn before_outline(ui: &Ui, r: Rect, label: &str) {
     let total = line_h * lines.len() as f32;
     if r.height() < total + 8.0 || r.width() < 70.0 {
         return;
+    }
+    // Which monitor it is, when there's room above the words.
+    let badge = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(22.0, 22.0));
+    if r.height() >= total + 2.0 * (badge.height() + 12.0) {
+        crate::widgets::number_badge(
+            ui,
+            badge,
+            m.number,
+            egui::FontId::new(12.0, theme::semibold()),
+            // As an unselected tile's number.
+            Color32::from_rgb(0x3a, 0x3a, 0x3a),
+            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            m.link().is_dock_or_adapter(),
+        );
+        let text_left = badge.right() + 7.0;
+        let text_w = r.right() - 8.0 - text_left;
+        if text_w > 30.0 {
+            let name = truncated(ui, &specs::title(m), theme::body(), theme::TEXT3, text_w);
+            let name_h = name.size().y;
+            p.galley(pos2(text_left, badge.top() - 2.0), name, theme::TEXT3);
+            // The model (when a nickname took its place) and the size.
+            let under: Vec<String> = m
+                .nickname
+                .is_some()
+                .then(|| m.model())
+                .into_iter()
+                .chain(specs::inches(m))
+                .collect();
+            if !under.is_empty() {
+                let g = truncated(ui, &under.join(" · "), theme::small(), theme::TEXT3, text_w);
+                p.galley(pos2(text_left, badge.top() - 2.0 + name_h), g, theme::TEXT3);
+            }
+        }
     }
     for (i, line) in lines.iter().enumerate() {
         p.text(
@@ -1920,7 +1963,7 @@ pub(crate) fn media_size(
 }
 
 /// The ☐ / ★ mark's top below the number badge's, as in the Inspector's header.
-const MARKER_DROP: f32 = 2.0;
+pub(crate) const MARKER_DROP: f32 = 2.0;
 
 /// Side of a canvas grid dot, in points.
 const DOT: f32 = 1.5;
@@ -1982,32 +2025,12 @@ fn dot_tile(ppp: f32) -> egui::ColorImage {
     egui::ColorImage::new([n, n], pixels)
 }
 
-/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill: black
-/// or white to stand out from what the preview shows there.
+/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill, and
+/// the floating Show panel's as an outline: black or white to stand out from what the
+/// preview shows there. (Captured, the preview shows the window itself there.)
 pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
-        return;
-    };
-    let sx = r.width() / m.rect.w.max(1) as f32;
-    let sy = r.height() / m.rect.h.max(1) as f32;
-    let mapped = Rect::from_min_size(
-        pos2(
-            r.left() + (w.x - m.rect.x) as f32 * sx,
-            r.top() + (w.y - m.rect.y) as f32 * sy,
-        ),
-        vec2(w.w as f32 * sx, w.h as f32 * sy),
-    );
-    // While Seraphim's window can be captured (Hide from Screen Captures off), the
-    // preview would show the window itself, holding this very canvas: its place is
-    // covered with the tile's own fill, the outline and ꙮ on it. While it's hidden from
-    // captures the preview shows what's under it: no fill, the outline and ꙮ black or
-    // white to stand out from that.
-    let covered = !app.is_demo() && !app.settings.window.hide_from_capture;
-    let p = ui.painter().with_clip_rect(r);
-    if covered {
-        p.rect_filled(mapped, CornerRadius::ZERO, BOX_FILL);
-    }
-    let (fg, shadow) = if !covered && app.previews.light_under_self(&m.gdi_name) {
+    let light = app.previews.light_under_self(&m.gdi_name);
+    let (fg, shadow) = if light {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -2018,22 +2041,39 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             Color32::from_black_alpha(110),
         )
     };
-    p.rect_stroke(
-        mapped,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, shadow),
-        StrokeKind::Outside,
-    );
-    p.rect_stroke(
-        mapped,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, fg),
-        StrokeKind::Inside,
-    );
-    let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
-    let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
-    Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
-    Icon::Seraphim.paint(ui, glyph, fg);
+    let p = ui.painter().with_clip_rect(r);
+    let sx = r.width() / m.rect.w.max(1) as f32;
+    let sy = r.height() / m.rect.h.max(1) as f32;
+    for (win, mark) in [(app.self_rect, true), (app.panel_rect, false)] {
+        let Some(w) = win.and_then(|w| previews::intersect(w, m.rect)) else {
+            continue;
+        };
+        let mapped = Rect::from_min_size(
+            pos2(
+                r.left() + (w.x - m.rect.x) as f32 * sx,
+                r.top() + (w.y - m.rect.y) as f32 * sy,
+            ),
+            vec2(w.w as f32 * sx, w.h as f32 * sy),
+        );
+        p.rect_stroke(
+            mapped,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, shadow),
+            StrokeKind::Outside,
+        );
+        p.rect_stroke(
+            mapped,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, fg),
+            StrokeKind::Inside,
+        );
+        if mark {
+            let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
+            let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
+            Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
+            Icon::Seraphim.paint(ui, glyph, fg);
+        }
+    }
 }
 
 #[cfg(test)]

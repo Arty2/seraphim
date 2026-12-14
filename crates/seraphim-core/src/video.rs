@@ -55,6 +55,37 @@ pub fn mpv_candidates(
     out
 }
 
+/// Whether videos play with mpv: when it's found, unless Windows' player is chosen.
+pub fn uses_mpv(choice: crate::settings::VideoPlayer, mpv_found: bool) -> bool {
+    mpv_found && choice != crate::settings::VideoPlayer::Windows
+}
+
+/// Where mpv was found, as Settings says it (the full path is shown beside, never in
+/// Debug).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MpvPlace {
+    /// `mpv.exe` beside `seraphim.exe`, or in an `mpv` folder there.
+    Beside,
+    /// In a folder next to Seraphim's own (its name, like `mpv-x86_64-20251018-git`).
+    Folder(String),
+    /// On PATH (installed, e.g. with Scoop or winget).
+    Path,
+}
+
+/// Where `found` (from [`mpv_candidates`]) is, for Seraphim in `exe_dir`.
+pub fn mpv_place(found: &std::path::Path, exe_dir: Option<&std::path::Path>) -> MpvPlace {
+    let folder = found.parent();
+    match exe_dir {
+        Some(d) if folder == Some(d) || folder == Some(&d.join("mpv")) => MpvPlace::Beside,
+        Some(d) if folder.and_then(std::path::Path::parent) == d.parent() => folder
+            .and_then(|f| f.file_name())
+            .map_or(MpvPlace::Path, |n| {
+                MpvPlace::Folder(n.to_string_lossy().into_owned())
+            }),
+        _ => MpvPlace::Path,
+    }
+}
+
 /// A seek from the pattern window's ← →, seconds.
 pub const SEEK_STEP: f64 = 5.0;
 /// With Shift held, seconds.
@@ -331,6 +362,13 @@ pub fn mpv_set(name: &str, value: serde_json::Value) -> String {
     mpv_command(&["set_property".into(), name.into(), value])
 }
 
+/// The properties that colour mpv's ground round the picture: `background-color` on a
+/// newer mpv, `background` on an older one (each ignores the other's).
+pub fn mpv_ground(white: bool) -> [(&'static str, &'static str); 2] {
+    let colour = if white { "#FFFFFF" } else { "#000000" };
+    [("background-color", colour), ("background", colour)]
+}
+
 /// Seeks `delta` seconds from where it plays.
 pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
@@ -363,6 +401,40 @@ pub fn mpv_answer_is_true(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_player_and_where_mpv_is() {
+        use crate::settings::VideoPlayer;
+        use std::path::{Path, PathBuf};
+        assert!(uses_mpv(VideoPlayer::Auto, true));
+        assert!(uses_mpv(VideoPlayer::Mpv, true));
+        assert!(!uses_mpv(VideoPlayer::Windows, true), "chosen: never mpv");
+        assert!(
+            !uses_mpv(VideoPlayer::Mpv, false),
+            "not found: Windows' player"
+        );
+        let app = Path::new("/apps/seraphim");
+        let at = |p: &str| mpv_place(&PathBuf::from(p), Some(app));
+        assert_eq!(at("/apps/seraphim/mpv.exe"), MpvPlace::Beside);
+        assert_eq!(at("/apps/seraphim/mpv/mpv.exe"), MpvPlace::Beside);
+        assert_eq!(
+            at("/apps/mpv-x86_64-2025/mpv.exe"),
+            MpvPlace::Folder("mpv-x86_64-2025".into())
+        );
+        assert_eq!(at("/usr/bin/mpv.exe"), MpvPlace::Path);
+        assert_eq!(
+            mpv_place(Path::new("/apps/mpv/mpv.exe"), None),
+            MpvPlace::Path
+        );
+    }
+
+    #[test]
+    fn the_ground_is_set_under_both_names() {
+        let white = mpv_ground(true);
+        assert_eq!(white.map(|(n, _)| n), ["background-color", "background"]);
+        assert!(white.iter().all(|(_, c)| *c == "#FFFFFF"));
+        assert!(mpv_ground(false).iter().all(|(_, c)| *c == "#000000"));
+    }
 
     #[test]
     fn mpv_is_looked_for_beside_and_one_up() {

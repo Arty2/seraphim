@@ -49,6 +49,7 @@ pub(super) fn media_section(
 
     // The current one, as wide as the section.
     let (big, resp) = ui.allocate_exact_size(vec2(WIDTH, WIDTH * 9.0 / 16.0), egui::Sense::click());
+    came_into_view(ui, app, big, out);
     ui.painter()
         .rect_filled(big, egui::CornerRadius::ZERO, theme::BG);
     match image {
@@ -265,7 +266,7 @@ pub(super) fn media_section(
     camera_and_link(ui, app, m, out);
 
     // The rows below share four columns, so their fields and buttons line up: Play over
-    // X, Stop and Loop over Y, the volume over R, Mute and the S field ending together.
+    // X, Stop and Loop over Y, the volume over S, Mute and the R field ending together.
     let gap = ui.spacing().item_spacing.x;
     let cell = (WIDTH - 3.0 * gap) / 4.0;
     ui.horizontal(|ui| {
@@ -274,14 +275,21 @@ pub(super) fn media_section(
         let is_video = video.is_some();
         // Pause only while a video plays on a screen; Play otherwise (disabled too).
         let playing = is_video && on && !app.video_paused;
-        let (icon, label, tip) = if playing {
-            (Icon::Pause, "pw-pause", "pw-pause-tip")
-        } else {
-            (Icon::Play, "pw-play", "pw-play-tip")
+        // A camera has nothing to pause: it freezes on the frame it shows.
+        let camera = seraphim_core::video::camera_of(&tp.image).is_some();
+        let (icon, label, tip) = match (playing, camera) {
+            (true, true) => (Icon::Pause, "pw-freeze", "pw-freeze-tip"),
+            (true, false) => (Icon::Pause, "pw-pause", "pw-pause-tip"),
+            _ => (Icon::Play, "pw-play", "pw-play-tip"),
         };
-        // Play / Pause with its name, as wide as X below; Stop and Loop over Y.
+        // Play / Pause with its name, as wide as X below (or the longest of its words, so
+        // it doesn't change width between them); Stop and Loop over Y.
+        let widest = ["pw-play", "pw-pause", "pw-freeze"]
+            .into_iter()
+            .map(|id| Btn::new(Icon::Pause, &t(id)).width(ui))
+            .fold(cell, f32::max);
         if Btn::new(icon, &t(label))
-            .min_width(cell)
+            .min_width(widest)
             .tip(&t(tip))
             .enabled(is_video)
             .show(ui)
@@ -333,18 +341,19 @@ pub(super) fn media_section(
         }
         mute_button(ui, app, is_video, playing, out);
     });
-    // The four fits across the whole row: the one chosen with its name, taking the room
-    // the others (square, icon only) leave.
+    // The four fits across the row: the one chosen with its name, taking the room the
+    // others (square, icon only) and the ground's black / white leave.
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;
         let fits = [
-            (ImageFit::Tile, Icon::Grid, "fit-tile"),
-            (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
             (ImageFit::Fit, Icon::CenterToFit, "fit-fit"),
             (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
+            (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
+            (ImageFit::Tile, Icon::Grid, "fit-tile"),
         ];
         let gap = ui.spacing().item_spacing.x;
-        let others = (fits.len() - 1) as f32;
+        // The fits not chosen, and the ground's color at the end.
+        let others = fits.len() as f32;
         let chosen_w = WIDTH - others * (theme::BUTTON_H + gap);
         for (f, icon, id) in fits {
             let name = t(id);
@@ -371,10 +380,26 @@ pub(super) fn media_section(
                 out.push(Command::SetImageFit(f));
             }
         }
+        // Black round the picture (the default) or white, as the mask's bars.
+        let white = s.media_white;
+        if Btn::icon(Icon::Contrast)
+            .on(white)
+            .tip(&t(if white {
+                "pw-media-white-tip"
+            } else {
+                "pw-media-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::MediaWhite(!white));
+        }
     });
-    // X, Y, R and S, on one row. X / Y: moved from the centre, screen pixels (double-click:
-    // centered); R: turned clockwise, degrees (double-click: 0°); S: the size on top of
-    // its fit, % (double-click: 100 %). Each is dragged or typed.
+    // X, Y, S and R, on one row. X / Y: moved from the centre, screen pixels (double-click:
+    // centered); S: the size on top of its fit, % (double-click: 100 %); R: turned
+    // clockwise, degrees (double-click: 0°). Each is dragged or typed. Stretch shows R
+    // alone.
+    let stretch = app.settings.test_pattern.fit == ImageFit::Stretch;
     let line = vec2(WIDTH, theme::BUTTON_H);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let tp = &app.settings.test_pattern;
@@ -388,29 +413,49 @@ pub(super) fn media_section(
                 egui::Label::new(RichText::new(text).font(theme::small()).color(theme::TEXT2)),
             );
         };
-        let mut changed = false;
-        let mut centre = false;
-        for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
-            label(ui, axis);
+        // Stretched, the picture fills the screen exactly: where and how big don't apply.
+        if !stretch {
+            let mut changed = false;
+            let mut centre = false;
+            for (axis, v) in [("X", &mut x), ("Y", &mut y)] {
+                label(ui, axis);
+                let r = ui
+                    .add_sized(
+                        vec2(field_w, theme::BUTTON_H),
+                        egui::DragValue::new(v)
+                            .range(seraphim_core::settings::MEDIA_OFFSET)
+                            .speed(1.0)
+                            .suffix(" px"),
+                    )
+                    .on_hover_text(t("pw-offset-tip"));
+                changed |= r.changed();
+                centre |= r.double_clicked();
+            }
+            if centre {
+                out.push(Command::SetMediaOffset(0, 0));
+            } else if changed {
+                out.push(Command::SetMediaOffset(x, y));
+            }
+            label(ui, "S");
+            let mut pct = tp.scale_pct;
             let r = ui
                 .add_sized(
                     vec2(field_w, theme::BUTTON_H),
-                    egui::DragValue::new(v)
-                        .range(seraphim_core::settings::MEDIA_OFFSET)
+                    egui::DragValue::new(&mut pct)
+                        .range(seraphim_core::settings::IMAGE_SCALE)
                         .speed(1.0)
-                        .suffix(" px"),
+                        .suffix(" %"),
                 )
-                .on_hover_text(t("pw-offset-tip"));
-            changed |= r.changed();
-            centre |= r.double_clicked();
+                .on_hover_text(t("pw-scale-tip"));
+            if r.changed() {
+                out.push(Command::SetImageScale(pct));
+            }
+            if r.double_clicked() {
+                out.push(Command::SetImageScale(100));
+            }
         }
-        if centre {
-            out.push(Command::SetMediaOffset(0, 0));
-        } else if changed {
-            out.push(Command::SetMediaOffset(x, y));
-        }
-        // R: the same drag-or-type field as the size, in degrees. A drag shows the angle
-        // as it goes and applies it when let go: each new angle reopens the media.
+        // R, last: the same drag-or-type field as the size, in degrees. A drag shows the
+        // angle as it goes and applies it when let go: each new angle reopens the media.
         label(ui, "R");
         let deg = i64::from(tp.rotation_deg % 360);
         let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
@@ -446,23 +491,6 @@ pub(super) fn media_section(
                 out.push(Command::SetMediaRotation(turn(v)));
             }
         }
-        label(ui, "S");
-        let mut pct = tp.scale_pct;
-        let r = ui
-            .add_sized(
-                vec2(field_w, theme::BUTTON_H),
-                egui::DragValue::new(&mut pct)
-                    .range(seraphim_core::settings::IMAGE_SCALE)
-                    .speed(1.0)
-                    .suffix(" %"),
-            )
-            .on_hover_text(t("pw-scale-tip"));
-        if r.changed() {
-            out.push(Command::SetImageScale(pct));
-        }
-        if r.double_clicked() {
-            out.push(Command::SetImageScale(100));
-        }
     });
     ui.add_space(6.0);
 }
@@ -492,15 +520,29 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
     } else {
         Icon::VideoOff
     };
+    // With only one camera (once they're listed), a click turns it on or off: no list.
+    let listed = app.cameras.lock().ok().and_then(|l| l.clone());
+    let single = listed
+        .as_ref()
+        .filter(|l| l.len() == 1)
+        .and_then(|l| l.first())
+        .map(|c| c.name.clone());
     // The camera, and on its right the size it's asked for.
     let gap = ui.spacing().item_spacing.x;
     let (pick, size_pick) = ui
         .horizontal(|ui| {
-            let pick = Btn::new(icon, &label)
-                .chevron()
+            let tip = t(if single.is_some() {
+                "pw-camera-toggle-tip"
+            } else {
+                "pw-camera-tip"
+            });
+            let mut pick = Btn::new(icon, &label)
                 .min_width(WIDTH - CAMERA_SIZE_W - gap)
-                .tip(&t("pw-camera-tip"))
-                .show(ui);
+                .tip(&tip);
+            if single.is_none() {
+                pick = pick.chevron();
+            }
+            let pick = pick.show(ui);
             let size = app.settings.test_pattern.camera_size();
             // Without mpv the camera sends its own size: Native, nothing to pick.
             let size_label = match size.filter(|_| app.mpv) {
@@ -513,6 +555,8 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
                 .enabled(app.mpv)
                 .tip(&t(if app.mpv {
                     "pw-camera-size-tip"
+                } else if app.mpv_found.is_some() {
+                    "pw-mpv-off-tip"
                 } else {
                     "pw-camera-size-mpv-tip"
                 }))
@@ -559,7 +603,15 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
         }
     });
     if pick.clicked() {
+        // Listed again each time, so a camera plugged in since shows (and ends the toggle).
         out.push(Command::ListCameras);
+        if let Some(name) = &single {
+            let on = current == Some(name.as_str());
+            out.push(Command::UseCamera((!on).then(|| name.clone())));
+        }
+    }
+    if single.is_some() {
+        return link_row(ui, app, m, out);
     }
     crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
         if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
@@ -568,7 +620,6 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
             out.push(Command::UseCamera(None));
             ui.close();
         }
-        let listed = app.cameras.lock().ok().and_then(|l| l.clone());
         match listed {
             None => {
                 let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
@@ -595,12 +646,43 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
             }
         }
     });
-    // A link: pasted, then Enter.
+    link_row(ui, app, m, out);
+}
+
+/// A link: pasted, then Enter.
+/// Media's picture just came into view (scrolled to, or the panel opened) without mpv
+/// found: look for it, so links and camera sizes open up if it was put in place since.
+/// Kept per window (the panel docked or floating), each counting its own frames.
+fn came_into_view(ui: &Ui, app: &SeraphimApp, r: egui::Rect, out: &mut Vec<Command>) {
+    let ctx = ui.ctx();
+    let seen_id = egui::Id::unique(("media_seen_frame", ctx.viewport_id()));
+    if !ui.is_rect_visible(r) {
+        ui.data_mut(|d| d.remove::<u64>(seen_id));
+        return;
+    }
+    let frame_nr = ctx.cumulative_frame_nr();
+    let last: Option<u64> = ui.data(|d| d.get_temp(seen_id));
+    ui.data_mut(|d| d.insert_temp(seen_id, frame_nr));
+    // Drawn last frame too (or twice this frame): still in view.
+    let still = last.is_some_and(|l| l == frame_nr || l + 1 == frame_nr);
+    if app.mpv_found.is_none() && !still {
+        out.push(Command::LookForMpv);
+    }
+}
+
+fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let can = app.mpv && app.ytdlp;
+    // mpv installed but Windows' player chosen, or not installed.
+    let no_mpv = if app.mpv_found.is_some() {
+        "pw-mpv-off-tip"
+    } else {
+        "pw-link-mpv-tip"
+    };
     let tip = t(match (app.mpv, app.ytdlp) {
-        (false, _) => "pw-link-mpv-tip",
+        (false, _) => no_mpv,
         (true, false) => "pw-link-ytdlp-tip",
         (true, true) => "pw-link-tip",
     });
@@ -616,11 +698,7 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
                         .desired_width(WIDTH - theme::BUTTON_H - gap),
                 )
                 .on_hover_text(tip)
-                .on_disabled_hover_text(t(if app.mpv {
-                    "pw-link-ytdlp-tip"
-                } else {
-                    "pw-link-mpv-tip"
-                }));
+                .on_disabled_hover_text(t(if app.mpv { "pw-link-ytdlp-tip" } else { no_mpv }));
             // Download: the typed link, or else the one playing now.
             let playing = Some(app.settings.test_pattern.image.as_str())
                 .filter(|i| seraphim_core::video::parse_link(i).is_some());

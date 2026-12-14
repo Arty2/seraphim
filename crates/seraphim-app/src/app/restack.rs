@@ -126,7 +126,8 @@ impl SeraphimApp {
             || !self.closing_outputs.is_empty()
     }
 
-    /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top.
+    /// Re-stacks after a screen's pattern or mask changed, so what wins stays on top. A
+    /// new bar color counts: its bars are new windows, opened on top of everything.
     pub(super) fn restack_if_changed(
         &mut self,
         ctx: &Context,
@@ -134,7 +135,9 @@ impl SeraphimApp {
         id: &str,
     ) {
         let after = self.show.live(id);
-        if after.pattern != before.pattern || after.mask != before.mask {
+        if after.pattern != before.pattern
+            || (after.mask, after.mask_white) != (before.mask, before.mask_white)
+        {
             self.restack(ctx);
         }
     }
