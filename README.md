@@ -12,11 +12,11 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
 
-<p align="center"><img src="./docs/screenshots/graphical.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
+<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Graphical view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
 
 | Table | Profiles | Widget |
 | --- | --- | --- |
-| <img src="./docs/screenshots/tabular.png" width="300" alt="The Table view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
+| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
 
 The pictures are from demo mode.
 
