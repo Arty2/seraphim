@@ -99,7 +99,8 @@ pub fn accent_faint() -> Color32 {
 
 // Sizes (logical px)
 pub const TOOLBAR_H: f32 = 50.0;
-pub const BOTTOM_BAR_H: f32 = 60.0;
+/// As tall as the toolbar: the two bars match.
+pub const BOTTOM_BAR_H: f32 = TOOLBAR_H;
 pub const INSPECTOR_W: f32 = 310.0;
 pub const BUTTON_H: f32 = 34.0;
 /// A tooltip's padding inside its frame in the Show panel, points: roomier than a

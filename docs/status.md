@@ -126,7 +126,11 @@ and size; the bottom bar's queued count is a circle, Apply a plain button with a
 outline, and History off with no history. Review fixes: a Pre-release channel saved by
 an earlier version counts as picked by hand; Check for Updates is off in a development
 build (its tip says why); a Show square's hold only works when something waits in
-Preview. Left of §0: the toolbars and canvas layout items, and the Show panel docked
+Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular one width;
+the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
+Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
+halves), History centred under the soundboard; with the Inspector closed only Identify
+and the status. Left of §0: the toolbars and canvas layout items, and the Show panel docked
 full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

@@ -83,7 +83,21 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         |ui| {
             brand(ui, app, out);
 
-            if Btn::new(view_icon, &view_label)
+            // As wide whichever view it names, so the buttons after it don't move.
+            let view_w = [
+                (Icon::TableSplit, t("view-tabular")),
+                (Icon::ContainerSoftware, t("view-graphical")),
+            ]
+            .iter()
+            .map(|(i, l)| Btn::new(*i, l).width(ui))
+            .fold(0.0, f32::max);
+            let view_btn = Btn::new(view_icon, &view_label);
+            let view_btn = if narrow && !keep_view_label {
+                view_btn
+            } else {
+                view_btn.min_width(view_w)
+            };
+            if view_btn
                 .tip(&tip_with_keys(
                     app,
                     &t("view-switch-tip"),
@@ -118,8 +132,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 if warning_button(ui, app, out) {
                     return;
                 }
+                // A real button, as the others in the bar.
                 if Btn::icon(Icon::Settings)
-                    .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
                     .show(ui)
                     .clicked()
@@ -651,10 +665,23 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> boo
     }
     let size = egui::Vec2::splat(theme::BUTTON_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), theme::HOVER);
-    }
+    // Drawn as the gear's button it stands in for.
+    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+    ui.painter().rect_filled(
+        rect,
+        radius,
+        if resp.hovered() {
+            theme::HOVER
+        } else {
+            theme::BG3
+        },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
     // The gear with a solid warning triangle in its corner (O13).
     Icon::SettingsWarning.paint(ui, icon, theme::WARNING);
