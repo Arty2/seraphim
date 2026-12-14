@@ -569,6 +569,13 @@ impl SeraphimApp {
         {
             return;
         }
+        // A video or a link wants mpv: if it isn't found, look again (it may have just been
+        // put in place); the video moves to mpv if it turns up.
+        if self.mpv_found.is_none()
+            && (seraphim_core::video::is_video(name) || seraphim_core::video::is_stream(name))
+        {
+            self.look_for_mpv(ctx);
+        }
         self.settings.test_pattern.remember(name);
         name.clone_into(&mut self.settings.test_pattern.image);
         self.load_pattern_image(ctx);

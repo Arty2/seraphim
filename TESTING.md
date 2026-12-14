@@ -1167,6 +1167,10 @@ request #3, in rough order of risk.
       row says "Not found" with Get mpv, and the mpv choice reads "mpv (not found)"
       (picked: yellow note, Windows' player plays). Put it back and open the dropdown:
       found again, a playing video moves to mpv. Settings never stutters while open.
+- [ ] Without mpv, start Seraphim, then put mpv in place: choosing a video, a link or a
+      camera, or bringing the Show panel's Media section into view, finds it (the link
+      field opens up; a video just started moves to mpv). With mpv found, none of these
+      look again.
 - [ ] Soundboard → Choose a file, and the Show panel's Media → Choose: while the file
       dialog is open, the main window and the Show panel still respond (buttons, Live,
       the timer). Pick a file: it lands where asked. Click Choose again while the dialog

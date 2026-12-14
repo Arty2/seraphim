@@ -42,6 +42,15 @@ pub(super) fn media_section(
 ) {
     let t = |id: &str| app.i18n.t(id);
     section_head(ui, app, m, s, Section::Media, &t("pw-media"), out);
+    // Just come into view (not drawn last frame) without mpv: look for it, so links and
+    // camera sizes open up if it has been put in place since.
+    let seen_id = egui::Id::unique("media_section_seen_frame");
+    let frame_nr = ui.ctx().cumulative_frame_nr();
+    let last: Option<u64> = ui.data(|d| d.get_temp(seen_id));
+    ui.data_mut(|d| d.insert_temp(seen_id, frame_nr));
+    if app.mpv_found.is_none() && last.is_none_or(|l| l + 1 < frame_nr) {
+        out.push(Command::LookForMpv);
+    }
     let image = app.pattern_image.as_ref();
     let video = app.pattern_video.as_deref();
     let chosen = image.is_some() || video.is_some();

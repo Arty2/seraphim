@@ -628,6 +628,9 @@ impl SeraphimApp {
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
             Command::UseCamera(Some(device)) => {
+                if self.mpv_found.is_none() {
+                    self.look_for_mpv(ctx);
+                }
                 // Kept as the media's source (it comes back after a restart), not in the
                 // recent list.
                 self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
