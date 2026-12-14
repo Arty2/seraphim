@@ -52,6 +52,8 @@ crates/
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
 │  ├─ audio.rs      audio state, output↔monitor matching
+│  ├─ output_wake.rs when the soundboard keeps the sound output awake, and how long a
+│  │                sound waits for a quiet one to wake
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ update/       release JSON parsing, version comparison; the updater's checks
@@ -71,7 +73,8 @@ crates/
 │  │                text), on-screen ring
 │  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
 │  │                installed, else MFPlay; nothing decoded by Seraphim
-│  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades)
+│  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
+│  │                a silent stream keeps the output awake, a sound's end plays out)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check

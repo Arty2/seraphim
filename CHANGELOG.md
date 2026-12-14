@@ -2,6 +2,15 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.10 · unreleased
+
+### New
+- Settings → About: with an update, Check for Updates becomes Update, the release's page beside it, and the changelog opens with the new version's notes on top; it scrolls in a shorter box
+
+### Fixed
+- Sounds play whole: Seraphim wakes a quiet sound output (a monitor's speakers, many USB and Bluetooth ones) before a sound, keeps it awake while a countdown's bells or the waiting music are due, and lets a sound's end play out
+- `seraphim-cli` reaches Seraphim again after an update restarts it
+
 ## v0.4.9 · 2026-12-14
 
 ### New

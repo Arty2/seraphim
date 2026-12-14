@@ -5,6 +5,32 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.10, unreleased, on PR 31's branch** (Linux-checked only: gates, fmt, core and CLI
+tests, clippy for Windows with the default and all features). From the v0.4.8 and v0.4.9
+test runs (both scripts passed but one check, a timing slip the script no longer
+depends on):
+- Sounds heard whole: the soundboard keeps a silent stream open on the output while a
+  sound is likely (one played in the last `output_wake::LINGER`, a countdown whose bells
+  are due, the waiting music), and a sound asked for on a quiet output waits
+  `output_wake::WAKE_LEAD` for it to wake; a sound that ended is shut `sound::TAIL`
+  later, so what's buffered plays. Not confirmed as the cause on the owner's PC: run
+  `cargo test -p seraphim-win -- --ignored the_shipped_sounds_play_whole` there (it plays
+  each shipped sound and records the output), and listen on monitor speakers after a
+  quiet minute. `tests/shipped_sounds.rs` checks the files themselves are whole.
+- After an update, the new copy tried the control pipe once while the old one still held
+  it, and `seraphim-cli` couldn't reach it: it now tries until it's free
+  (`control::CREATE_PATIENCE` before it warns).
+- Keys kept in `[unknown]` no longer warn at every start (only when first found);
+  `ui.patterns_docked` and the Screen 1–5 Timer shortcuts are retired.
+- Settings → About: with an update, Check for Updates becomes the updater's button with
+  the release's page to its right and one "is available" to its left; the changelog
+  opens, the update's own notes first (its tag and day in the accent), in a box of
+  `CHANGELOG_H` that scrolls. Release notes on GitHub start with the version's
+  changelog, then a `---` rule (`update::Release::changelog` reads up to it).
+- Known: the real-mode test script ends a Seraphim it started with `Stop-Process`, so the
+  next start logs "didn't close normally"; a `quit` command for `seraphim-cli` would let
+  it close cleanly.
+
 **v0.4.9, released as the pre-release `v0.4.9-beta`** from this branch (Linux-checked
 only: fmt, core and CLI tests, clippy for Windows with the default and all features): the
 waiting music's four styles, the next piece picked ahead, and the soundboard's popup (see
@@ -119,8 +145,7 @@ pause; `preview.pause_when_hidden` is retired); the update channel follows the b
 (`update::BuildKind` from CI's `RELEASE_TAG`: a pre-release tag starts on Pre-release, a
 release on Stable, an untagged build never checks and shows Development) until one is
 picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Folder under
-it. The unfolded changelog is drawn whole in the page (no scroll of its own) and brought
-to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
+it. The unfolded changelog scrolls in a box of its own and is brought to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
 is their place in the page, which shifted when the changelog opened, so a toggle slid
 from another's state). Manage Profiles: Update from Current is gone; Save (into the
 selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a label,

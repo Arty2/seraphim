@@ -333,6 +333,21 @@ screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
 
+#### v0.4.10: whole sounds, the update row (built, not yet tried on Windows)
+
+- [ ] **Whole sounds**: with sound on a monitor's speakers (HDMI or DisplayPort) or a USB or
+      Bluetooth output, wait a minute in silence, then press the ding: heard from its first
+      strike (it may start a moment late). Again at once: at once, whole. The bells at a
+      countdown's zero after minutes of quiet: whole.
+- [ ] **Recorded**: `cargo test -p seraphim-win -- --ignored the_shipped_sounds_play_whole`
+      plays the three shipped sounds and passes.
+- [ ] **After an update**: `seraphim-cli state` answers from the updated copy, and its log
+      has no "control pipe: not created".
+- [ ] **Update row**: Settings → About with an update: one "vX is available" left of
+      Update, the release page's button right of it, the changelog open with the update's
+      notes first (its version and date in the accent), and the changelog scrolls in a box
+      shorter than the page.
+
 #### This branch: the soundboard's popup (built, not yet tried on Windows)
 
 - [ ] **Opening**: hover button 0 or one of your own sounds: after a moment a popup opens to
