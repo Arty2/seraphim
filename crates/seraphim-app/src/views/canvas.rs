@@ -77,11 +77,15 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
     }
     let any_audience = app.monitors().iter().any(|m| app.is_audience(&m.key));
     let on = app.panic_on();
-    let tip = match (on, any_audience) {
-        (true, _) => app.i18n.t("panic-off-tip"),
-        (false, true) => app.i18n.t("panic-audience-tip"),
-        (false, false) => app.i18n.t("panic-all-tip"),
-    };
+    let tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &app.i18n.t(match (on, any_audience) {
+            (true, _) => "panic-off-tip",
+            (false, true) => "panic-audience-tip",
+            (false, false) => "panic-all-tip",
+        }),
+        seraphim_core::keymap::Action::Panic,
+    );
     let at = Rect::from_min_size(
         rect.min + vec2(12.0, 10.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),

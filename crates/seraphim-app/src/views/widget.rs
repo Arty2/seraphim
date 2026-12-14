@@ -329,7 +329,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
-    let exit_tip = t("widget-exit-tip");
+    let exit_tip = crate::dialogs::settings::tip_with_keys(
+        app,
+        &t("widget-exit-tip"),
+        seraphim_core::keymap::Action::WidgetMode,
+    );
     place(
         ui,
         pos2(rect.right() - s - 6.0, rect.top() + 6.0),

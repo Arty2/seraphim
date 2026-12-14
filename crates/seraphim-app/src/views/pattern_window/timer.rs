@@ -5,6 +5,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::Btn;
 use egui::{RichText, Ui};
+use seraphim_core::keymap::Action;
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{ClockMode, Screen, Section};
 
@@ -131,7 +132,10 @@ pub(super) fn clock_section(
         if Btn::new(Icon::SkipBack, &t("pw-reset"))
             .min_width(third)
             .enabled(timed)
-            .tip(&keyed(&t("pw-reset-tip"), "Ctrl+Enter"))
+            .tip(&keyed(
+                &t("pw-reset-tip"),
+                &with_global(app, "Ctrl+Enter", Action::ClockReset),
+            ))
             .show(ui)
             .clicked()
         {
@@ -186,7 +190,10 @@ pub(super) fn clock_section(
             if Btn::new(icon, &label)
                 .min_width(third)
                 .enabled(timed)
-                .tip(&keyed(&t("pw-start-tip"), "Page Up · Space · Enter"))
+                .tip(&keyed(
+                    &t("pw-start-tip"),
+                    &with_global(app, "Page Up · Space · Enter", Action::ClockStart),
+                ))
                 .show(ui)
                 .clicked()
             {
@@ -317,6 +324,17 @@ pub(super) fn focus_typed_id(gdi: &str) -> egui::Id {
 /// A tip with its key after it: `Start the countdown (Page Up)`.
 fn keyed(tip: &str, key: &str) -> String {
     format!("{tip} ({key})")
+}
+
+/// The panel's own keys, then the global shortcut set for the same action in Settings
+/// (none by default), so a key set there shows too.
+fn with_global(app: &SeraphimApp, own: &str, a: Action) -> String {
+    let global = app.settings.shortcuts.text(a);
+    if global.is_empty() {
+        own.to_owned()
+    } else {
+        format!("{own} · {global}")
+    }
 }
 
 /// The timer's next mode, for its mode button and Home: the last countdown here (none

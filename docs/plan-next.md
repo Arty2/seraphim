@@ -46,10 +46,6 @@ Show panel and canvas
   it's the plain icon.
 - M3U playlists: a click stops the playlist, a double-click goes to the next item.
 
-Tooltips
-- Every button's tooltip ends with its shortcut (Reset, Live, Freeze and the like),
-  read from `seraphim.keys.toml` so a remapped key shows; no tip for a button with no key.
-
 Tests
 - Combination tests: media, masks, timer, patterns, video and camera together, in
   Preview and Live: that masks stay over media and the timer, that a section's Reset

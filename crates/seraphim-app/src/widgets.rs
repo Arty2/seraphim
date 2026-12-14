@@ -1174,8 +1174,17 @@ pub fn blackout_eye(
     );
     let tip = match (on, paused) {
         (_, true) => app.i18n.t("blackout-paused-tip"),
-        (true, false) => app.i18n.t("blackout-off-tip"),
-        (false, false) => app.i18n.t("blackout-on-tip"),
+        // Ctrl+B does the same over the tile.
+        (true, false) => crate::dialogs::settings::tip_with_keys(
+            app,
+            &app.i18n.t("blackout-off-tip"),
+            seraphim_core::keymap::Action::BlackoutTile,
+        ),
+        (false, false) => crate::dialogs::settings::tip_with_keys(
+            app,
+            &app.i18n.t("blackout-on-tip"),
+            seraphim_core::keymap::Action::BlackoutTile,
+        ),
     };
     let resp = resp.on_hover_text(tip);
     blackout_others_menu(&resp, app, gdi, false, out);

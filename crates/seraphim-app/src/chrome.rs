@@ -375,11 +375,19 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
     };
     if app.close_quits() {
-        if quiet(Icon::Close).tip(&t("quit")).show(ui).clicked() {
+        if quiet(Icon::Close)
+            .tip(&tip_with_keys(app, &t("quit"), Action::Quit))
+            .show(ui)
+            .clicked()
+        {
             out.push(Command::Quit);
         }
     } else if quiet(Icon::ShrinkScreen)
-        .tip(&t("widget-mode-close-tip"))
+        .tip(&tip_with_keys(
+            app,
+            &t("widget-mode-close-tip"),
+            Action::WidgetMode,
+        ))
         .show(ui)
         .clicked()
     {
@@ -433,7 +441,7 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if app.close_quits() {
         divider(ui);
         if quiet(Icon::ShrinkScreen)
-            .tip(&t("widget-mode"))
+            .tip(&tip_with_keys(app, &t("widget-mode"), Action::WidgetMode))
             .show(ui)
             .clicked()
         {
