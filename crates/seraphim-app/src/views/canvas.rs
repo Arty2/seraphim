@@ -2025,32 +2025,12 @@ fn dot_tile(ppp: f32) -> egui::ColorImage {
     egui::ColorImage::new([n, n], pixels)
 }
 
-/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill: black
-/// or white to stand out from what the preview shows there.
+/// Seraphim's own window drawn as an outline with ꙮ in its middle, without a fill, and
+/// the floating Show panel's as an outline: black or white to stand out from what the
+/// preview shows there. (Captured, the preview shows the window itself there.)
 pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    let Some(w) = app.self_rect.and_then(|w| previews::intersect(w, m.rect)) else {
-        return;
-    };
-    let sx = r.width() / m.rect.w.max(1) as f32;
-    let sy = r.height() / m.rect.h.max(1) as f32;
-    let mapped = Rect::from_min_size(
-        pos2(
-            r.left() + (w.x - m.rect.x) as f32 * sx,
-            r.top() + (w.y - m.rect.y) as f32 * sy,
-        ),
-        vec2(w.w as f32 * sx, w.h as f32 * sy),
-    );
-    // While Seraphim's window can be captured (Hide from Screen Captures off), the
-    // preview would show the window itself, holding this very canvas: its place is
-    // covered with the tile's own fill, the outline and ꙮ on it. While it's hidden from
-    // captures the preview shows what's under it: no fill, the outline and ꙮ black or
-    // white to stand out from that.
-    let covered = !app.is_demo() && !app.settings.window.hide_from_capture;
-    let p = ui.painter().with_clip_rect(r);
-    if covered {
-        p.rect_filled(mapped, CornerRadius::ZERO, BOX_FILL);
-    }
-    let (fg, shadow) = if !covered && app.previews.light_under_self(&m.gdi_name) {
+    let light = app.previews.light_under_self(&m.gdi_name);
+    let (fg, shadow) = if light {
         (
             Color32::from_black_alpha(220),
             Color32::from_white_alpha(90),
@@ -2061,22 +2041,39 @@ pub(crate) fn self_marker(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
             Color32::from_black_alpha(110),
         )
     };
-    p.rect_stroke(
-        mapped,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, shadow),
-        StrokeKind::Outside,
-    );
-    p.rect_stroke(
-        mapped,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, fg),
-        StrokeKind::Inside,
-    );
-    let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
-    let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
-    Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
-    Icon::Seraphim.paint(ui, glyph, fg);
+    let p = ui.painter().with_clip_rect(r);
+    let sx = r.width() / m.rect.w.max(1) as f32;
+    let sy = r.height() / m.rect.h.max(1) as f32;
+    for (win, mark) in [(app.self_rect, true), (app.panel_rect, false)] {
+        let Some(w) = win.and_then(|w| previews::intersect(w, m.rect)) else {
+            continue;
+        };
+        let mapped = Rect::from_min_size(
+            pos2(
+                r.left() + (w.x - m.rect.x) as f32 * sx,
+                r.top() + (w.y - m.rect.y) as f32 * sy,
+            ),
+            vec2(w.w as f32 * sx, w.h as f32 * sy),
+        );
+        p.rect_stroke(
+            mapped,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, shadow),
+            StrokeKind::Outside,
+        );
+        p.rect_stroke(
+            mapped,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, fg),
+            StrokeKind::Inside,
+        );
+        if mark {
+            let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
+            let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
+            Icon::Seraphim.paint(ui, glyph.translate(vec2(1.0, 1.0)), shadow);
+            Icon::Seraphim.paint(ui, glyph, fg);
+        }
+    }
 }
 
 #[cfg(test)]

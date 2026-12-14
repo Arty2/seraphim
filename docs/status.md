@@ -132,7 +132,8 @@ Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's a
 halves), History centred under the soundboard; with the Inspector closed only Identify
 and the status. The Inspector's header is laid out as the tile's (title font, mark and
 `specs::identity` under the name); its line two reads port, then graphics card. Left of
-§0: the toolbars and canvas layout items, and the Show panel docked
+§0: (own window: an outline and ꙮ on the previews, no grey box; the floating Show panel
+outlined too, `panel_rect`) the toolbars and canvas layout items, and the Show panel docked
 full height and its pinned frame rate, which need checking on Windows. The
 version stays 0.4.7 until a build is asked for; the CHANGELOG lines are written then.
 

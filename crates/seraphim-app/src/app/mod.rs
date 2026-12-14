@@ -648,6 +648,8 @@ pub struct SeraphimApp {
     hide_after_first_frame: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
+    /// The floating Show panel's window in desktop pixels, outlined in previews too.
+    pub panel_rect: Option<IRect>,
     /// The pointer is over the widget (its background shows then, see-through or not).
     widget_hovered: bool,
     pub previews: Previews,
@@ -905,6 +907,7 @@ impl SeraphimApp {
             unmuting: None,
             hide_after_first_frame: in_tray,
             self_rect: None,
+            panel_rect: None,
             widget_hovered: false,
             previews: if demo {
                 Previews::still()
@@ -1818,6 +1821,9 @@ impl eframe::App for SeraphimApp {
         } else {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
+        self.panel_rect = views::pattern_window::window_title(ctx, self)
+            .and_then(|title| seraphim_win::shell::own_window(&title))
+            .and_then(seraphim_win::shell::frame_bounds);
         // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
         // above its overlays there and an ordinary window elsewhere.
         if self.on_covered_screen() != self.above_overlays {

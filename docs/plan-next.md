@@ -23,8 +23,6 @@ colors too). The owner's answers are in each line.
 - Pinned (on top), its playback keeps its frame rate: it must not drop.
 
 ### Toolbars, canvas, Inspector
-- Seraphim's own window outlined on the tile previews without the grey box (Hide from
-  Screen Captures stays off by default), and the floating Show panel outlined the same.
 
 CI checks to add with the new work
 - Round-trip tests with each saved-struct change (the grace delay in settings, with 0
