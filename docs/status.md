@@ -102,7 +102,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
   and Replace centred in it. Settings tips cut down to a line each where they could be.
 - Inspector: the nickname button and the spec-search icon centred on their text's
   capitals. Manage Profiles: room under the displays table for the floating scroll bar.
-- Disconnected monitors: `Icon::Unlink` in the dashed number square. The status bar's
+- Disconnected monitors: the dashed number square stays empty. The status bar's
   "monitor not connected" is a warning (yellow, ⚠).
 - No drawn resize grip; the bottom-right corner still resizes.
 - Waiting music: `COMMON_BPM` is 90, 100, 110, 120, 124 (pop and swing 120 or 124, lounge
@@ -113,6 +113,18 @@ check; not seen in `--demo` yet). Since v0.4.14:
   paints only the centre eye red (`seraphim-eye.svg` over `seraphim-rest.svg`).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
+
+**Unreleased since v0.4.15-beta** (Linux-checked only):
+- Find My Mouse hides the real pointer while the big arrow stands in for it
+  (`pattern::hide_real_cursor`: every `OCR_` shape blank through `SetSystemCursor`;
+  `SPI_SETCURSORS` puts the user's own back). A marker file in the temp folder brings it
+  back at the next start, or when Find My Mouse stops, if Seraphim stopped while hidden.
+- Widget: the readout after the frame rate; Windows' border and shadow only while
+  hovered (`shell::set_frame_shown`); its shape kept to the monitors' while resized
+  (`snap::Aspect` on `WM_SIZING`) and set tight once the mouse is up
+  (`layout::tight_size`, `views::widget::tight`). Its tiles may now scale past 0.3.
+- Disconnected monitors: the dashed number square is empty again; the take-out button
+  has no background.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs

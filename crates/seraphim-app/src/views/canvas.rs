@@ -2063,12 +2063,6 @@ fn disconnected_header(
         vec2(30.0, 30.0),
     );
     dashed_rect(ui, badge.shrink(0.75), theme::TEXT3);
-    // The disconnected mark, as in Manage Profiles, where the number would be.
-    Icon::Unlink.paint(
-        ui,
-        Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON_SMALL)),
-        theme::TEXT3,
-    );
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
@@ -2104,13 +2098,7 @@ fn forget_button(
         .interact(square, Id::unique(("forget display", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(app.i18n.t("canvas-forget-tip"));
-    if resp.hovered() {
-        ui.painter().rect_filled(
-            square,
-            CornerRadius::same(theme::BUTTON_RADIUS),
-            theme::HOVER,
-        );
-    }
+    // No background, hovered or not, as the eye over a tile: only the icon brightens.
     let color = if resp.hovered() {
         theme::TEXT
     } else {

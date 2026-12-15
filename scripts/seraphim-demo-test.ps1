@@ -1275,10 +1275,13 @@ foreach ($item in @(
     'Settings tips are short, one line in most rows.',
     'Inspector: the nickname pencil and the search icon after the model sit level with the middle of their text.',
     'Manage Profiles, a profile with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
-    'A disconnected monitor''s dashed number square holds the unlink icon, as Manage Profiles shows for it; the status bar reads the missing monitor in yellow with a warning sign.',
+    'A disconnected monitor''s dashed number square is empty; the status bar reads the missing monitor in yellow with a warning sign.',
     'Waiting music: pieces are at 90, 110, 120 or 124 BPM (the popup''s four words end with it).',
     'Settings > Shortcuts: each key cap is as tall as the + button, its keys and × (on hover) in its middle; the label, + and caps are level in their rows.',
-    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.'
+    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
+    'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
+    'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
+    'Widget: no border or shadow until the pointer is over it. Drag any edge or corner: it keeps the monitors'' shape, tight round them; after a monitor is plugged in or out it fits again once the mouse is up.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

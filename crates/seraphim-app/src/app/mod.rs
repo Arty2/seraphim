@@ -433,6 +433,8 @@ pub struct SeraphimApp {
     pub widget: Option<WidgetRestore>,
     /// The widget's last size (points), for next time in this session.
     widget_size: egui::Vec2,
+    /// Whether the widget's border and shadow are shown now (`None`: not set yet).
+    widget_framed: Option<bool>,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
@@ -1012,6 +1014,7 @@ impl SeraphimApp {
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
+            widget_framed: None,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
                 Displays::Reading
@@ -2174,8 +2177,27 @@ impl eframe::App for SeraphimApp {
 
         if self.widget.is_some() {
             self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+            // Its border and shadow only while hovered (or held, as when resizing).
+            let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            if let Some(h) = self.hwnd
+                && self.widget_framed != Some(framed)
+            {
+                seraphim_win::shell::set_frame_shown(h, framed);
+                self.widget_framed = Some(framed);
+            }
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
+            // Tight round the monitors: resizing keeps their shape, and a size from
+            // before (or a display change) is put right once the mouse is up.
+            seraphim_win::snap::set_aspect(views::widget::aspect(self, ctx.pixels_per_point()));
+            if !ctx.input(|i| i.pointer.any_down())
+                && let Some(inner) = ctx.input(|i| i.viewport().inner_rect)
+                && let Some(want) =
+                    views::widget::tight(self, inner.width()).map(|w| w.max(keys::WIDGET_MIN))
+                && (want - inner.size()).length() > 1.0
+            {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
+            }
             views::widget::show(ui, self, &mut cmds);
             // The Show panel floats beside the widget.
             views::pattern_window::floating(ui, self, &mut cmds);

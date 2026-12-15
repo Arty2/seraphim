@@ -1981,15 +1981,9 @@ fn hide_real_cursor() {
         // SAFETY: both planes are 32 × 32 bits and outlive the call; SetSystemCursor
         // takes the new cursor over (it destroys it), so it's made again for each shape.
         unsafe {
-            if let Ok(blank) = CreateCursor(
-                None,
-                0,
-                0,
-                32,
-                32,
-                and.as_ptr().cast(),
-                xor.as_ptr().cast(),
-            ) {
+            if let Ok(blank) =
+                CreateCursor(None, 0, 0, 32, 32, and.as_ptr().cast(), xor.as_ptr().cast())
+            {
                 let _ = SetSystemCursor(blank, id);
             }
         }
@@ -2003,7 +1997,12 @@ fn show_real_cursor() {
     };
     // SAFETY: SPI_SETCURSORS takes no parameters; it reloads the cursors set for the user.
     let _ = unsafe {
-        SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+        SystemParametersInfoW(
+            SPI_SETCURSORS,
+            0,
+            None,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
     };
     let _ = std::fs::remove_file(cursor_marker());
 }

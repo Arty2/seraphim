@@ -305,6 +305,13 @@ impl SeraphimApp {
         let Some(w) = self.widget.take() else {
             return;
         };
+        // The full window takes any shape.
+        seraphim_win::snap::set_aspect(None);
+        // And has its border and shadow.
+        if let Some(h) = self.hwnd {
+            seraphim_win::shell::set_frame_shown(h, true);
+        }
+        self.widget_framed = None;
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.widget_size = r.size();
         }
