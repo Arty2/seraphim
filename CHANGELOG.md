@@ -15,6 +15,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### Fixed
 - Holding the mark of the only (primary) monitor marks it for the audience, and dragging a lone monitor that snaps back leaves no Undo step
+- The pointer no longer moves slowly or choppily while Seraphim runs, in the tray too: Find My Mouse's and Mouse Between Screens' hooks answer first
 - Tabular view: the sideways scroll bar no longer grows as the mouse moves
 - The window resizes from all four corners, and can no longer be shrunk (as when undocking a laptop) past the room the canvas needs
 

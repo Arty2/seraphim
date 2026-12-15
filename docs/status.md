@@ -101,6 +101,11 @@ a screenshot never replaces a file):
   black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
   go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
   here, not run (no Windows).
+- Low-level hook threads (Find My Mouse, Mouse Between Screens, volume keys) run at
+  `THREAD_PRIORITY_TIME_CRITICAL` and out of power throttling (`hook_thread::favour_current`):
+  Windows waits on them for every pointer move, and a starved or EcoQoS-throttled one made
+  the pointer slow and choppy (Find My Mouse's shake hook is on by default). The edges
+  hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
 - Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
   monitor dragged and snapped back is no step.
 

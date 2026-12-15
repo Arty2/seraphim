@@ -100,6 +100,7 @@ impl Drop for MouseEdges {
 }
 
 fn run(started: &mpsc::Sender<windows::core::Result<u32>>) {
+    crate::hook_thread::favour_current();
     // SAFETY: the hook is installed, called and removed on this thread, which pumps
     // messages (low-level hooks are delivered through its message loop).
     unsafe {
@@ -150,6 +151,10 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 fn target(to: POINT) -> Option<(i32, i32)> {
     // A move that can't wait for the lock is left alone rather than delayed.
     let l = LAYOUT.try_lock().ok()?;
+    // Nearly every move stays on a monitor: answered without asking Windows anything.
+    if l.monitors.iter().any(|m| m.contains(to.x, to.y)) {
+        return None;
+    }
     let mut from = POINT::default();
     // SAFETY: out-pointer to a POINT.
     unsafe { GetCursorPos(&mut from) }.ok()?;

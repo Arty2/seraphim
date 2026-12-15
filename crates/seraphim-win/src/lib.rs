@@ -14,6 +14,7 @@ pub mod display;
 pub mod edges;
 pub mod findmouse;
 pub mod freeze;
+mod hook_thread;
 pub mod instance;
 pub mod media;
 pub mod music_stream;
