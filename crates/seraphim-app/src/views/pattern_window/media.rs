@@ -318,10 +318,11 @@ pub(super) fn media_section(
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
         // video plays with sound, as on the canvas. The volume and Mute fill the last two
         // columns (under R and S), Mute ending the row.
-        let w = 2.0 * cell - theme::BUTTON_H;
-        // Laid out from the right edge: Mute, then the volume left of it.
+        // Laid out from the right edge: Mute, then the volume left of it, narrower when
+        // Play's label is wide, so it keeps a gap from Loop.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             mute_button(ui, app, is_video, playing, out);
+            let w = (2.0 * cell - theme::BUTTON_H).min(ui.available_width() - gap);
             let tip = t("pw-video-volume-tip");
             let picked = ui
                 .add_enabled_ui(is_video, |ui| {

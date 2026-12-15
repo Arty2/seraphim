@@ -740,7 +740,7 @@ Apply for these (see "Apply" below for that).
 - [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
       the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
 - [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
-      Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
+      Timer field), type 5, Enter (sets and starts), Page Up (pauses), Home (Clock,
       again: Timer), End and Page Down (Time's Up and Heads Up flip in the panel), Delete
       (fades to black; again: back).
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar

@@ -372,24 +372,14 @@ fn panel_contents(
         }
         timer_keys(ui.ctx(), app, m, out);
     }
-    // A countdown just set with Enter in its field starts with the next Enter, even with
-    // the pointer elsewhere; once it has started (or is gone) that's over.
+    // Enter over the panel starts or pauses its timer.
     let clock = app.show.screen(&m.key.id()).clock;
-    let armed_id = timer::armed_id();
-    let mut armed = ui
-        .data(|d| d.get_temp::<String>(armed_id))
-        .is_some_and(|g| g == m.gdi_name);
-    if armed && clock.as_ref().is_none_or(|c| c.ends_at.is_some()) {
-        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
-        armed = false;
-    }
     if free
-        && (armed || ui.ui_contains_pointer())
+        && ui.ui_contains_pointer()
         && clock.is_some()
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
     {
         edit(out, m, ScreenEdit::StartPause);
-        ui.data_mut(|d| d.remove_temp::<String>(armed_id));
     }
     let screen = app.show.screen(&m.key.id());
     let head = ui
@@ -463,7 +453,19 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     ];
     // Each section's area, for Shift+Space (Preview ↔ Live for the one under the pointer).
     let mut areas: Vec<(Rect, Section)> = Vec::new();
-    for (section, which) in sections {
+    for (n, (section, which)) in sections.into_iter().enumerate() {
+        // A line between two sections, edge to edge as the one under the header (the
+        // section's head adds its own space under it).
+        if n > 0 {
+            ui.add_space(8.0);
+            let y = ui.cursor().top();
+            let x = ui.max_rect().expand2(vec2(PAD, 0.0)).x_range();
+            let clip = Rect::from_x_y_ranges(x, ui.clip_rect().y_range());
+            ui.painter()
+                .with_clip_rect(clip)
+                .hline(x, y, egui::Stroke::new(1.0, theme::LINE));
+            ui.add_space(2.0);
+        }
         let r = ui
             .scope(|ui| section(ui, app, m, screen, out))
             .response
