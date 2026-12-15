@@ -2005,7 +2005,7 @@ impl eframe::App for SeraphimApp {
                             .pattern_target()
                             .or_else(|| {
                                 let k = self.selected.as_ref()?;
-                                self.monitors().iter().find(|m| &m.key == k)
+                                self.monitors().iter().find(|m| &m.key == k).cloned()
                             })
                             .map(|m| m.gdi_name.clone());
                         if let Some(g) = target {

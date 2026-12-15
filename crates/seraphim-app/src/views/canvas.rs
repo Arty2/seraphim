@@ -398,7 +398,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             .data_mut(|m| m.insert_temp(Id::unique("canvas_gone_drop"), (live.x, live.y)));
     }
     for (r, (d, at)) in gone_rects.iter().zip(&gone) {
-        let resp = disconnected_outline(ui, app, *r, d, pixels, out);
+        let resp = disconnected_outline(ui, app, *r, d, *at, pixels, out);
         if let Some(resp) = resp {
             if resp.drag_started()
                 && let Some(grab) = resp.interact_pointer_pos()
@@ -1955,7 +1955,7 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 /// tile's header, greyed).
 fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
-    outline_word(ui, r, label, true);
+    let _ = outline_word(ui, r, label, true, theme::TEXT3);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;
@@ -2008,6 +2008,7 @@ fn disconnected_outline(
     app: &SeraphimApp,
     r: Rect,
     d: &seraphim_core::profiles::ProfileDisplay,
+    at: IRect,
     movable: bool,
     out: &mut Vec<Command>,
 ) -> Option<egui::Response> {
@@ -2017,13 +2018,49 @@ fn disconnected_outline(
             .on_hover_cursor(egui::CursorIcon::Grab)
             .on_hover_text(app.i18n.t("canvas-disconnected-move-tip"))
     });
-    let right = if editable {
-        forget_button(ui, app, r, &d.key, out)
+    // As a tile's header: the Show square and the eye at the right, for its screen when
+    // it's back (a stand-in takes the commands: they set up its saved show).
+    let m = d.stand_in(at);
+    let line_y = r.top() - HEADER_GAP - HEADER_H / 2.0;
+    let (show_square, show_eye) = header_controls(r.width());
+    let mut right = r.right() - EYE_MARGIN;
+    if show_square {
+        let square = Rect::from_center_size(pos2(right - BADGE / 2.0, line_y), vec2(BADGE, BADGE));
+        super::patterns::swatch(ui, app, &m, square, super::patterns::SwatchAt::Canvas, out);
+        right = square.left() - EYE_GAP;
+    }
+    if show_eye {
+        let eye = Rect::from_center_size(pos2(right - BADGE / 2.0, line_y), vec2(BADGE, BADGE));
+        crate::widgets::blackout_eye(
+            ui,
+            app,
+            &m.gdi_name,
+            eye,
+            Id::unique(("disconnected eye", &d.key)),
+            out,
+        );
+        right = eye.left();
+    }
+    let word = app.i18n.t("canvas-disconnected");
+    // A screen the audience sees: red (tally), dashed all the same.
+    let color = if app.is_audience(&d.key) {
+        theme::DANGER
     } else {
-        r.right()
+        theme::TEXT3
     };
-    disconnected_marks(ui, app, r);
-    disconnected_header(ui, app, r, right, d);
+    let word_h = disconnected_marks(ui, r, &word, color);
+    if editable {
+        forget_button(ui, app, r, word_h, &d.key, out);
+    }
+    disconnected_header(ui, app, r, right, d, out);
+    // Under it, as a tile's specs: only its resolution (the rest waits for the monitor).
+    ui.painter().with_clip_rect(ui.clip_rect()).text(
+        pos2(r.left() + 2.0, r.bottom() + SPEC_GAP),
+        Align2::LEFT_TOP,
+        format!("{} × {}", d.mode.width, d.mode.height),
+        theme::small(),
+        theme::TEXT3,
+    );
     resp
 }
 
@@ -2037,6 +2074,7 @@ fn disconnected_header(
     r: Rect,
     right: f32,
     d: &seraphim_core::profiles::ProfileDisplay,
+    out: &mut Vec<Command>,
 ) {
     let id = d.key.id();
     let nickname = app
@@ -2062,7 +2100,31 @@ fn disconnected_header(
         pos2(header.left(), header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
-    dashed_rect(ui, badge.shrink(0.75), theme::TEXT3);
+    // Double-click marks it as a screen the audience sees, or not, as a tile's number.
+    let audience = app.is_audience(&d.key);
+    dashed_rect(
+        ui,
+        badge.shrink(0.75),
+        if audience {
+            theme::DANGER
+        } else {
+            theme::TEXT3
+        },
+    );
+    let badge_resp = ui
+        .interact(
+            badge,
+            Id::unique(("disconnected badge", &d.key)),
+            Sense::click(),
+        )
+        .on_hover_text(if audience {
+            app.i18n.t("audience-on-tip")
+        } else {
+            app.i18n.t("audience-tip")
+        });
+    if badge_resp.double_clicked() {
+        out.push(Command::ToggleAudience(d.key.clone()));
+    }
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
@@ -2078,27 +2140,31 @@ fn disconnected_header(
     p.galley(pos2(band.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// The screen-off button over a disconnected monitor's outline, where a tile has its
-/// Show square: stages taking it out of the current profile. Returns its left edge.
+/// The screen-off button inside a disconnected monitor's outline, in the middle above
+/// its word (`word_h` tall; 0 when it isn't drawn): stages taking it out of the current
+/// profile. No background, as the eye over a tile.
 fn forget_button(
     ui: &mut Ui,
     app: &SeraphimApp,
     r: Rect,
+    word_h: f32,
     key: &MonitorKey,
     out: &mut Vec<Command>,
-) -> f32 {
-    let square = Rect::from_center_size(
-        pos2(
-            r.right() - EYE_MARGIN - BADGE / 2.0,
-            r.top() - HEADER_GAP - HEADER_H / 2.0,
-        ),
-        vec2(BADGE, BADGE),
-    );
+) {
+    let above = if word_h > 0.0 {
+        word_h / 2.0 + 4.0 + BADGE / 2.0
+    } else {
+        0.0
+    };
+    let square =
+        Rect::from_center_size(pos2(r.center().x, r.center().y - above), vec2(BADGE, BADGE));
+    if !r.contains_rect(square) {
+        return;
+    }
     let resp = ui
         .interact(square, Id::unique(("forget display", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(app.i18n.t("canvas-forget-tip"));
-    // No background, hovered or not, as the eye over a tile: only the icon brightens.
     let color = if resp.hovered() {
         theme::TEXT
     } else {
@@ -2108,18 +2174,15 @@ fn forget_button(
     if resp.clicked() {
         out.push(Command::ForgetDisplay(key.clone()));
     }
-    square.left()
 }
 
-/// The dashed outline and its word, for [`disconnected_outline`].
-fn disconnected_marks(ui: &Ui, app: &SeraphimApp, r: Rect) {
-    outline_word(ui, r, &app.i18n.t("canvas-disconnected"), false);
+/// The dashed outline and its word in `color`, for [`disconnected_outline`]. Returns the
+/// word's height (0 when it isn't drawn).
+fn disconnected_marks(ui: &Ui, r: Rect, word: &str, color: Color32) -> f32 {
+    outline_word(ui, r, word, false, color)
 }
 
-/// An outline with a word in small capitals in its middle, when there's room: dashed for
-/// a disconnected monitor (DISCONNECTED), sparsely dotted where a moved one is now
-/// (MOVED), so the two never read alike.
-fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool) {
+fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) -> f32 {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -2129,30 +2192,26 @@ fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool) {
         r.left_top(),
     ];
     if dotted {
-        p.extend(egui::Shape::dotted_line(
-            &c,
-            theme::TEXT3,
-            MOVED_DOT_GAP,
-            1.0,
-        ));
+        p.extend(egui::Shape::dotted_line(&c, color, MOVED_DOT_GAP, 1.0));
     } else {
         p.extend(egui::Shape::dashed_line(
             &c,
-            Stroke::new(1.5, theme::TEXT3),
+            Stroke::new(1.5, color),
             6.0,
             4.0,
         ));
     }
     if r.width() < 70.0 || r.height() < 24.0 {
-        return;
+        return 0.0;
     }
     p.text(
         r.center(),
         Align2::CENTER_CENTER,
         word,
         egui::FontId::new(10.5, theme::semibold()),
-        theme::TEXT3,
-    );
+        color,
+    )
+    .height()
 }
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.

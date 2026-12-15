@@ -300,6 +300,14 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => {
+                // The panel on a screen that isn't connected follows the selection again.
+                if let Some(w) = &mut self.pattern_window
+                    && w.last.as_ref().is_some_and(|l| {
+                        !matches!(&self.displays, Displays::Ready(m) if m.iter().any(|m| &m.key == l))
+                    })
+                {
+                    w.last = Some(key.clone());
+                }
                 self.selected = Some(key);
             }
             Command::Deselect => {
@@ -621,8 +629,11 @@ impl SeraphimApp {
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
+                // A screen that isn't connected isn't selected (the Inspector has nothing
+                // to show for it): the panel takes it all the same.
                 if let Some(k) = &target
                     && self.selected.as_ref() != Some(k)
+                    && self.monitors().iter().any(|m| &m.key == k)
                 {
                     self.dispatch(ctx, Command::Select(k.clone()));
                 }

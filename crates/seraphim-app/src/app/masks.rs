@@ -94,6 +94,9 @@ impl SeraphimApp {
 
     /// Blackout on or off for one monitor (mirrors share their source's screen).
     pub(super) fn toggle_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.flip_disconnected_blackout(&gdi) {
+            return;
+        }
         // At once: no fade for FTB to show.
         self.black_fades.remove(&gdi);
         if self.blackouts.remove(&gdi).is_some() {
@@ -135,6 +138,9 @@ impl SeraphimApp {
 
     /// Fades a monitor to black, or back (a long press on its eye).
     pub(super) fn fade_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.flip_disconnected_blackout(&gdi) {
+            return;
+        }
         let ms = self.settings.test_pattern.fade_ms;
         let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
         if let Some(b) = self.blackouts.remove(&gdi) {
@@ -275,7 +281,21 @@ impl SeraphimApp {
         !targets.is_empty() && targets.iter().all(|g| self.blackouts.contains_key(*g))
     }
 
+    /// A screen that isn't connected (a stand-in's display name): its blackout is only
+    /// kept, for when it's back. Returns whether `gdi` was one.
+    fn flip_disconnected_blackout(&mut self, gdi: &str) -> bool {
+        let Some(id) = seraphim_core::profiles::stand_in_id(gdi) else {
+            return false;
+        };
+        self.show.update(id, |s| s.blackout = !s.blackout);
+        true
+    }
+
     pub fn is_blacked_out(&self, gdi: &str) -> bool {
+        // A screen that isn't connected: black when it comes back.
+        if let Some(id) = seraphim_core::profiles::stand_in_id(gdi) {
+            return self.show.screen(id).blackout;
+        }
         self.blackouts.contains_key(gdi)
     }
 }

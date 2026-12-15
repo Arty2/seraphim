@@ -523,6 +523,14 @@ impl SeraphimApp {
         self.masks.retain(|g, _| here.contains(g));
         self.outputs.retain(|g, _| here.contains(g));
         for g in here {
+            // A screen that's back, black when it left or set to be while away.
+            if !self.blackouts.contains_key(&g)
+                && self
+                    .screen_id(&g)
+                    .is_some_and(|id| self.show.screen(&id).blackout)
+            {
+                self.toggle_blackout(ctx, g.clone());
+            }
             // A window over the old area is closed (quietly) and opened again.
             self.outputs.remove(&g);
             self.refresh_output(ctx, &g);

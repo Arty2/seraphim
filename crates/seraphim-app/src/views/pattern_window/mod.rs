@@ -68,7 +68,7 @@ const PAD: f32 = 14.0;
 /// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
 /// (`12:34 · 2⃣ Left Dell`, `+2:14 · …`, `⏸ 12:34 · …`).
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
-    let m = app.pattern_target().cloned()?;
+    let m = app.pattern_target()?;
     let timer = app
         .show
         .live(&m.key.id())

@@ -1281,6 +1281,7 @@ foreach ($item in @(
     'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
     'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
     'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
+    'A disconnected monitor: its eye and Show square sit at the right of its header, as a tile''s. Set a picture or blackout there, plug the monitor in: the screen shows it. Unplug a monitor showing something and plug it back: it shows it again. Under the outline only its resolution; the take-out-of-profile button sits in the middle, above DISCONNECTED. Double-click its dashed number square: it and the outline turn red (audience), dashed still.',
     'Widget: no border or shadow until the pointer is over it. Drag any edge or corner: it keeps the monitors'' shape, tight round them; after a monitor is plugged in or out it fits again once the mouse is up.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')

@@ -50,6 +50,49 @@ pub struct ProfileDisplay {
     pub mirror_of: Option<MonitorKey>,
 }
 
+/// The display name of a stand-in for a profile's monitor that isn't connected starts
+/// with this (no real one does: they're `\\.\DISPLAYn`); the screen's show id follows.
+pub const STAND_IN: &str = "disconnected:";
+
+/// The show id of a stand-in's display name ([`ProfileDisplay::stand_in`]).
+pub fn stand_in_id(gdi_name: &str) -> Option<&str> {
+    gdi_name.strip_prefix(STAND_IN)
+}
+
+impl ProfileDisplay {
+    /// A monitor standing in for this one while it isn't connected, at `rect`: the Show
+    /// panel and the blackout eye set up its screen for when it's back. Its display name
+    /// is [`STAND_IN`] and its show id, so nothing finds it on the desktop; its number 0.
+    pub fn stand_in(&self, rect: crate::model::IRect) -> Monitor {
+        use crate::model::{ColorState, OutputTech, TargetRef};
+        Monitor {
+            key: self.key.clone(),
+            number: 0,
+            gdi_name: format!("{STAND_IN}{}", self.key.id()),
+            target: TargetRef::default(),
+            friendly_name: self.name.clone(),
+            device_path: String::new(),
+            container_id: None,
+            adapter_name: None,
+            output: OutputTech::Other,
+            via_usb: None,
+            rect,
+            primary: self.primary,
+            rotation: self.rotation,
+            mode: self.mode,
+            scale_pct: self.scale_pct,
+            scale_options: Vec::new(),
+            mirror_of: None,
+            nickname: Some(self.name.clone()),
+            size_override_mm: None,
+            modes: Vec::new(),
+            color: ColorState::default(),
+            edid_raw: None,
+            edid: None,
+        }
+    }
+}
+
 /// A saved display setup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {

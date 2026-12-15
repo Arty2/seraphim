@@ -123,8 +123,15 @@ check; not seen in `--demo` yet). Since v0.4.14:
   hovered (`shell::set_frame_shown`); its shape kept to the monitors' while resized
   (`snap::Aspect` on `WM_SIZING`) and set tight once the mouse is up
   (`layout::tight_size`, `views::widget::tight`). Its tiles may now scale past 0.3.
-- Disconnected monitors: the dashed number square is empty again; the take-out button
-  has no background.
+- Disconnected monitors: the dashed number square is empty (double-click: audience, red
+  and still dashed); the take-out button has no background and sits in the middle above
+  DISCONNECTED; the resolution is under the outline. Their eye and Show square work
+  through a stand-in (`ProfileDisplay::stand_in`, display name `profiles::STAND_IN` +
+  show id): `screen_id` gives its id, so the Show panel's edits and the eye
+  (`flip_disconnected_blackout`) change its saved show; nothing opens on the desktop. The
+  panel stays on a stand-in (`pattern_target`) until another monitor is selected.
+  `relayer_screens` opens a returning screen's blackout; its outputs and masks already
+  came back from the saved show.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
