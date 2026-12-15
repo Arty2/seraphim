@@ -21,7 +21,12 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     }
     $profiles = {
         $p = & $exe profiles 2>$null | ConvertFrom-Json
-        @($p.profiles | ForEach-Object { if ($_.name -match "[\s'`$]") { "'" + ($_.name -replace "'", "''") + "'" } else { $_.name } })
+        # A profile's name is data (profiles can be imported): anything but plain letters,
+        # digits, dots, dashes and underscores goes in single quotes, its own doubled, so
+        # a completed name is never run as code (PowerShell takes curly quotes as quotes too).
+        @($p.profiles | ForEach-Object {
+            if ($_.name -cmatch '^[A-Za-z0-9._-]+$') { $_.name } else { "'" + ($_.name -replace "['\u2018\u2019\u201A\u201B]", '$0$0') + "'" }
+        })
     }
     $first = if ($words.Count -gt 0) { $words[0] } else { '' }
     $n = $words.Count

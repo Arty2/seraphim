@@ -169,7 +169,9 @@ impl SeraphimApp {
             .filter(|_| self.show.screens.get(id).is_some_and(|s| s.staged.media));
         match kept {
             Some(k) => {
+                // A name as the recent list takes them (the show file can be edited).
                 let video_named = !current
+                    && Self::media_name_ok(&media.path)
                     && (seraphim_core::video::is_video(&media.path)
                         || seraphim_core::video::is_stream(&media.path));
                 // None kept (a show from before a restart names one not loaded now): the

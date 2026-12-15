@@ -174,6 +174,21 @@ a screenshot never replaces a file):
   `video_of`) until no screen shows it (`Show::media_held`). Before, one picked picture
   stood for every screen, so the click put it Live. Fit, scale and turn are still one
   for all.
+- Security pass on this batch: the CLI talks only to a control pipe served by a process
+  of its own user (`served_by_this_user`: another user could make
+  `\\.\pipe\Seraphim.<session>` first and read requests or forge replies), and the app
+  takes the pipe only as its first instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`). The
+  PowerShell completion quotes any profile name that isn't plain letters, digits, dots,
+  dashes and underscores (an imported profile named `x;calc` ran calc on Tab, Enter).
+  A media name from the show file plays only if the recent list would take it
+  (`media_name_ok`). `Media`'s Debug leaves its path out (it now holds one). Not tried
+  on Windows.
+- Next/Live, from a review: fit, scale, offset and turn changed for Next, and a section's
+  white, no longer reach the screen until Live; `timer|media … off`, `pattern … none`,
+  Alt+0 and No Pattern take the section off the screen while it waits in Next
+  (`Screen::switch_off`). `update --wait` takes a test release's tag (`v0.4.15-beta`) as
+  done by `v0.4.15`; `state`'s `version` is the build's tag when it has one. Request::Ddc
+  compiles without Apply again (CI's `--no-default-features` check).
 - Widget Transparent Until Hovered (Settings → Application; "Requires a restart."): the windows present through a DirectComposition
   visual (`gpu_options`), as DirectX 12's HWND swapchain has no alpha (egui warned
   "Transparent window was requested…" for each window). Not tried on Windows.

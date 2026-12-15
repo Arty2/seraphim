@@ -656,7 +656,7 @@ fn warn_secs(total: i64) -> i64 {
 }
 
 /// A picture or video shown full screen (the Media section).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Media {
     /// Which picture or video, as the recent list names it (a full path, or a file name
     /// in `images\`); empty: the one picked in the Show panel. A section in Preview keeps
@@ -671,6 +671,21 @@ pub struct Media {
     /// Video only: where it was, seconds, to resume after a pause or a restart.
     pub position_secs: f64,
     pub paused: bool,
+}
+
+/// Its path left out: a file's path is personal, and a screen's Debug can reach a log or
+/// a crash report.
+impl std::fmt::Debug for Media {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Media")
+            .field("path", &if self.path.is_empty() { "" } else { "…" })
+            .field("fit", &self.fit)
+            .field("looping", &self.looping)
+            .field("muted", &self.muted)
+            .field("position_secs", &self.position_secs)
+            .field("paused", &self.paused)
+            .finish()
+    }
 }
 
 /// Everything on one screen.
@@ -2638,6 +2653,10 @@ mod tests {
             s.media = Some(media(""));
         });
         show.media_picked("two.png", "one.png");
+        assert!(
+            !format!("{:?}", show.screen("a")).contains("two.png"),
+            "no path in Debug"
+        );
         assert_eq!(
             show.live("a").media.unwrap().path,
             "two.png",
