@@ -214,13 +214,18 @@ impl SeraphimApp {
         });
         // Apply's and Undo's keys belong to a text field while one is being typed in,
         // and there's no staging while read-only.
+        // Over a Show panel section, Ctrl+Enter is the section's (Live).
         if !ctx.egui_wants_keyboard_input() && !self.read_only() {
+            let section = crate::views::pattern_window::any_section_focused(ctx);
             ctx.input_mut(|i| {
                 for (a, cmd) in [
                     (Action::Apply, Command::Apply),
                     (Action::Redo, Command::Redo),
                     (Action::Undo, Command::Undo),
                 ] {
+                    if section && a == Action::Apply {
+                        continue;
+                    }
                     if take(i, keys.keys(a)) {
                         out.push(cmd);
                     }

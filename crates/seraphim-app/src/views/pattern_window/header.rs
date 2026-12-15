@@ -524,8 +524,13 @@ pub(super) fn section_head(
         );
         let split = r.left() + preview_w;
         let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
-        // Both labels the size the narrower Preview half allows.
-        let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
+        // Both labels the size the narrower Preview half allows; the lit half outlined
+        // only while the section has the focus (the pointer over it).
+        let focused = super::focused_section(ui.ctx(), &m.gdi_name) == Some(section);
+        let section_fit = Fit {
+            outline: focused,
+            ..fit(ui, app, left.width(), SECTION_TEXT)
+        };
         let right = Rect::from_min_max(egui::pos2(split, r.top()), r.max);
         let live_tip = t(if set {
             "show-live-tip"
@@ -588,10 +593,10 @@ enum Corners {
     Right,
 }
 
-/// One half of a Preview | Live switch in `r`, with no fill: lit, it's outlined in its
-/// colour ([`theme::preview`], [`theme::live`]) and its ring and label take
-/// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. Its
-/// label's size and ring are the switch's [`Fit`], shared by both halves.
+/// One half of a Preview | Live switch in `r`, with no fill: lit, its label (and Live's
+/// dot in a ring) take its colour ([`theme::preview`], [`theme::live`]), and it's
+/// outlined in it when the [`Fit`] says. Not `usable`: dimmed and not clickable. Whether
+/// it was clicked. Its label's size is the switch's [`Fit`], shared by both halves.
 #[expect(
     clippy::too_many_arguments,
     reason = "one drawing call, its parts named"
@@ -608,9 +613,10 @@ fn switch_half(
     corners: Corners,
     fit: Fit,
 ) -> bool {
+    // Live carries the dot in a ring, as on air; Preview has no mark.
     let (icon, label, lit_color) = match half {
-        Half::Preview => (Icon::RadioButton, "show-stage", theme::preview()),
-        Half::Live => (Icon::RadioButtonChecked, "show-live", theme::live()),
+        Half::Preview => (None, "show-stage", theme::preview()),
+        Half::Live => (Some(Icon::RadioButtonChecked), "show-live", theme::live()),
     };
     let br = theme::BUTTON_RADIUS;
     let radius = match corners {
@@ -655,7 +661,7 @@ fn switch_half(
         theme::TEXT3
     };
     let p = ui.painter();
-    if lit {
+    if lit && fit.outline {
         p.rect_stroke(
             r,
             radius,
@@ -668,15 +674,13 @@ fn switch_half(
         egui::FontId::new(fit.size, theme::semibold()),
         color,
     );
-    let ring = if fit.ring {
-        theme::ICON_SMALL + RING_GAP
-    } else {
-        0.0
-    };
-    // The label in the middle, its ring to its left: the labels line up with those of
-    // the switches above and below, ringed or not.
+    // The label in the middle, the ring to its left where there's room for it on both
+    // sides: the labels line up with those of the switches above and below.
+    let ring = theme::ICON_SMALL + RING_GAP;
     let left = r.center().x - text.size().x / 2.0;
-    if fit.ring {
+    if let Some(icon) = icon
+        && 2.0 * (ring + SIDE_ROOM) + text.size().x <= r.width()
+    {
         icon.paint(
             ui,
             Rect::from_center_size(
@@ -703,17 +707,18 @@ const SMALLEST: f32 = 10.5;
 /// keeps as much size as fits; smaller only takes more tries (once per width).
 const SHRINK_STEP: f32 = 0.5;
 
-/// How both halves of a switch draw their labels, the same for both: the type size, and
-/// whether the rings fit.
+/// How both halves of a switch draw their labels, the same for both: the type size; and
+/// whether the lit half is outlined in its colour (the header's always, a section's
+/// while it has the focus; else only its label is coloured).
 #[derive(Clone, Copy)]
 struct Fit {
     size: f32,
-    ring: bool,
+    outline: bool,
 }
 
-/// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the ring and
-/// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
-/// Kept between frames: it changes only with the width, the size or the language.
+/// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the longer
+/// label, else the label smaller, down to SMALLEST. Outlined. Kept between frames: it
+/// changes only with the width, the size or the language.
 fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
     let labels = [
         switch_label(app, "show-stage"),
@@ -739,15 +744,13 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
             })
             .fold(0.0, f32::max)
     };
-    // The label is centred, so the ring needs its room on both sides.
-    let fit = if 2.0 * (theme::ICON_SMALL + RING_GAP) + widest(size) <= room {
-        Fit { size, ring: true }
-    } else {
-        let mut size = size;
-        while widest(size) > room && size > SMALLEST {
-            size = (size - SHRINK_STEP).max(SMALLEST);
-        }
-        Fit { size, ring: false }
+    let mut size = size;
+    while widest(size) > room && size > SMALLEST {
+        size = (size - SHRINK_STEP).max(SMALLEST);
+    }
+    let fit = Fit {
+        size,
+        outline: true,
     };
     ui.ctx().data_mut(|d| d.insert_temp(key, fit));
     fit

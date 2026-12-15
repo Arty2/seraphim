@@ -88,6 +88,12 @@ a screenshot never replaces a file):
   setting (a laptop panel Windows reports without HDR can still play HDR video).
 - Show panel title bar: badge `BUTTON_H` (as the panic button), mark, name and model
   placed as in the Inspector.
+- Show panel focus: the section under the pointer (`focused_section`, kept in `ctx.data`)
+  takes Ctrl+Enter (Live) and Ctrl+Shift+Enter (Preview) in `section_keys`, before the
+  timer's keys and in place of Apply (`keys.rs` checks `any_section_focused`); only its
+  switch has the coloured outline (`Fit::outline`), others colour the label. Live shows
+  the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
+  and leave the left margin.
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
   Screen Captures; `panel_capture`); the Live picture fills its place
   (`header::panel_cover`). Not tried on Windows.
