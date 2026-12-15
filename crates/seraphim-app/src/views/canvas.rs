@@ -2,7 +2,7 @@
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
 //! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner, the Inspector's toggle top left, the panic eye top right. Each box
+//! bottom-left corner, the panic eye top left, the Inspector's toggle top right. Each box
 //! shows the monitor's live preview while Preview is on.
 
 use std::collections::HashMap;
@@ -74,11 +74,14 @@ pub const CORNER: f32 = 12.0;
 /// How far its top corner buttons sit down from its top.
 const CORNER_TOP: f32 = 10.0;
 
-/// The Inspector's toggle, top left of the canvas.
+/// The Inspector's toggle, top right of the canvas (by the Inspector).
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let on = app.settings.ui.inspector;
     let at = Rect::from_min_size(
-        rect.min + vec2(CORNER, CORNER_TOP),
+        pos2(
+            rect.right() - CORNER - theme::BUTTON_H,
+            rect.top() + CORNER_TOP,
+        ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let tip = crate::dialogs::settings::tip_with_keys(
@@ -100,7 +103,7 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     }
 }
 
-/// The panic eye, top right of the canvas: blacks out the audience screens, or every
+/// The panic eye, top left of the canvas: blacks out the audience screens, or every
 /// screen when none is marked, in one click; again to bring them back. Held for a
 /// second, they fade instead.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
@@ -119,10 +122,7 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         seraphim_core::keymap::Action::Panic,
     );
     let at = Rect::from_min_size(
-        pos2(
-            rect.right() - CORNER - theme::BUTTON_H,
-            rect.top() + CORNER_TOP,
-        ),
+        rect.min + vec2(CORNER, CORNER_TOP),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let resp = ui
