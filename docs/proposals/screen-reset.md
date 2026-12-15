@@ -5,7 +5,7 @@
 | Size | Small: a row of three buttons in the Show panel, the switch row rearranged, and a shortcut; core already has the reset |
 | Depends on | nothing |
 | Related | the per-section Reset (`header::section_head`), the tile's Show square long-press (`ScreenEdit::ClearPreview`), the panic eye |
-| Mockups | [`design/mockups/screen-reset.html`](../../design/mockups/screen-reset.html) (sketches A–D, revised: Blackout · Clear All · FTB) |
+| Mockups | [`design/mockups/screen-reset.html`](../../design/mockups/screen-reset.html) (sketches A–D, revised: Blackout · FTB · Clear All) |
 | Breaks a rule | none |
 
 ## Why
@@ -66,7 +66,7 @@ moves to the left of Preview, and Live fills its column.
 | Seen elsewhere in the app | Section Reset | Nowhere yet | The tile's Show square, the panic eye's fade, soundboard buttons |
 
 Decided with the owner: a plain click, as the section Resets. Reset is a working tool
-between acts, used often; labelled, and between Blackout and FTB rather than beside a window button.
+between acts, used often; labelled, alone in its column over Live rather than beside a window button.
 
 ## Decided
 
@@ -120,7 +120,7 @@ between acts, used often; labelled, and between Blackout and FTB rather than bes
 
 | | What | Checked by |
 |---|---|---|
-| 1 | The row: Blackout, Clear All, FTB; the switch row rearranged; the sections' Clear | A core test; `--demo` screenshots of the panel with Preview on and off |
+| 1 | The row: Blackout, FTB, Clear All; the switch row rearranged; the sections' Clear | A core test; `--demo` screenshots of the panel with Preview on and off |
 | 2 | The global shortcut | The keys file's round-trip test; pressed on a real PC |
 | 3 | (maybe) Clear Every Screen in FTB's menu | The owner, after using the row |
 
