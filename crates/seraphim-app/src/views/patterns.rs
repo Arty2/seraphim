@@ -26,6 +26,11 @@ const BLANK_ARM: f32 = 0.25;
 const SYNC_PREVIEW_FPS: f64 = 20.0;
 /// Rows of squares on the Checkerboard's swatch.
 const CHECKER_SWATCH_ROWS: f32 = 4.0;
+/// Rows of dots on the Noise swatch: fine enough to read as noise, coarse enough not to
+/// shimmer.
+const NOISE_SWATCH_ROWS: usize = 12;
+/// The Noise swatch's dots, drawn the same each frame.
+const NOISE_SWATCH_SEED: u64 = 0x0D07_5EED;
 
 /// Where a swatch is drawn: each its own widget, as two sharing an id would leave the
 /// canvas's under its tile.
@@ -302,6 +307,25 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             | Pattern::Extra(_),
         ) => {
             solid(Color32::BLACK);
+        }
+        Some(Pattern::Noise) => {
+            // White dots on black, the same ones each frame (a still, as on the screen).
+            solid(Color32::BLACK);
+            let side = r.height() / NOISE_SWATCH_ROWS as f32;
+            let cols = (r.width() / side).ceil() as usize;
+            let mut bits = vec![0u8; NOISE_SWATCH_ROWS * cols * 4];
+            seraphim_core::patterns::noise(&mut bits, NOISE_SWATCH_SEED);
+            let p = painter.with_clip_rect(r);
+            for (i, px) in bits.chunks_exact(4).enumerate() {
+                if px[0] == u8::MAX {
+                    let (row, col) = (i / cols, i % cols);
+                    let sq = Rect::from_min_size(
+                        pos2(r.left() + col as f32 * side, r.top() + row as f32 * side),
+                        vec2(side, side),
+                    );
+                    p.rect_filled(sq, CornerRadius::ZERO, Color32::WHITE);
+                }
+            }
         }
         Some(Pattern::Checkerboard) => {
             // Its squares, four rows of them, in the two grays (no names: too small).
