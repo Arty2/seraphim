@@ -127,12 +127,9 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
     );
     let resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            // Solid, unlike the tiles' outlined eyes: this one is for all the screens.
-            let icon = if on {
-                Icon::ViewOffFilled
-            } else {
-                Icon::ViewFilled
-            };
+            // The warning hexagon, filled: unlike the tiles' eyes, this one is for all
+            // the screens. Its red fill says when it's on.
+            let icon = Icon::WarningHexFilled;
             // On: solid red, as the audio row's Mute when muted.
             let kind = if on {
                 crate::widgets::Kind::Danger

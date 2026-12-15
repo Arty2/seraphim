@@ -52,9 +52,9 @@ desktop on a screen someone blacked out on purpose; Black has its own button bes
 
 **The row (revised).** The first design put a row of Reset Screen, Fade to Black and a
 panic eye under the switches. The owner replaced it: a row of three equal, labelled
-buttons above the pictures, **Blackout** (the panic eye: its icon and the label), **Clear
-All** (`reset--alt`) and **FTB** (Fade to Black, this screen's Black moved from the
-switch row). Under the pictures, the Preview toggle (now `split-screen`, not a checkbox)
+buttons above the pictures, then revised again: **Blackout** (the panic button, icon
+only), **FTB** (Fade to Black, this screen's Black moved from the switch row) and **Clear
+All** (`reset--alt`, as wide as the Live picture). Under the pictures, the Preview toggle (now `split-screen`, not a checkbox)
 moves to the left of Preview, and Live fills its column.
 
 **Against a slip**
@@ -74,13 +74,16 @@ between acts, used often; labelled, and between Blackout and FTB rather than bes
    empty and in Preview, whatever waits in Preview gone too, the whites back to black,
    Black kept as it is. A plain click, as the section buttons. Dimmed when the screen is
    clear (`Screen::is_clear`, Black aside).
-2. A row of three equal buttons between the title bar and the pictures, each with an icon
-   and a label, the same in both modes:
-   - **Blackout** at the left: a copy of the canvas's panic eye (`view--off--filled`, a
-     click fades, a double-click switches at once, Shift for the screens only), its tips.
-   - **Clear All** in the middle: `reset--alt`.
-   - **FTB** at the right: this screen's Black (`view--off`), moved from the switch row
-     with its double-click and right-click menu; its tip says "Fade to Black".
+2. A row between the title bar and the pictures, in the pictures' two columns, the same
+   in both modes:
+   - **Blackout** first, an icon only (`warning--hex--filled`, as the canvas's panic
+     button now): a copy of the canvas's panic button (a click fades, a double-click
+     switches at once, Shift for the screens only), its tips.
+   - **FTB** beside it, filling the rest of the left column: this screen's Black
+     (`view--off`), moved from the switch row with its double-click and right-click
+     menu; its tip says "Fade to Black".
+   - **Clear All** in the right column, as wide as the Live picture under it:
+     `reset--alt`.
    Blackout and FTB are solid red while on.
 3. Under the pictures: the Preview toggle (`split-screen`, accent while on) at the left of
    Preview; Live fills the right column.
@@ -102,8 +105,8 @@ between acts, used often; labelled, and between Blackout and FTB rather than bes
   default; the keys file's writer, reader and round-trip test with it.
 - **app:** `ScreenEdit::Reset` in `app/mod.rs`, applied as `ClearPreview` is. In
   `views/pattern_window/header.rs`, a new `action_row` before `composite`: Blackout (the
-  panic eye, shared with `views/canvas.rs::panic_eye` rather than copied), Clear All, and
-  FTB moved from `top_row` (with `widgets::blackout_others_menu`). `top_row` puts the
+  panic button, shared with `views/canvas.rs::panic_eye` rather than copied), FTB moved
+  from `top_row` (with `widgets::blackout_others_menu`), and Clear All. `top_row` puts the
   Preview toggle (`Icon::SplitScreen`) first and Live in a full column. `section_head`
   uses `Icon::ResetAlt` and the label `show-clear-section` with Preview off. Icons to add:
   `reset--alt.svg`, `split-screen.svg`. The hotkey in `hotkeys.rs`, as the countdown's.
